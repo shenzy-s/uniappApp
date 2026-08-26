@@ -25,6 +25,10 @@
       </view>
       <text class="hero-title">{{ typeLabel(record.type) }}</text>
       <text class="hero-subtitle">异常编号 #{{ record.displayNo || record.id || '-' }}</text>
+      <view v-if="record.issueTags.length || record.sourceTags.length" class="evidence-tags">
+        <text v-for="tag in record.issueTags" :key="`issue-${tag}`" class="evidence-tag issue">{{ tag }}</text>
+        <text v-for="tag in record.sourceTags" :key="`source-${tag}`" class="evidence-tag source">{{ tag }}</text>
+      </view>
     </view>
 
     <view class="page-body">
@@ -44,6 +48,13 @@
             <view class="info-item"><text class="info-label">零件</text><text class="info-value">{{ formatPartIdDisplay(record.partId) }}</text></view>
             <view class="info-item"><text class="info-label">源单明细</text><text class="info-value">{{ record.relatedDocLineId || '-' }}</text></view>
             <view v-if="record.workId" class="info-item"><text class="info-label">关联工单</text><text class="info-value">{{ record.workId }}</text></view>
+            <view v-if="record.purchaseOrderId" class="info-item"><text class="info-label">采购单 ID</text><text class="info-value">{{ record.purchaseOrderId }}</text></view>
+            <view v-if="record.purchaseOrderDetailId" class="info-item"><text class="info-label">采购明细 ID</text><text class="info-value">{{ record.purchaseOrderDetailId }}</text></view>
+            <view v-if="record.counterpartyName || record.counterpartyType" class="info-item"><text class="info-label">责任伙伴</text><text class="info-value">{{ counterpartyText(record) }}</text></view>
+            <view v-if="record.repairOrderId" class="info-item action-info-item">
+              <view><text class="info-label">品质处理单</text><text class="info-value left">{{ record.repairOrderNo || `#${record.repairOrderId}` }}</text></view>
+              <button class="inline-action" @click="openQualityRepair">进入处理</button>
+            </view>
           </view>
         </view>
 
@@ -58,6 +69,32 @@
             <view class="info-item"><text class="info-label">处理类型</text><text class="info-value">{{ handleTypeLabel(record.handleType) }}</text></view>
             <view class="info-item"><text class="info-label">预估工时</text><text class="info-value">{{ formatHours(record.estHours) }}</text></view>
             <view class="info-item info-item-column"><text class="info-label">异常描述</text><text class="info-value">{{ record.description || '-' }}</text></view>
+          </view>
+        </view>
+
+        <view v-if="hasSettlementFacts(record)" class="card section-card">
+          <text class="section-title">处理结论与结算</text>
+          <view class="info-list">
+            <view v-if="record.handlingResult" class="info-item info-item-column"><text class="info-label">处理结果</text><text class="info-value">{{ record.handlingResult }}</text></view>
+            <view v-if="hasValue(record.impactAmount)" class="info-item"><text class="info-label">影响金额</text><text class="info-value">{{ formatMoney(record.impactAmount) }}</text></view>
+            <view v-if="hasValue(record.deductionRequired)" class="info-item"><text class="info-label">是否扣款</text><text class="info-value">{{ boolLabel(record.deductionRequired) }}</text></view>
+            <view v-if="hasValue(record.deductionAmount)" class="info-item"><text class="info-label">扣款金额</text><text class="info-value">{{ formatMoney(record.deductionAmount) }}</text></view>
+            <view v-if="record.settlementImpactType" class="info-item"><text class="info-label">结算影响</text><text class="info-value">{{ settlementImpactText(record.settlementImpactType) }}</text></view>
+            <view v-if="record.settlementImpactStatus" class="info-item"><text class="info-label">结算状态</text><text class="info-value">{{ settlementStatusText(record.settlementImpactStatus) }}</text></view>
+            <view v-if="hasValue(record.settlementAmount)" class="info-item"><text class="info-label">结算金额</text><text class="info-value">{{ formatMoney(record.settlementAmount) }}</text></view>
+            <view v-if="hasValue(record.settlementTaxIncluded)" class="info-item"><text class="info-label">含税口径</text><text class="info-value">{{ Number(record.settlementTaxIncluded) === 1 ? `含税 ${formatPercent(record.settlementTaxRate)}` : '未税' }}</text></view>
+            <view v-if="record.settlementRemark" class="info-item info-item-column"><text class="info-label">结算备注</text><text class="info-value">{{ record.settlementRemark }}</text></view>
+          </view>
+        </view>
+
+        <view v-if="record.attachmentList.length" class="card section-card">
+          <text class="section-title">异常附件</text>
+          <view class="attachment-list">
+            <button v-for="(item, index) in record.attachmentList" :key="`${item.url}-${index}`" class="attachment-row" @click="openAttachment(item)">
+              <uni-icons type="paperclip" size="18" color="#2f7df6" />
+              <text>{{ item.name || `附件 ${index + 1}` }}</text>
+              <uni-icons type="right" size="16" color="#94a3b8" />
+            </button>
           </view>
         </view>
 
@@ -106,21 +143,31 @@
         <view class="card section-card">
           <text class="section-title">处理时间线</text>
           <view class="timeline">
-            <view class="timeline-item">
+            <template v-if="record.history.length">
+              <view v-for="(item, index) in record.history" :key="historyKey(item, index)" class="timeline-item">
+                <view :class="['timeline-dot', timelineDotClass(item, index)]"></view>
+                <view class="timeline-content">
+                  <text class="timeline-label">{{ item.eventName || item.actionLabel || item.statusLabel || '异常处理' }}</text>
+                  <text v-if="item.description || item.content" class="timeline-description">{{ item.description || item.content }}</text>
+                  <text class="timeline-time">{{ [item.operator, formatDateTime(item.eventTime || item.createdAt)].filter((value) => value && value !== '-').join(' · ') || '-' }}</text>
+                </view>
+              </view>
+            </template>
+            <view v-else class="timeline-item">
               <view class="timeline-dot timeline-dot-primary"></view>
               <view class="timeline-content">
                 <text class="timeline-label">上报异常</text>
                 <text class="timeline-time">{{ formatDateTime(record.createdAt) }}</text>
               </view>
             </view>
-            <view v-if="record.status !== 'open'" class="timeline-item">
+            <view v-if="!record.history.length && record.status !== 'open'" class="timeline-item">
               <view class="timeline-dot timeline-dot-warning"></view>
               <view class="timeline-content">
                 <text class="timeline-label">{{ record.status === 'closed' ? '处理完成' : '进入处理' }}</text>
                 <text class="timeline-time">{{ formatDateTime(record.lastmodified) }}</text>
               </view>
             </view>
-            <view v-if="record.closedAt" class="timeline-item">
+            <view v-if="!record.history.length && record.closedAt" class="timeline-item">
               <view class="timeline-dot timeline-dot-success"></view>
               <view class="timeline-content">
                 <text class="timeline-label">异常关闭</text>
@@ -148,6 +195,8 @@ import Loading from '../../components/loading/loading.vue'
 import { exceptionApi } from './api/quality/exception'
 import { authGuard } from './router/guard'
 import { useToast } from './hooks/useToast'
+import { BASE_URL, STORAGE_KEY_TOKEN } from './constants/app'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../utils/repairNavigation'
 
 const toast = useToast()
 const paging = ref(null)
@@ -255,6 +304,9 @@ function createEmptyRecord() {
     objectNo: '',
     ownerDept: '',
     ownerUser: '',
+    counterpartyType: '',
+    counterpartyId: undefined,
+    counterpartyName: '',
     subStatus: '',
     needRepair: undefined,
     needRemold: undefined,
@@ -262,6 +314,11 @@ function createEmptyRecord() {
     workOrderId: undefined,
     workId: '',
     partId: '',
+    purchaseOrderId: undefined,
+    purchaseOrderDetailId: undefined,
+    repairOrderId: undefined,
+    repairOrderNo: '',
+    currentNode: '',
     affectedResource: '',
     description: '',
     estHours: '',
@@ -269,6 +326,22 @@ function createEmptyRecord() {
     status: 'open',
     handler: '',
     resolution: '',
+    handlingResult: '',
+    impactAmount: undefined,
+    deductionRequired: undefined,
+    deductionAmount: undefined,
+    settlementImpactType: '',
+    settlementImpactStatus: '',
+    settlementAmount: undefined,
+    settlementTaxIncluded: undefined,
+    settlementTaxRate: undefined,
+    settlementRemark: '',
+    archiveStatus: '',
+    attachments: '',
+    attachmentList: [],
+    issueTags: [],
+    sourceTags: [],
+    history: [],
     createdAt: '',
     closedAt: '',
     lastmodified: '',
@@ -290,6 +363,43 @@ function normalizeMachineFaultDetail(detail) {
     downtimeMinutes: detail.downtimeMinutes ?? detail.downtime_minutes,
     remark: detail.remark || ''
   }
+}
+
+function arrayValue(value) {
+  return Array.isArray(value) ? value : []
+}
+
+function extractFileName(value) {
+  const normalized = String(value || '').split('?')[0].replace(/\\/g, '/')
+  const name = normalized.slice(normalized.lastIndexOf('/') + 1)
+  try {
+    return decodeURIComponent(name)
+  } catch (error) {
+    return name
+  }
+}
+
+function parseAttachmentList(value) {
+  if (!value) return []
+  let source = value
+  if (typeof value === 'string' && /^[\[{]/.test(value.trim())) {
+    try {
+      source = JSON.parse(value)
+    } catch (error) {
+      source = value
+    }
+  }
+  const rows = Array.isArray(source) ? source : (typeof source === 'object' ? [source] : String(source).split(','))
+  return rows.map((item) => {
+    if (!item) return null
+    if (typeof item === 'object') {
+      const url = item.url || item.fileUrl || item.file_url || item.fileName || item.file_name || ''
+      const name = item.name || item.fileName || item.file_name || extractFileName(url)
+      return url ? { name, url } : null
+    }
+    const url = String(item).trim()
+    return url ? { name: extractFileName(url), url } : null
+  }).filter(Boolean)
 }
 
 function normalizeRow(row) {
@@ -315,6 +425,9 @@ function normalizeRow(row) {
     objectNo: row.objectNo ?? row.object_no ?? '',
     ownerDept: row.ownerDept ?? row.owner_dept ?? '',
     ownerUser: row.ownerUser ?? row.owner_user ?? '',
+    counterpartyType: row.counterpartyType ?? row.counterparty_type ?? '',
+    counterpartyId: row.counterpartyId ?? row.counterparty_id,
+    counterpartyName: row.counterpartyName ?? row.counterparty_name ?? '',
     subStatus: row.subStatus ?? row.sub_status ?? '',
     needRepair: row.needRepair ?? row.need_repair,
     needRemold: row.needRemold ?? row.need_remold,
@@ -322,6 +435,11 @@ function normalizeRow(row) {
     workOrderId: row.workOrderId ?? row.work_order_id,
     workId: row.workId ?? row.work_id ?? '',
     partId: row.partNo ?? row.part_no ?? row.partId ?? row.part_id ?? '',
+    purchaseOrderId: row.purchaseOrderId ?? row.purchase_order_id,
+    purchaseOrderDetailId: row.purchaseOrderDetailId ?? row.purchase_order_detail_id,
+    repairOrderId: row.repairOrderId ?? row.repair_order_id,
+    repairOrderNo: row.repairOrderNo ?? row.repair_order_no ?? row.repairNo ?? row.repair_no ?? '',
+    currentNode: row.currentNode ?? row.current_node ?? '',
     affectedResource: row.affectedResource ?? row.affected_resource ?? '',
     description: row.description || '',
     estHours: row.estHours ?? row.est_hours,
@@ -329,6 +447,33 @@ function normalizeRow(row) {
     status: row.status || 'open',
     handler: row.handler || '',
     resolution: row.resolution || '',
+    handlingResult: row.handlingResult ?? row.handling_result ?? '',
+    impactAmount: row.impactAmount ?? row.impact_amount,
+    deductionRequired: row.deductionRequired ?? row.deduction_required,
+    deductionAmount: row.deductionAmount ?? row.deduction_amount,
+    settlementImpactType: row.settlementImpactType ?? row.settlement_impact_type ?? '',
+    settlementImpactStatus: row.settlementImpactStatus ?? row.settlement_impact_status ?? '',
+    settlementAmount: row.settlementAmount ?? row.settlement_amount,
+    settlementTaxIncluded: row.settlementTaxIncluded ?? row.settlement_tax_included,
+    settlementTaxRate: row.settlementTaxRate ?? row.settlement_tax_rate,
+    settlementRemark: row.settlementRemark ?? row.settlement_remark ?? '',
+    archiveStatus: row.archiveStatus ?? row.archive_status ?? '',
+    attachments: row.attachments ?? '',
+    attachmentList: parseAttachmentList(row.attachments),
+    issueTags: arrayValue(row.issueTags ?? row.issue_tags),
+    sourceTags: arrayValue(row.sourceTags ?? row.source_tags),
+    history: arrayValue(row.history).map((item) => ({
+      id: item.id,
+      eventType: item.eventType ?? item.event_type ?? '',
+      eventName: item.eventName ?? item.event_name ?? '',
+      actionLabel: item.actionLabel ?? item.action_label ?? '',
+      statusLabel: item.statusLabel ?? item.status_label ?? '',
+      description: item.description ?? '',
+      content: item.content ?? '',
+      operator: item.operator ?? item.operatorName ?? item.operator_name ?? '',
+      eventTime: item.eventTime ?? item.event_time,
+      createdAt: item.createdAt ?? item.created_at
+    })),
     createdAt: row.createdAt ?? row.created_at,
     closedAt: row.closedAt ?? row.closed_at,
     lastmodified: row.lastmodified,
@@ -395,6 +540,113 @@ function formatAffectedQty(row = {}) {
   const number = Number(value)
   const text = Number.isFinite(number) ? String(Number(number.toFixed(3))) : String(value)
   return `${text}${row.unit || ''}`
+}
+
+function hasValue(value) {
+  return value !== undefined && value !== null && value !== ''
+}
+
+function formatMoney(value) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? `¥${parsed.toFixed(2)}` : '-'
+}
+
+function formatPercent(value) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? `${parsed}%` : '-'
+}
+
+function counterpartyText(row = {}) {
+  const type = { supplier: '供应商', processor: '加工方' }[row.counterpartyType] || row.counterpartyType
+  return [row.counterpartyName, type].filter(Boolean).join(' / ') || '-'
+}
+
+function settlementImpactText(value) {
+  return { deduction: '扣款', compensation: '补款', none: '无金额调整' }[value] || value || '-'
+}
+
+function settlementStatusText(value) {
+  return {
+    pending: '待处理',
+    pending_internal_conclusion: '待内部结论',
+    confirmed: '已确认',
+    archived: '已归档',
+    no_impact: '无结算影响'
+  }[value] || value || '-'
+}
+
+function hasSettlementFacts(row = {}) {
+  return [
+    row.handlingResult,
+    row.impactAmount,
+    row.deductionRequired,
+    row.deductionAmount,
+    row.settlementImpactType,
+    row.settlementImpactStatus,
+    row.settlementAmount,
+    row.settlementRemark
+  ].some(hasValue)
+}
+
+function historyKey(item = {}, index) {
+  return item.id || `${item.eventType || 'history'}-${item.eventTime || item.createdAt || index}`
+}
+
+function timelineDotClass(item = {}, index = 0) {
+  const value = `${item.eventType || ''} ${item.statusLabel || ''}`.toLowerCase()
+  if (/close|archive|finish|完成|关闭|归档/.test(value)) return 'timeline-dot-success'
+  if (index === 0) return 'timeline-dot-primary'
+  return 'timeline-dot-warning'
+}
+
+function openQualityRepair() {
+  if (!record.repairOrderId) return
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId: record.repairOrderId,
+    repairNo: record.repairOrderNo,
+    exceptionId: record.id,
+    autoOpen: 1,
+    from: 'exception-detail'
+  })
+  uni.navigateTo({ url: target.url })
+}
+
+function absoluteAttachmentUrl(value) {
+  const url = String(value || '').trim()
+  if (!url) return ''
+  if (/^https?:\/\//i.test(url)) return url
+  return `${String(BASE_URL || '').replace(/\/$/, '')}/${url.replace(/^\//, '')}`
+}
+
+function isImageAttachment(item = {}) {
+  return /\.(png|jpe?g|gif|bmp|webp)(\?|$)/i.test(item.name || item.url || '')
+}
+
+async function openAttachment(item = {}) {
+  const url = absoluteAttachmentUrl(item.url)
+  if (!url) return
+  uni.showLoading({ title: '打开附件...', mask: true })
+  try {
+    const result = await new Promise((resolve, reject) => {
+      uni.downloadFile({
+        url,
+        header: { Authorization: `Bearer ${uni.getStorageSync(STORAGE_KEY_TOKEN) || ''}` },
+        success: (response) => response.statusCode === 200 ? resolve(response) : reject(new Error(`附件下载失败(${response.statusCode})`)),
+        fail: reject
+      })
+    })
+    const filePath = result.tempFilePath || result.filePath
+    if (isImageAttachment(item)) {
+      uni.previewImage({ current: filePath, urls: [filePath] })
+    } else {
+      uni.openDocument({ filePath, showMenu: true, fail: () => toast.showErrorToast('当前设备无法预览该附件') })
+    }
+  } catch (error) {
+    toast.showErrorToast(error?.message || error?.errMsg || '附件打开失败')
+  } finally {
+    uni.hideLoading()
+  }
 }
 
 function boolLabel(value) {
@@ -490,6 +742,10 @@ onLoad(async (options) => {
 .hero-head { display: flex; justify-content: space-between; align-items: center; }
 .hero-title { display: block; margin-top: 18rpx; font-size: 32rpx; font-weight: 700; color: var(--app-text); }
 .hero-subtitle { display: block; margin-top: 10rpx; font-size: 24rpx; color: var(--app-text-muted); }
+.evidence-tags { margin-top: 16rpx; display: flex; flex-wrap: wrap; gap: 10rpx; }
+.evidence-tag { padding: 6rpx 12rpx; border-radius: 8rpx; font-size: 21rpx; }
+.evidence-tag.issue { color: #b42318; background: #fff1f0; }
+.evidence-tag.source { color: #24594d; background: #e8f5ef; }
 .section-title { display: block; margin-bottom: 20rpx; font-size: 30rpx; font-weight: 700; color: var(--app-text); }
 .page-body { min-height: 60vh; }
 
@@ -547,6 +803,7 @@ onLoad(async (options) => {
   font-size: 24rpx;
   color: var(--app-text-muted);
 }
+.timeline-description { display: block; margin-top: 7rpx; color: var(--app-text-secondary); font-size: 23rpx; line-height: 1.55; overflow-wrap: anywhere; }
 
 .info-list { display: flex; flex-direction: column; gap: 12rpx; }
 .info-item { display: flex; justify-content: space-between; gap: 20rpx; padding: 18rpx 20rpx; border-radius: 18rpx; background: var(--app-surface-soft); }
@@ -554,7 +811,16 @@ onLoad(async (options) => {
 .info-label { flex: none; font-size: 22rpx; color: var(--app-text-muted); }
 .info-value { flex: 1; font-size: 24rpx; line-height: 1.6; color: var(--app-text); text-align: right; word-break: break-all; }
 .info-item-column .info-value { margin-top: 8rpx; text-align: left; }
+.info-value.left { margin-top: 6rpx; text-align: left; }
+.action-info-item { align-items: center; }
+.action-info-item > view { min-width: 0; flex: 1; }
+.inline-action { width: auto; min-height: 54rpx; margin: 0; padding: 0 16rpx; border: 2rpx solid #93c5fd; border-radius: 8rpx; background: #eff6ff; color: #1d4ed8; font-size: 22rpx; }
+.inline-action::after { border: 0; }
 .remark-text { display: block; font-size: 26rpx; line-height: 1.8; color: var(--app-text-secondary); }
+.attachment-list { display: grid; gap: 12rpx; }
+.attachment-row { width: 100%; min-width: 0; min-height: 70rpx; margin: 0; padding: 12rpx 16rpx; border: 2rpx solid var(--app-border); border-radius: 8rpx; background: var(--app-surface-soft); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12rpx; color: var(--app-text); font-size: 23rpx; text-align: left; }
+.attachment-row text { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.attachment-row::after { border: 0; }
 
 .time-info-list {
   margin-top: 12rpx;
@@ -689,5 +955,16 @@ onLoad(async (options) => {
 .info-item > * + * {
   margin-left: 20rpx;
 }
+.evidence-tags,
+.attachment-list,
+.attachment-row {
+  gap: 0;
+}
+.evidence-tags > * + * { margin-left: 10rpx; }
+.attachment-list > * + * { margin-top: 12rpx; }
+.attachment-row > * + * { margin-left: 12rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

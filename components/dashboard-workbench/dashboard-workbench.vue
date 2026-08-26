@@ -1515,7 +1515,7 @@ function formatTime(value) {
 </script>
 
 <style lang="scss" scoped>
-.page { height:calc(100vh - var(--window-top)); background:#f4f7fb; box-sizing:border-box; overflow:hidden; }
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); background:#f4f7fb; box-sizing:border-box; overflow:hidden; }
 .page-paging { height:100%; }
 .scroll-content { padding-top:1rpx; }
 .welcome-card,.top-card,.panel,.todo-card { margin:24rpx 24rpx 0; border:2rpx solid #dbe5f1; border-radius:20rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); }

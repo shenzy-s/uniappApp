@@ -39,47 +39,21 @@
             </button>
           </view>
 
-          <view class="supplier-exception-panel">
-            <view class="supplier-exception-head">
-              <view class="supplier-exception-icon">
-                <uni-icons type="checkbox" size="17" color="#64748b" />
-              </view>
-              <view class="supplier-exception-copy">
-                <text>供应商异常</text>
-                <text>{{ supplierExceptionLoading ? '正在读取 ERP' : `进行中 ${supplierExceptionItems.length} 项 · 已归档 ${supplierExceptionArchivedItems.length} 项` }}</text>
-              </view>
-              <button class="small-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptions">
-                <uni-icons type="refreshempty" size="14" color="#334155" />
-                <text>刷新</text>
-              </button>
-              <button class="small-btn" @click="supplierExceptionExpanded = !supplierExceptionExpanded">
-                <text>{{ supplierExceptionExpanded ? '收起' : '展开' }}</text>
-                <uni-icons :type="supplierExceptionExpanded ? 'top' : 'bottom'" size="13" color="#64748b" />
-              </button>
-            </view>
-            <view v-if="supplierExceptionExpanded" class="supplier-exception-body">
-              <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
-              <view v-else-if="!supplierExceptionItems.length" class="supplier-exception-empty">暂无进行中的异常</view>
-              <view v-else class="supplier-exception-list">
-                <view v-for="item in supplierExceptionItems" :key="supplierExceptionKey(item)" class="supplier-exception-card">
-                  <view><text>{{ supplierExceptionTitle(item) }}</text><text>{{ supplierExceptionDescription(item) }}</text></view>
-                  <button @click="openSupplierException(item)">沟通处理</button>
-                </view>
-              </view>
-            </view>
+          <view id="supplier-exception-workbench-anchor">
+            <supplier-exception-workbench
+              :items="supplierExceptionItems"
+              :archived-items="supplierExceptionArchivedItems"
+              :loading="supplierExceptionLoading"
+              :error="supplierExceptionError"
+              :submitting-key="supplierExceptionSubmittingKey"
+              @refresh="loadSupplierExceptions"
+              @submit="submitSupplierExceptionReply"
+              @conversation="openSupplierException"
+              @expanded="keepSupplierExceptionVisible"
+            />
           </view>
 
           <view class="agent-task-panel">
-            <view class="supplier-abnormal-strip">
-              <view class="abnormal-icon">
-                <uni-icons type="calendar" size="16" color="#9f5f63" />
-              </view>
-              <view>
-                <text class="abnormal-title">供应商异常</text>
-                <text class="abnormal-subtitle">进行中 {{ supplierAbnormalOngoingCount }} 项 · 已归档 {{ supplierAbnormalArchivedCount }} 项</text>
-              </view>
-            </view>
-
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
@@ -388,7 +362,7 @@
                     <template v-if="supplierOrderIsShipped(order)">
                       <button class="preview-button" :disabled="orderPreviewLoading" @click.stop="openOrderPreview(order)">
                         <uni-icons type="eye" size="16" color="#334155" />
-                        <text>预览</text>
+                        <text>预览发货单</text>
                       </button>
                       <button class="qr-button" :disabled="deliveryQrLoading" @click.stop="openOrderDeliveryQr(order)">
                         <uni-icons type="scan" size="16" color="#334155" />
@@ -404,9 +378,9 @@
                         <uni-icons type="paperplane" size="16" color="#ffffff" />
                         <text>发货登记</text>
                       </button>
-                      <button class="exception-button" :disabled="exceptionOpening" @click.stop="openExceptionConsultation(order)">
+                      <button class="exception-button" :disabled="exceptionOpening" @click.stop="openSupplierOrderExceptionReport(order)">
                         <uni-icons type="info" size="16" color="#dc2626" />
-                        <text>异常咨询</text>
+                        <text>异常上报</text>
                       </button>
                     </template>
                   </view>
@@ -415,17 +389,23 @@
                     <view v-if="orderDetailLoading[orderKey(order)]" class="detail-state">正在加载订单明细...</view>
                     <view v-else-if="orderDetailErrors[orderKey(order)]" class="detail-state error">{{ orderDetailErrors[orderKey(order)] }}</view>
                     <scroll-view v-else-if="orderDetailsFor(order).length" scroll-x class="order-detail-scroll">
-                      <view class="order-detail-table">
-                        <view class="order-detail-row order-detail-head">
-                          <text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>订购数量</text>
+                      <view class="order-detail-table" :style="orderDetailTableStyle(order)">
+                        <view class="order-detail-row order-detail-head" :style="orderDetailRowStyle(order)">
+                          <text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>已入库数量</text><text>单位</text><text v-if="orderPricingModeIsQuoteAndOrder(order)">报价</text><text>{{ orderPricingModeIsQuoteAndOrder(order) ? '接单价' : '单价' }}</text><text>订购数量</text><text>小计</text><text>图纸</text>
                         </view>
-                        <view v-for="(detail, index) in orderDetailsFor(order)" :key="detailKey(detail, index)" class="order-detail-row">
+                        <view v-for="(detail, index) in orderDetailsFor(order)" :key="detailKey(detail, index)" class="order-detail-row" :style="orderDetailRowStyle(order)">
                           <text>{{ index + 1 }}</text>
                           <text>{{ detailMaterialNo(detail) }}</text>
                           <text>{{ detailMaterialName(detail) }}</text>
                           <text>{{ detailSpecification(detail) }}</text>
                           <text>{{ detailMaterial(detail) }}</text>
+                          <text>{{ detailReceivedQuantity(detail) }}</text>
+                          <text>{{ detailUnit(detail) }}</text>
+                          <text v-if="orderPricingModeIsQuoteAndOrder(order)">{{ detailSupplierQuotedUnitPrice(detail) }}</text>
+                          <text>{{ detailUnitPrice(detail) }}</text>
                           <text>{{ detailQuantity(detail) }}</text>
+                          <text>{{ detailSubtotal(detail) }}</text>
+                          <text>{{ detailDrawingStatus(detail) }}</text>
                         </view>
                       </view>
                     </scroll-view>
@@ -545,10 +525,10 @@
           :value="inputText"
           class="message-input"
           auto-height
-          :adjust-position="false"
+          :adjust-position="true"
           :show-confirm-bar="false"
           maxlength="1000"
-          placeholder="可处理采购订单沟通、发货说明或异常咨询..."
+          placeholder="可处理采购订单沟通、发货说明或异常上报..."
           placeholder-class="message-input-placeholder"
           @input="handleInput"
           @confirm="sendMessage"
@@ -656,10 +636,10 @@
                 <view><text>料单明细</text><text>共 {{ processOrderDetails.length }} 条</text></view>
               </view>
               <scroll-view class="process-table-scroll" scroll-x :show-scrollbar="false">
-                <view class="process-table">
-                  <view class="process-table-row process-table-head"><text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>数量</text></view>
-                  <view v-for="(detail, index) in processOrderDetails" :key="detailKey(detail, index)" class="process-table-row">
-                    <text>{{ index + 1 }}</text><text>{{ detailMaterialNo(detail) }}</text><text>{{ detailMaterialName(detail) }}</text><text>{{ detailSpecification(detail) }}</text><text>{{ detailMaterial(detail) }}</text><text>{{ detailQuantity(detail) }}</text>
+                <view class="process-table" :style="processTableStyle">
+                  <view class="process-table-row process-table-head" :style="processTableRowStyle"><text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>已入库数量</text><text>单位</text><text v-if="processShowQuoteAndOrderPrices">报价</text><text>{{ processShowQuoteAndOrderPrices ? '接单价' : '单价' }}</text><text>数量</text><text>小计</text><text>图纸</text></view>
+                  <view v-for="(detail, index) in processOrderDetails" :key="detailKey(detail, index)" class="process-table-row" :style="processTableRowStyle">
+                    <text>{{ index + 1 }}</text><text>{{ detailMaterialNo(detail) }}</text><text>{{ detailMaterialName(detail) }}</text><text>{{ detailSpecification(detail) }}</text><text>{{ detailMaterial(detail) }}</text><text>{{ detailReceivedQuantity(detail) }}</text><text>{{ detailUnit(detail) }}</text><text v-if="processShowQuoteAndOrderPrices">{{ detailSupplierQuotedUnitPrice(detail) }}</text><text>{{ detailUnitPrice(detail) }}</text><text>{{ detailQuantity(detail) }}</text><text>{{ detailSubtotal(detail) }}</text><text>{{ detailDrawingStatus(detail) }}</text>
                   </view>
                 </view>
               </scroll-view>
@@ -682,6 +662,10 @@
                   <uni-icons type="right" size="15" color="#64748b" />
                 </view>
               </picker>
+              <view class="process-form-item process-address">
+                <text>本次收货地址</text>
+                <input v-model="processForm.receiverAddress" placeholder="请确认本次收货地址" />
+              </view>
 
               <view class="process-form-grid">
                 <view class="process-form-item"><text>物流单号 / 车牌</text><input v-model="processForm.logisticsNo" placeholder="可选" /></view>
@@ -713,6 +697,90 @@
           <button :disabled="orderProcessSubmitting || orderProcessLoading" @click="submitOrderShipment">
             <uni-icons type="paperplane" size="17" color="#ffffff" />
             <text>{{ orderProcessSubmitting ? '正在登记...' : '登记发货' }}</text>
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="deliveryPreviewPopup" type="center" background-color="transparent">
+      <view class="delivery-preview-dialog">
+        <view class="delivery-preview-head">
+          <view>
+            <text>发货单预览</text>
+            <text>预览、导出和打印均来自当前 ERP 发货单。</text>
+          </view>
+          <button class="icon-btn" @click="closeDeliveryPreview">
+            <uni-icons type="closeempty" size="23" color="#334155" />
+          </button>
+        </view>
+
+        <scroll-view class="delivery-preview-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="deliveryPreviewLoading" class="delivery-preview-state">正在读取 ERP 发货单...</view>
+          <view v-else-if="deliveryPreviewError" class="delivery-preview-state error">{{ deliveryPreviewError }}</view>
+          <template v-else>
+            <view class="delivery-print-sheet">
+              <view class="delivery-print-heading">
+                <view>
+                  <text>供应商发货单</text>
+                  <text>{{ deliveryPreviewNo }}</text>
+                </view>
+                <view v-if="deliveryPreviewQrImage" class="delivery-print-qr">
+                  <image :src="deliveryPreviewQrImage" mode="aspectFit" />
+                  <text>扫码查看发货单</text>
+                </view>
+              </view>
+
+              <view class="delivery-preview-summary">
+                <view><text>发货单号</text><text>{{ deliveryPreviewNo }}</text></view>
+                <view><text>采购订单号</text><text>{{ deliveryPreviewOrderNo }}</text></view>
+                <view><text>供应商</text><text>{{ deliveryPreviewSupplierName }}</text></view>
+                <view><text>发货状态</text><text>{{ deliveryPreviewStatusLabel }}</text></view>
+                <view><text>物流单号</text><text>{{ deliveryPreviewLogisticsNo }}</text></view>
+                <view><text>发货时间</text><text>{{ deliveryPreviewDeliveryTime }}</text></view>
+                <view><text>预计到货</text><text>{{ deliveryPreviewExpectedArrivalTime }}</text></view>
+                <view><text>发货总数</text><text>{{ deliveryPreviewTotalQuantity }}</text></view>
+                <view class="wide"><text>送货去向</text><text>{{ deliveryPreviewDestination }}</text></view>
+                <view class="wide"><text>发货备注</text><text>{{ deliveryPreviewRemark }}</text></view>
+              </view>
+
+              <scroll-view class="delivery-preview-table-scroll" scroll-x :show-scrollbar="false">
+                <view class="delivery-preview-table">
+                  <view class="delivery-preview-row delivery-preview-row-head">
+                    <text>序号</text><text>模具号</text><text>物料号</text><text>物料名称</text><text>零件号</text><text>规格/型号</text><text>材质</text><text>单位</text><text>本次发货</text><text>已收货</text><text>已退回</text><text>待收货</text>
+                  </view>
+                  <view v-for="(detail, index) in deliveryPreviewRows" :key="deliveryPreviewDetailKey(detail, index)" class="delivery-preview-row">
+                    <text>{{ index + 1 }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'moldNo', 'mold_no') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'materialNo', 'material_no') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'materialName', 'material_name') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'partNo', 'part_no') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'specification', 'spec', 'model') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'materialMark', 'material_mark') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'unit') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'deliveryQty', 'delivery_qty', 'quantity') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'receivedQty', 'received_qty') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'returnQty', 'return_qty') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'pendingArrivalQty', 'pending_arrival_qty') }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+              <view v-if="!deliveryPreviewQrImage" class="delivery-preview-qr-note">
+                当前未配置可供手机访问的扫码地址，打印件暂不展示二维码。
+              </view>
+            </view>
+          </template>
+        </scroll-view>
+
+        <view class="delivery-preview-footer">
+          <text>{{ deliveryPreviewFooterText }}</text>
+          <button class="secondary" @click="closeDeliveryPreview">关闭</button>
+          <button class="secondary" :disabled="deliveryPreviewLoading" @click="exportDeliveryPreviewExcel">
+            <uni-icons type="download" size="15" color="#334155" />
+            <text>导出 Excel</text>
+          </button>
+          <button class="primary" :disabled="deliveryPreviewLoading || !deliveryPreviewRows.length" @click="printDeliveryPreview">
+            <uni-icons type="paperplane" size="15" color="#ffffff" />
+            <text>打印发货单</text>
           </button>
         </view>
       </view>
@@ -815,6 +883,9 @@
           </view>
 
           <view class="supplier-quote-actions">
+            <button :disabled="quoteDownloading || quoteLoading || !activeQuoteTask?.id" @click="downloadActiveQuoteDetail">
+              {{ quoteDownloading ? '下载中...' : '下载明细' }}
+            </button>
             <button :disabled="quoteSubmitting" @click="closeSupplierQuote">取消</button>
             <button :disabled="quoteSubmitting || !quoteLineRows.length" @click="submitSupplierQuote">
               {{ quoteSubmitting ? '正在提交...' : '提交报价' }}
@@ -824,15 +895,114 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="supplierOrderExceptionPopup" type="bottom" background-color="#ffffff">
+      <view class="supplier-order-exception-sheet">
+        <view class="supplier-order-exception-head">
+          <view>
+            <text class="supplier-order-exception-title">确认采购异常上报</text>
+            <text class="supplier-order-exception-subtitle">已根据当前供应商订单预填异常信息。提交后将通知采购方处理。</text>
+          </view>
+          <button class="icon-btn" :disabled="exceptionSubmitting" @click="closeSupplierOrderExceptionReport">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+
+        <scroll-view scroll-y class="supplier-order-exception-body">
+          <view class="exception-form-grid">
+            <view class="exception-form-field">
+              <text>异常类型</text>
+              <picker :range="exceptionTypeOptions" range-key="label" :value="exceptionTypeIndex" @change="onExceptionTypeChange">
+                <view class="exception-picker">{{ exceptionTypeOptions[exceptionTypeIndex]?.label || '采购交期异常' }}</view>
+              </picker>
+            </view>
+            <view class="exception-form-field">
+              <text>严重程度</text>
+              <picker :range="exceptionLevelOptions" range-key="label" :value="exceptionLevelIndex" @change="onExceptionLevelChange">
+                <view class="exception-picker">{{ exceptionLevelOptions[exceptionLevelIndex]?.label || '普通' }}</view>
+              </picker>
+            </view>
+            <view class="exception-form-field">
+              <text>采购单号</text>
+              <input v-model="supplierOrderExceptionForm.purchaseOrderNo" />
+            </view>
+            <view class="exception-form-field">
+              <text>申请单号</text>
+              <input v-model="supplierOrderExceptionForm.requestNo" />
+            </view>
+            <view class="exception-form-field">
+              <text>项目号</text>
+              <input v-model="supplierOrderExceptionForm.projectNo" />
+            </view>
+            <view class="exception-form-field">
+              <text>模具号</text>
+              <input v-model="supplierOrderExceptionForm.moldNo" />
+            </view>
+          </view>
+
+          <view class="exception-form-field exception-form-wide">
+            <text>零件号/物料号（可多选）</text>
+            <view v-if="supplierOrderExceptionMaterialOptions.length" class="exception-material-options">
+              <label
+                v-for="option in supplierOrderExceptionMaterialOptions"
+                :key="option.value"
+                :class="supplierOrderExceptionSelectedParts.includes(option.value) ? 'exception-material-option selected' : 'exception-material-option'"
+                @click="toggleSupplierOrderExceptionPart(option)"
+              >
+                <checkbox :checked="supplierOrderExceptionSelectedParts.includes(option.value)" color="#2563eb" />
+                <text>{{ option.label }}</text>
+              </label>
+            </view>
+            <input v-else v-model="supplierOrderExceptionForm.partNo" placeholder="请输入零件号/物料号" />
+          </view>
+
+          <view class="exception-form-grid">
+            <view class="exception-form-field">
+              <text>影响范围</text>
+              <input v-model="supplierOrderExceptionForm.affectedResource" />
+            </view>
+            <view class="exception-form-field">
+              <text>影响数量</text>
+              <input v-model="supplierOrderExceptionForm.affectedQty" type="number" />
+            </view>
+            <view class="exception-form-field">
+              <text>单位</text>
+              <input v-model="supplierOrderExceptionForm.unit" />
+            </view>
+            <view class="exception-form-field">
+              <text>责任来源</text>
+              <input v-model="supplierOrderExceptionForm.ownerDept" />
+            </view>
+          </view>
+
+          <view class="exception-form-field exception-form-wide">
+            <text>异常描述</text>
+            <textarea v-model="supplierOrderExceptionForm.description" maxlength="500" />
+          </view>
+
+          <view v-if="supplierOrderExceptionError" class="exception-submit-message error">{{ supplierOrderExceptionError }}</view>
+          <view v-if="supplierOrderExceptionSuccess" class="exception-submit-message success">{{ supplierOrderExceptionSuccess }}</view>
+        </scroll-view>
+
+        <view class="supplier-order-exception-actions">
+          <button class="secondary" :disabled="exceptionSubmitting" @click="closeSupplierOrderExceptionReport">关闭</button>
+          <button v-if="!supplierOrderExceptionSuccess" class="primary" :disabled="exceptionSubmitting" @click="submitSupplierOrderExceptionReport">
+            {{ exceptionSubmitting ? '提交中...' : '提交异常上报' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
     <supplier-order-acceptance-sheet
       ref="acceptanceSheet"
       :order="activeSupplierOrderView"
       :details="activeSupplierOrderDetails"
       :submitting="acceptanceSubmitting"
       :readonly="activeSupplierOrderReadonly"
+      :downloading="orderDetailDownloading"
       @accept="submitAiAcceptance"
       @reject="openAiRejectDialog"
       @ship="openAiShipmentRegistration"
+      @download="downloadActiveSupplierOrderDetail"
     />
 
     <uni-popup ref="aiRejectPopup" type="bottom" background-color="#ffffff">
@@ -1246,6 +1416,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import qrcodeGenerator from 'qrcode-generator'
+import SupplierExceptionWorkbench from '../../../components/supplier-exception-workbench/supplier-exception-workbench.vue'
 import { supplierResidentAiConversationApi } from '../api/supplier/residentAiConversation'
 import { supplierApi } from '../api/supplier/supplier'
 import { supplierQuoteApi } from '../api/supplier/quote'
@@ -1254,7 +1425,8 @@ import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
 import {
   supplierDeliveryExportBatches,
-  supplierDeliveryQrContent
+  supplierDeliveryQrContent,
+  supplierDeliveryScanOrigin
 } from '../utils/supplierDeliveryWorkbook'
 import {
   createReconcileDisputeIdempotencyKey,
@@ -1272,6 +1444,19 @@ import {
 } from '../../../utils/reconcileDocumentChain'
 
 const API_CODE_SUCCESS = 200
+const exceptionTypeOptions = [
+  { label: '采购交期异常', value: 'purchase_delay' },
+  { label: '供应商报价异常', value: 'purchase_quote_issue' },
+  { label: '采购质量异常', value: 'purchase_quality_issue' },
+  { label: '供应商响应异常', value: 'supplier_response_issue' },
+  { label: '物料短缺', value: 'material_short' },
+  { label: '其他采购异常', value: 'purchase_issue' }
+]
+const exceptionLevelOptions = [
+  { label: '普通', value: 'normal' },
+  { label: '紧急', value: 'urgent' },
+  { label: '严重', value: 'critical' }
+]
 const currentMode = ref('todo')
 const initialized = ref(false)
 const busy = ref(false)
@@ -1315,7 +1500,7 @@ const supplierExceptionItems = ref([])
 const supplierExceptionArchivedItems = ref([])
 const supplierExceptionLoading = ref(false)
 const supplierExceptionError = ref('')
-const supplierExceptionExpanded = ref(false)
+const supplierExceptionSubmittingKey = ref('')
 const supplierOrdersExpanded = ref(true)
 const archivedReconcileRows = ref([])
 const archivedReconcileLoading = ref(false)
@@ -1352,6 +1537,16 @@ const orderDetailCache = ref({})
 const orderDetailLoading = ref({})
 const orderDetailErrors = ref({})
 const exceptionOpening = ref(false)
+const exceptionSubmitting = ref(false)
+const supplierOrderExceptionPopup = ref(null)
+const supplierOrderExceptionOrder = ref({})
+const supplierOrderExceptionForm = ref(defaultSupplierOrderExceptionForm())
+const supplierOrderExceptionMaterialOptions = ref([])
+const supplierOrderExceptionSelectedParts = ref([])
+const supplierOrderExceptionError = ref('')
+const supplierOrderExceptionSuccess = ref('')
+const exceptionTypeIndex = ref(0)
+const exceptionLevelIndex = ref(0)
 const orderStatusQueryPopup = ref(null)
 const statusQueryDraft = ref('')
 const statusShipmentStatus = ref('all')
@@ -1365,6 +1560,12 @@ const orderProcessSubmitting = ref(false)
 const orderProcessReadonly = ref(false)
 const orderPreviewLoading = ref(false)
 const orderExporting = ref(false)
+const deliveryPreviewPopup = ref(null)
+const deliveryPreviewLoading = ref(false)
+const deliveryPreviewError = ref('')
+const deliveryPreviewDetail = ref({})
+const deliveryPreviewSourceOrder = ref({})
+const deliveryPreviewQrImage = ref('')
 const deliveryQrPopup = ref(null)
 const deliveryQrLoading = ref(false)
 const deliveryQrDetail = ref({})
@@ -1375,13 +1576,15 @@ const processOrder = ref({})
 const processAvailableDetails = ref([])
 const processDestinations = ref([])
 const processSelectedDestinationKey = ref('')
-const processForm = ref({ logisticsNo: '', expectedArrivalTime: '', remark: '' })
+const processForm = ref({ logisticsNo: '', expectedArrivalTime: '', remark: '', receiverAddress: '' })
 const scrollIntoView = ref('')
 const drawerPopup = ref(null)
 const acceptanceSheet = ref(null)
 const quotePopup = ref(null)
 const quoteLoading = ref(false)
 const quoteSubmitting = ref(false)
+const quoteDownloading = ref(false)
+const orderDetailDownloading = ref(false)
 const activeQuoteTask = ref({})
 const activeQuoteTodo = ref({})
 const quoteDeliveryDate = ref('')
@@ -1405,6 +1608,8 @@ const suggestedPrompts = [
   '查询我的进行中订单',
   '查看最近的催单消息'
 ]
+
+const DEFAULT_RECEIVE_ADDRESS = '青岛城阳区政府'
 const supplierPromptGroups = [
   {
     title: '订单回复',
@@ -1511,8 +1716,6 @@ const orderStatusResultRows = computed(() => {
 const orderStatusRelatedCount = computed(() => orderStatusResultRows.value.length)
 const orderStatusShippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment === 'shipped').length)
 const orderStatusUnshippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment !== 'shipped').length)
-const supplierAbnormalOngoingCount = computed(() => roleQueueItems.value.filter(isSupplierAbnormalTask).length)
-const supplierAbnormalArchivedCount = computed(() => 0)
 const supplierTodoProcessingCount = computed(() => roleQueueItems.value.filter(isSupplierProcessingTask).length)
 const supplierTodoExternalWaitingCount = computed(() => roleQueueItems.value.filter(isSupplierExternalWaitingTask).length)
 const supplierTodoPendingCount = computed(() => Math.max(roleQueueItems.value.length - supplierTodoProcessingCount.value - supplierTodoExternalWaitingCount.value, 0))
@@ -1575,6 +1778,9 @@ const quoteTotalAmount = computed(() => Number(
   quoteLineRows.value.reduce((sum, line) => sum + quoteLineAmount(line), 0).toFixed(2)
 ))
 const processOrderDetails = computed(() => supplierOrderDetails(processOrder.value))
+const processShowQuoteAndOrderPrices = computed(() => orderPricingModeIsQuoteAndOrder(processOrder.value))
+const processTableStyle = computed(() => orderDetailTableStyle(processOrder.value))
+const processTableRowStyle = computed(() => orderDetailRowStyle(processOrder.value))
 const processSelectedDestination = computed(() => processDestinations.value.find((item) => item.key === processSelectedDestinationKey.value) || null)
 const processDestinationLabels = computed(() => processDestinations.value.map(processDestinationText))
 const processDestinationIndex = computed(() => Math.max(processDestinations.value.findIndex((item) => item.key === processSelectedDestinationKey.value), 0))
@@ -1582,6 +1788,29 @@ const processDestinationLabel = computed(() => processSelectedDestination.value 
 const processSelectedCount = computed(() => processAvailableDetails.value.filter((item) => item.selected && Number(item.deliveryQty) > 0).length)
 const deliveryQrTitle = computed(() => firstText(orderNo(deliveryQrDetail.value), deliveryQrDetail.value.purchaseOrderNo, deliveryQrDetail.value.purchase_order_no, '已发货订单'))
 const deliveryQrDeliveryNo = computed(() => firstText(deliveryQrDetail.value.deliveryNo, deliveryQrDetail.value.delivery_no, '-'))
+const deliveryPreviewRows = computed(() => deliveryPreviewDetailRows(deliveryPreviewDetail.value))
+const deliveryPreviewNo = computed(() => deliveryPreviewValue(deliveryPreviewDetail.value, 'deliveryNo', 'delivery_no', 'shipmentNo', 'shipment_no', 'id'))
+const deliveryPreviewOrderNo = computed(() => firstText(
+  deliveryPreviewRawValue(deliveryPreviewDetail.value, 'purchaseOrderNo', 'purchase_order_no', 'orderNo', 'order_no'),
+  orderNo(deliveryPreviewSourceOrder.value),
+  '-'
+))
+const deliveryPreviewSupplierName = computed(() => firstText(
+  deliveryPreviewRawValue(deliveryPreviewDetail.value, 'partnerName', 'partner_name', 'supplierName', 'supplier_name'),
+  supplierOrderSupplierName(deliveryPreviewSourceOrder.value),
+  '-'
+))
+const deliveryPreviewStatusLabel = computed(() => deliveryPreviewStatus(deliveryPreviewDetail.value))
+const deliveryPreviewLogisticsNo = computed(() => deliveryPreviewValue(deliveryPreviewDetail.value, 'logisticsNo', 'logistics_no', 'trackingNo', 'tracking_no'))
+const deliveryPreviewDeliveryTime = computed(() => deliveryPreviewDateTime(deliveryPreviewDetail.value, 'deliveryTime', 'delivery_time', 'shippedAt', 'shipped_at'))
+const deliveryPreviewExpectedArrivalTime = computed(() => deliveryPreviewDateTime(deliveryPreviewDetail.value, 'expectedArrivalTime', 'expected_arrival_time', 'expectedArrivalAt', 'expected_arrival_at'))
+const deliveryPreviewTotalQuantity = computed(() => displayQuantity(
+  toNumber(deliveryPreviewDetail.value.deliveryQty ?? deliveryPreviewDetail.value.delivery_qty) ||
+  deliveryPreviewRows.value.reduce((sum, detail) => sum + toNumber(detail.deliveryQty ?? detail.delivery_qty ?? detail.quantity), 0)
+))
+const deliveryPreviewDestination = computed(() => deliveryPreviewDestinationText(deliveryPreviewDetail.value))
+const deliveryPreviewRemark = computed(() => deliveryPreviewValue(deliveryPreviewDetail.value, 'remark', 'deliveryRemark', 'delivery_remark'))
+const deliveryPreviewFooterText = computed(() => deliveryPreviewError.value || `共 ${deliveryPreviewRows.value.length} 条发货明细`)
 const processBuyerName = computed(() => firstText(
   processOrder.value.buyerName,
   processOrder.value.buyer_name,
@@ -1675,6 +1904,50 @@ function processDestinationText(item = {}) {
   return [mode, name, address].filter(Boolean).join(' · ')
 }
 
+function processOrderReceiveAddress(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  return firstText(
+    order.receiveAddress,
+    order.receive_address,
+    order.receiveAddressSnapshot,
+    order.receive_address_snapshot,
+    order.receiverAddress,
+    order.receiver_address,
+    payload.receiveAddress,
+    payload.receive_address,
+    payload.receiveAddressSnapshot,
+    payload.receive_address_snapshot,
+    payload.receiverAddress,
+    payload.receiver_address,
+    nestedOrder.receiveAddress,
+    nestedOrder.receive_address,
+    nestedOrder.receiveAddressSnapshot,
+    nestedOrder.receive_address_snapshot,
+    nestedOrder.receiverAddress,
+    nestedOrder.receiver_address,
+    nestedPayload.receiveAddress,
+    nestedPayload.receive_address,
+    nestedPayload.receiveAddressSnapshot,
+    nestedPayload.receive_address_snapshot,
+    nestedPayload.receiverAddress,
+    nestedPayload.receiver_address
+  )
+}
+
+function syncProcessReceiverAddress() {
+  processForm.value = {
+    ...processForm.value,
+    receiverAddress: firstText(
+      processSelectedDestination.value?.receiverAddress,
+      processAvailableDetails.value[0]?.receiverAddress,
+      processOrderReceiveAddress(processOrder.value),
+      DEFAULT_RECEIVE_ADDRESS
+    )
+  }
+}
+
 function normalizeProcessDetail(item = {}, current = {}) {
   const remainingQuantity = toNumber(item.remainingQuantity ?? item.remaining_quantity)
   const quantity = toNumber(item.quantity)
@@ -1690,6 +1963,7 @@ function normalizeProcessDetail(item = {}, current = {}) {
     sourceDirectDeliveryId: item.sourceDirectDeliveryId ?? item.source_direct_delivery_id,
     receiveMode: item.receiveMode ?? item.receive_mode,
     receiveSiteId: item.receiveSiteId ?? item.receive_site_id,
+    receiverAddress: item.receiverAddress ?? item.receiver_address,
     quantity,
     deliveredQuantity: toNumber(item.deliveredQuantity ?? item.delivered_quantity),
     returnedQuantity: toNumber(item.returnedQuantity ?? item.returned_quantity),
@@ -2796,13 +3070,6 @@ function isSupplierExternalWaitingTask(task) {
   return ['external_waiting', 'waiting_external', 'external'].some((item) => status.includes(item)) || status.includes('外部等待')
 }
 
-function isSupplierAbnormalTask(task) {
-  const type = taskTypeRawText(task)
-  const status = taskStatusText(task)
-  const title = firstText(task.title, task.name).toLowerCase()
-  return type.includes('exception') || type.includes('abnormal') || status.includes('exception') || title.includes('异常')
-}
-
 function isSupplierSupplyTask(task = {}) {
   const payload = taskPayload(task)
   const type = firstText(
@@ -3105,6 +3372,20 @@ async function openSupplierQuoteTask(task) {
 function closeSupplierQuote() {
   if (quoteSubmitting.value) return
   quotePopup.value?.close?.()
+}
+
+async function downloadActiveQuoteDetail() {
+  const taskId = activeQuoteTask.value?.id
+  if (!taskId || quoteDownloading.value) return
+  quoteDownloading.value = true
+  try {
+    const file = await supplierQuoteApi.downloadTaskDetail(taskId)
+    openExportedSupplierOrderFile(file, { orderNo: quoteTaskSourceNo.value || `报价任务${taskId}` })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '下载报价明细失败', icon: 'none' })
+  } finally {
+    quoteDownloading.value = false
+  }
 }
 
 function onQuoteDeliveryDateChange(event) {
@@ -4240,6 +4521,72 @@ function detailQuantity(detail = {}) {
   return firstText(detail.quantity, detail.orderQuantity, detail.order_quantity, detail.purchaseQuantity, detail.purchase_quantity, '0')
 }
 
+function detailReceivedQuantity(detail = {}) {
+  return firstText(detail.receivedQuantity, detail.received_quantity, detail.inboundQuantity, detail.inbound_quantity, '0')
+}
+
+function detailUnit(detail = {}) {
+  return firstText(detail.unit, detail.unitName, detail.unit_name, '-')
+}
+
+function detailUnitPrice(detail = {}) {
+  return supplierOrderMoneyText(detail.unitPrice ?? detail.unit_price ?? detail.price)
+}
+
+function detailSupplierQuotedUnitPrice(detail = {}) {
+  return supplierOrderMoneyText(detail.supplierQuotedUnitPrice ?? detail.supplier_quoted_unit_price)
+}
+
+function detailSubtotal(detail = {}) {
+  return supplierOrderMoneyText(detail.amountWithTax ?? detail.amount_with_tax ?? detail.totalAmount ?? detail.total_amount ?? detail.subtotal)
+}
+
+function detailDrawingStatus(detail = {}) {
+  return firstText(
+    detail.drawingStatusLabel,
+    detail.drawing_status_label,
+    detail.drawingStatus === 'has_drawing' || detail.drawing_status === 'has_drawing' ? '有图' : '',
+    '无图'
+  )
+}
+
+function orderPricingModeIsQuoteAndOrder(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  return firstText(
+    order.pricingDisplayMode,
+    order.pricing_display_mode,
+    payload.pricingDisplayMode,
+    payload.pricing_display_mode,
+    nestedOrder.pricingDisplayMode,
+    nestedOrder.pricing_display_mode,
+    nestedPayload.pricingDisplayMode,
+    nestedPayload.pricing_display_mode
+  ) === 'quote_and_order_price'
+}
+
+function orderDetailTableStyle(order = {}) {
+  return {
+    width: orderPricingModeIsQuoteAndOrder(order) ? '1780rpx' : '1650rpx'
+  }
+}
+
+function orderDetailRowStyle(order = {}) {
+  return {
+    gridTemplateColumns: orderPricingModeIsQuoteAndOrder(order)
+      ? '80rpx 170rpx 210rpx 250rpx 160rpx 130rpx 100rpx 130rpx 130rpx 150rpx 140rpx 130rpx'
+      : '80rpx 170rpx 210rpx 250rpx 160rpx 130rpx 100rpx 130rpx 150rpx 140rpx 130rpx'
+  }
+}
+
+function supplierOrderMoneyText(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return firstText(value, '-')
+  return `CNY ${displayQuantity(number)}`
+}
+
 function normalizeSupplierOrderView(order = {}) {
   const payload = getObject(order.payload)
   const nestedOrder = getObject(order.order)
@@ -4539,6 +4886,13 @@ async function loadProjectSidebarTree() {
   projectLoading.value = true
   projectError.value = ''
   try {
+    const treeResponse = await supplierResidentAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    if (success(treeResponse)) {
+      const treeRows = normalizeProjectTreeRows(treeResponse.data?.projects || treeResponse.raw?.projects || treeResponse)
+      projectRows.value = treeRows
+      return
+    }
+
     const response = await supplierResidentAiConversationApi.listSupplierOrderCenter({
       q: '',
       shipmentStatus: 'all',
@@ -4776,6 +5130,40 @@ function shouldOpenActiveOrderDetail(content = '') {
   return asksOrderDetail && (!targetOrderNo || targetOrderNo === '-' || text.includes(targetOrderNo))
 }
 
+function shouldOpenSupplierOrderExceptionReport(content = '') {
+  const text = trimText(content)
+  if (!text) return false
+  return /(异常上报|发货异常|交付异常|反馈.*异常|异常咨询)/.test(text)
+}
+
+function supplierOrderNoFromText(content = '') {
+  const matched = trimText(content).match(/PO\d{6,}/i)
+  return matched ? matched[0].toUpperCase() : ''
+}
+
+function findSupplierOrderByNo(orderNoText = '') {
+  const target = trimText(orderNoText).toUpperCase()
+  if (!target) return null
+  const activeNo = orderNo(activeSupplierOrderView.value)
+  if (activeNo && activeNo.toUpperCase() === target) return activeSupplierOrderView.value
+  return orderRows.value.find((order) => orderNo(order).toUpperCase() === target)
+    || projectRows.value.flatMap((project) => projectSidebarMolds(project).flatMap((mold) => projectSidebarOrders(mold))).find((order) => projectSidebarOrderTitle(order).toUpperCase() === target)
+    || null
+}
+
+async function openSupplierOrderExceptionReportFromContent(content = '') {
+  const targetOrderNo = supplierOrderNoFromText(content)
+  const targetOrder = findSupplierOrderByNo(targetOrderNo) || (activeSupplierOrderId.value ? activeSupplierOrderView.value : null)
+  if (!targetOrder) {
+    uni.showToast({ title: '请先从订单卡片进入对应采购订单，再发起异常上报', icon: 'none' })
+    return true
+  }
+  inputText.value = ''
+  currentMode.value = 'chat'
+  await openSupplierOrderExceptionReport(targetOrder)
+  return true
+}
+
 async function handleNotificationOpen(notification, complete) {
   const result = await openAiNotification(notification, { roleKey: 'supplier' })
   if (!result.handled) {
@@ -4839,6 +5227,10 @@ async function sendMessage() {
     inputText.value = ''
     currentMode.value = 'chat'
     await openActiveAcceptance()
+    return
+  }
+  if (shouldOpenSupplierOrderExceptionReport(content)) {
+    await openSupplierOrderExceptionReportFromContent(content)
     return
   }
   const assistantCountBefore = messages.value.filter((message) => !isUserMessage(message)).length
@@ -5109,7 +5501,7 @@ function resetOrderProcess() {
   processAvailableDetails.value = []
   processDestinations.value = []
   processSelectedDestinationKey.value = ''
-  processForm.value = { logisticsNo: '', expectedArrivalTime: '', remark: '' }
+  processForm.value = { logisticsNo: '', expectedArrivalTime: '', remark: '', receiverAddress: '' }
   orderProcessReadonly.value = false
 }
 
@@ -5147,6 +5539,7 @@ async function loadProcessAvailableDetails() {
       return itemOrderId === erpOrderId || itemOrderNo === targetOrderNo
     })
     processAvailableDetails.value = rows.map((item) => normalizeProcessDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id ?? item.id))))
+    syncProcessReceiverAddress()
   } catch (error) {
     processAvailableDetails.value = []
     uni.showToast({ title: error?.message || '加载可发物料失败', icon: 'none' })
@@ -5199,20 +5592,29 @@ async function loadSupplierPurchaseOrderForAction(order = {}) {
 
 async function openOrderPreview(order = {}) {
   if (orderPreviewLoading.value) return
-  resetOrderProcess()
-  orderProcessReadonly.value = true
-  processOrder.value = getObject(order)
+  closeDeliveryPreview(false)
+  deliveryPreviewSourceOrder.value = getObject(order)
+  deliveryPreviewDetail.value = {}
+  deliveryPreviewError.value = ''
+  deliveryPreviewQrImage.value = ''
   orderPreviewLoading.value = true
-  orderProcessLoading.value = true
+  deliveryPreviewLoading.value = true
   await nextTick()
-  orderProcessPopup.value?.open?.('center')
+  deliveryPreviewPopup.value?.open?.('center')
   try {
-    const result = await loadSupplierPurchaseOrderForAction(order)
-    processOrder.value = result.order
+    const detail = await loadLatestOrderDeliveryDetail(order)
+    if (!Object.keys(getObject(detail)).length) throw new Error('未找到当前订单的 ERP 发货单')
+    deliveryPreviewDetail.value = getObject(detail)
+    const url = supplierDeliveryQrContent(detail, {
+      ...getObject(order),
+      purchaseOrderId: supplierOrderErpId(order)
+    })
+    deliveryPreviewQrImage.value = await buildDeliveryQrImage(url)
   } catch (error) {
-    uni.showToast({ title: error?.message || '订单预览加载失败', icon: 'none' })
+    deliveryPreviewError.value = error?.message || '发货单预览加载失败'
+    uni.showToast({ title: deliveryPreviewError.value, icon: 'none' })
   } finally {
-    orderProcessLoading.value = false
+    deliveryPreviewLoading.value = false
     orderPreviewLoading.value = false
   }
 }
@@ -5264,6 +5666,67 @@ function deliveryQrRawUrl(delivery = {}) {
   const token = firstText(delivery.qrToken, delivery.qr_token, delivery.token)
   if (!token) return ''
   return `/scan/supplier-delivery?token=${encodeURIComponent(token)}&version=${deliveryQrVersion(delivery)}`
+}
+
+function deliveryPreviewRawValue(source = {}, ...keys) {
+  return firstText(...keys.map((key) => getObject(source)[key]))
+}
+
+function deliveryPreviewValue(source = {}, ...keys) {
+  return deliveryPreviewRawValue(source, ...keys) || '-'
+}
+
+function deliveryPreviewDateTime(source = {}, ...keys) {
+  const value = firstText(...keys.map((key) => getObject(source)[key]))
+  return value ? formatDateTimeText(value) : '-'
+}
+
+function deliveryPreviewStatus(delivery = {}) {
+  const status = firstText(delivery.status, delivery.statusCode, delivery.status_code).toLowerCase()
+  const arrivalStatus = firstText(delivery.arrivalStatus, delivery.arrival_status).toLowerCase()
+  if (status === 'cancelled' || arrivalStatus === 'cancelled') return '已取消'
+  if (arrivalStatus === 'arrival_rejected') return '已拒收'
+  if (status === 'received' || arrivalStatus === 'arrival_confirmed') return '已收货'
+  if (status === 'partial_received' || arrivalStatus === 'partial_arrival_confirmed') return '部分收货'
+  return firstText(delivery.statusLabel, delivery.status_label, delivery.deliveryStatusLabel, delivery.delivery_status_label, '已发货')
+}
+
+function deliveryPreviewDestinationText(delivery = {}) {
+  const destination = firstText(delivery.receiveSiteName, delivery.receive_site_name, delivery.receiverPartnerName, delivery.receiver_partner_name)
+  const address = firstText(delivery.receiverAddress, delivery.receiver_address)
+  return [destination, address].filter(Boolean).join(' · ') || '-'
+}
+
+function deliveryPreviewDetailRows(delivery = {}) {
+  return [
+    ...getArray(delivery.detailList),
+    ...getArray(delivery.detail_list),
+    ...getArray(delivery.details),
+    ...getArray(delivery.rows),
+    ...getArray(delivery.items)
+  ].map(getObject).filter((item) => Object.keys(item).length)
+}
+
+function deliveryPreviewDetailKey(detail = {}, index = 0) {
+  return firstText(
+    detail.id,
+    detail.deliveryDetailId,
+    detail.delivery_detail_id,
+    detail.purchaseOrderDetailId,
+    detail.purchase_order_detail_id,
+    detail.materialNo,
+    detail.material_no,
+    `delivery-detail:${index}`
+  )
+}
+
+function deliveryPreviewDetailValue(detail = {}, ...keys) {
+  return firstText(...keys.map((key) => getObject(detail)[key])) || '-'
+}
+
+function deliveryPreviewQuantity(detail = {}, ...keys) {
+  const value = firstText(...keys.map((key) => getObject(detail)[key]))
+  return value ? displayQuantity(value) : '0'
 }
 
 function qrFileSystemCall(fileSystem, method, options) {
@@ -5351,6 +5814,21 @@ function closeDeliveryQr() {
   deliveryQrPopup.value?.close?.()
 }
 
+function closeDeliveryPreview(closePopup = true) {
+  releaseDeliveryQrImage(deliveryPreviewQrImage.value)
+  deliveryPreviewQrImage.value = ''
+  deliveryPreviewError.value = ''
+  if (closePopup) deliveryPreviewPopup.value?.close?.()
+}
+
+async function exportDeliveryPreviewExcel() {
+  await exportOrderExcel(deliveryPreviewSourceOrder.value)
+}
+
+function printDeliveryPreview() {
+  uni.showToast({ title: '请前往 Web 端进行打印', icon: 'none' })
+}
+
 async function openOrderDeliveryQr(order = {}) {
   if (deliveryQrLoading.value) return
   deliveryQrDetail.value = getObject(order)
@@ -5369,7 +5847,12 @@ async function openOrderDeliveryQr(order = {}) {
     })
     deliveryQrUrl.value = url
     deliveryQrImage.value = await buildDeliveryQrImage(url)
-    if (!url) uni.showToast({ title: '当前发货单暂未生成二维码', icon: 'none' })
+    if (!url) {
+      const title = !supplierDeliveryScanOrigin()
+        ? '未配置 ERP Web 扫码地址'
+        : (!deliveryQrRawUrl(detail) ? '当前发货单暂未返回二维码信息' : '二维码链接生成失败')
+      uni.showToast({ title, icon: 'none' })
+    }
   } catch (error) {
     uni.showToast({ title: error?.message || '加载发货二维码失败', icon: 'none' })
   } finally {
@@ -5426,7 +5909,7 @@ async function openShipmentRegistration(order) {
     }
     const [orderResponse, destinationResponse] = await Promise.all([
       supplierApi.getPurchaseOrder(erpOrderId),
-      supplierApi.listAvailableDeliveryDestinations({ limit: 500 })
+      supplierApi.listAvailableDeliveryDestinations({ orderId: erpOrderId, limit: 500 })
     ])
     if (!success(orderResponse)) {
       uni.showToast({ title: orderResponse?.message || '加载订单详情失败', icon: 'none' })
@@ -5437,6 +5920,7 @@ async function openShipmentRegistration(order) {
       ? normalizeList(destinationResponse).map(normalizeProcessDestination).filter((item) => item.key)
       : []
     processSelectedDestinationKey.value = processDestinations.value[0]?.key || ''
+    syncProcessReceiverAddress()
     if (!success(destinationResponse)) {
       uni.showToast({ title: destinationResponse?.message || '加载收货点失败', icon: 'none' })
     }
@@ -5458,6 +5942,7 @@ async function changeProcessDestination(event) {
   const index = Number(event?.detail?.value ?? 0)
   processSelectedDestinationKey.value = processDestinations.value[index]?.key || ''
   processAvailableDetails.value = []
+  syncProcessReceiverAddress()
   await loadProcessAvailableDetails()
 }
 
@@ -5511,7 +5996,7 @@ async function submitOrderShipment() {
     receiveSiteType: destination.receiveSiteType,
     receiverPartnerId: destination.receiverPartnerId,
     receiverPartnerName: destination.receiverPartnerName,
-    receiverAddress: destination.receiverAddress,
+    receiverAddress: trimText(processForm.value.receiverAddress) || destination.receiverAddress,
     detailList: selected.map((item) => ({
       purchaseOrderId: item.orderId || supplierOrderErpId(processOrder.value),
       purchaseOrderDetailId: item.id,
@@ -5542,39 +6027,301 @@ async function submitOrderShipment() {
   }
 }
 
-async function openExceptionConsultation(order) {
-  const targetOrderId = supplierOrderId(order)
+function defaultSupplierOrderExceptionForm() {
+  return {
+    actionTargetId: '',
+    orderSupplierId: '',
+    purchaseOrderId: '',
+    purchaseOrderNo: '',
+    requestNo: '',
+    projectNo: '',
+    moldNo: '',
+    partNo: '',
+    affectedResource: '',
+    affectedQty: '',
+    unit: '件',
+    ownerDept: '',
+    type: 'purchase_delay',
+    level: 'normal',
+    supplierCode: '',
+    supplierName: '',
+    deliveryDate: '',
+    requestedDeliveryDate: '',
+    description: ''
+  }
+}
+
+function supplierOrderExceptionTargetId(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return firstText(
+    order.actionTargetId,
+    order.action_target_id,
+    order.orderSupplierId,
+    order.order_supplier_id,
+    payload.actionTargetId,
+    payload.action_target_id,
+    payload.orderSupplierId,
+    payload.order_supplier_id,
+    nestedPayload.actionTargetId,
+    nestedPayload.action_target_id,
+    nestedPayload.orderSupplierId,
+    nestedPayload.order_supplier_id,
+    supplierOrderId(order)
+  )
+}
+
+function supplierOrderFirstDetail(order = {}) {
+  return supplierOrderDetails(order)[0] || {}
+}
+
+function supplierOrderRequestNo(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const detail = supplierOrderFirstDetail(order)
+  return firstText(
+    order.requestNo,
+    order.request_no,
+    payload.requestNo,
+    payload.request_no,
+    nestedPayload.requestNo,
+    nestedPayload.request_no,
+    erpItem.requestNo,
+    erpItem.request_no,
+    detail.requestNo,
+    detail.request_no
+  )
+}
+
+function supplierOrderDeliveryDate(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  return firstText(
+    order.requiredDeliveryDate,
+    order.required_delivery_date,
+    order.deliveryDate,
+    order.delivery_date,
+    payload.requiredDeliveryDate,
+    payload.required_delivery_date,
+    payload.deliveryDate,
+    payload.delivery_date,
+    nestedPayload.requiredDeliveryDate,
+    nestedPayload.required_delivery_date,
+    erpItem.requiredDeliveryDate,
+    erpItem.required_delivery_date,
+    erpItem.deliveryDate,
+    erpItem.delivery_date
+  )
+}
+
+function supplierOrderExceptionMaterialOption(detail = {}) {
+  const materialNo = firstText(detailMaterialNo(detail), detail.partNo, detail.part_no)
+  if (!materialNo || materialNo === '-') return null
+  const materialName = firstText(detailMaterialName(detail), detail.partName, detail.part_name)
+  const quantity = firstText(detailQuantity(detail), detail.quantity, detail.orderQuantity, detail.order_quantity)
+  return {
+    label: [materialNo, materialName].filter((item) => item && item !== '-').join(' / ') || materialNo,
+    value: materialNo,
+    quantity,
+    affectedResource: materialName && materialName !== '-' ? materialName : materialNo,
+    unit: firstText(detailUnit(detail), detail.unit)
+  }
+}
+
+function supplierOrderExceptionMaterialRows(order = {}) {
+  const seen = new Set()
+  return supplierOrderDetails(order).flatMap((detail) => {
+    const option = supplierOrderExceptionMaterialOption(detail)
+    if (!option) return []
+    const key = option.value.toUpperCase()
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [option]
+  })
+}
+
+function buildSupplierOrderExceptionForm(order = {}) {
+  const detail = supplierOrderFirstDetail(order)
+  const materialOption = supplierOrderExceptionMaterialOption(detail)
+  const supplierName = supplierOrderSupplierName(order)
+  const purchaseOrderNo = orderNo(order)
+  const deliveryDate = supplierOrderDeliveryDate(order)
+  const moldNo = supplierOrderGroupTitle(order)
+  const projectNo = supplierOrderProjectNo(order, moldNo)
+  const actionTargetId = supplierOrderExceptionTargetId(order)
+  return {
+    ...defaultSupplierOrderExceptionForm(),
+    actionTargetId,
+    orderSupplierId: actionTargetId,
+    purchaseOrderId: supplierOrderErpId(order),
+    purchaseOrderNo,
+    requestNo: supplierOrderRequestNo(order),
+    projectNo: projectNo === '未标明项目' ? '' : projectNo,
+    moldNo: moldNo === '-' ? '' : moldNo,
+    partNo: materialOption?.value || '',
+    affectedResource: materialOption?.affectedResource || '',
+    affectedQty: materialOption?.quantity || '',
+    unit: materialOption?.unit || '件',
+    ownerDept: supplierName,
+    supplierName,
+    supplierCode: firstText(order.supplierCode, order.supplier_code, supplierOrderPayload(order).supplierCode, supplierOrderPayload(order).supplier_code),
+    deliveryDate,
+    requestedDeliveryDate: deliveryDate,
+    description: `供应商「${supplierName || '当前供应商'}」反馈采购单 ${purchaseOrderNo} 存在交付异常，请采购协同处理。`
+  }
+}
+
+async function resolveSupplierExceptionOrder(order = {}) {
+  const original = getObject(order)
+  let resolved = original
+  try {
+    resolved = await resolveSupplierShipmentOrder(original)
+  } catch (error) {
+    console.warn('[supplier-ai] resolve exception order ignored:', error)
+  }
+  const erpOrderId = supplierOrderErpId(resolved)
+  if (!erpOrderId || supplierOrderDetails(resolved).length) return { ...resolved, ...preserveSupplierOrderBinding(original, resolved) }
+  const detailRes = await supplierApi.getPurchaseOrder(erpOrderId)
+  if (!success(detailRes)) return { ...resolved, ...preserveSupplierOrderBinding(original, resolved) }
+  return {
+    ...resolved,
+    ...getObject(detailRes.data),
+    ...preserveSupplierOrderBinding(original, resolved)
+  }
+}
+
+function preserveSupplierOrderBinding(original = {}, resolved = {}) {
+  const actionTargetId = supplierOrderExceptionTargetId(original) || supplierOrderExceptionTargetId(resolved)
+  return {
+    actionTargetId,
+    orderSupplierId: actionTargetId || firstText(resolved.orderSupplierId, resolved.order_supplier_id),
+    supplierOrderId: actionTargetId || firstText(resolved.supplierOrderId, resolved.supplier_order_id)
+  }
+}
+
+async function openSupplierOrderExceptionReport(order) {
+  const targetOrderId = supplierOrderExceptionTargetId(order)
   if (!targetOrderId || exceptionOpening.value) {
-    if (!targetOrderId) uni.showToast({ title: '缺少订单标识，无法发起异常咨询', icon: 'none' })
+    if (!targetOrderId) uni.showToast({ title: '缺少供应商订单绑定，无法发起异常上报', icon: 'none' })
     return
   }
   exceptionOpening.value = true
-  uni.showLoading({ title: '创建异常咨询', mask: true })
+  supplierOrderExceptionError.value = ''
+  supplierOrderExceptionSuccess.value = ''
+  uni.showLoading({ title: '加载异常上报', mask: true })
   try {
-    const res = await supplierResidentAiConversationApi.createSupplierExceptionSession(
-      targetOrderId,
-      `异常咨询：${orderNo(order)}`
-    )
-    if (!success(res)) {
-      uni.showToast({ title: res?.message || '异常咨询创建失败', icon: 'none' })
-      return
-    }
-    const openedSessionId = sessionIdFrom(res)
-    if (!openedSessionId) {
-      uni.showToast({ title: '异常咨询创建失败：未返回会话ID', icon: 'none' })
-      return
-    }
-    const state = normalizeSessionState(res)
-    sessionId.value = openedSessionId
-    activeHistoryId.value = openedSessionId
-    messages.value = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
-    inputText.value = `反馈订单 ${orderNo(order)} 的发货异常`
-    currentMode.value = 'chat'
-    await loadHistory()
-    scrollToBottom()
+    const resolvedOrder = await resolveSupplierExceptionOrder(order)
+    supplierOrderExceptionOrder.value = resolvedOrder
+    supplierOrderExceptionMaterialOptions.value = supplierOrderExceptionMaterialRows(resolvedOrder)
+    supplierOrderExceptionForm.value = buildSupplierOrderExceptionForm(resolvedOrder)
+    supplierOrderExceptionSelectedParts.value = supplierOrderExceptionForm.value.partNo ? [supplierOrderExceptionForm.value.partNo] : []
+    exceptionTypeIndex.value = Math.max(exceptionTypeOptions.findIndex((item) => item.value === supplierOrderExceptionForm.value.type), 0)
+    exceptionLevelIndex.value = Math.max(exceptionLevelOptions.findIndex((item) => item.value === supplierOrderExceptionForm.value.level), 0)
+    supplierOrderExceptionPopup.value?.open?.()
+  } catch (error) {
+    uni.showToast({ title: error?.message || '异常上报表单加载失败', icon: 'none' })
   } finally {
     uni.hideLoading()
     exceptionOpening.value = false
+  }
+}
+
+function closeSupplierOrderExceptionReport() {
+  supplierOrderExceptionPopup.value?.close?.()
+}
+
+function onExceptionTypeChange(event) {
+  const index = Number(event.detail?.value || 0)
+  exceptionTypeIndex.value = index
+  supplierOrderExceptionForm.value = {
+    ...supplierOrderExceptionForm.value,
+    type: exceptionTypeOptions[index]?.value || 'purchase_delay'
+  }
+}
+
+function onExceptionLevelChange(event) {
+  const index = Number(event.detail?.value || 0)
+  exceptionLevelIndex.value = index
+  supplierOrderExceptionForm.value = {
+    ...supplierOrderExceptionForm.value,
+    level: exceptionLevelOptions[index]?.value || 'normal'
+  }
+}
+
+function toggleSupplierOrderExceptionPart(option = {}) {
+  const value = firstText(option.value)
+  if (!value) return
+  const current = supplierOrderExceptionSelectedParts.value
+  const next = current.includes(value) ? current.filter((item) => item !== value) : [...current, value]
+  supplierOrderExceptionSelectedParts.value = next
+  const selected = supplierOrderExceptionMaterialOptions.value.filter((item) => next.includes(item.value))
+  const quantities = selected.map((item) => Number(item.quantity)).filter((item) => Number.isFinite(item))
+  supplierOrderExceptionForm.value = {
+    ...supplierOrderExceptionForm.value,
+    partNo: next.join(', '),
+    affectedResource: selected.map((item) => item.affectedResource || item.label).filter(Boolean).join(', '),
+    affectedQty: quantities.length ? String(quantities.reduce((sum, value) => sum + value, 0)) : '',
+    unit: firstText(selected[0]?.unit, supplierOrderExceptionForm.value.unit, '件')
+  }
+}
+
+function supplierOrderExceptionPayload() {
+  const values = supplierOrderExceptionForm.value
+  const description = firstText(values.description)
+  return {
+    exceptionType: firstText(values.type, 'purchase_delay'),
+    type: firstText(values.type, 'purchase_delay'),
+    level: firstText(values.level, 'normal'),
+    severity: firstText(values.level, 'normal'),
+    partName: firstText(values.partNo),
+    affectedMaterial: firstText(values.affectedResource, values.partNo),
+    affectedMaterialNo: firstText(values.partNo),
+    affectedQty: firstText(values.affectedQty),
+    unit: firstText(values.unit, '件'),
+    reason: description,
+    remark: description,
+    requestedDeliveryDate: firstText(values.requestedDeliveryDate, values.deliveryDate),
+    deliveryDate: firstText(values.deliveryDate),
+    orderNo: firstText(values.purchaseOrderNo),
+    requestNo: firstText(values.requestNo),
+    supplierCode: firstText(values.supplierCode),
+    supplierName: firstText(values.supplierName),
+    projectNo: firstText(values.projectNo),
+    moldNo: firstText(values.moldNo),
+    ownerDept: firstText(values.ownerDept, values.supplierName),
+    sourceType: 'supplier_order',
+    purchaseOrderId: firstText(values.purchaseOrderId)
+  }
+}
+
+async function submitSupplierOrderExceptionReport() {
+  if (exceptionSubmitting.value) return
+  const actionTargetId = firstText(supplierOrderExceptionForm.value.actionTargetId, supplierOrderExceptionForm.value.orderSupplierId)
+  const description = firstText(supplierOrderExceptionForm.value.description)
+  if (!actionTargetId) {
+    supplierOrderExceptionError.value = '缺少供应商订单绑定，无法提交这条异常。请从订单卡片重新发起。'
+    return
+  }
+  if (!description) {
+    supplierOrderExceptionError.value = '异常描述不能为空，请补充后再提交。'
+    return
+  }
+  exceptionSubmitting.value = true
+  supplierOrderExceptionError.value = ''
+  supplierOrderExceptionSuccess.value = ''
+  try {
+    const response = await supplierApi.reportSupplierOrderException(actionTargetId, supplierOrderExceptionPayload())
+    if (!success(response)) throw new Error(response?.message || '采购异常上报失败')
+    const result = getObject(response.exception || response.data?.exception || response.data || response)
+    const exceptionId = firstText(result.exceptionId, result.exception_id, result.id)
+    supplierOrderExceptionSuccess.value = `异常上报已提交。${exceptionId ? `异常单号：${exceptionId}。` : ''}采购方已收到通知，请在待办事项查看处理进度。`
+    await Promise.allSettled([loadSupplierExceptions(), loadSupplierOrders()])
+  } catch (error) {
+    supplierOrderExceptionError.value = error?.message || '采购异常上报失败。'
+  } finally {
+    exceptionSubmitting.value = false
   }
 }
 
@@ -5589,6 +6336,26 @@ function clearActiveSupplierOrder() {
 
 function openActiveAcceptance() {
   if (activeSupplierOrderId.value) acceptanceSheet.value?.open?.()
+}
+
+async function downloadActiveSupplierOrderDetail(order = activeSupplierOrderView.value) {
+  if (orderDetailDownloading.value) return
+  orderDetailDownloading.value = true
+  try {
+    let targetOrder = getObject(order)
+    let orderId = supplierOrderErpId(targetOrder)
+    if (!orderId) {
+      targetOrder = await resolveSupplierShipmentOrder(targetOrder)
+      orderId = supplierOrderErpId(targetOrder)
+    }
+    if (!orderId) throw new Error('未找到可下载的采购订单明细')
+    const file = await supplierApi.downloadPurchaseOrder(orderId)
+    openExportedSupplierOrderFile(file, targetOrder)
+  } catch (error) {
+    uni.showToast({ title: error?.message || '下载订单明细失败', icon: 'none' })
+  } finally {
+    orderDetailDownloading.value = false
+  }
 }
 
 const aiRejectReasonLabel = computed(() => {
@@ -5655,9 +6422,10 @@ async function submitAiAcceptance(payload = {}) {
   try {
     const res = await supplierApi.acceptPurchaseOrder(activeSupplierOrderId.value, {
       promisedDeliveryDate: payload.promisedDeliveryDate,
+      receiveAddress: payload.receiveAddress,
       expectedVersion: activeSupplierOrderView.value.statusVersion,
       idempotencyKey: `uniapp-ai-order-accept:${activeSupplierOrderId.value}:${Date.now()}`,
-      remark: ''
+      remark: trimText(payload.remark)
     })
     if (!success(res)) {
       uni.showToast({ title: res?.message || '接单失败', icon: 'none' })
@@ -5817,21 +6585,55 @@ function supplierTodoMeta(task = {}) {
   ].filter(Boolean).join(' · ')
 }
 
-function supplierExceptionKey(item = {}) {
-  return firstText(item.id, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, JSON.stringify(item))
+async function submitSupplierExceptionReply({ key, payload } = {}) {
+  if (!key || !payload || supplierExceptionSubmittingKey.value) return
+  supplierExceptionSubmittingKey.value = key
+  try {
+    const res = await supplierResidentAiConversationApi.submitSupplierExceptionReply(payload)
+    if (!success(res)) {
+      uni.showToast({ title: res?.message || '提交处理方案失败', icon: 'none' })
+      return
+    }
+    uni.showToast({ title: '处理方案已提交', icon: 'success' })
+    await loadSupplierExceptions()
+  } catch (error) {
+    uni.showToast({ title: error?.message || '提交处理方案失败', icon: 'none' })
+  } finally {
+    supplierExceptionSubmittingKey.value = ''
+  }
 }
 
-function supplierExceptionTitle(item = {}) {
-  return firstText(item.title, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, '供应商异常')
-}
-
-function supplierExceptionDescription(item = {}) {
-  return firstText(item.description, item.reason, item.question, item.remark, '供应商异常待沟通处理')
-}
-
-function openSupplierException(item = {}) {
+async function openSupplierException(item = {}) {
   currentMode.value = 'chat'
-  inputText.value = `沟通供应商异常：${supplierExceptionTitle(item)}。${supplierExceptionDescription(item)}`
+  const exceptionNo = firstText(item.exceptionNo, item.exception_no, item.title, '供应商异常')
+  const orderNo = firstText(item.orderNo, item.order_no, '未绑定采购单')
+  const reason = firstText(item.reason, item.description, '供应商异常待沟通处理')
+  const question = firstText(item.question, '请协助确认处理方案')
+  const prompt = `沟通供应商异常 ${exceptionNo}\n采购单：${orderNo}\n异常问题：${reason}\n待沟通事项：${question}`
+  if (item.conversationSessionId) {
+    await openSession(item.conversationSessionId)
+    inputText.value = prompt
+    return
+  }
+  inputText.value = prompt
+  try {
+    await ensureChatSession()
+    await sendMessage()
+  } catch (error) {
+    uni.showToast({ title: error?.message || '异常会话打开失败', icon: 'none' })
+  }
+}
+
+function keepSupplierExceptionVisible() {
+  // Android App-Plus may re-anchor a scroll-view when a large v-if block is
+  // inserted. Re-apply the card anchor after layout so the panel heading does
+  // not jump out of the viewport when the user expands it.
+  nextTick(() => {
+    scrollIntoView.value = ''
+    nextTick(() => {
+      scrollIntoView.value = 'supplier-exception-workbench-anchor'
+    })
+  })
 }
 
 async function initPage() {
@@ -5866,7 +6668,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height:calc(100vh - var(--window-top)); min-height:0; background:#f3f6fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f3f6fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
 .chat-head { flex:0 0 auto; height:108rpx; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
 .icon-btn { width:56rpx; height:56rpx; min-height:56rpx; margin:0; padding:0; border:0; border-radius:12rpx; background:transparent; display:flex; align-items:center; justify-content:center; }
 .chat-title-wrap { flex:1; min-width:0; }
@@ -5905,25 +6707,7 @@ onShow(() => {
 .small-btn,.query-btn { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
 .primary-small { border:0; background:#2f6f5f; color:#fff; }
 .agent-task-panel,.order-panel { background:#fff; border:1rpx solid #d5e0ec; border-radius:12rpx; overflow:hidden; }
-.supplier-exception-panel { margin-bottom:18rpx; border:1rpx solid #f2c6c6; border-radius:12rpx; background:#fff; overflow:hidden; }
-.supplier-exception-head { min-height:88rpx; padding:14rpx 18rpx; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
-.supplier-exception-icon,.supplier-order-group-icon,.supplier-todo-card-icon { width:50rpx; height:50rpx; border-radius:10rpx; background:#fff1f2; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
-.supplier-exception-copy { min-width:0; flex:1; display:grid; gap:2rpx; }
-.supplier-exception-copy text:first-child { font-size:26rpx; font-weight:900; }
-.supplier-exception-copy text:last-child { color:#64748b; font-size:20rpx; }
-.supplier-exception-head .small-btn { padding:0 12rpx; }
-.supplier-exception-body { padding:0 18rpx 18rpx; }
-.supplier-exception-empty { padding:20rpx; border:1rpx dashed #dbe4ef; border-radius:10rpx; color:#64748b; text-align:center; font-size:22rpx; }
-.supplier-exception-list { display:grid; gap:10rpx; }
-.supplier-exception-card { padding:14rpx; border:1rpx solid #fecaca; border-radius:10rpx; display:flex; align-items:center; gap:12rpx; }
-.supplier-exception-card>view { min-width:0; flex:1; display:grid; gap:4rpx; }
-.supplier-exception-card>view text:first-child { font-size:23rpx; font-weight:900; }
-.supplier-exception-card>view text:last-child { color:#64748b; font-size:20rpx; }
-.supplier-exception-card button { width:auto; height:52rpx; margin:0; padding:0 14rpx; border:0; border-radius:9rpx; background:#fff1f2; color:#b91c1c; font-size:20rpx; font-weight:900; }
-.supplier-abnormal-strip { margin:18rpx 18rpx 0; padding:18rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff7f7; display:flex; align-items:center; gap:16rpx; }
-.abnormal-icon { width:54rpx; height:54rpx; border-radius:12rpx; background:#f9e7e8; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
-.abnormal-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.3; }
-.abnormal-subtitle { display:block; margin-top:3rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
+.supplier-order-group-icon,.supplier-todo-card-icon { width:50rpx; height:50rpx; border-radius:10rpx; background:#fff1f2; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .panel-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .todo-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-bottom:1rpx solid #dbe4ef; }
 .todo-stats>view { padding:16rpx 20rpx; border-right:1rpx solid #dbe4ef; display:grid; gap:4rpx; }
@@ -6230,10 +7014,35 @@ onShow(() => {
 .status-pill { flex:0 0 auto; align-self:flex-start; padding:5rpx 12rpx; border-radius:999rpx; background:#eff6ff; border:1rpx solid #bfdbfe; color:#2563eb; font-size:20rpx; font-weight:900; }
 .supplier-order-actions { padding:0 16rpx 16rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
 .supplier-order-actions button { height:64rpx; min-height:64rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:900; }
-.supplier-order-actions.shipped-actions { grid-template-columns:repeat(3, minmax(0, 1fr)); }
-.supplier-order-actions.shipped-actions button { padding:0 10rpx; font-size:22rpx; }
+.supplier-order-actions.shipped-actions { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+.supplier-order-actions.shipped-actions button { padding:0 6rpx; gap:5rpx; font-size:19rpx; white-space:nowrap; }
 .shipment-button { border:1rpx solid #2f6f5f; background:#2f6f5f; color:#fff; }
 .exception-button { border:1rpx solid #fca5a5; background:#fff; color:#dc2626; }
+.supplier-order-exception-sheet { height:88vh; max-height:88vh; border-radius:24rpx 24rpx 0 0; background:#f8fafc; display:flex; flex-direction:column; overflow:hidden; }
+.supplier-order-exception-head { flex:0 0 auto; padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
+.supplier-order-exception-head>view { min-width:0; display:grid; gap:5rpx; }
+.supplier-order-exception-title { color:#0f172a; font-size:30rpx; font-weight:900; }
+.supplier-order-exception-subtitle { color:#64748b; font-size:21rpx; line-height:1.45; }
+.supplier-order-exception-body { flex:1 1 0; min-height:0; height:0; padding:20rpx 24rpx; box-sizing:border-box; }
+.exception-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
+.exception-form-field { min-width:0; display:grid; gap:8rpx; margin-bottom:14rpx; }
+.exception-form-field>text { color:#334155; font-size:21rpx; font-weight:900; }
+.exception-form-field input,.exception-form-field textarea,.exception-picker { width:100%; min-height:64rpx; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; box-sizing:border-box; }
+.exception-picker { display:flex; align-items:center; }
+.exception-form-field textarea { height:142rpx; min-height:142rpx; padding:14rpx; line-height:1.45; }
+.exception-form-wide { margin-top:2rpx; }
+.exception-material-options { display:grid; gap:10rpx; }
+.exception-material-option { min-width:0; padding:12rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:11rpx; background:#fff; display:flex; align-items:center; gap:10rpx; }
+.exception-material-option.selected { border-color:#93c5fd; background:#eff6ff; }
+.exception-material-option text { min-width:0; color:#0f172a; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.exception-submit-message { margin:4rpx 0 14rpx; padding:13rpx 15rpx; border-radius:11rpx; font-size:22rpx; line-height:1.45; }
+.exception-submit-message.error { border:1rpx solid #fecaca; background:#fff1f2; color:#dc2626; }
+.exception-submit-message.success { border:1rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
+.supplier-order-exception-actions { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; display:flex; gap:12rpx; }
+.supplier-order-exception-actions button { flex:1; height:72rpx; min-height:72rpx; margin:0; border-radius:12rpx; font-size:24rpx; font-weight:900; }
+.supplier-order-exception-actions .secondary { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
+.supplier-order-exception-actions .primary { border:0; background:#2f6f5f; color:#fff; }
+.supplier-order-exception-actions button[disabled] { opacity:.55; }
 .preview-button,.qr-button,.export-button { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
 .qr-button { border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }
 .export-button { border-color:#bbf7d0; background:#f0fdf4; color:#15803d; }
@@ -6241,8 +7050,8 @@ onShow(() => {
 .detail-state { padding:28rpx 16rpx; color:#64748b; font-size:22rpx; text-align:center; }
 .detail-state.error { color:#dc2626; background:#fff1f2; }
 .order-detail-scroll { width:100%; }
-.order-detail-table { width:1120rpx; }
-.order-detail-row { min-height:62rpx; display:grid; grid-template-columns:80rpx 170rpx 210rpx 250rpx 180rpx 180rpx; border-bottom:1rpx solid #dbe4ef; }
+.order-detail-table { min-width:1120rpx; }
+.order-detail-row { min-height:62rpx; display:grid; border-bottom:1rpx solid #dbe4ef; }
 .order-detail-row:last-child { border-bottom:0; }
 .order-detail-row text { padding:14rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .order-detail-row text:last-child { border-right:0; }
@@ -6356,8 +7165,8 @@ onShow(() => {
 .process-section-head > view:first-child text:first-child { color:#0f172a; font-size:26rpx; font-weight:900; }
 .process-section-head > view:first-child text:last-child { margin-top:3rpx; color:#64748b; font-size:20rpx; }
 .process-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; box-sizing:border-box; }
-.process-table { width:1160rpx; }
-.process-table-row { min-height:60rpx; display:grid; grid-template-columns:80rpx 170rpx 200rpx 270rpx 180rpx 160rpx; border-bottom:1rpx solid #dbe4ef; }
+.process-table { min-width:1160rpx; }
+.process-table-row { min-height:60rpx; display:grid; border-bottom:1rpx solid #dbe4ef; }
 .process-table-row:last-child { border-bottom:0; }
 .process-table-row text { min-width:0; padding:13rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
 .process-table-row text:last-child { border-right:0; }
@@ -6378,6 +7187,7 @@ onShow(() => {
 .process-form-item { min-width:0; }
 .process-form-item > text { display:block; margin-bottom:7rpx; color:#475569; font-size:20rpx; font-weight:800; }
 .process-form-item input { width:100%; height:70rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:11rpx; background:#fff; color:#0f172a; font-size:23rpx; box-sizing:border-box; }
+.process-address { margin-top:14rpx; }
 .process-remark { margin-top:12rpx; }
 .process-detail-list { margin-top:18rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
 .process-detail-item { min-width:0; padding:15rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
@@ -6395,6 +7205,43 @@ onShow(() => {
 .order-process-footer { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; }
 .order-process-footer button { width:100%; height:74rpx; min-height:74rpx; margin:0; border:0; border-radius:12rpx; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:9rpx; font-size:26rpx; font-weight:900; }
 .order-process-footer button[disabled] { background:#94b0a9; color:#fff; opacity:1; }
+.delivery-preview-dialog { width:min(1420rpx, calc(100vw - 40rpx)); height:min(1220rpx, calc(100vh - 80rpx)); border-radius:22rpx; background:#f8fafc; box-shadow:0 30rpx 80rpx rgba(15,23,42,.25); overflow:hidden; display:flex; flex-direction:column; }
+.delivery-preview-head { flex:0 0 auto; padding:24rpx 30rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:flex-start; justify-content:space-between; gap:20rpx; }
+.delivery-preview-head > view { min-width:0; display:grid; gap:5rpx; }
+.delivery-preview-head text:first-child { color:#0f172a; font-size:31rpx; line-height:1.3; font-weight:900; }
+.delivery-preview-head text:last-child { color:#64748b; font-size:22rpx; }
+.delivery-preview-scroll { flex:1 1 0; min-height:0; height:0; }
+.delivery-preview-state { margin:22rpx; padding:44rpx 20rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; text-align:center; }
+.delivery-preview-state.error { border-color:#fecaca; background:#fff1f2; color:#dc2626; }
+.delivery-print-sheet { margin:22rpx; padding:22rpx; border:1rpx solid #d5e0ec; border-radius:16rpx; background:#fff; box-sizing:border-box; }
+.delivery-print-heading { padding-bottom:18rpx; border-bottom:4rpx solid #2f6f5f; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
+.delivery-print-heading > view:first-child { min-width:0; display:grid; gap:6rpx; }
+.delivery-print-heading > view:first-child text:first-child { color:#2f6f5f; font-size:36rpx; font-weight:900; }
+.delivery-print-heading > view:first-child text:last-child { color:#334155; font-size:25rpx; font-weight:900; word-break:break-all; }
+.delivery-print-qr { flex:0 0 150rpx; width:150rpx; display:grid; justify-items:center; gap:6rpx; }
+.delivery-print-qr image { width:128rpx; height:128rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; }
+.delivery-print-qr text { color:#64748b; font-size:18rpx; text-align:center; }
+.delivery-preview-summary { margin-top:18rpx; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1rpx solid #dbe4ef; border-left:1rpx solid #dbe4ef; }
+.delivery-preview-summary view { min-width:0; padding:13rpx 14rpx; border-right:1rpx solid #dbe4ef; border-bottom:1rpx solid #dbe4ef; box-sizing:border-box; }
+.delivery-preview-summary view.wide { grid-column:span 2; }
+.delivery-preview-summary text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-preview-summary text:first-child { color:#64748b; font-size:20rpx; }
+.delivery-preview-summary text:last-child { margin-top:5rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.delivery-preview-table-scroll { width:100%; margin-top:20rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; box-sizing:border-box; }
+.delivery-preview-table { min-width:1500rpx; }
+.delivery-preview-row { min-height:60rpx; display:grid; grid-template-columns:80rpx 170rpx 180rpx 170rpx 160rpx 190rpx 130rpx 80rpx 130rpx 130rpx 130rpx 130rpx; border-bottom:1rpx solid #dbe4ef; }
+.delivery-preview-row:last-child { border-bottom:0; }
+.delivery-preview-row text { min-width:0; padding:13rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.delivery-preview-row text:last-child { border-right:0; }
+.delivery-preview-row-head { background:#eef3f8; }
+.delivery-preview-row-head text { color:#475569; font-weight:900; }
+.delivery-preview-qr-note { margin-top:12rpx; color:#64748b; font-size:21rpx; }
+.delivery-preview-footer { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:flex-end; gap:12rpx; }
+.delivery-preview-footer > text { flex:1; min-width:0; color:#dc2626; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-preview-footer button { flex:0 0 auto; min-width:126rpx; height:64rpx; min-height:64rpx; margin:0; padding:0 18rpx; border-radius:11rpx; display:flex; align-items:center; justify-content:center; gap:7rpx; font-size:23rpx; font-weight:900; }
+.delivery-preview-footer button.secondary { border:1rpx solid #dbe4ef; background:#fff; color:#334155; }
+.delivery-preview-footer button.primary { border:0; background:#2f6f5f; color:#fff; }
+.delivery-preview-footer button[disabled] { opacity:.55; }
 .delivery-qr-dialog { width:min(650rpx, calc(100vw - 52rpx)); border-radius:20rpx; background:#fff; box-shadow:0 28rpx 70rpx rgba(15,23,42,.25); overflow:hidden; }
 .delivery-qr-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .delivery-qr-head > view { min-width:0; display:grid; gap:4rpx; }
@@ -6440,9 +7287,10 @@ onShow(() => {
 .supplier-quote-total { flex:0 0 auto; margin:12rpx 24rpx 0; padding:14rpx 16rpx; border-radius:11rpx; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; }
 .supplier-quote-total text:first-child { color:#475569; font-size:23rpx; font-weight:800; }
 .supplier-quote-total text:last-child { color:#dc2626; font-size:28rpx; font-weight:900; }
-.supplier-quote-actions { flex:0 0 auto; padding:16rpx 24rpx 0; display:grid; grid-template-columns:1fr 1.4fr; gap:12rpx; }
+.supplier-quote-actions { flex:0 0 auto; padding:16rpx 24rpx 0; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.2fr); gap:12rpx; }
 .supplier-quote-actions button { height:72rpx; min-height:72rpx; margin:0; border-radius:12rpx; font-size:25rpx; font-weight:900; }
-.supplier-quote-actions button:first-child { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
+.supplier-quote-actions button:first-child,
+.supplier-quote-actions button:nth-child(2) { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
 .supplier-quote-actions button:last-child { border:0; background:#2563eb; color:#fff; }
 .supplier-quote-actions button[disabled] { opacity:.55; }
 .ai-reject-panel { width:100vw; max-width:100vw; padding-bottom:env(safe-area-inset-bottom); background:#fff; box-sizing:border-box; }
@@ -6474,7 +7322,7 @@ onShow(() => {
 .message-input-placeholder { color:#94a3b8; font-size:26rpx; line-height:44rpx; }
 .circle-send { flex:0 0 auto; width:80rpx; height:80rpx; min-height:80rpx; margin:0; padding:0; border:0; border-radius:50%; background:#111827; display:flex; align-items:center; justify-content:center; }
 .circle-send[disabled] { background:#d1d5db; opacity:1; }
-.session-drawer { width:580rpx; max-width:84vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.session-drawer { width:580rpx; max-width:84vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
 .drawer-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-title { color:#0f172a; font-size:30rpx; font-weight:900; }
 .drawer-nav { flex:0 0 auto; padding:18rpx 0; border-bottom:1rpx solid #e2e8f0; }
@@ -6536,6 +7384,15 @@ onShow(() => {
   .process-detail-item { align-items:flex-start; }
   .process-qty { flex-basis:126rpx; }
   .process-qty input { width:126rpx; }
+  .delivery-preview-dialog { width:calc(100vw - 32rpx); height:82vh; max-height:calc(100vh - 180rpx); border-radius:18rpx; }
+  .delivery-preview-head { padding:20rpx 22rpx; }
+  .delivery-print-sheet { margin:16rpx; padding:18rpx; }
+  .delivery-print-heading { display:block; }
+  .delivery-print-qr { margin-top:14rpx; }
+  .delivery-preview-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .delivery-preview-footer { flex-wrap:wrap; justify-content:flex-start; }
+  .delivery-preview-footer > text { flex:1 0 100%; }
+  .delivery-preview-footer button { flex:1 1 0; min-width:0; padding:0 10rpx; font-size:21rpx; }
   .order-status-dialog { width:calc(100vw - 44rpx); }
   .order-status-form { grid-template-columns:1fr; }
   .order-status-submit { width:100%; }

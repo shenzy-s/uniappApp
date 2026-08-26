@@ -184,10 +184,6 @@
                 },
                 {
                     "type" : "file",
-                    "value" : "api/entrust/project.js"
-                },
-                {
-                    "type" : "file",
                     "value" : "api/entrust/quotation.js"
                 },
                 {

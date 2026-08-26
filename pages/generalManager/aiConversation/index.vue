@@ -1,7 +1,15 @@
 <template>
   <view class="finance-page">
+    <view class="page-nav">
+      <button class="nav-back-btn" @click="goBack">
+        <uni-icons type="left" size="22" color="#334155" />
+      </button>
+      <text class="page-nav-title">总经理AI对话</text>
+      <view class="page-nav-spacer"></view>
+    </view>
+
     <view class="role-head">
-      <button class="menu-btn" @click="openDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
+      <button class="icon-btn menu-btn" @click="openDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
       <view class="role-title-wrap">
         <text class="role-title">{{ headTitle }}</text>
         <text class="role-subtitle">待办事项 / 订单中心 / 新对话</text>
@@ -750,7 +758,7 @@
           <view v-if="priceApprovalDetailLoading" class="plain-state">正在读取 ERP 审批详情...</view>
           <view v-else-if="priceApprovalDetailError" class="plain-state error-state">{{ priceApprovalDetailError }}</view>
           <view v-else class="price-approval-detail-content">
-            <view class="price-approval-detail-hero">
+            <view v-if="isPriceApprovalTodoDetail" class="price-approval-detail-hero">
               <view>
                 <text>{{ normalizedPriceApprovalDetail.summary.title || 'ERP审批' }}</text>
                 <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
@@ -762,31 +770,10 @@
               <view><text>候选供应商</text><text>{{ normalizedPriceApprovalDetail.summary.quotedSupplierCount || 0 }} 家</text></view>
               <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '总经理价格审批' }}</text></view>
             </view>
-            <view v-else class="price-approval-summary-grid">
-              <view><text>流程名称</text><text>{{ normalizedPriceApprovalDetail.summary.processName || '-' }}</text></view>
-              <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '-' }}</text></view>
-              <view><text>发起人</text><text>{{ normalizedPriceApprovalDetail.summary.initiatorName || '-' }}</text></view>
-              <view><text>发起时间</text><text>{{ formatApprovalTime(normalizedPriceApprovalDetail.summary.startTime) }}</text></view>
-            </view>
-
-            <view v-if="!isPriceApprovalTodoDetail" class="erp-approval-flow-section">
-              <text class="price-approval-section-title">审批流程</text>
-              <view v-if="!erpApprovalWorkflowRows.length" class="plain-state">暂未返回审批流程。</view>
-              <view v-else class="erp-approval-flow">
-                <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" :class="['erp-approval-flow-node', approvalWorkflowTone(node)]">
-                  <view class="erp-approval-flow-rail"><view></view></view>
-                  <view class="erp-approval-flow-content">
-                    <view class="erp-approval-flow-head">
-                      <view><text>{{ approvalWorkflowTitle(node) }}</text><text>{{ approvalWorkflowStatus(node) }}</text></view>
-                      <text>{{ formatApprovalTime(approvalWorkflowTime(node)) }}</text>
-                    </view>
-                    <view v-if="approvalWorkflowPeople(node)" class="erp-approval-flow-person">
-                      <text>{{ approvalPersonInitial(approvalWorkflowPeople(node)) }}</text>
-                      <view><text>{{ approvalWorkflowPeople(node) }}</text><text>{{ approvalWorkflowActorStatus(node) }}</text></view>
-                    </view>
-                    <text v-if="approvalWorkflowComment(node)" class="erp-approval-flow-comment">意见：{{ approvalWorkflowComment(node) }}</text>
-                  </view>
-                </view>
+            <view v-else class="erp-approval-overview-grid">
+              <view v-for="entry in erpApprovalOverviewEntries" :key="entry.key">
+                <text>{{ entry.label }}</text>
+                <text>{{ entry.value }}</text>
               </view>
             </view>
 
@@ -811,19 +798,10 @@
                   <view><text>规格</text><text>{{ firstText(row.specification, row.spec, '-') }}</text></view>
                   <view><text>最低价供应商</text><text>{{ firstText(row.lowestSupplierName, row.lowest_supplier_name, '-') }}</text></view>
                   <view><text>报价参考</text><text>{{ displayApprovalValue(row.quoteReference ?? row.quote_reference) }}</text></view>
+                  <view><text>审批价格</text><text>{{ displayApprovalValue(priceApprovalDecision(row, index).approvedUnitPrice) }}</text></view>
                   <view><text>订单交期</text><text>{{ priceApprovalDeliveryText(priceApprovalDecision(row, index).orderDeliveryDate) }}</text></view>
                 </view>
                 <view class="price-approval-decision-grid">
-                  <label>
-                    <text>审批价格</text>
-                    <input
-                      type="digit"
-                      :disabled="!priceApprovalTodoPending"
-                      :value="priceApprovalDecision(row, index).approvedUnitPrice"
-                      placeholder="请输入审批价格"
-                      @input="updatePriceApprovalDecision(row, index, 'approvedUnitPrice', $event)"
-                    >
-                  </label>
                   <label>
                     <text>接单价格</text>
                     <input
@@ -855,36 +833,84 @@
             </view>
 
             <template v-else>
-              <view v-for="(section, sectionIndex) in erpApprovalDetailSections" :key="approvalDetailSectionKey(section, sectionIndex)" class="price-approval-detail-list">
-                <view class="erp-approval-section-head">
-                  <text class="price-approval-section-title">{{ approvalDetailSectionTitle(section) }}</text>
-                  <text>{{ approvalDetailSectionRows(section).length }} 条</text>
+              <button class="erp-approval-detail-entry" @click="openPriceApprovalMaterialPopup">
+                <view class="erp-approval-detail-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view>
+                <view class="erp-approval-detail-entry-copy">
+                  <text>{{ erpApprovalDetailTitle }}</text>
+                  <text>{{ erpApprovalDetailCount ? `共 ${erpApprovalDetailCount} 条，点击查看` : '点击查看审批明细' }}</text>
                 </view>
-                <view v-if="!approvalDetailSectionRows(section).length" class="plain-state">{{ section.emptyText || '暂无明细。' }}</view>
-                <view v-for="(row, index) in approvalDetailSectionRows(section)" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
-                  <view class="price-approval-detail-row-head">
-                    <text>{{ approvalDetailPrimaryText(row, index) }}</text>
-                    <text>{{ approvalDetailStatus(row) }}</text>
+                <uni-icons type="right" size="17" color="#94a3b8" />
+              </button>
+
+              <view v-if="erpApprovalWorkflowRows.length" class="erp-approval-card-section">
+                <text class="price-approval-section-title">流程节点</text>
+                <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" class="erp-approval-workflow-card">
+                  <view class="erp-approval-workflow-card-head">
+                    <text>{{ approvalWorkflowTitle(node) }}</text>
+                    <text :class="['erp-flow-status', approvalWorkflowTone(node)]">{{ approvalWorkflowStatus(node) }}</text>
                   </view>
-                  <view class="erp-approval-detail-grid">
-                    <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
-                      <text>{{ field.label }}</text>
-                      <text>{{ field.value }}</text>
-                    </view>
+                  <text class="erp-approval-workflow-meta">{{ approvalWorkflowMeta(node) }}</text>
+                </view>
+              </view>
+
+              <view v-if="erpApprovalHistoryRows.length" class="erp-approval-card-section">
+                <text class="price-approval-section-title">审批历史</text>
+                <view v-for="(history, index) in erpApprovalHistoryRows" :key="`approval-history-${index}`" class="erp-approval-workflow-card">
+                  <view class="erp-approval-workflow-card-head">
+                    <text>{{ approvalWorkflowTitle(history) }}</text>
+                    <text :class="['erp-flow-status', approvalWorkflowTone(history)]">{{ approvalWorkflowStatus(history) }}</text>
                   </view>
+                  <text class="erp-approval-workflow-meta">{{ approvalWorkflowMeta(history) }}</text>
+                  <text v-if="approvalWorkflowComment(history)" class="erp-approval-workflow-comment">意见：{{ approvalWorkflowComment(history) }}</text>
                 </view>
               </view>
             </template>
-            <view class="price-approval-comment">
-              <text>审批意见</text>
-              <textarea v-model="priceApprovalComment" maxlength="500" placeholder="驳回时请填写审批意见" placeholder-class="price-approval-comment-placeholder" />
-            </view>
+            <textarea v-if="canRejectErpApproval || canApproveErpApproval" v-model="priceApprovalComment" class="erp-approval-comment" maxlength="500" placeholder="请输入审批意见（选填）" placeholder-class="price-approval-comment-placeholder" />
           </view>
         </scroll-view>
         <view v-if="canRejectErpApproval || canApproveErpApproval" class="price-approval-actions">
           <button v-if="canRejectErpApproval" class="price-approval-reject-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('reject')">驳回</button>
           <button v-if="canApproveErpApproval" class="price-approval-approve-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('approve')">{{ priceApprovalActionLoading ? '提交中...' : '通过' }}</button>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="priceApprovalMaterialPopup" type="bottom">
+      <view class="erp-approval-material-popup">
+        <view class="price-approval-popup-head">
+          <view>
+            <text>{{ erpApprovalDetailTitle }}</text>
+            <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
+          </view>
+          <button @click="closePriceApprovalMaterialPopup"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <scroll-view scroll-y class="erp-approval-material-scroll">
+          <view v-if="isOutsourceOrderApprovalDetail" class="outsource-pricing-wrap">
+            <text class="price-approval-section-title">委外价格审批依据（内部可见）</text>
+            <OutsourcePricingDetail :data="priceApprovalDetail" />
+          </view>
+          <view v-else-if="!erpApprovalDetailCount" class="plain-state">当前审批单暂未返回明细。</view>
+          <template v-else>
+            <view v-for="(section, sectionIndex) in erpApprovalDetailSections" :key="approvalDetailSectionKey(section, sectionIndex)" class="price-approval-detail-list erp-approval-material-section">
+              <view class="erp-approval-section-head">
+                <text class="price-approval-section-title">{{ approvalDetailSectionTitle(section) }}</text>
+                <text>{{ approvalDetailSectionRows(section).length }} 条</text>
+              </view>
+              <view v-for="(row, index) in approvalDetailSectionRows(section)" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
+                <view class="price-approval-detail-row-head">
+                  <text>{{ approvalDetailPrimaryText(row, index) }}</text>
+                  <text>{{ approvalDetailStatus(row) }}</text>
+                </view>
+                <view class="erp-approval-detail-grid">
+                  <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
+                    <text>{{ field.label }}</text>
+                    <text>{{ field.value }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </template>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -997,6 +1023,7 @@ import {
   reconcileStatementReferenceKey
 } from '../../../api/reconcile/conversationNavigation'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import OutsourcePricingDetail from '../../../components/entrust/OutsourcePricingDetail.vue'
 import {
   RECONCILE_CONVERSATION_POLL_INTERVAL,
   reconcileConversationIsTerminal,
@@ -1062,6 +1089,7 @@ let generalManagerReconcileConversationPollTimer = null
 let generalManagerReconcileConversationPolling = false
 let generalManagerReconcileConversationProgressKey = ''
 const priceApprovalPopup = ref(null)
+const priceApprovalMaterialPopup = ref(null)
 const priceApprovalLoading = ref(false)
 const priceApprovalError = ref('')
 const priceApprovalState = ref({})
@@ -1111,6 +1139,9 @@ const canSend = computed(() => inputText.value.trim().length > 0 && !sending.val
 const priceApprovalRows = computed(() => priceApprovalRowsFromState(priceApprovalState.value))
 const normalizedPriceApprovalDetail = computed(() => normalizePriceApprovalDetail(priceApprovalDetail.value))
 const priceApprovalDetailRows = computed(() => normalizedPriceApprovalDetail.value.rows)
+const isOutsourceOrderApprovalDetail = computed(() => (
+  ['outsource_order', 'outsource_order_approval'].includes(normalizedPriceApprovalDetail.value.businessType)
+))
 const isPriceApprovalTodoDetail = computed(() => (
   isGeneralManagerPriceApprovalTodo(selectedPriceApproval.value)
   && Object.keys(record(record(priceApprovalDetail.value).todo)).length > 0
@@ -1122,8 +1153,23 @@ const priceApprovalTodoPending = computed(() => (
   ).toLowerCase() === 'pending'
 ))
 const erpApprovalWorkflowRows = computed(() => approvalWorkflowRows(priceApprovalDetail.value))
+const erpApprovalHistoryRows = computed(() => approvalHistoryRows(priceApprovalDetail.value))
 const erpApprovalDetailSections = computed(() => approvalBusinessDetailSections(priceApprovalDetail.value, priceApprovalDetailRows.value))
+const erpApprovalDetailCount = computed(() => erpApprovalDetailSections.value.reduce((total, section) => (
+  total + approvalDetailSectionRows(section).length
+), 0))
+const erpApprovalDetailTitle = computed(() => isOutsourceOrderApprovalDetail.value ? '委外明细' : '审批明细')
+const erpApprovalOverviewEntries = computed(() => approvalOverviewEntries(priceApprovalDetail.value))
 const erpApprovalActions = computed(() => normalizedPriceApprovalDetail.value.actions)
+const outsourceApprovalPricingReady = computed(() => {
+  if (normalizedPriceApprovalDetail.value.businessType !== 'outsource_order') return true
+  return priceApprovalDetailRows.value.some((row) => [
+    row.schedulingReferenceAmount, row.scheduling_reference_amount,
+    row.buyerQuoteAmount, row.buyer_quote_amount,
+    row.quoteTotalPrice, row.quote_total_price,
+    row.finalDealAmount, row.final_deal_amount,
+  ].some((value) => value !== undefined && value !== null && value !== ''))
+})
 const canApproveErpApproval = computed(() => (
   isPriceApprovalTodoDetail.value
     ? priceApprovalTodoPending.value && normalizedPriceApprovalDetail.value.summary.canApprove !== false
@@ -1139,6 +1185,7 @@ const canSubmitPriceApproval = computed(() => {
   return !priceApprovalDetailLoading.value
     && !priceApprovalActionLoading.value
     && !priceApprovalDetailError.value
+    && outsourceApprovalPricingReady.value
     && isValidPriceApprovalTodoId(detail.todoId || detail.taskId || detail.requestId)
     && (canApproveErpApproval.value || canRejectErpApproval.value)
 })
@@ -2149,12 +2196,13 @@ function priceApprovalRowId(row = {}, index = 0) {
 }
 
 function initialPriceApprovalDecision(row = {}, index = 0) {
+  const orderUnitPrice = row.orderUnitPrice ?? row.order_unit_price ?? ''
   return {
     approvalId: priceApprovalRowId(row, index),
-    approvedUnitPrice: row.approvedUnitPrice ?? row.approved_unit_price ?? '',
+    approvedUnitPrice: orderUnitPrice,
     orderSupplierId: firstNumber(row.orderSupplierId, row.order_supplier_id) ?? 0,
     orderSupplierName: firstText(row.orderSupplierName, row.order_supplier_name),
-    orderUnitPrice: row.orderUnitPrice ?? row.order_unit_price ?? '',
+    orderUnitPrice,
     orderDeliveryDate: firstText(row.orderDeliveryDate, row.order_delivery_date) || null
   }
 }
@@ -2178,6 +2226,7 @@ function updatePriceApprovalDecision(row = {}, index = 0, key, event = {}) {
   const value = event?.detail?.value ?? event?.target?.value ?? ''
   const current = priceApprovalDecision(row, index)
   const next = { ...current, [key]: value }
+  if (key === 'orderUnitPrice') next.approvedUnitPrice = value
   const decisionIndex = priceApprovalLineDecisions.value.findIndex((item) => Number(item.approvalId) === Number(approvalId))
   if (decisionIndex < 0) {
     priceApprovalLineDecisions.value = [...priceApprovalLineDecisions.value, next]
@@ -2203,11 +2252,13 @@ function changePriceApprovalSupplier(row = {}, index = 0, event = {}) {
   if (!option) return
   const approvalId = priceApprovalRowId(row, index)
   const current = priceApprovalDecision(row, index)
+  const orderUnitPrice = option.unitPrice ?? option.unit_price ?? current.orderUnitPrice
   const next = {
     ...current,
     orderSupplierId: Number(option.supplierId),
     orderSupplierName: option.supplierName,
-    orderUnitPrice: option.unitPrice ?? option.unit_price ?? current.orderUnitPrice,
+    orderUnitPrice,
+    approvedUnitPrice: orderUnitPrice,
     orderDeliveryDate: firstText(option.deliveryDate, option.delivery_date) || null
   }
   const decisionIndex = priceApprovalLineDecisions.value.findIndex((item) => Number(item.approvalId) === Number(approvalId))
@@ -2230,7 +2281,7 @@ function buildPriceApprovalSubmissionLines() {
   const requiredIds = new Set(detail.approvalIds.map(Number).filter((value) => Number.isInteger(value) && value > 0))
   const lines = priceApprovalLineDecisions.value.filter((line) => (
     !requiredIds.size || requiredIds.has(Number(line.approvalId))
-  ))
+  )).map((line) => ({ ...line, approvedUnitPrice: line.orderUnitPrice }))
   return { requiredIds, lines }
 }
 
@@ -2265,13 +2316,11 @@ function approvalWorkflowRows(detail = {}) {
   const workflow = record(source.workflow || data.workflow)
   const progress = record(source.progress || data.progress)
   const nodes = normalizeList(source.nodes || data.nodes || workflow.nodes || progress.nodes)
+  if (nodes.length) return nodes
   const widgetSection = normalizeList(approvalDetailWidget(detail).sections).find(isApprovalWorkflowSection)
   const widgetRows = normalizeList(widgetSection?.rows)
   if (widgetRows.length) {
-    return widgetRows.map((row) => {
-      const rawNode = nodes.find((node) => firstText(node.nodeName, node.node_name) === firstText(row.nodeName, row.node_name)) || {}
-      return { ...rawNode, ...row }
-    })
+    return widgetRows.filter((row) => firstText(row.source).toLowerCase() !== 'record')
   }
   const records = normalizeList(source.records || data.records || workflow.records || progress.records)
   const submitRecord = records.find((item) => {
@@ -2291,6 +2340,51 @@ function approvalWorkflowRows(detail = {}) {
       }]
     : []
   return [...submitRow, ...nodes]
+}
+
+function approvalHistoryRows(detail = {}) {
+  const source = record(detail)
+  const data = record(source.data)
+  const workflow = record(source.workflow || data.workflow)
+  const progress = record(source.progress || data.progress)
+  return normalizeList(source.records || data.records || workflow.records || progress.records)
+}
+
+function approvalOverviewValue(detail = {}, ...keys) {
+  const source = record(detail)
+  const data = record(source.data)
+  const roots = [
+    source,
+    data,
+    record(source.summary || data.summary),
+    record(source.request || data.request),
+    record(source.task || data.task),
+    record(source.header || data.header),
+    record(source.order || data.order),
+    record(source.totals || data.totals)
+  ]
+  for (const root of roots) {
+    for (const key of keys) {
+      const value = root[key]
+      if (value !== undefined && value !== null && String(value).trim() !== '') return value
+    }
+  }
+  return ''
+}
+
+function approvalOverviewEntries(detail = {}) {
+  const normalized = normalizedPriceApprovalDetail.value
+  const amount = approvalOverviewValue(detail, 'totalAmount', 'total_amount', 'amount', 'finalDealAmount', 'final_deal_amount', 'quoteTotalPrice', 'quote_total_price')
+  return [
+    { key: 'businessNo', label: '申请单号', value: normalized.summary.businessNo || '-' },
+    { key: 'amount', label: '金额', value: displayApprovalValue(amount) },
+    { key: 'businessType', label: '业务类型', value: approvalBusinessTypeLabel({ businessType: normalized.businessType }) },
+    { key: 'processName', label: '审批流程', value: normalized.summary.processName || '-' },
+    { key: 'nodeName', label: '当前节点', value: normalized.summary.nodeName || '-' },
+    { key: 'status', label: '状态', value: approvalStatusText(normalized.summary.status) },
+    { key: 'initiatorName', label: '发起人', value: normalized.summary.initiatorName || '-' },
+    { key: 'startTime', label: '发起时间', value: formatApprovalTime(normalized.summary.startTime) }
+  ].filter((entry) => entry.value && entry.value !== '-')
 }
 
 function approvalDetailSectionKey(section = {}, index = 0) {
@@ -2322,7 +2416,17 @@ function approvalDetailFields(section = {}, row = {}) {
       value: displayApprovalValue(approvalColumnValue(row, firstText(column.key)))
     }))
     .filter((field) => field.key && field.value !== '-')
-  if (fields.length) return fields.slice(0, 8)
+  if (fields.length) {
+    if (normalizedPriceApprovalDetail.value.businessType === 'outsource_order') {
+      const preferredKeys = new Set([
+        'moldCode', 'materialNo', 'quantity',
+        'schedulingReferenceAmount', 'buyerQuoteAmount', 'quoteTotalPrice', 'finalDealAmount'
+      ])
+      const preferred = fields.filter((field) => preferredKeys.has(field.key))
+      if (preferred.length) return preferred
+    }
+    return fields.slice(0, 8)
+  }
   return [
     { key: 'materialNo', label: '编码', value: firstText(row.materialNo, row.material_no, '-') },
     { key: 'materialMark', label: '材质', value: firstText(row.materialMark, row.material_mark, '-') },
@@ -2360,10 +2464,13 @@ function approvalStatusText(value) {
     pending: '审批中',
     waiting: '待流转',
     approved: '已通过',
+    approve: '已通过',
     completed: '已完成',
     rejected: '已驳回',
+    reject: '已驳回',
     cancelled: '已撤销',
-    submitted: '已提交'
+    submitted: '已提交',
+    submit: '已提交'
   }[normalized] || raw
 }
 
@@ -2416,6 +2523,16 @@ function approvalWorkflowComment(node = {}) {
 
 function approvalWorkflowTime(node = {}) {
   return firstText(node.completedAt, node.completed_at, node.startedAt, node.started_at, node.updatedAt, node.updated_at, node.actionTime, node.action_time)
+}
+
+function approvalWorkflowMeta(node = {}) {
+  const parts = []
+  const people = approvalWorkflowPeople(node)
+  const time = approvalWorkflowTime(node)
+  if (people) parts.push(`处理人：${people}`)
+  if (time) parts.push(`时间：${formatApprovalTime(time)}`)
+  if (parts.length) return parts.join(' · ')
+  return approvalWorkflowTone(node) === 'waiting' ? '等待前序节点完成' : '暂无更多信息'
 }
 
 function approvalPersonInitial(value = '') {
@@ -2601,6 +2718,7 @@ function approvalBusinessTypeLabel(row = {}) {
   return {
     design_order: '设计订单审批',
     outsource_order: '委外下单审批',
+    outsource_order_approval: '委外下单审批',
     purchase_price_approval: '价格审批'
   }[type] || 'ERP审批'
 }
@@ -3291,6 +3409,15 @@ function openDrawer() {
   drawerPopup.value?.open('left')
 }
 
+function goBack() {
+  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+  if (pages.length > 1) {
+    uni.navigateBack({ delta: 1 })
+    return
+  }
+  uni.reLaunch({ url: '/pages/index/index' })
+}
+
 async function ensureResidentSession() {
   if (residentSessionId.value) return residentSessionId.value
   const res = await generalManagerAiConversationApi.getResidentSession()
@@ -3417,14 +3544,26 @@ function resetPriceApprovalDetail() {
   priceApprovalLineDecisions.value = []
 }
 
+function openPriceApprovalMaterialPopup() {
+  priceApprovalMaterialPopup.value?.open('bottom')
+}
+
+function closePriceApprovalMaterialPopup() {
+  priceApprovalMaterialPopup.value?.close()
+}
+
 function closePriceApprovalPopup() {
   if (priceApprovalActionLoading.value) return
+  closePriceApprovalMaterialPopup()
   priceApprovalPopup.value?.close()
   resetPriceApprovalDetail()
 }
 
 function handlePriceApprovalPopupChange(event = {}) {
-  if (!event.show && !priceApprovalActionLoading.value) resetPriceApprovalDetail()
+  if (!event.show && !priceApprovalActionLoading.value) {
+    closePriceApprovalMaterialPopup()
+    resetPriceApprovalDetail()
+  }
 }
 
 function confirmPriceApproval(action) {
@@ -3463,10 +3602,6 @@ function isStalePriceApprovalError(error) {
 
 async function submitPriceApproval(action) {
   if (!canSubmitPriceApproval.value || priceApprovalActionLoading.value) return
-  if (action === 'reject' && !priceApprovalComment.value.trim()) {
-    toast.showErrorToast('驳回时请填写审批意见')
-    return
-  }
   priceApprovalActionLoading.value = true
   if (!await confirmPriceApproval(action)) {
     priceApprovalActionLoading.value = false
@@ -3489,13 +3624,12 @@ async function submitPriceApproval(action) {
           || lines.length !== requiredIds.size
           || new Set(lines.map((line) => Number(line.approvalId))).size !== requiredIds.size
           || lines.some((line) => (
-            Number(line.approvedUnitPrice) <= 0
-            || Number(line.orderSupplierId) <= 0
+            Number(line.orderSupplierId) <= 0
             || Number(line.orderUnitPrice) <= 0
           ))
         )
       ) {
-        throw new Error('请完整填写每条明细的审批价格、接单供应商和接单价格。')
+        throw new Error('请完整填写每条明细的接单供应商和接单价格。')
       }
       const response = await generalManagerAiConversationApi.handlePriceApprovalTodo(
         taskId,
@@ -4672,7 +4806,59 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 </script>
 
 <style scoped>
-.finance-page{height:calc(100vh - 44px);max-height:calc(100vh - 44px);background:#f3f7fb;color:#0f172a;display:flex;flex-direction:column;overflow:hidden}.role-head{padding:18rpx 20rpx;background:#fff;display:flex;align-items:center;gap:16rpx;border-bottom:1rpx solid #dbe4ef;position:sticky;top:0;z-index:20;flex-shrink:0}.menu-btn{width:50rpx;height:50rpx;margin:0;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}.role-title-wrap{min-width:0}.role-title{display:block;font-size:31rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.role-subtitle{display:block;margin-top:4rpx;color:#64748b;font-size:23rpx}.tabs{padding:14rpx 20rpx;background:#eef3f9;border-bottom:1rpx solid #dbe4ef;display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx;position:sticky;top:0;z-index:19;flex-shrink:0}.tab-item{height:70rpx;margin:0;padding:0 8rpx;border:0;border-radius:14rpx;background:transparent;display:flex;align-items:center;justify-content:center;gap:8rpx}.tab-item text{font-size:24rpx;font-weight:900}.tab-item.active{background:#dbe7f6}.body-scroll{flex:1;min-height:0;height:0;overflow:hidden}.body-inner{padding:20rpx;box-sizing:border-box}.title-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:18rpx}.page-title{font-size:38rpx;font-weight:900}.panel{width:100%;margin-bottom:20rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;box-shadow:0 10rpx 28rpx rgba(15,23,42,.05);box-sizing:border-box;overflow:hidden}.panel-head,.archive-head{min-height:88rpx;padding:18rpx 22rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:14rpx;box-sizing:border-box}.panel-title{display:block;font-size:28rpx;font-weight:900}.panel-subtitle{display:block;color:#64748b;font-size:21rpx}.refresh-btn,.small-btn,.expand-btn{height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:8rpx;color:#334155;font-size:22rpx;font-weight:800}.todo-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.todo-card{width:100%;min-height:86rpx;margin:0;padding:16rpx 18rpx;border:1rpx solid #d6e1ee;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;text-align:left}.todo-card view{display:grid;gap:6rpx}.todo-card view text:first-child{font-size:27rpx;font-weight:900}.todo-card view text:last-child,.todo-card>text{color:#64748b;font-size:22rpx}.empty-card{margin:24rpx 22rpx;padding:24rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:18rpx}.empty-card view{display:grid;gap:4rpx}.empty-card view text:first-child{font-size:26rpx;font-weight:900}.empty-card view text:last-child{color:#64748b;font-size:22rpx}.archive-tools{padding:18rpx 22rpx;border-bottom:1rpx solid #eef2f7;display:grid;grid-template-columns:1fr 150rpx 116rpx;gap:12rpx}.tool-input{height:62rpx;padding:0 14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:center;gap:8rpx;box-sizing:border-box}.tool-input input{flex:1;height:58rpx;font-size:23rpx}.search-btn{height:62rpx;margin:0;border:0;border-radius:10rpx;background:#2f6f5f;color:#fff;display:flex;align-items:center;justify-content:center;gap:6rpx;font-size:23rpx;font-weight:900}.archive-list{padding:12rpx 22rpx 22rpx;display:grid;gap:12rpx}.archive-row{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:12rpx}.archive-row view:first-child{display:grid;gap:5rpx;min-width:0}.archive-row view:first-child text:first-child{font-size:25rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.archive-row view:first-child text:last-child,.archive-date{color:#64748b;font-size:21rpx}.archive-actions{display:grid;justify-items:end;gap:6rpx}.archive-actions view{display:flex;gap:10rpx;color:#2563eb;font-size:21rpx;font-weight:800}.plain-state{padding:18rpx;color:#64748b;font-size:24rpx}.order-search{margin-bottom:18rpx;min-height:66rpx;padding:0 10rpx 0 18rpx;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;display:flex;align-items:center;gap:12rpx}.order-search input{flex:1;height:66rpx;font-size:24rpx}.order-search button{width:86rpx;height:52rpx;margin:0;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:23rpx;font-weight:900}.order-panel{padding:22rpx}.trace-list{margin-top:18rpx;display:grid;gap:10rpx}.trace-row{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;justify-content:space-between;gap:10rpx}.trace-row text{font-size:22rpx}.chat-view{min-height:100%;padding-bottom:170rpx;box-sizing:border-box}.chat-home{min-height:760rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.hero-title{font-size:44rpx;font-weight:900;margin-bottom:36rpx}.suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.suggestions button{width:auto;height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx}.message-row{display:flex;align-items:flex-start;margin-bottom:28rpx}.message-row.user-row{flex-direction:row-reverse}.avatar{width:58rpx;height:58rpx;border-radius:50%;background:#3f7d6d;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.message-main{max-width:82%;min-width:0;margin-left:12rpx}.user-row .message-main{margin-left:0;margin-right:12rpx;display:flex;flex-direction:column;align-items:flex-end}.message-meta{margin-bottom:6rpx;display:flex;align-items:center;gap:8rpx;color:#64748b;font-size:20rpx}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.bubble{padding:18rpx 20rpx;border-radius:14rpx;font-size:27rpx;line-height:1.55;text-align:left}.ai-bubble{background:#fff}.user-bubble{background:#2563eb;color:#fff}.message-cards{margin-top:16rpx;display:grid;gap:10rpx}.message-card{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:12rpx;text-align:left}.message-card view{display:grid;gap:4rpx}.message-card view text:first-child{font-size:24rpx;font-weight:900}.message-card view text:last-child{color:#64748b;font-size:21rpx}.bottom-anchor{height:1rpx}.composer{margin:0 20rpx 10rpx;padding:18rpx 76rpx 18rpx 20rpx;border:1rpx solid #dbe4ef;border-radius:18rpx;background:#fff;box-shadow:0 -8rpx 26rpx rgba(15,23,42,.05);position:relative;box-sizing:border-box}.composer-input{width:100%;min-height:66rpx;max-height:180rpx;font-size:26rpx;line-height:1.55}.composer-placeholder{color:#64748b;font-size:26rpx}.send-btn{position:absolute;right:18rpx;bottom:18rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#111827;display:flex;align-items:center;justify-content:center}.send-btn[disabled]{background:#e5e7eb}.risk-tip{padding:0 20rpx calc(12rpx + env(safe-area-inset-bottom));color:#64748b;font-size:21rpx}.drawer{width:560rpx;max-width:82vw;height:100vh;padding:24rpx 20rpx;background:#f8fafc;box-sizing:border-box}.drawer-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.drawer-head text{font-size:30rpx;font-weight:900}.drawer-head button{width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7}.drawer-link{width:100%;height:72rpx;margin:12rpx 0 0;padding:0 18rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:flex-start;gap:12rpx;font-size:25rpx;font-weight:900}.drawer-link.active{background:#dbe7f6}.drawer-section{margin-top:18rpx;padding-top:18rpx;border-top:1rpx solid #e2e8f0}.drawer-title{display:flex;gap:10rpx;padding:0 14rpx 14rpx;color:#64748b;font-size:27rpx;font-weight:900}.session-empty{padding:16rpx 14rpx;color:#94a3b8;font-size:24rpx}.session-row{width:100%;height:64rpx;margin:0;padding:0 14rpx;border:0;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.session-row text:first-child{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:24rpx}.session-row text:last-child{color:#94a3b8;font-size:22rpx}
+.page-nav {
+  position: relative;
+  height: 44px;
+  padding: 0 8px;
+  padding-top: env(safe-area-inset-top);
+  background: #fff;
+  border-bottom: 1rpx solid #dbe4ef;
+  display: flex;
+  align-items: center;
+  box-sizing: content-box;
+  flex-shrink: 0;
+}
+.nav-back-btn,
+.page-nav-spacer {
+  flex: 0 0 58rpx;
+  width: 58rpx;
+  height: 58rpx;
+  margin: 0;
+  padding: 0;
+}
+.nav-back-btn {
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.nav-back-btn::after {
+  border: 0;
+}
+.page-nav-title {
+  flex: 1;
+  min-width: 0;
+  color: #0f172a;
+  font-size: 31rpx;
+  font-weight: 900;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-nav-spacer {
+  opacity: 0;
+  pointer-events: none;
+}
+.finance-page{height:100vh;max-height:100vh;background:#f3f7fb;color:#0f172a;display:flex;flex-direction:column;overflow:hidden}.role-head{padding:18rpx 20rpx;background:#fff;display:flex;align-items:center;gap:16rpx;border-bottom:1rpx solid #dbe4ef;position:sticky;top:0;z-index:20;flex-shrink:0}.icon-btn,.menu-btn{width:50rpx;height:50rpx;margin:0;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}.role-title-wrap{min-width:0}.role-title{display:block;font-size:31rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.role-subtitle{display:block;margin-top:4rpx;color:#64748b;font-size:23rpx}.tabs{padding:14rpx 20rpx;background:#eef3f9;border-bottom:1rpx solid #dbe4ef;display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx;position:sticky;top:0;z-index:19;flex-shrink:0}.tab-item{height:70rpx;margin:0;padding:0 8rpx;border:0;border-radius:14rpx;background:transparent;display:flex;align-items:center;justify-content:center;gap:8rpx}.tab-item text{font-size:24rpx;font-weight:900}.tab-item.active{background:#dbe7f6}.body-scroll{flex:1;min-height:0;height:0;overflow:hidden}.body-inner{padding:20rpx;box-sizing:border-box}.title-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:18rpx}.page-title{font-size:38rpx;font-weight:900}.panel{width:100%;margin-bottom:20rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;box-shadow:0 10rpx 28rpx rgba(15,23,42,.05);box-sizing:border-box;overflow:hidden}.panel-head,.archive-head{min-height:88rpx;padding:18rpx 22rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:14rpx;box-sizing:border-box}.panel-title{display:block;font-size:28rpx;font-weight:900}.panel-subtitle{display:block;color:#64748b;font-size:21rpx}.refresh-btn,.small-btn,.expand-btn{height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:8rpx;color:#334155;font-size:22rpx;font-weight:800}.todo-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.todo-card{width:100%;min-height:86rpx;margin:0;padding:16rpx 18rpx;border:1rpx solid #d6e1ee;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;text-align:left}.todo-card view{display:grid;gap:6rpx}.todo-card view text:first-child{font-size:27rpx;font-weight:900}.todo-card view text:last-child,.todo-card>text{color:#64748b;font-size:22rpx}.empty-card{margin:24rpx 22rpx;padding:24rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:18rpx}.empty-card view{display:grid;gap:4rpx}.empty-card view text:first-child{font-size:26rpx;font-weight:900}.empty-card view text:last-child{color:#64748b;font-size:22rpx}.archive-tools{padding:18rpx 22rpx;border-bottom:1rpx solid #eef2f7;display:grid;grid-template-columns:1fr 150rpx 116rpx;gap:12rpx}.tool-input{height:62rpx;padding:0 14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:center;gap:8rpx;box-sizing:border-box}.tool-input input{flex:1;height:58rpx;font-size:23rpx}.search-btn{height:62rpx;margin:0;border:0;border-radius:10rpx;background:#2f6f5f;color:#fff;display:flex;align-items:center;justify-content:center;gap:6rpx;font-size:23rpx;font-weight:900}.archive-list{padding:12rpx 22rpx 22rpx;display:grid;gap:12rpx}.archive-row{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:12rpx}.archive-row view:first-child{display:grid;gap:5rpx;min-width:0}.archive-row view:first-child text:first-child{font-size:25rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.archive-row view:first-child text:last-child,.archive-date{color:#64748b;font-size:21rpx}.archive-actions{display:grid;justify-items:end;gap:6rpx}.archive-actions view{display:flex;gap:10rpx;color:#2563eb;font-size:21rpx;font-weight:800}.plain-state{padding:18rpx;color:#64748b;font-size:24rpx}.order-search{margin-bottom:18rpx;min-height:66rpx;padding:0 10rpx 0 18rpx;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;display:flex;align-items:center;gap:12rpx}.order-search input{flex:1;height:66rpx;font-size:24rpx}.order-search button{width:86rpx;height:52rpx;margin:0;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:23rpx;font-weight:900}.order-panel{padding:22rpx}.trace-list{margin-top:18rpx;display:grid;gap:10rpx}.trace-row{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;justify-content:space-between;gap:10rpx}.trace-row text{font-size:22rpx}.chat-view{min-height:100%;padding-bottom:170rpx;box-sizing:border-box}.chat-home{min-height:760rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.hero-title{font-size:44rpx;font-weight:900;margin-bottom:36rpx}.suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.suggestions button{width:auto;height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx}.message-row{display:flex;align-items:flex-start;margin-bottom:28rpx}.message-row.user-row{flex-direction:row-reverse}.avatar{width:58rpx;height:58rpx;border-radius:50%;background:#3f7d6d;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.message-main{max-width:82%;min-width:0;margin-left:12rpx}.user-row .message-main{margin-left:0;margin-right:12rpx;display:flex;flex-direction:column;align-items:flex-end}.message-meta{margin-bottom:6rpx;display:flex;align-items:center;gap:8rpx;color:#64748b;font-size:20rpx}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.bubble{padding:18rpx 20rpx;border-radius:14rpx;font-size:27rpx;line-height:1.55;text-align:left}.ai-bubble{background:#fff}.user-bubble{background:#2563eb;color:#fff}.message-cards{margin-top:16rpx;display:grid;gap:10rpx}.message-card{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:12rpx;text-align:left}.message-card view{display:grid;gap:4rpx}.message-card view text:first-child{font-size:24rpx;font-weight:900}.message-card view text:last-child{color:#64748b;font-size:21rpx}.bottom-anchor{height:1rpx}.composer{margin:0 20rpx 10rpx;padding:18rpx 76rpx 18rpx 20rpx;border:1rpx solid #dbe4ef;border-radius:18rpx;background:#fff;box-shadow:0 -8rpx 26rpx rgba(15,23,42,.05);position:relative;box-sizing:border-box}.composer-input{width:100%;min-height:66rpx;max-height:180rpx;font-size:26rpx;line-height:1.55}.composer-placeholder{color:#64748b;font-size:26rpx}.send-btn{position:absolute;right:18rpx;bottom:18rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#111827;display:flex;align-items:center;justify-content:center}.send-btn[disabled]{background:#e5e7eb}.risk-tip{padding:0 20rpx calc(12rpx + env(safe-area-inset-bottom));color:#64748b;font-size:21rpx}.drawer{width:560rpx;max-width:82vw;height:100vh;padding:24rpx 20rpx;background:#f8fafc;box-sizing:border-box}.drawer-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.drawer-head text{font-size:30rpx;font-weight:900}.drawer-head button{width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7}.drawer-link{width:100%;height:72rpx;margin:12rpx 0 0;padding:0 18rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:flex-start;gap:12rpx;font-size:25rpx;font-weight:900}.drawer-link.active{background:#dbe7f6}.drawer-section{margin-top:18rpx;padding-top:18rpx;border-top:1rpx solid #e2e8f0}.drawer-title{display:flex;gap:10rpx;padding:0 14rpx 14rpx;color:#64748b;font-size:27rpx;font-weight:900}.session-empty{padding:16rpx 14rpx;color:#94a3b8;font-size:24rpx}.session-row{width:100%;height:64rpx;margin:0;padding:0 14rpx;border:0;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.session-row text:first-child{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:24rpx}.session-row text:last-child{color:#94a3b8;font-size:22rpx}
 .finance-flow-title{margin-bottom:16rpx;padding-bottom:12rpx;border-bottom:1rpx solid #e2e8f0;display:grid;gap:4rpx;text-align:center}.finance-flow-title text:first-child{font-size:28rpx;font-weight:900}.finance-flow-title text:last-child{color:#64748b;font-size:21rpx}.finance-flow-strip{width:100%;margin:0 0 18rpx}.finance-flow-steps{min-width:960rpx;display:grid;grid-template-columns:repeat(10,1fr);align-items:start}.finance-flow-step{position:relative;display:grid;justify-items:center;gap:6rpx;color:#64748b;font-size:20rpx;text-align:center}.finance-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#bfdbfe}.finance-flow-step:first-child:before{display:none}.flow-dot{width:22rpx;height:22rpx;border:4rpx solid #93c5fd;border-radius:50%;background:#fff;box-sizing:border-box;z-index:1}.finance-flow-step.done .flow-dot{border-color:#3b82f6;background:#dbeafe}.finance-flow-step text:nth-child(2){font-weight:800;color:#0f172a}.finance-flow-step text:nth-child(3){min-height:22rpx;color:#64748b}.finance-flow-card{display:grid;gap:16rpx}.finance-flow-intro{font-size:27rpx;line-height:1.6}.finance-current-node{display:flex;align-items:center;gap:8rpx;padding:8rpx 12rpx;border-radius:8rpx;background:#f1f5f9;width:max-content;max-width:100%;box-sizing:border-box}.finance-current-node text:first-child{font-weight:900}.finance-current-node text:last-child{color:#0f172a}.finance-flow-events{padding-top:10rpx;border-top:1rpx solid #e2e8f0;display:grid;gap:14rpx}.finance-flow-events text{font-size:25rpx;line-height:1.65}.composer{padding-top:14rpx}.composer-tools{margin-bottom:10rpx;display:flex;align-items:center;gap:10rpx}.composer-tool{width:auto;height:48rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;display:flex;align-items:center;gap:8rpx;color:#334155;font-size:22rpx;font-weight:800}.archive-tools{grid-template-columns:minmax(0,1fr) 132rpx 148rpx;gap:8rpx}.tool-input{min-width:0}.search-btn{min-width:148rpx;padding:0 14rpx;white-space:nowrap;line-height:1;box-sizing:border-box}.search-btn text{display:inline-block;white-space:nowrap;word-break:keep-all;line-height:1}.search-btn .uni-icons{flex-shrink:0}
 .archive-row-block{border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;overflow:hidden}.archive-row-block .archive-row{border:0;border-radius:0;background:#f8fafc}.archive-badges{display:flex;gap:8rpx;justify-content:flex-end;flex-wrap:wrap}.archive-badge{padding:3rpx 10rpx;border-radius:999rpx;font-size:20rpx;font-weight:800}.archive-badge.done{color:#047857;background:#dcfce7;border:1rpx solid #86efac}.archive-badge.status{color:#1d4ed8;background:#eff6ff;border:1rpx solid #bfdbfe}.archive-detail{padding:16rpx;border-top:1rpx solid #e2e8f0;background:#fff}.archive-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.archive-detail-grid view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:8rpx;background:#f8fafc;display:grid;gap:4rpx}.archive-detail-grid text:first-child{color:#64748b;font-size:20rpx}.archive-detail-grid text:last-child{font-size:24rpx;font-weight:900}.archive-processing{margin-top:14rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:8rpx;background:#f1f5f9;display:grid;gap:10rpx}.archive-processing view{display:flex;justify-content:space-between;gap:12rpx}.archive-processing view text:first-child{font-size:24rpx;font-weight:900}.archive-processing view text:last-child{color:#64748b;font-size:20rpx}.archive-processing>text{font-size:23rpx;line-height:1.55;font-weight:800}.archive-detail-actions{margin-top:14rpx;display:flex;justify-content:flex-end;gap:12rpx}.archive-detail-actions button{width:auto;height:52rpx;margin:0;padding:0 18rpx;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900}
 .drawer-close-btn{width:58rpx!important;height:58rpx!important;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#eef2f7!important;color:#64748b!important;display:flex!important;align-items:center!important;justify-content:center!important;font-size:46rpx!important;font-weight:300!important;line-height:54rpx!important;font-family:Arial,sans-serif!important}.finance-page button::after{border:0}.tabs{border-bottom:0;box-shadow:none}.tab-item,.drawer-link{border:0!important;box-shadow:none!important}.panel{border:0;box-shadow:none}.todo-card,.archive-row{box-shadow:none}.drawer-head,.drawer-section{border-color:#e8eef6}
@@ -4694,7 +4880,7 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .price-approval-panel{overflow:hidden}.price-approval-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.price-approval-card{width:100%;min-height:176rpx;margin:0;padding:18rpx;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff;display:grid;gap:12rpx;text-align:left;box-sizing:border-box}.price-approval-card-head,.price-approval-card-foot,.price-approval-detail-row-head,.price-approval-popup-head,.price-approval-detail-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx}.price-approval-card-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-card-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-card-title{color:#0f172a!important;font-size:27rpx!important;font-weight:900;white-space:normal!important}.price-approval-status{flex-shrink:0;padding:5rpx 12rpx;border:1rpx solid #f4c96b;border-radius:999rpx;background:#fff7db;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-supplier{color:#334155;font-size:23rpx;line-height:1.45}.price-approval-card-meta{display:flex;flex-wrap:wrap;gap:10rpx 22rpx;color:#475569;font-size:22rpx}.price-approval-card-foot{align-items:center;padding-top:10rpx;border-top:1rpx solid #eef2f7;color:#64748b;font-size:21rpx}.price-approval-card-foot>view{display:flex;align-items:center;gap:4rpx;color:#2563eb;font-weight:900;white-space:nowrap}.error-state{color:#b91c1c;background:#fff1f2}.price-approval-detail-popup{width:100vw;max-width:960rpx;height:88vh;max-height:88vh;margin:0 auto;border-radius:18rpx 18rpx 0 0;background:#f4f7fb;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}.price-approval-popup-head{min-height:94rpx;padding:17rpx 22rpx;border-bottom:1rpx solid #dbe4ef;background:#fff;align-items:center;box-sizing:border-box}.price-approval-popup-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-popup-head>view>text:first-child{font-size:30rpx;font-weight:900}.price-approval-popup-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-popup-head button{width:52rpx;height:52rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7;display:flex;align-items:center;justify-content:center}.price-approval-detail-scroll{flex:1;min-height:0;height:0}.price-approval-detail-content{padding:20rpx 20rpx 30rpx;display:grid;gap:18rpx;box-sizing:border-box}.price-approval-detail-hero{padding:20rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.price-approval-detail-hero>view{min-width:0;display:grid;gap:5rpx}.price-approval-detail-hero>view>text:first-child{font-size:28rpx;font-weight:900;line-height:1.35}.price-approval-detail-hero>view>text:last-child{color:#64748b;font-size:22rpx;word-break:break-all}.price-approval-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-summary-grid>view{min-height:92rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;align-content:center;gap:5rpx;box-sizing:border-box}.price-approval-summary-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-summary-grid>view>text:last-child{font-size:23rpx;font-weight:900;line-height:1.4;word-break:break-word}.price-approval-detail-list{display:grid;gap:12rpx}.price-approval-section-title{font-size:27rpx;font-weight:900}.price-approval-detail-row{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:12rpx}.price-approval-detail-row-head>text:first-child{min-width:0;font-size:26rpx;font-weight:900;line-height:1.4}.price-approval-detail-row-head>text:last-child{flex-shrink:0;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-detail-field{display:grid;grid-template-columns:110rpx minmax(0,1fr);gap:10rpx;font-size:22rpx;line-height:1.45}.price-approval-detail-field>text:first-child{color:#64748b}.price-approval-detail-field>text:last-child{color:#334155;word-break:break-word}.price-approval-price-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-price-grid>view{padding:13rpx;border-radius:8rpx;background:#f1f5f9;display:grid;gap:5rpx}.price-approval-price-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-price-grid>view>text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;word-break:break-all}.price-approval-comment{display:grid;gap:10rpx}.price-approval-comment>text{font-size:26rpx;font-weight:900}.price-approval-comment textarea{width:100%;min-height:128rpx;padding:16rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;font-size:24rpx;line-height:1.5;box-sizing:border-box}.price-approval-comment-placeholder{color:#94a3b8}.price-approval-actions{display:grid;grid-template-columns:1fr 1fr;gap:14rpx;padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#fff}.price-approval-actions button{width:100%;height:76rpx;margin:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.price-approval-actions button[disabled]{opacity:.5}.price-approval-reject-btn{border:1rpx solid #fca5a5;background:#fff;color:#b91c1c}.price-approval-approve-btn{border:1rpx solid #2563eb;background:#2563eb;color:#fff}
 .drawer{overflow-y:auto}.compact-panel-head{border-bottom:1rpx solid #eef2f7}.general-manager-prompt-groups{width:100%;max-width:760rpx;display:grid;gap:18rpx}.general-manager-prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;gap:18rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.general-manager-prompt-title{color:#4772a8;font-size:24rpx;font-weight:800;text-align:left}.general-manager-prompt-title:before{content:"•";margin-right:10rpx}.general-manager-prompt-list{min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.general-manager-prompt-list button{width:auto;min-height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx;line-height:1.2}.project-row{width:100%;min-height:72rpx;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.project-row:active{background:#eaf2fb}.project-tree-row.level-1,.project-tree-row.level-2,.project-tree-row.level-3{background:#f8fbff;border-left:2rpx solid #dbeafe}.project-tree-row.level-2,.project-tree-row.level-3{min-height:64rpx}.project-row-main{min-width:0;display:grid;gap:4rpx}.project-name-line{min-width:0;display:flex;align-items:center;gap:8rpx}.project-name-line text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:25rpx;font-weight:900}.project-row-main>text{color:#64748b;font-size:20rpx}.project-tree-row.level-2 .project-name-line text,.project-tree-row.level-3 .project-name-line text{font-size:23rpx}.project-row-side{min-width:86rpx;display:flex;align-items:center;justify-content:flex-end;gap:8rpx;flex-wrap:wrap}.project-progress{padding:2rpx 8rpx;border-radius:999rpx;background:#dcfce7;color:#047857;font-size:19rpx;font-weight:900}.project-date{color:#334155;font-size:20rpx;font-weight:700}.trace-result-card{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:grid;gap:12rpx}.trace-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.trace-result-head text:first-child{min-width:0;font-size:26rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trace-result-head text:last-child{padding:4rpx 12rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:900}.trace-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.trace-result-grid view{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.trace-result-grid text:first-child{color:#64748b;font-size:20rpx}.trace-result-grid text:last-child{font-size:22rpx;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-modal{width:92vw;max-width:780rpx;max-height:84vh;background:#fff;border-radius:16rpx;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28rpx 70rpx rgba(15,23,42,.28)}.full-chain-head{min-height:92rpx;padding:20rpx 24rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:18rpx;box-sizing:border-box}.full-chain-head>view{min-width:0;display:grid;gap:4rpx}.full-chain-title{font-size:29rpx;font-weight:900;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-subtitle{color:#64748b;font-size:21rpx}.full-chain-close{width:56rpx;height:56rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:50%;background:#fff;color:#64748b;font-size:38rpx;line-height:48rpx}.full-chain-body{height:calc(84vh - 92rpx);background:#f8fafc}.full-chain-stats{padding:18rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.full-chain-stats view{min-height:84rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.full-chain-stats text:first-child{color:#64748b;font-size:20rpx}.full-chain-stats text:last-child{font-size:28rpx;font-weight:900;color:#0f172a}.full-chain-section{margin:0 18rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;overflow:hidden}.full-chain-section-head{height:66rpx;padding:0 18rpx;border-bottom:1rpx solid #e2e8f0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between}.full-chain-section-head text:first-child{font-size:25rpx;font-weight:900}.full-chain-section-head text:last-child{color:#64748b;font-size:21rpx}.full-chain-empty{padding:26rpx;color:#64748b;font-size:23rpx}.full-chain-table-scroll{width:100%}.full-chain-table{width:max-content}.full-chain-table-row{display:grid}.full-chain-table-row text{min-height:58rpx;padding:12rpx 14rpx;border-right:1rpx solid #e2e8f0;border-bottom:1rpx solid #e2e8f0;font-size:22rpx;line-height:1.35;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-table-head text{background:#f8fafc;color:#64748b;font-weight:900}
 .erp-approval-flow-section{display:grid;gap:14rpx}.erp-approval-flow{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.erp-approval-flow-node{position:relative;display:grid;grid-template-columns:34rpx minmax(0,1fr);gap:10rpx;padding-bottom:24rpx}.erp-approval-flow-node:last-child{padding-bottom:0}.erp-approval-flow-rail{position:relative}.erp-approval-flow-rail:after{content:'';position:absolute;left:10rpx;top:20rpx;bottom:-24rpx;width:2rpx;background:#cbd5e1}.erp-approval-flow-node:last-child .erp-approval-flow-rail:after{display:none}.erp-approval-flow-rail>view{position:absolute;left:1rpx;top:4rpx;width:20rpx;height:20rpx;border:4rpx solid #94a3b8;border-radius:50%;background:#fff;box-sizing:border-box}.erp-approval-flow-node.done .erp-approval-flow-rail>view{border-color:#22c55e;background:#dcfce7}.erp-approval-flow-node.current .erp-approval-flow-rail>view{border-color:#2563eb;background:#dbeafe}.erp-approval-flow-node.rejected .erp-approval-flow-rail>view{border-color:#dc2626;background:#fee2e2}.erp-approval-flow-content{min-width:0;display:grid;gap:10rpx}.erp-approval-flow-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.erp-approval-flow-head>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.erp-approval-flow-head>view>text:last-child{font-size:20rpx;color:#64748b}.erp-approval-flow-head>text{flex-shrink:0;font-size:19rpx;color:#94a3b8}.erp-approval-flow-person{padding:12rpx;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:12rpx}.erp-approval-flow-person>text{flex:0 0 auto;width:42rpx;height:42rpx;border-radius:50%;background:#e8f1ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18rpx;font-weight:900}.erp-approval-flow-person>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-person>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-word}.erp-approval-flow-person>view>text:last-child{font-size:19rpx;color:#16a34a}.erp-approval-flow-comment{padding:9rpx 12rpx;border-radius:8rpx;background:#f1f5f9;color:#475569;font-size:21rpx;line-height:1.45}.erp-approval-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.erp-approval-section-head>text:last-child{padding:4rpx 10rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.erp-approval-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.erp-approval-detail-grid>view{min-width:0;padding:11rpx;border-radius:8rpx;background:#f8fafc;display:grid;gap:4rpx}.erp-approval-detail-grid text:first-child{font-size:19rpx;color:#64748b}.erp-approval-detail-grid text:last-child{font-size:22rpx;font-weight:800;color:#334155;line-height:1.4;word-break:break-word}
-.price-approval-todo-summary-grid>view:last-child{grid-column:1/-1}.price-approval-todo-row{gap:16rpx}.price-approval-material-title{min-width:0;display:flex;align-items:flex-start;gap:12rpx}.price-approval-material-title>text{flex:0 0 auto;min-width:34rpx;height:34rpx;border-radius:6rpx;background:#e8f1ff;color:#1d4ed8;display:flex;align-items:center;justify-content:center;font-size:19rpx;font-weight:900}.price-approval-material-title>view{min-width:0;display:grid;gap:3rpx}.price-approval-material-title>view>text:first-child{font-size:26rpx;font-weight:900;color:#0f172a;line-height:1.35}.price-approval-material-title>view>text:last-child{font-size:19rpx;color:#64748b;word-break:break-all}.price-approval-todo-readonly-grid>view:nth-child(2){grid-column:auto}.price-approval-decision-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-decision-grid label,.price-approval-supplier-field{min-width:0;display:grid;gap:7rpx}.price-approval-decision-grid label>text,.price-approval-supplier-field>text{color:#64748b;font-size:20rpx}.price-approval-decision-grid input,.price-approval-supplier-picker{width:100%;height:68rpx;padding:0 14rpx;border:1rpx solid #cbd5e1;border-radius:8rpx;background:#fff;color:#0f172a;font-size:23rpx;box-sizing:border-box}.price-approval-decision-grid input[disabled],.price-approval-supplier-field picker[disabled] .price-approval-supplier-picker{background:#f1f5f9;color:#64748b}.price-approval-supplier-picker{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.price-approval-supplier-picker>text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:22rpx;font-weight:800}
+.price-approval-todo-summary-grid>view:last-child{grid-column:1/-1}.price-approval-todo-row{gap:16rpx}.price-approval-material-title{min-width:0;display:flex;align-items:flex-start;gap:12rpx}.price-approval-material-title>text{flex:0 0 auto;min-width:34rpx;height:34rpx;border-radius:6rpx;background:#e8f1ff;color:#1d4ed8;display:flex;align-items:center;justify-content:center;font-size:19rpx;font-weight:900}.price-approval-material-title>view{min-width:0;display:grid;gap:3rpx}.price-approval-material-title>view>text:first-child{font-size:26rpx;font-weight:900;color:#0f172a;line-height:1.35}.price-approval-material-title>view>text:last-child{font-size:19rpx;color:#64748b;word-break:break-all}.price-approval-todo-readonly-grid>view:nth-child(2){grid-column:auto}.price-approval-decision-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10rpx}.price-approval-decision-grid label,.price-approval-supplier-field{min-width:0;display:grid;gap:7rpx}.price-approval-decision-grid label>text,.price-approval-supplier-field>text{color:#64748b;font-size:20rpx}.price-approval-decision-grid input,.price-approval-supplier-picker{width:100%;height:68rpx;padding:0 14rpx;border:1rpx solid #cbd5e1;border-radius:8rpx;background:#fff;color:#0f172a;font-size:23rpx;box-sizing:border-box}.price-approval-decision-grid input[disabled],.price-approval-supplier-field picker[disabled] .price-approval-supplier-picker{background:#f1f5f9;color:#64748b}.price-approval-supplier-picker{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.price-approval-supplier-picker>text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:22rpx;font-weight:800}
 .gm-reconcile-group{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.gm-reconcile-group-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.gm-reconcile-group-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.gm-reconcile-group-head>view>view{min-width:0;display:grid;gap:4rpx}.gm-reconcile-group-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.gm-reconcile-group-head text:last-child{font-size:20rpx;color:#64748b}.gm-reconcile-task-list{padding:13rpx;display:grid;gap:14rpx}.gm-reconcile-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.gm-reconcile-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:5rpx}.gm-reconcile-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.gm-reconcile-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4}.gm-reconcile-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.gm-reconcile-stage{padding:4rpx 10rpx;border-radius:999rpx;background:#eef2ff;color:#4338ca;font-size:19rpx;font-weight:900}.gm-reconcile-task-head button{width:auto;min-height:50rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.gm-reconcile-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.gm-reconcile-task-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.gm-reconcile-task-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.gm-reconcile-task-meta text:first-child{font-size:18rpx;color:#64748b}.gm-reconcile-task-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.gm-reconcile-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.gm-reconcile-task-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.gm-reconcile-task-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.gm-reconcile-task-actions button[disabled]{opacity:.45}
 .gm-reconcile-dialog{width:100vw;max-width:960rpx;height:90vh;margin:0 auto;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.gm-reconcile-chain-dialog{width:100vw;max-width:960rpx;height:68vh;margin:0 auto;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.gm-reconcile-dialog-head{padding-bottom:14rpx;border-bottom:1rpx solid #dbe4ef;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-dialog-head>view:first-child{min-width:0;display:grid;gap:4rpx}.gm-reconcile-dialog-head>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.gm-reconcile-dialog-head>view:first-child text:last-child{font-size:20rpx;color:#64748b}.gm-reconcile-dialog-head>button{flex:0 0 54rpx;width:54rpx;height:54rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:center}.gm-reconcile-dialog-scroll{flex:1;min-height:0}.gm-reconcile-dialog-content{padding:15rpx 0;display:grid;gap:13rpx}.gm-reconcile-overview-card,.gm-reconcile-dialog-section{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;display:grid;gap:12rpx}.gm-reconcile-overview-card>text{font-size:24rpx;font-weight:900;color:#0f172a;line-height:1.4}.gm-reconcile-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e2e8f0}.gm-reconcile-summary-grid>view{min-width:0;padding:11rpx;background:#f8fafc;display:grid;gap:4rpx}.gm-reconcile-summary-grid text:first-child{font-size:18rpx;color:#64748b}.gm-reconcile-summary-grid text:last-child{font-size:20rpx;font-weight:900;color:#0f172a;word-break:break-all}.gm-reconcile-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.gm-reconcile-section-head text:first-child{font-size:24rpx;font-weight:900}.gm-reconcile-section-head text:last-child{font-size:19rpx;color:#64748b}.gm-reconcile-preview-row{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.gm-reconcile-preview-row>view:first-child{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-preview-row>view:first-child text:first-child{min-width:0;font-size:21rpx;font-weight:900}.gm-reconcile-preview-row>view:first-child text:last-child{flex:0 0 auto;font-size:20rpx;font-weight:900}.gm-reconcile-preview-row>text{font-size:19rpx;color:#64748b;line-height:1.45}.gm-reconcile-preview-row>button{justify-self:end;width:auto;min-height:48rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:8rpx;background:#eff6ff;color:#1d4ed8;font-size:19rpx;font-weight:900}.gm-reconcile-flow-row{padding:12rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-flow-row>view{min-width:0;display:grid;gap:3rpx}.gm-reconcile-flow-row>view text:first-child{font-size:21rpx;font-weight:900}.gm-reconcile-flow-row>view text:last-child,.gm-reconcile-flow-row>text{font-size:18rpx;color:#64748b}.gm-reconcile-dialog-footer{padding-top:14rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:10rpx}.gm-reconcile-dialog-footer button{flex:1;min-height:66rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#fff;color:#3f7d6d;font-size:22rpx;font-weight:900}.gm-reconcile-dialog-footer button:last-child{background:#3f7d6d;color:#fff}.gm-reconcile-dialog-footer button[disabled]{opacity:.45}.gm-reconcile-message{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#f8fafc;color:#64748b;font-size:20rpx}.gm-reconcile-message.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c}.gm-reconcile-chain-node{padding:13rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:flex-start;gap:12rpx}.gm-reconcile-chain-node>text{flex:0 0 40rpx;width:40rpx;height:40rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:18rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.gm-reconcile-chain-node>view{min-width:0;display:grid;gap:4rpx}.gm-reconcile-chain-node>view text:first-child{font-size:21rpx;font-weight:900}.gm-reconcile-chain-node>view text:not(:first-child){font-size:18rpx;color:#64748b}.gm-reconcile-reject-dialog{width:640rpx;max-width:88vw;padding:22rpx;border-radius:16rpx;background:#fff;display:grid;gap:18rpx}.gm-reconcile-reject-dialog>view:first-child{display:grid;gap:4rpx}.gm-reconcile-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900}.gm-reconcile-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.gm-reconcile-reject-dialog textarea{width:100%;min-height:150rpx;padding:14rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#f8fafc;font-size:23rpx;box-sizing:border-box}.gm-reconcile-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.gm-reconcile-reject-dialog>view:last-child button{min-height:62rpx;margin:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;font-size:22rpx;font-weight:900}.gm-reconcile-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.gm-reconcile-reject-dialog button[disabled]{opacity:.45}
 .gm-reconcile-dispute-summary{padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:7rpx}.gm-reconcile-dispute-summary>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.gm-reconcile-dispute-summary>view text:first-child{color:#991b1b;font-size:21rpx;font-weight:900}.gm-reconcile-dispute-summary>view text:last-child{padding:4rpx 8rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:17rpx;font-weight:900}.gm-reconcile-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.gm-reconcile-preview-row.disputed{border:2rpx solid #ef4444;background:#fff1f2}.gm-reconcile-line-dispute{padding:10rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.gm-reconcile-line-dispute>text{color:#7f1d1d;font-size:18rpx;line-height:1.45}.gm-reconcile-line-dispute>text:first-child{font-weight:900;color:#b91c1c}
@@ -4702,6 +4888,222 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .gm-reconcile-chain-node.tone-deduction>text{background:#fff8eb;color:#9a4c08}.gm-reconcile-chain-node.tone-exception>text{background:#f7f2ff;color:#6d28d9}
 .gm-reconcile-conversation-card{margin:0 0 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx;box-sizing:border-box}.gm-reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.gm-reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.gm-reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b;word-break:break-all}.gm-reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.gm-reconcile-conversation-state{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#64748b;font-size:21rpx}.gm-reconcile-conversation-state.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.gm-reconcile-conversation-state.error button{width:auto;min-height:48rpx;margin:0;padding:0 13rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;color:#b91c1c;font-size:19rpx}.gm-reconcile-conversation-flow-scroll{width:100%}.gm-reconcile-conversation-flow{min-width:max-content;padding:4rpx 8rpx 7rpx;display:flex;align-items:flex-start}.gm-reconcile-conversation-flow-step{position:relative;width:150rpx;display:grid;justify-items:center;gap:5rpx;color:#64748b;text-align:center}.gm-reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#cbd5e1}.gm-reconcile-conversation-flow-step:first-child:before{display:none}.gm-reconcile-conversation-flow-dot{z-index:1;width:22rpx;height:22rpx;border:4rpx solid #cbd5e1;border-radius:50%;background:#fff;box-sizing:border-box}.gm-reconcile-conversation-flow-step.done .gm-reconcile-conversation-flow-dot{border-color:#3b82f6;background:#dbeafe}.gm-reconcile-conversation-flow-step>text:nth-child(2){font-size:19rpx;font-weight:900;color:#0f172a}.gm-reconcile-conversation-flow-step>text:last-child{font-size:17rpx;color:#64748b}.gm-reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.gm-reconcile-conversation-summary>view{min-width:0;padding:11rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.gm-reconcile-conversation-summary>view:last-child:nth-child(odd){grid-column:1/-1}.gm-reconcile-conversation-summary text:first-child{font-size:18rpx;color:#64748b}.gm-reconcile-conversation-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.gm-reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 .gm-reconcile-dialog-footer button.reconcile-download-button{background:#fff;color:#3f7d6d}
+/* Use the actual uni-app viewport when a native navigation bar or safe area is present. */
+.finance-page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); max-height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); }
+.drawer{height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));padding-bottom:calc(24rpx + env(safe-area-inset-bottom));box-sizing:border-box;overflow-y:auto}
+.back-btn {
+  position: fixed;
+  left: 16rpx;
+  top: 16rpx;
+  z-index: 1000;
+  width: 58rpx;
+  height: 58rpx;
+  min-width: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.back-btn::after {
+  border: 0;
+}
+.back-btn :deep(uni-icons) {
+  display: block;
+  line-height: 1;
+}
+
+/* ERP 审批弹窗与采购主管审批页保持一致 */
+.price-approval-detail-popup {
+  height: 78vh;
+  max-height: 78vh;
+  padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: #f8fafc;
+}
+.price-approval-popup-head {
+  min-height: auto;
+  padding: 0 0 18rpx;
+  background: transparent;
+}
+.price-approval-popup-head button {
+  flex: 0 0 56rpx;
+  width: 56rpx;
+  min-width: 56rpx;
+  height: 56rpx;
+  min-height: 56rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #fff;
+  box-sizing: border-box;
+}
+.price-approval-popup-head button::after,
+.erp-approval-detail-entry::after {
+  border: 0;
+}
+.price-approval-detail-scroll {
+  padding: 18rpx 0;
+  box-sizing: border-box;
+}
+.price-approval-detail-content {
+  padding: 0;
+}
+.erp-approval-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+}
+.erp-approval-overview-grid > view {
+  min-width: 0;
+  padding: 14rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 12rpx;
+  background: #fff;
+  display: grid;
+  gap: 6rpx;
+}
+.erp-approval-overview-grid text:first-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.erp-approval-overview-grid text:last-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 800;
+  line-height: 1.4;
+  word-break: break-all;
+}
+.erp-approval-detail-entry {
+  width: 100%;
+  margin: 0;
+  padding: 18rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 14rpx;
+  background: #eff6ff;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+.erp-approval-detail-entry-icon {
+  flex: 0 0 58rpx;
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 14rpx;
+  background: #dbeafe;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.erp-approval-detail-entry-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5rpx;
+}
+.erp-approval-detail-entry-copy text:first-child {
+  color: #1e3a8a;
+  font-size: 26rpx;
+  font-weight: 900;
+}
+.erp-approval-detail-entry-copy text:last-child {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.erp-approval-card-section {
+  display: grid;
+  gap: 10rpx;
+}
+.erp-approval-workflow-card {
+  padding: 14rpx;
+  border-radius: 10rpx;
+  background: #fff;
+  color: #334155;
+  display: grid;
+  gap: 9rpx;
+}
+.erp-approval-workflow-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.erp-approval-workflow-card-head > text:first-child {
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.erp-flow-status {
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  font-size: 19rpx;
+  white-space: nowrap;
+}
+.erp-flow-status.done { background: #dcfce7; color: #166534; }
+.erp-flow-status.current { background: #fef3c7; color: #92400e; }
+.erp-flow-status.waiting { background: #e2e8f0; color: #475569; }
+.erp-flow-status.rejected { background: #fee2e2; color: #b91c1c; }
+.erp-approval-workflow-meta {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.erp-approval-workflow-comment {
+  padding-top: 8rpx;
+  border-top: 1rpx solid #f1f5f9;
+  color: #334155;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+.erp-approval-comment {
+  width: 100%;
+  min-height: 110rpx;
+  padding: 16rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 12rpx;
+  background: #fff;
+  box-sizing: border-box;
+  font-size: 24rpx;
+}
+.price-approval-actions {
+  padding: 16rpx 0 0;
+  border-top: 0;
+  background: transparent;
+}
+.erp-approval-material-popup {
+  width: 100vw;
+  max-width: 960rpx;
+  height: 88vh;
+  margin: 0 auto;
+  padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: #f4f7fb;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.erp-approval-material-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 18rpx 0;
+  box-sizing: border-box;
+}
+.outsource-pricing-wrap > .price-approval-section-title {
+  display: block;
+  margin-bottom: 14rpx;
+}
+.erp-approval-material-section + .erp-approval-material-section {
+  margin-top: 22rpx;
+}
 </style>
 
 

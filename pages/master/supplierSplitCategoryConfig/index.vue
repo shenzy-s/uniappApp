@@ -553,4 +553,7 @@ button::after { border:0; }
 .selector-row text:last-child { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .selector-empty { min-height:180rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:24rpx; font-weight:800; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

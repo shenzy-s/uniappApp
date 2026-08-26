@@ -46,8 +46,10 @@ test('ERP display follows current web currency, material and dispute-followup se
   assert.match(erp, /currency === 'GBP'[\s\S]*?return '£'/)
   assert.match(erp, /currency === 'HKD'[\s\S]*?return 'HK\$'/)
   assert.match(erp, /\['material', 'hardware'\]\.includes\(bizType\)[\s\S]*?row\.materialName \|\| row\.materialNo/)
-  assert.match(erp, /canDecideDisputeFollowup[\s\S]*?FINANCE_CONFIRM[\s\S]*?GENERAL_MANAGER_CONFIRM/)
-  assert.match(erp, /handleDisputeFollowupDecision[\s\S]*?不同意异议时必须填写具体原因/)
+  assert.match(erp, /hasWorkflowActionPanel[\s\S]*?workflowAllowedActions/)
+  assert.match(erp, /workflowActionContext\.value === 'supplier_dispute' \? '同意异议'/)
+  assert.match(erp, /v-if="hasWorkflowActionPanel" v-model="workflowApproveComment"/)
+  assert.doesNotMatch(erp, /handleDisputeFollowupDecision/)
 })
 
 test('ERP mini-program exports materialize arraybuffer before reporting success', () => {

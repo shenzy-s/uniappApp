@@ -72,7 +72,9 @@
               <text class="card-subtitle">{{ displayText(item.moldCode) }}</text>
             </view>
             <view class="badge-column">
-              <text class="version-pill">V{{ displayText(item.currentVersion, '1') }}</text>
+              <text class="version-pill">
+                V{{ displayText(item.currentVersion, '1') }}{{ (item.currentStatus || item.current_status) === 'revoked' ? '（已撤销）' : '' }}
+              </text>
               <text :class="historyTagClass(item.historyStatus)">{{ historyStatusLabel(item.historyStatus) }}</text>
             </view>
           </view>
@@ -178,7 +180,9 @@
         <view class="popup-head">
           <view>
             <text class="popup-title">{{ detailTitle }}</text>
-            <text class="popup-subtitle">当前版本 V{{ displayText(detail.currentVersion, '1') }}</text>
+            <text class="popup-subtitle">
+              当前版本 V{{ displayText(detail.currentVersion, '1') }}{{ (detail.currentStatus || detail.current_status) === 'revoked' ? '（已撤销）' : '' }}
+            </text>
           </view>
           <button class="popup-close" @click="closeDetail">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -208,8 +212,8 @@
               <view class="detail-card-head">
                 <view class="badge-row">
                   <text :class="row.isLatest ? 'version-pill' : 'version-pill is-old'">V{{ row.versionNo }}</text>
-                  <text :class="row.status === 'revoked' ? 'state-tag is-muted' : 'state-tag is-ok'">
-                    {{ versionStatusLabel(row.status) }}
+                  <text :class="versionStatusClass(row.versionStatus || row.status)">
+                    {{ versionStatusLabel(row.versionStatus || row.status) }}
                   </text>
                   <text :class="historyTagClass(row.historyStatus)">{{ historyStatusLabel(row.historyStatus) }}</text>
                 </view>
@@ -341,21 +345,31 @@
         </view>
       </view>
     </uni-popup>
+
+    <!-- #ifdef H5 -->
+    <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
+    <!-- #endif -->
   </view>
 </template>
 
 <script setup>
-import { computed, reactive, ref, nextTick } from 'vue'
+import { computed, reactive, ref, nextTick, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import {
   designDrawingVersionApi,
   drawingVersionDownloadPath,
   drawingVersionPreviewPath,
 } from '../api/design/drawingVersion'
+// #ifdef H5
+import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
+// #endif
 
 const ACCESS_PERMISSIONS = [
   'design:drawingVersion:list',
@@ -441,6 +455,16 @@ const detailLoading = ref(false)
 const activeTab = ref('versions')
 const compareLoading = ref(false)
 const compareResult = ref(null)
+// H5 renders DXF text in the same viewer as the web client.
+const dxfPreviewVisible = ref(false)
+const dxfPreviewUrl = ref('')
+const dxfPreviewFileName = ref('')
+watch(dxfPreviewVisible, (visible) => {
+  if (visible || !dxfPreviewUrl.value) return
+  URL.revokeObjectURL(dxfPreviewUrl.value)
+  dxfPreviewUrl.value = ''
+  dxfPreviewFileName.value = ''
+})
 
 const detailTabs = [
   { key: 'versions', label: '正式版本' },
@@ -472,6 +496,7 @@ function createEmptyDetail() {
     moldCode: '',
     partCode: '',
     currentVersion: '',
+    currentStatus: '',
     versions: [],
     changes: [],
     relatedOrders: [],
@@ -483,10 +508,10 @@ const queryForm = reactive(createEmptyFilter())
 const filterDraft = reactive(createEmptyFilter())
 const detail = reactive(createEmptyDetail())
 
-// Mirrors the web client: only available versions are actionable, and related
-// orders / notifications are filtered down to those effective versions.
+// Formal historical versions remain previewable and comparable even after a
+// newer version replaces them or the current version is revoked.
 const availableVersions = computed(() =>
-  (detail.versions || []).filter((row) => row.status === 'available')
+  (detail.versions || []).filter((row) => ['available', 'historical', 'revoked'].includes(trimText(row.status)))
 )
 const visibleChanges = computed(() =>
   (detail.changes || []).filter((row) => row.status !== 'revoked')
@@ -595,9 +620,17 @@ function changeTagClass(status) {
 
 function versionStatusLabel(status) {
   const key = trimText(status)
-  if (key === 'available') return '有效'
+  if (key === 'current' || key === 'available') return '当前'
+  if (key === 'history' || key === 'historical') return '历史'
   if (key === 'revoked') return '已撤销'
   return key || '-'
+}
+
+function versionStatusClass(status) {
+  const key = trimText(status)
+  if (key === 'revoked') return 'state-tag is-muted'
+  if (key === 'current' || key === 'available') return 'state-tag is-ok'
+  return 'state-tag is-info'
 }
 
 function versionTransition(item = {}) {
@@ -726,6 +759,7 @@ async function openDetail(row = {}) {
     moldCode: row.moldCode || '',
     partCode: row.partCode || '',
     currentVersion: row.currentVersion || '',
+    currentStatus: row.currentStatus || row.current_status || '',
   })
   activeTab.value = 'versions'
   detailLoading.value = true
@@ -741,6 +775,7 @@ async function openDetail(row = {}) {
       moldCode: payload.moldCode || detail.moldCode,
       partCode: payload.partCode || detail.partCode,
       currentVersion: payload.currentVersion ?? detail.currentVersion,
+      currentStatus: payload.currentStatus ?? payload.current_status ?? detail.currentStatus,
       versions: Array.isArray(payload.versions) ? payload.versions : [],
       changes: Array.isArray(payload.changes) ? payload.changes : [],
       relatedOrders: Array.isArray(payload.relatedOrders) ? payload.relatedOrders : [],
@@ -756,29 +791,61 @@ function closeDetail() {
 }
 
 function buildApiUrl(path) {
-  if (String(path || '').startsWith('http')) return path
-  const base = String(BASE_URL || '').replace(/\/$/, '')
-  const target = String(path || '').startsWith('/') ? path : `/${path}`
-  return `${base}${target}`
+  return resolveDrawingFileUrl(path)
 }
 
 function downloadWithAuth(path) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url: buildApiUrl(path),
-      header: trimText(token) ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject,
-    })
+  return downloadDrawingFileCompat(buildApiUrl(path), {
+    header: trimText(token) ? { Authorization: `Bearer ${token}` } : {},
   })
+}
+
+function isImageVersion(row = {}, url = '') {
+  return [
+    url,
+    row.fileName,
+    row.file_name,
+    row.filePath,
+    row.file_path,
+  ].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(String(value || '')))
 }
 
 async function previewVersion(row = {}) {
   if (!row.versionId) return
   const path = row.previewUrl || drawingVersionPreviewPath(row.versionId)
+  const url = buildApiUrl(path)
+  const fileName = trimText(row.fileName || row.file_name) || `V${displayText(row.versionNo, row.currentVersion || '1')}.dxf`
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
+    // #ifdef H5
+    const blob = await fetchDrawingBlob(url)
+    let isImage = drawingContentTypeIsImage(blob.type)
+    if (isImage === null) isImage = await sniffBlobImage(blob)
+    if (!isImage && isImageVersion(row, url)) isImage = true
+    uni.hideLoading()
+    if (isImage) {
+      const objectUrl = URL.createObjectURL(blob)
+      uni.previewImage({
+        current: objectUrl,
+        urls: [objectUrl],
+        fail: () => window.open(objectUrl, '_blank'),
+      })
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+      return
+    }
+    const dxfText = await blob.text()
+    if (!isDxfText(dxfText)) {
+      toast.showErrorToast('无法预览该图纸，请下载后用 CAD 软件查看')
+      return
+    }
+    dxfPreviewFileName.value = fileName
+    dxfPreviewUrl.value = URL.createObjectURL(new Blob([dxfText], { type: 'application/dxf' }))
+    dxfPreviewVisible.value = true
+    return
+    // #endif
+
+    // #ifndef H5
     const response = await downloadWithAuth(path)
     if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
       throw new Error(`图纸加载失败 (${response.statusCode || '-'})`)
@@ -786,8 +853,13 @@ async function previewVersion(row = {}) {
     const filePath = response.tempFilePath || response.filePath
     if (!filePath) throw new Error('图纸加载失败')
     uni.hideLoading()
-    const fileName = trimText(row.fileName)
-    if (IMAGE_PATTERN.test(fileName) || IMAGE_PATTERN.test(filePath)) {
+    const typeIsImage = drawingResponseIsImage(response)
+    const resolvedIsImage = typeIsImage === null ? isImageVersion(row, path) || null : typeIsImage
+    if (drawingResponseIsDxf(response)) {
+      toast.showErrorToast('该图纸为 CAD 文件，当前设备暂不支持预览，请下载后用 CAD 软件查看')
+      return
+    }
+    if (resolvedIsImage === true || resolvedIsImage === null) {
       uni.previewImage({
         current: filePath,
         urls: [filePath],
@@ -804,6 +876,7 @@ async function previewVersion(row = {}) {
       showMenu: true,
       fail: () => toast.showToast('图纸已下载，当前设备可能不支持预览 DXF'),
     })
+    // #endif
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸加载失败')
@@ -821,12 +894,21 @@ async function downloadVersion(row = {}) {
     }
     const filePath = response.tempFilePath || response.filePath
     if (!filePath) throw new Error('下载失败')
-    uni.hideLoading()
-    uni.saveFile({
+    const fileName = trimText(row.fileName) || `drawing-version-${row.versionId}`
+    const saved = await persistDownloadedFile({
       tempFilePath: filePath,
-      success: () => toast.showSuccessToast('图纸已保存'),
-      fail: () => toast.showToast('图纸已下载，可在系统下载记录中查看'),
+      fileName,
+      saveImageToAlbum: IMAGE_PATTERN.test(fileName) || IMAGE_PATTERN.test(filePath),
     })
+    uni.hideLoading()
+    await notifyPersistedDownload(saved, fileName)
+    if (!saved.savedToAlbum) {
+      try {
+        await openPersistedDownload(saved)
+      } catch (openError) {
+        toast.showToast('图纸已保存，请从下载目录或文件打开页查看')
+      }
+    }
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '下载失败')
@@ -876,7 +958,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; }
 .page-paging { height:100%; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.version-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
@@ -975,7 +1057,7 @@ onShow(() => {
 .timeline-card { border-left:6rpx solid #dbe5f1; }
 .tab-empty { padding:90rpx 0; text-align:center; font-size:23rpx; color:#94a3b8; }
 .detail-bottom-space { height:30rpx; }
-.compare-panel { width:660rpx; max-height:80vh; padding:26rpx 24rpx; border-radius:24rpx; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; }
+.compare-panel { width:660rpx; max-width:calc(100vw - 48rpx); max-height:calc(80vh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding:26rpx 24rpx; border-radius:24rpx; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; }
 .compare-scroll { flex:1; min-height:0; margin-top:18rpx; }
 .compare-pair { display:flex; align-items:center; gap:12rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; }
 .compare-side { flex:1; min-width:0; }
@@ -988,9 +1070,15 @@ onShow(() => {
 .compare-meta { margin-top:18rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; }
 .compare-meta text { display:block; margin-top:6rpx; font-size:21rpx; color:#64748b; }
 button::after { border:0; }
+@media screen and (max-width:480px) {
+  .compare-pair { flex-direction:column; align-items:stretch; }
+}
 /* #ifdef APP-PLUS */
   .summary-card,.scope-tip,.query-toolbar,.list-head,.card-head,.badge-column,.meta-grid,.card-foot,.form-actions,.tab-bar,.tab-item,.detail-card-head,.badge-row,.detail-actions,.evidence-warning,.range-row,.compare-pair { gap:0; }
   .summary-card > * + *,.scope-tip > * + *,.query-toolbar > * + *,.list-head > * + *,.card-head > * + *,.meta-grid > * + *,.card-foot > * + *,.form-actions > * + *,.tab-bar > * + *,.detail-card-head > * + *,.badge-row > * + *,.detail-actions > * + *,.evidence-warning > * + *,.range-row > * + *,.compare-pair > * + * { margin-left:12rpx; }
   .badge-column > * + *,.tab-item > * + * { margin-top:6rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

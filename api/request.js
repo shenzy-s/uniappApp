@@ -1,14 +1,12 @@
 import {
-  BASE_URL,
-  SCHEDULING_API_URL,
   TIMEOUT,
   resolveApiRequestTimeout,
-  API_CODE_SUCCESS,
   API_CODE_TOKEN_EXPIRED,
   STORAGE_KEY_TOKEN,
   STORAGE_KEY_USER_INFO,
   STORAGE_KEY_COOKIES
 } from '../constants/app'
+import { markServiceNetworkFailure, markServiceSuccess, resolveServiceUrl } from '../utils/serviceEndpoint'
 
 function hasText(value) {
   return value != null && value.length > 0
@@ -67,9 +65,17 @@ function buildPendingKey(method, url, data) {
   return `${String(method || 'GET').toUpperCase()} ${url} ${normalizeRequestData(data)}`
 }
 
+function responseErrorMessage(payload, fallback) {
+  const detail = Array.isArray(payload?.detail)
+    ? payload.detail.map((item) => item?.msg || item?.message || item?.detail || item).join('; ')
+    : payload?.detail
+  return payload?.msg || payload?.message || detail || fallback
+}
+
 export async function request(config) {
   const url = config.url
   const method = String(config.method || 'GET').toUpperCase()
+  const service = config.service || 'erp'
   const data = config.data || null
   const header = config.header || null
   const timeout = resolveApiRequestTimeout(config.timeout || TIMEOUT)
@@ -78,39 +84,50 @@ export async function request(config) {
   const authToken = getAuthToken()
   const csrfToken = getCSRFToken()
   const requestHeader = buildRequestHeader(header, authToken, csrfToken)
-  const requestUrl = url.startsWith('http') ? url : BASE_URL + url
-  const pendingKey = method === 'GET' ? buildPendingKey(method, requestUrl, data) : ''
+  const requestUrl = resolveServiceUrl(service, url)
+  const pendingKey = method === 'GET' ? buildPendingKey(`${service}:${method}`, requestUrl, data) : ''
 
   if (pendingKey.length > 0 && pendingGetRequests.has(pendingKey)) {
     return pendingGetRequests.get(pendingKey)
   }
 
-  const requestPromise = new Promise((resolve, reject) => {
+  const canRetryAfterNetworkFailure = method === 'GET' || (config.retryOnNetworkError === true && config.idempotent === true)
+  const requestOnce = (targetUrl, allowFailover) => new Promise((resolve, reject) => {
     uni.request({
-      url: requestUrl,
+      url: targetUrl,
       method,
       data,
       header: requestHeader,
       timeout,
       withCredentials,
       success: (res) => {
-        if (res.statusCode === API_CODE_SUCCESS) {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          markServiceSuccess(service, targetUrl)
           resolve(res.data)
-        } else if (res.statusCode === API_CODE_TOKEN_EXPIRED) {
+          return
+        }
+        if (res.statusCode === API_CODE_TOKEN_EXPIRED) {
           uni.removeStorageSync(STORAGE_KEY_TOKEN)
           uni.removeStorageSync(STORAGE_KEY_USER_INFO)
           uni.redirectTo({ url: '/pages/login/login' })
           reject(new Error('Token expired'))
-        } else {
-          const errorMessage = res.data?.msg || res.data?.message || `Request failed (${res.statusCode})`
-          reject(new Error(`${errorMessage}: ${url.startsWith('http') ? url : BASE_URL + url}`))
+          return
         }
+        const errorMessage = responseErrorMessage(res.data, `Request failed (${res.statusCode})`)
+        reject(new Error(`${errorMessage}: ${targetUrl}`))
       },
       fail: (err) => {
-        reject(new Error(err.errMsg || 'Network error'))
+        const nextBaseUrl = markServiceNetworkFailure(service, targetUrl)
+        if (allowFailover && canRetryAfterNetworkFailure && nextBaseUrl && nextBaseUrl !== targetUrl) {
+          requestOnce(resolveServiceUrl(service, url), false).then(resolve, reject)
+          return
+        }
+        reject(new Error(`${err.errMsg || 'Network error'}: ${targetUrl}`))
       }
     })
   })
+
+  const requestPromise = requestOnce(requestUrl, true)
 
   if (pendingKey.length > 0) {
     pendingGetRequests.set(pendingKey, requestPromise)
@@ -143,22 +160,18 @@ export const http = {
 
 export const schedulingHttp = {
   get(url, data, config = {}) {
-    const targetUrl = url.startsWith('http') ? url : SCHEDULING_API_URL + url
-    return request({ url: targetUrl, method: 'GET', data, withCredentials: true, ...config })
+    return request({ url, method: 'GET', data, withCredentials: true, ...config })
   },
 
   post(url, data, config = {}) {
-    const targetUrl = url.startsWith('http') ? url : SCHEDULING_API_URL + url
-    return request({ url: targetUrl, method: 'POST', data, withCredentials: true, ...config })
+    return request({ url, method: 'POST', data, withCredentials: true, ...config })
   },
 
   put(url, data, config = {}) {
-    const targetUrl = url.startsWith('http') ? url : SCHEDULING_API_URL + url
-    return request({ url: targetUrl, method: 'PUT', data, withCredentials: true, ...config })
+    return request({ url, method: 'PUT', data, withCredentials: true, ...config })
   },
 
   delete(url, data, config = {}) {
-    const targetUrl = url.startsWith('http') ? url : SCHEDULING_API_URL + url
-    return request({ url: targetUrl, method: 'DELETE', data, withCredentials: true, ...config })
+    return request({ url, method: 'DELETE', data, withCredentials: true, ...config })
   }
 }

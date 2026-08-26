@@ -158,7 +158,15 @@
               </view>
             </view>
 
-            <view class="field-block">
+            <view v-if="isHardwareBizType(group.bizType)" class="field-block read-only-block">
+              <text class="label">收货点（ERP 自动带出）</text>
+              <view class="readonly-box">
+                <text>{{ displayText(group.receiveSiteName, 'ERP 自动带出收货点') }}</text>
+                <text v-if="group.receiveAddressSnapshot" class="readonly-hint">{{ displayText(group.receiveAddressSnapshot) }}</text>
+                <text class="readonly-hint">五金订单会沿用该收货点告知供应商</text>
+              </view>
+            </view>
+            <view v-else class="field-block">
               <text class="label">收货点</text>
               <picker :range="receiveSitePickerOptions" range-key="label" :value="receiveSiteIndex(group)" @change="handleReceiveSiteChange(group, $event)">
                 <view class="picker-box">
@@ -281,6 +289,16 @@ function groupStatusClass(group = {}) {
 
 function groupTitle(group = {}) {
   return group.categoryName || group.bizType || group.supplierName || '未分类分组'
+}
+
+function normalizeBizType(value) {
+  const clean = String(value || '').trim().toLowerCase()
+  if (['hardware', 'hardware_standard', 'standard_hardware', '五金'].includes(clean)) return 'hardware_standard'
+  return clean
+}
+
+function isHardwareBizType(value) {
+  return normalizeBizType(value) === 'hardware_standard'
 }
 
 function normalizeSplitRow(item = {}) {
@@ -454,7 +472,9 @@ function applyDefaultReceiveSites() {
   const site = findDefaultReceiveSite()
   if (!site || !drawerData.value?.groups?.length) return
   drawerData.value.groups.forEach((group) => {
-    if (!group.receiveSiteId) applyReceiveSiteToGroup(group, site.id)
+    if (isHardwareBizType(group.bizType)) {
+      applyReceiveSiteToGroup(group, group.receiveSiteId || site.id)
+    }
   })
 }
 
@@ -470,10 +490,16 @@ function handleReceiveSiteChange(group = {}, event = {}) {
 
 function applyReceiveSiteToGroup(group = {}, receiveSiteId) {
   const matched = receiveSites.value.find((site) => String(site.id) === String(receiveSiteId))
-  group.receiveSiteId = matched?.id || null
-  group.receiveSiteName = matched?.siteName || ''
-  group.receiveSiteType = matched?.siteType || ''
-  group.receiveAddressSnapshot = matched?.address || ''
+  if (!matched) {
+    if (receiveSiteId !== undefined && receiveSiteId !== null && receiveSiteId !== '') {
+      group.receiveSiteId = Number(receiveSiteId)
+    }
+    return
+  }
+  group.receiveSiteId = matched.id || null
+  group.receiveSiteName = matched.siteName || ''
+  group.receiveSiteType = matched.siteType || ''
+  group.receiveAddressSnapshot = matched.address || ''
 }
 
 function confirmSplit() {
@@ -607,6 +633,10 @@ button::after { border:0; }
 .label { display:block; margin-bottom:9rpx; font-size:23rpx; font-weight:900; color:#334155; }
 .picker-box { height:68rpx; padding:0 18rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #dbe5f1; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .picker-box text { flex:1; min-width:0; color:#0f172a; font-size:24rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.read-only-block .readonly-box { padding:16rpx 18rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #dbe5f1; }
+.read-only-block .readonly-box text { display:block; }
+.read-only-block .readonly-box text:first-child { color:#0f172a; font-size:24rpx; font-weight:800; }
+.read-only-block .readonly-hint { margin-top:8rpx; color:#64748b; font-size:20rpx; line-height:1.45; }
 .detail-list { margin-top:14rpx; border-top:2rpx solid #eef2f7; }
 .detail-item { padding:14rpx 0; border-bottom:2rpx solid #f1f5f9; }
 .detail-name { display:block; font-size:24rpx; line-height:1.25; font-weight:900; color:#0f172a; }
@@ -618,4 +648,7 @@ button::after { border:0; }
 .summary-card > * + *,.split-head > * + *,.group-head > * + *,.detail-actions > * + * { margin-left:14rpx; }
 .split-list > * + * { margin-top:16rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

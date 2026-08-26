@@ -7,9 +7,14 @@
       </view>
       <view class="quote-status-head-actions">
         <text>{{ quotedCount }}/{{ candidates.length }} 已完成</text>
-        <button v-if="quotedCount" class="quote-compare-trigger" @click.stop="openCompare(preferredCandidate)">
+        <button
+          v-if="compareVisible"
+          class="quote-compare-trigger"
+          :disabled="!compareEnabled"
+          @click.stop="openCompare(preferredCandidate)"
+        >
           <uni-icons type="list" size="14" color="#166534" />
-          <text>比价</text>
+          <text>{{ primaryActionLabel }}</text>
         </button>
       </view>
     </view>
@@ -87,8 +92,8 @@
           <view v-else class="pending-detail">
             该供应商尚未返回逐项报价，当前仅显示询价派发状态。
           </view>
-          <view v-if="candidate.hasQuote" class="supplier-detail-actions">
-            <button @click.stop="openCompare(candidate)">截单比价并下单</button>
+          <view v-if="compareVisible" class="supplier-detail-actions">
+            <button :disabled="!compareEnabled" @click.stop="openCompare(candidate)">{{ detailActionLabel }}</button>
           </view>
         </view>
       </view>
@@ -104,11 +109,17 @@ import { computed, ref } from 'vue'
 
 const props = defineProps({
   candidates: { type: Array, default: () => [] },
-  detailCount: { type: Number, default: 0 }
+  detailCount: { type: Number, default: 0 },
+  approvalRequired: { type: Boolean, default: false },
+  compareVisible: { type: Boolean, default: false },
+  compareEnabled: { type: Boolean, default: true },
+  compareLabel: { type: String, default: '' }
 })
 const emit = defineEmits(['compare'])
 const expandedRows = ref({})
 const quotedCount = computed(() => props.candidates.filter((candidate) => candidate.hasQuote).length)
+const primaryActionLabel = computed(() => props.compareLabel || (props.approvalRequired ? '提交审批' : '比价'))
+const detailActionLabel = computed(() => props.approvalRequired ? '提交价格审批' : '截单比价并下单')
 const preferredCandidate = computed(() => props.candidates
   .filter((candidate) => candidate.hasQuote)
   .slice()
@@ -117,7 +128,7 @@ const preferredCandidate = computed(() => props.candidates
     if (left.price === null) return 1
     if (right.price === null) return -1
     return left.price - right.price
-  })[0] || null)
+  })[0] || props.candidates[0] || null)
 
 function expanded(candidate = {}) {
   return expandedRows.value[candidate.key] === true
@@ -131,6 +142,7 @@ function toggle(candidate = {}) {
 }
 
 function openCompare(candidate = {}) {
+  if (!props.compareEnabled) return
   emit('compare', candidate)
 }
 

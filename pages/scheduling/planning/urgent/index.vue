@@ -578,4 +578,7 @@ button::after { border:0; }
 .timeline-row view text:last-child,.mo-row text:last-child { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1.4; }
 .mo-row { margin-top:12rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #eef2f7; }
 .mo-row text:first-child { display:block; color:#0f172a; font-size:23rpx; font-weight:900; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

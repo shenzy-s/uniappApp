@@ -315,11 +315,20 @@
             </view>
           </view>
           <view class="outsource-batch-field required">
-            <text>委外交期</text>
+            <text>委外交期日期</text>
             <picker mode="date" :value="outsourceBatchDueDate || todayDateText()" :start="todayDateText()" :disabled="outsourceBatchSaving" @change="changeOutsourceBatchDueDate">
               <view :class="outsourceBatchDueDate ? 'outsource-date-input' : 'outsource-date-input placeholder'">
                 <uni-icons type="calendar" size="17" color="#94a3b8" />
-                <text>{{ outsourceBatchDueDate || '请选择委外交期' }}</text>
+                <text>{{ outsourceBatchDueDate || '请选择交期日期' }}</text>
+              </view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field required">
+            <text>委外交期小时</text>
+            <picker mode="selector" :range="outsourceBatchDueHourOptions" :value="outsourceBatchDueHourIndex" :disabled="outsourceBatchSaving" @change="changeOutsourceBatchDueHour">
+              <view :class="outsourceBatchDueHour ? 'outsource-date-input' : 'outsource-date-input placeholder'">
+                <uni-icons type="calendar" size="17" color="#94a3b8" />
+                <text>{{ outsourceBatchDueHour ? outsourceBatchDueHour + ':00' : '请选择交期小时' }}</text>
               </view>
             </picker>
           </view>
@@ -385,7 +394,7 @@
         </view>
         <view class="outsource-foot">
           <button :disabled="outsourceBatchSaving" @tap="cancelOutsourceBatch">取消</button>
-          <button class="primary" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedKeys.length || !outsourceBatchDueDate" @tap="confirmOutsourceBatch">
+          <button class="primary" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedKeys.length || !outsourceBatchDueDate || !outsourceBatchDueHour" @tap="confirmOutsourceBatch">
             {{ outsourceBatchSaving ? '创建中...' : '创建批次' }}
           </button>
         </view>
@@ -703,6 +712,13 @@ export default {
     const outsourceBatchError = ref('')
     const outsourceBatchRemark = ref('')
     const outsourceBatchDueDate = ref('')
+    const outsourceBatchDueHour = ref('')
+    const outsourceBatchDueHourOptions = computed(() => {
+      const now = new Date()
+      const minimumHour = outsourceBatchDueDate.value === todayDateText() ? now.getHours() : 0
+      return Array.from({ length: 24 - minimumHour }, (_, index) => `${String(index + minimumHour).padStart(2, '0')}:00`)
+    })
+    const outsourceBatchDueHourIndex = computed(() => Math.max(0, outsourceBatchDueHourOptions.value.findIndex((item) => item.startsWith(`${outsourceBatchDueHour.value}:`))))
     const outsourceBatchProcessType = ref('')
     const outsourceBatchProcessOptions = ref([])
     const listLoading = ref(false)
@@ -1376,6 +1392,7 @@ export default {
       outsourceBatchError.value = ''
       outsourceBatchRemark.value = ''
       outsourceBatchDueDate.value = ''
+      outsourceBatchDueHour.value = ''
       outsourceBatchProcessType.value = ''
       outsourceBatchProcessOptions.value = []
       outsourceBatchPopupRef.value?.open()
@@ -1400,6 +1417,12 @@ export default {
 
     function changeOutsourceBatchDueDate(event) {
       outsourceBatchDueDate.value = normalizeDateText(event?.detail?.value)
+      if (!outsourceBatchDueHourOptions.value.some((item) => item.startsWith(`${outsourceBatchDueHour.value}:`))) outsourceBatchDueHour.value = ''
+    }
+
+    function changeOutsourceBatchDueHour(event) {
+      const option = outsourceBatchDueHourOptions.value[Number(event?.detail?.value || 0)] || ''
+      outsourceBatchDueHour.value = option.slice(0, 2)
     }
 
     async function changeOutsourceBatchProcessType(event) {
@@ -1431,7 +1454,10 @@ export default {
 
     async function confirmOutsourceBatch() {
       if (!outsourceBatchCheckedKeys.value.length) return toast.showToast('请至少选择一个委外节点')
-      if (!outsourceBatchDueDate.value) return toast.showToast('请选择委外交期')
+      if (!outsourceBatchDueDate.value) return toast.showToast('请选择委外交期日期')
+      if (!outsourceBatchDueHour.value) return toast.showToast('请选择委外交期小时')
+      const selectedDue = new Date(`${outsourceBatchDueDate.value}T${outsourceBatchDueHour.value}:00:00`)
+      if (Number.isNaN(selectedDue.getTime()) || selectedDue.getTime() < Date.now() - 60 * 60 * 1000) return toast.showToast('委外交期不能早于当前小时')
       if (outsourceBatchSaving.value) return
       outsourceBatchSaving.value = true
       outsourceBatchError.value = ''
@@ -1439,7 +1465,7 @@ export default {
         const payload = {
           outsource_scope: outsourceBatchScope.value,
           selected_keys: [...outsourceBatchCheckedKeys.value],
-          due_date: outsourceBatchDueDate.value,
+          due_date: `${outsourceBatchDueDate.value} ${outsourceBatchDueHour.value}:00:00`,
         }
         const remark = formatText(outsourceBatchRemark.value, '').trim()
         if (remark) payload.remark = remark
@@ -1452,6 +1478,7 @@ export default {
         outsourceBatchCheckedKeys.value = []
         outsourceBatchRemark.value = ''
         outsourceBatchDueDate.value = ''
+        outsourceBatchDueHour.value = ''
         await refreshCurrentList()
       } catch (error) {
         outsourceBatchError.value = error?.message || '创建批量委外失败'
@@ -1587,6 +1614,9 @@ export default {
       outsourceBatchError,
       outsourceBatchRemark,
       outsourceBatchDueDate,
+      outsourceBatchDueHour,
+      outsourceBatchDueHourOptions,
+      outsourceBatchDueHourIndex,
       outsourceBatchProcessOptions,
       outsourceBatchProcessLabels,
       outsourceBatchProcessIndex,
@@ -1604,6 +1634,7 @@ export default {
       cancelOutsourceBatch,
       changeOutsourceBatchScope,
       changeOutsourceBatchDueDate,
+      changeOutsourceBatchDueHour,
       changeOutsourceBatchProcessType,
       toggleOutsourceBatchNode,
       toggleOutsourceBatchCheck,
@@ -3154,4 +3185,7 @@ export default {
   height: 40rpx;
 }
 
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

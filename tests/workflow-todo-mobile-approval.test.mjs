@@ -10,4 +10,6 @@ test("workflow todo approval follows the web generic approval flow", () => {
   assert.match(pageSource, /const payload = \{[\s\S]*?taskId: approveForm\.taskId,[\s\S]*?action,[\s\S]*?comment: approveForm\.comment[\s\S]*?\}/, "approval should submit the same generic payload shape as the web page");
   assert.match(pageSource, /if \(approveForm\.approvalVersion\) payload\.approvalVersion = approveForm\.approvalVersion/, "approvalVersion should only be attached when available");
   assert.match(pageSource, /await workflowTodoApi\.approve\(payload\)/, "approval should call the workflow approval API with the composed payload");
+  assert.match(pageSource, /OutsourcePricingDetail/, "outsource approval should render internal pricing before approval actions");
+  assert.match(pageSource, /canSubmitApproval/, "outsource approval should remain disabled until pricing detail is available");
 });

@@ -238,7 +238,7 @@
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
+          <button v-if="canEdit && !isQualityDetail" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
         </view>
       </view>
     </uni-popup>
@@ -282,11 +282,12 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { repairApi } from '../api/quality/repair'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['system:repair:list']
@@ -380,6 +381,7 @@ const currentNodeOptions = [
 const canAdd = computed(() => hasAnyPermission(['system:repair:add']))
 const canEdit = computed(() => hasAnyPermission(['system:repair:edit']))
 const canRemove = computed(() => hasAnyPermission(['system:repair:remove']))
+const isQualityDetail = computed(() => detail.value?.flowType === REPAIR_ENTRY_TYPE.QUALITY)
 const selectableRows = computed(() => rows.value.filter((item) => item.id != null))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(String(item.id))))
 const showEmpty = computed(() => loaded.value && rows.value.length === 0)
@@ -458,6 +460,7 @@ function normalizeOrder(source = {}) {
     priority: toNumber(source.priority) ?? 2,
     repairLevel: toNumber(source.repairLevel ?? source.repair_level) ?? 1,
     status: toNumber(source.status) ?? 1,
+    flowType: source.flowType ?? source.flow_type ?? '',
     currentNode: source.currentNode ?? source.current_node ?? 'draft',
     responsibleDeptId: toNumber(source.responsibleDeptId ?? source.responsible_dept_id),
     responsibleUserId: toNumber(source.responsibleUserId ?? source.responsible_user_id),
@@ -598,6 +601,7 @@ function buildParams(pageNo, pageSize, options = {}) {
   const params = {
     pageNum: pageNo,
     pageSize,
+    excludeFlowType: REPAIR_ENTRY_TYPE.QUALITY,
     repairNo: queryForm.repairNo,
     abnormalStage: queryForm.abnormalStage,
     currentNode: queryForm.currentNode
@@ -719,11 +723,26 @@ function clearSelection() {
 async function openDetail(row) {
   detail.value = normalizeOrder(row)
   flowActions.value = []
-  detailPopup.value?.open()
-  if (!row?.id) return
+  if (!row?.id) {
+    detailPopup.value?.open()
+    return
+  }
   try {
     const detailRes = await repairApi.get(row.id)
     detail.value = normalizeOrder(detailRes?.data ?? detailRes)
+    if (isQualityDetail.value) {
+      const target = resolveRepairMobilePath({
+        path: '/abnormal/repair',
+        flowType: REPAIR_ENTRY_TYPE.QUALITY,
+        repairId: detail.value.id,
+        repairNo: detail.value.repairNo,
+        autoOpen: 1,
+        from: 'repair-order-guard',
+      })
+      uni.redirectTo({ url: target.url })
+      return
+    }
+    detailPopup.value?.open()
     const flowRes = await repairApi.flow(row.id)
     flowActions.value = normalizeFlow(flowRes)
   } catch (error) {
@@ -855,7 +874,27 @@ function buildPayload() {
   ;['projectId', 'moldId', 'partId', 'responsibleDeptId', 'responsibleUserId', 'id'].forEach((key) => {
     payload[key] = payload[key] === '' ? undefined : payload[key]
   })
+  delete payload.flowType
+  delete payload.flow_type
   return payload
+}
+
+async function resolveStandardRepairByNo(repairNo, allowQuality = false) {
+  const params = {
+    pageNum: 1,
+    pageSize: 20,
+    repairNo,
+  }
+  if (!allowQuality) params.excludeFlowType = REPAIR_ENTRY_TYPE.QUALITY
+  const response = await repairApi.list(params)
+  const matches = normalizeRows(response)
+    .map((item) => normalizeOrder(item))
+    .filter((item) => String(item.repairNo || '') === String(repairNo))
+  if (matches.length !== 1) {
+    toast.error(matches.length ? '整修单号不唯一，请从列表中选择' : `未找到整修单 ${repairNo}`)
+    return null
+  }
+  return matches[0]
 }
 
 async function submitForm() {
@@ -931,6 +970,20 @@ onLoad(async (options = {}) => {
         repairLevel: options.repairLevel
       }
       setTimeout(() => openForm(source), 120)
+      return
+    }
+    const directId = options.repairId || options.repair_order_id || options.id
+    const directNo = options.repairNo || options.repair_no || options.businessNo
+    const directBusinessType = options.businessType || options.business_type
+    await nextTick()
+    if (directId) await openDetail({ id: directId, repairNo: directNo || '' })
+    else if (directNo) {
+      try {
+        const row = await resolveStandardRepairByNo(directNo, !directBusinessType)
+        if (row) await openDetail(row)
+      } catch (error) {
+        toast.error(error.message || '按单号定位整修单失败')
+      }
     }
   }
 })
@@ -1011,10 +1064,10 @@ onShow(() => {
 .state-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }
 .empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
-.page-bottom-space { height:140rpx; }
-.add-fab { position:fixed; right:28rpx; bottom:48rpx; z-index:20; min-width:132rpx; height:76rpx; margin:0; padding:0 24rpx; border:0; border-radius:38rpx; background:#2563eb; color:#fff; box-shadow:0 16rpx 32rpx rgba(37,99,235,.28); display:flex; align-items:center; justify-content:center; }
+.page-bottom-space { height:calc(140rpx + env(safe-area-inset-bottom)); }
+.add-fab { position:fixed; right:28rpx; bottom:calc(48rpx + env(safe-area-inset-bottom)); z-index:20; min-width:132rpx; height:76rpx; margin:0; padding:0 24rpx; border:0; border-radius:38rpx; background:#2563eb; color:#fff; box-shadow:0 16rpx 32rpx rgba(37,99,235,.28); display:flex; align-items:center; justify-content:center; }
 .add-fab text { margin-left:8rpx; color:#fff; font-size:26rpx; font-weight:900; }
-.batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:34rpx; z-index:21; min-height:82rpx; padding:12rpx 14rpx 12rpx 22rpx; border-radius:22rpx; background:#0f172a; box-shadow:0 18rpx 40rpx rgba(15,23,42,.25); display:flex; align-items:center; box-sizing:border-box; }
+.batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:calc(34rpx + env(safe-area-inset-bottom)); z-index:21; min-height:82rpx; padding:12rpx 14rpx 12rpx 22rpx; border-radius:22rpx; background:#0f172a; box-shadow:0 18rpx 40rpx rgba(15,23,42,.25); display:flex; align-items:center; box-sizing:border-box; }
 .batch-bar text { flex:1; color:#fff; font-size:25rpx; font-weight:900; }
 .batch-btn { height:58rpx; margin:0 0 0 12rpx; padding:0 18rpx; border-radius:16rpx; font-size:24rpx; font-weight:900; }
 .batch-btn.ghost { background:#334155; color:#fff; border:0; }
@@ -1075,4 +1128,7 @@ onShow(() => {
 .record-content { display:block; margin-top:10rpx; color:#475569; font-size:23rpx; line-height:1.45; white-space:pre-wrap; }
 .record-meta { margin-top:12rpx; color:#64748b; font-size:21rpx; }
 .record-attachment { display:block; margin-top:10rpx; color:#2563eb; font-size:21rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

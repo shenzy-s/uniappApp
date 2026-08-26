@@ -366,6 +366,22 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
+  async submitSupplierExceptionReply(payload = {}) {
+    try {
+      const data = await http.post(
+        '/api/agent/procurement/actions/production-exception-negotiation/supplier-reply',
+        payload,
+        { timeout: 120000 }
+      )
+      if (data?.code !== undefined && Number(data.code) !== 200 && Number(data.code) !== 0) {
+        throw new Error(data.message || data.msg || '提交处理方案失败')
+      }
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '提交供应商异常处理方案失败')
+    }
+  },
+
   async listAgentTasks(params = {}) {
     try {
       const data = await caigouRequest({
@@ -426,7 +442,17 @@ export const supplierResidentAiConversationApi = {
   },
 
   async getProjectSidebarTree(params = {}) {
-    return success({ projects: [], state: params.state || 'active', keyword: params.keyword || '' })
+    try {
+      const data = await caigouRequest({
+        url: `/api/supplier/sidebar-tree${buildQuery({
+          state: params.state || 'active',
+          keyword: params.keyword
+        })}`
+      })
+      return success(data, { raw: data })
+    } catch (error) {
+      return failure(error, '加载供应商项目列表失败', { data: { projects: [] }, raw: {} })
+    }
   },
 
   async listSupplierOrders(params = {}) {

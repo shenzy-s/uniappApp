@@ -113,14 +113,15 @@ export default {
 
 .bottom-nav__bar {
   position: relative;
-  height: 118rpx;
-  padding: 14rpx 48rpx 0;
+  height: calc(118rpx + env(safe-area-inset-bottom));
+  padding: 14rpx 48rpx env(safe-area-inset-bottom);
   background: rgba(255, 255, 255, 0.98);
   border-top: 1rpx solid #e8edf5;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   box-shadow: 0 -8rpx 24rpx rgba(31, 41, 55, 0.04);
+  box-sizing: border-box;
   pointer-events: auto;
 }
 

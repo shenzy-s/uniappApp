@@ -1,8 +1,9 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
-import { http } from '../request'
+import { STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { http, request } from '../request'
 import { designOrderApi } from './order'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
 import { uploadMultipartFile } from './uploadFileCompat'
+import { markServiceNetworkFailure, resolveServiceUrl } from '../../utils/serviceEndpoint'
 
 const ROLE_CONTEXT = {
   key: 'design_user',
@@ -50,8 +51,7 @@ function responseErrorMessage(payload, fallback) {
 }
 
 function caigouUrl(path) {
-  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
-  return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveServiceUrl('agent', path)
 }
 
 function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
@@ -66,26 +66,7 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
     header['x-erp-authorization'] = `Bearer ${token}`
   }
 
-  return new Promise((resolve, reject) => {
-    uni.request({
-      url: caigouUrl(url),
-      method,
-      data,
-      header,
-      timeout,
-      success: (res) => {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve(res.data)
-          return
-        }
-        const message = responseErrorMessage(res.data, `CAI_GOU 请求失败 (${res.statusCode})`)
-        reject(new Error(String(message)))
-      },
-      fail: (error) => {
-        reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
-      }
-    })
-  })
+  return request({ url, method, data, header, timeout, service: 'agent' })
 }
 
 async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', formData = {}, timeout = 120000 }) {
@@ -101,8 +82,9 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
 
   const prepared = await prepareNamedWechatUpload(filePath, fileName)
   try {
+    const uploadUrl = caigouUrl(url)
     const nativeUpload = uploadMultipartFile({
-      url: caigouUrl(url),
+      url: uploadUrl,
       filePath: prepared.filePath,
       fileName,
       name,
@@ -110,10 +92,17 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
       header,
       timeout,
     })
-    if (nativeUpload) return await nativeUpload
+    if (nativeUpload) {
+      try {
+        return await nativeUpload
+      } catch (error) {
+        if (!error?.statusCode) markServiceNetworkFailure('agent', uploadUrl)
+        throw error
+      }
+    }
     return await new Promise((resolve, reject) => {
       const uploadOptions = {
-        url: caigouUrl(url),
+        url: uploadUrl,
         formData,
         header,
         timeout,
@@ -135,6 +124,7 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
         reject(new Error(String(message)))
         },
         fail: (error) => {
+          markServiceNetworkFailure('agent', uploadUrl)
           reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
         }
       }
@@ -191,6 +181,13 @@ function buildQuery(params = {}) {
   return query ? `?${query}` : ''
 }
 
+function roleNotificationUrl(action, sessionId, notificationId) {
+  const params = {}
+  if (hasText(sessionId)) params.sessionId = String(sessionId)
+  if (hasText(notificationId)) params.notificationId = String(notificationId)
+  return `/api/role-notifications/${encodeURIComponent(ROLE_CONTEXT.key)}/${action}${buildQuery(params)}`
+}
+
 function normalizeDesignUploadOptions(sheetTypeOrOptions = 'hardware', legacyBusinessType = 'new_model') {
   const options = typeof sheetTypeOrOptions === 'object' && sheetTypeOrOptions !== null
     ? sheetTypeOrOptions
@@ -216,7 +213,7 @@ async function agentNotificationRequest(path, options = {}) {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   const url = `/api/ai${normalizedPath}`
   const method = String(options.method || 'GET').toUpperCase()
-  const config = options.timeout ? { timeout: options.timeout } : {}
+  const config = { ...(options.timeout ? { timeout: options.timeout } : {}), service: 'erp' }
   if (method === 'POST') {
     return http.post(url, options.data || null, config)
   }
@@ -267,6 +264,30 @@ export const designAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载设计人员 AI 对话失败', { state: {} })
+    }
+  },
+
+  async markRoleNotificationRead(notificationId, sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('read', sessionId, notificationId),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计人员提醒标记已读失败')
+    }
+  },
+
+  async clearRoleNotifications(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('clear', sessionId),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计人员提醒清空失败')
     }
   },
 
@@ -460,6 +481,49 @@ export const designAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '设计采购申请提交失败')
+    }
+  },
+
+  async getDesignUploadDrawingStatus(uploadSessionId, includeResult = false) {
+    try {
+      const query = includeResult ? '?includeResult=true' : ''
+      const data = await http.get(`/design/upload/session/${encodeURIComponent(uploadSessionId)}/drawing-status${query}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '图纸处理状态读取失败', { data: {} })
+    }
+  },
+
+  async getDesignUploadResult(uploadSessionId) {
+    try {
+      const data = await http.get(`/design/upload/session/${encodeURIComponent(uploadSessionId)}/result`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计上传结果读取失败', { data: {} })
+    }
+  },
+
+  async getDesignUploadApprovalLaunchConfig(uploadSessionId, designOrderType = 'new_model') {
+    try {
+      const data = await http.get(
+        `/design/upload/session/${encodeURIComponent(uploadSessionId)}/approval-launch-config?designOrderType=${encodeURIComponent(designOrderType)}`
+      )
+      return success(data)
+    } catch (error) {
+      return failure(error, '审批流程配置读取失败', { data: null })
+    }
+  },
+
+  async rematchDesignUploadNoDrawing(uploadSessionId) {
+    try {
+      const data = await http.post(
+        `/design/upload/session/${encodeURIComponent(uploadSessionId)}/rematch-no-drawing`,
+        {},
+        { timeout: 10 * 60 * 1000 }
+      )
+      return success(data)
+    } catch (error) {
+      return failure(error, '无图明细重新匹配失败')
     }
   },
 

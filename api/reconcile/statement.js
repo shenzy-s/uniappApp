@@ -185,8 +185,11 @@ export const reconcileStatementApi = {
     return ensureSuccess(await http.get('/reconcile/statement/candidate-companies'), '加载对账单位失败')
   },
 
-  async launchBootstrap() {
-    return ensureSuccess(await http.get('/reconcile/statement/launch-bootstrap'), '加载对账发起数据失败')
+  async launchBootstrap(params = {}) {
+    return ensureSuccess(
+      await http.get('/reconcile/statement/launch-bootstrap', cleanQuery(params)),
+      '加载对账发起数据失败'
+    )
   },
 
   async detailReviews(statementId, detailId) {

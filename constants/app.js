@@ -4,7 +4,7 @@ export const ACTIVE_ENV = 'test'
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.66',
+    host: '192.168.3.56',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080
@@ -27,6 +27,14 @@ const ENV_CONFIG = Object.freeze({
       erpWeb: 8815,
       agentWeb: 8817
     }),
+    fallback: Object.freeze({
+      protocol: 'http',
+      host: '192.168.3.21',
+      ports: Object.freeze({
+        erpApi: 9099,
+        caigouApi: 19080
+      })
+    }),
     services: Object.freeze({
       pressCollectionApi: Object.freeze({
         protocol: 'https',
@@ -44,8 +52,16 @@ if (!activeConfig) {
   throw new Error(`Unknown app environment: ${ACTIVE_ENV}`)
 }
 
-function createServiceUrl(port) {
-  return port ? `${activeConfig.protocol}://${activeConfig.host}:${port}` : ''
+function createServiceUrl(port, config = activeConfig) {
+  return port ? `${config.protocol}://${config.host}:${port}` : ''
+}
+
+function createServiceEndpoints(config) {
+  const configs = [config, config.fallback].filter(Boolean)
+  return {
+    erp: configs.map((item) => createServiceUrl(item.ports.erpApi, item)).filter(Boolean),
+    agent: configs.map((item) => createServiceUrl(item.ports.caigouApi, item)).filter(Boolean)
+  }
 }
 
 function createExternalServiceUrl(service) {
@@ -55,10 +71,11 @@ function createExternalServiceUrl(service) {
   return `${service.protocol}://${service.host}${port}${basePath}`
 }
 
-// Backend services. All platforms use the same explicitly selected environment.
-export const BASE_URL = createServiceUrl(activeConfig.ports.erpApi)
+// ERP and Agent select their fallback independently after a network failure.
+export const SERVICE_ENDPOINTS = Object.freeze(createServiceEndpoints(activeConfig))
+export const BASE_URL = SERVICE_ENDPOINTS.erp[0] || ''
 export const SCHEDULING_API_URL = BASE_URL
-export const CAIGOU_API_URL = createServiceUrl(activeConfig.ports.caigouApi)
+export const CAIGOU_API_URL = SERVICE_ENDPOINTS.agent[0] || ''
 export const PRESS_COLLECTION_API_URL = createExternalServiceUrl(
   activeConfig.services && activeConfig.services.pressCollectionApi
 )

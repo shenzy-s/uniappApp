@@ -1,4 +1,5 @@
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
+import { showPlatformNotice } from './platformNotice'
 
 const SCAN_PATH = '/scan/supplier-delivery'
 const DETAIL_PAGE = '/pages/supplier/delivery/scan-detail'
@@ -70,7 +71,7 @@ export function parseSupplierDeliveryQr(rawValue) {
 export function openSupplierDeliveryScanResult(rawValue) {
   const result = parseSupplierDeliveryQr(rawValue)
   if (!result) {
-    uni.showToast({ title: '不是有效的供应商发货二维码', icon: 'none' })
+    showPlatformNotice('不是有效的供应商发货二维码', { icon: 'none' })
     return false
   }
   const version = result.version ? `&version=${result.version}` : ''
@@ -81,11 +82,11 @@ export function openSupplierDeliveryScanResult(rawValue) {
 export function scanSupplierDeliveryCode() {
   const userInfo = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
   if (!canScanSupplierDeliveryCode(userInfo)) {
-    uni.showToast({ title: '当前账号无扫码权限', icon: 'none' })
+    showPlatformNotice('当前账号无扫码权限', { icon: 'none' })
     return false
   }
   if (typeof uni.scanCode !== 'function') {
-    uni.showToast({ title: '当前环境不支持摄像头扫码，请使用手机 App/小程序或直接打开详情页', icon: 'none' })
+    showPlatformNotice('当前环境不支持摄像头扫码，请使用手机 App/小程序或直接打开详情页', { icon: 'none' })
     return false
   }
   uni.scanCode({
@@ -93,7 +94,7 @@ export function scanSupplierDeliveryCode() {
     success: ({ result }) => openSupplierDeliveryScanResult(result),
     fail: (error) => {
       if (!/cancel/i.test(String(error?.errMsg || ''))) {
-        uni.showToast({ title: '扫码失败，请重试', icon: 'none' })
+        showPlatformNotice('扫码失败，请重试', { icon: 'none' })
       }
     },
   })

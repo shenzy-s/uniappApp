@@ -17,3 +17,10 @@ test("排产工作台批次委外默认工序委外并复用 Web 接口", () => 
   assert.match(apiSource, /outsourceBatchCandidates\(query = \{\}\)[\s\S]*?\/scheduling\/api\/outsource-batch\/candidates\//);
   assert.match(apiSource, /createOutsourceBatch\(payload = \{\}\)[\s\S]*?\/scheduling\/api\/outsource-batch\/create\//);
 });
+
+test("排产工作台批次委外交期保留到整点小时", () => {
+  assert.match(pageSource, /outsourceBatchDueHourOptions/);
+  assert.match(pageSource, /委外交期小时/);
+  assert.match(pageSource, /due_date: `\$\{outsourceBatchDueDate\.value\} \$\{outsourceBatchDueHour\.value\}:00:00`/);
+  assert.match(pageSource, /委外交期不能早于当前小时/);
+});

@@ -41,6 +41,11 @@
           </view>
         </view>
 
+        <view v-if="exceptionsMayBeTruncated" class="limit-warning">
+          <uni-icons type="info" size="16" color="#b45309" />
+          <text>已显示最近 {{ EXCEPTION_LIST_LIMIT }} 条异常，接口未返回总数，可能还有更早记录；请填写项目号、模具号或零件号缩小范围。</text>
+        </view>
+
         <view class="panel status-pack-panel">
           <view class="panel-head">
             <view>
@@ -125,6 +130,19 @@
           </view>
         </view>
 
+        <view v-if="currentException" class="panel quality-panel">
+          <view class="panel-head">
+            <view>
+              <text class="panel-title">品质异常处理</text>
+              <text class="panel-subtitle">{{ currentQualityRepairId ? `当前节点：${qualityNodeLabel(currentException.currentNode || currentException.current_node || currentException.subStatus || currentException.sub_status)}` : '该异常尚未关联品质处理单' }}</text>
+            </view>
+            <text class="pill primary">{{ currentQualityRepairId ? '已关联' : '待生成' }}</text>
+          </view>
+          <button v-if="currentQualityRepairId" class="primary-btn" @click="openQualityRepair(currentException, currentQualityRepairId)">进入品质异常处理</button>
+          <button v-else-if="canEnsureQualityDispatch" class="primary-btn" :disabled="qualitySaving" @click="ensureQualityDispatch(currentException)">{{ qualitySaving ? '正在生成…' : '生成品质异常处理单' }}</button>
+          <text v-else class="quality-readonly-tip">仅品质人员可补生成品质异常处理单。</text>
+        </view>
+
         <view class="panel source-panel">
           <view class="panel-head">
             <view>
@@ -200,19 +218,23 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { onLoad, onReady } from '@dcloudio/uni-app'
+import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { exceptionApi } from '../api/quality/exception'
-import { authGuard } from '../router/guard'
+import { EXCEPTION_LIST_LIMIT, exceptionApi } from '../api/quality/exception'
+import { authGuard, hasAnyRole } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
 const ACCESS_PERMISSIONS = ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser']
 
 const toast = useToast()
 const paging = ref(null)
 const loading = ref(false)
+const qualitySaving = ref(false)
+const ready = ref(false)
 const timelineRows = ref([])
 const exceptions = ref([])
+const exceptionsMayBeTruncated = ref(false)
 
 const queryForm = reactive({
   projectNo: '',
@@ -257,7 +279,9 @@ const sourceDefinitions = [
   { key: 'manual', title: '人工跟进', desc: '沟通、扣费、延期统计' },
 ]
 
-const currentException = computed(() => partState.exceptionHits?.[0] || null)
+const currentException = computed(() => partState.exceptionHits?.[0] || exceptions.value?.[0] || null)
+const currentQualityRepairId = computed(() => currentException.value?.repairOrderId ?? currentException.value?.repair_order_id ?? '')
+const canEnsureQualityDispatch = computed(() => hasAnyRole(['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']))
 const currentOwnerDept = computed(() => currentException.value?.ownerDept || '')
 const currentSourceLabel = computed(() => currentException.value?.sourceTypeLabel || currentException.value?.sourceType || '待识别')
 const currentExceptionDoc = computed(() => {
@@ -325,7 +349,12 @@ onLoad((query = {}) => {
 })
 
 onReady(() => {
+  ready.value = true
   refresh()
+})
+
+onShow(() => {
+  if (ready.value && !loading.value) refresh()
 })
 
 function refresh() {
@@ -340,6 +369,53 @@ function searchState() {
   refresh()
 }
 
+function qualityNodeLabel(value) {
+  return {
+    pending_quality_dispatch: '待品质分发',
+    pending_solution: '待填写解决方法',
+    pending_parallel_processing: '并行处理中',
+    pending_supplier_collaboration: '供应商协同中',
+    pending_reporter_confirm: '待上报方确认',
+    pending_quality_archive: '待品质归档',
+    archive: '已归档',
+    archived: '已归档',
+    closed: '已关闭',
+  }[value] || value || '待刷新'
+}
+
+function openQualityRepair(item = {}, linkedRepairId = currentQualityRepairId.value) {
+  if (!linkedRepairId) return toast.showErrorToast('该异常尚未关联品质处理单')
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId: linkedRepairId,
+    repairNo: item.repairNo ?? item.repair_no,
+    exceptionId: item.id || queryForm.exceptionId,
+    autoOpen: 1,
+    from: 'exception-center',
+  })
+  uni.navigateTo({ url: target.url })
+}
+
+async function ensureQualityDispatch(item = {}) {
+  const id = Number(item.id || queryForm.exceptionId || 0)
+  if (!id || qualitySaving.value) return
+  if (!canEnsureQualityDispatch.value) return toast.showToast('仅品质人员可生成品质异常处理单')
+  qualitySaving.value = true
+  try {
+    const response = await exceptionApi.ensureQualityDispatch(id)
+    const result = response?.data || response?.result || response || {}
+    const linkedRepairId = result.repairOrderId ?? result.repair_order_id
+    toast.showToast(result.created ? '品质异常处理单已生成' : '品质异常处理单已关联')
+    await queryWorkbench(1)
+    if (linkedRepairId) openQualityRepair(item, linkedRepairId)
+    else toast.showErrorToast('接口未返回品质处理单 ID，请刷新后重试')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '生成品质异常处理单失败')
+  } finally {
+    qualitySaving.value = false
+  }
+}
+
 async function queryWorkbench(pageNo = 1) {
   if (loading.value) return
   loading.value = true
@@ -349,6 +425,7 @@ async function queryWorkbench(pageNo = 1) {
       const detail = detailRes.data || detailRes || {}
       Object.assign(partState, detail.partState || {})
       exceptions.value = detail.exceptionHits || detail.partState?.exceptionHits || []
+      exceptionsMayBeTruncated.value = false
     } else if (queryForm.moldNo || queryForm.partNo) {
       const stateRes = await exceptionApi.getPartState({
         projectNo: queryForm.projectNo || undefined,
@@ -377,9 +454,13 @@ async function loadExceptions() {
     keyword: queryForm.projectNo || undefined,
     moldNo: queryForm.moldNo || undefined,
     partNo: queryForm.partNo || undefined,
-    limit: 200,
+    limit: EXCEPTION_LIST_LIMIT,
   })
   exceptions.value = response.rows || []
+  const rawTotal = response.total ?? response.count
+  exceptionsMayBeTruncated.value = rawTotal !== undefined && rawTotal !== null
+    ? Number(rawTotal) > exceptions.value.length
+    : exceptions.value.length >= EXCEPTION_LIST_LIMIT
 }
 
 function resetPartState() {
@@ -451,6 +532,8 @@ function formatTime(value) {
 .page-paging { height:100%; }
 .workspace { padding:20rpx 24rpx 0; }
 .panel { margin-bottom:20rpx; padding:22rpx; border:2rpx solid #dbe5f1; border-radius:20rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
+.limit-warning { display:flex; align-items:flex-start; margin-bottom:20rpx; padding:16rpx 18rpx; border:1rpx solid #fbbf24; border-radius:8rpx; background:#fffbeb; color:#92400e; font-size:22rpx; line-height:1.5; }
+.limit-warning text { flex:1; min-width:0; margin-left:10rpx; }
 .panel-head { display:flex; align-items:flex-start; justify-content:space-between; }
 .panel-title { display:block; color:#0f172a; font-size:31rpx; line-height:1.35; font-weight:900; }
 .panel-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
@@ -465,6 +548,7 @@ function formatTime(value) {
 .field-row text { width:112rpx; color:#334155; font-size:25rpx; font-weight:800; }
 .field-input { flex:1; height:72rpx; padding:0 18rpx; border:1rpx solid #dbe5f1; border-radius:16rpx; background:#fff; box-sizing:border-box; font-size:25rpx; }
 .primary-btn { width:100%; height:76rpx; margin-top:18rpx; border-radius:16rpx; background:#2f7df6; color:#fff; font-size:27rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.quality-readonly-tip { display:block; margin-top:16rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; color:#64748b; font-size:22rpx; line-height:1.45; }
 .status-list { margin-top:18rpx; }
 .status-row { padding:18rpx; border:1rpx solid #dbe5f1; border-radius:16rpx; background:#fff; }
 .status-row + .status-row { margin-top:12rpx; }
@@ -501,4 +585,7 @@ function formatTime(value) {
 .timeline-desc,.timeline-doc { display:block; margin-top:6rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
 .page-bottom-space { height:calc(48rpx + env(safe-area-inset-bottom)); }
 button::after { border:0; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

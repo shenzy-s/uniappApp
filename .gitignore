@@ -6,6 +6,7 @@ h5-dev.stderr.log
 dev-cors-proxy.stdout.log
 dev-cors-proxy.stderr.log
 AGENTS.md
+AGENTS.local.md
 scripts/dev-cors-proxy.log
 tmp/
 output/

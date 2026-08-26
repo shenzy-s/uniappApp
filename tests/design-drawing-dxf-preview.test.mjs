@@ -8,7 +8,7 @@ const aiConversationSource = readFileSync(new URL("../pages/design/aiConversatio
 const managerSource = readFileSync(new URL("../pages/design/managerAiConversation/index.vue", import.meta.url), "utf8");
 const uploadSource = readFileSync(new URL("../pages/design/upload/index.vue", import.meta.url), "utf8");
 
-const HELPER_IMPORT = /import \{ fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText \} from '\.\.\/utils\/drawingPreview'/;
+const HELPER_IMPORT = /import \{[^}]*fetchDrawingBlob,[^}]*drawingContentTypeIsImage,[^}]*drawingResponseIsImage,[^}]*drawingResponseIsDxf,[^}]*sniffBlobImage,[^}]*isDxfText[^}]*\} from '\.\.\/utils\/drawingPreview'/;
 const COMPONENT_IMPORT = /#ifdef H5[\s\S]*?import DxfDrawingPreview from '\.\.\/\.\.\/\.\.\/components\/DxfDrawingPreview\.vue'/;
 const OVERLAY_TEMPLATE = /<DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" \/>/;
 

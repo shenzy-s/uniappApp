@@ -163,6 +163,14 @@
             <view class="detail-item wide"><text>任务标题</text><text>{{ displayText(detailInstance.title || currentRow.title) }}</text></view>
           </view>
 
+          <view v-if="isOutsourceApproval" class="detail-section">
+            <view class="detail-section-head"><text>委外价格审批依据</text><text>内部可见</text></view>
+            <view v-if="outsourcePricingLoading" class="empty-flow">正在加载核算与报价明细...</view>
+            <view v-else-if="outsourcePricingError" class="outsource-price-error">{{ outsourcePricingError }}</view>
+            <OutsourcePricingDetail v-else-if="outsourceApprovalDetail" :data="outsourceApprovalDetail" />
+            <view v-else class="empty-flow">当前审批未关联委外工单价格明细</view>
+          </view>
+
           <view class="detail-section">
             <view class="detail-section-head">
               <text>审批流程</text>
@@ -207,8 +215,9 @@
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button v-if="detailMode === 'approve'" class="danger-soft-btn action-btn" :disabled="saving" @click="submitApprove('reject')">驳回</button>
-          <button v-if="detailMode === 'approve'" class="primary-btn action-btn" :disabled="saving" @click="submitApprove('approve')">通过</button>
+          <button v-if="isRepairBusiness" class="primary-soft-btn action-btn" @click="openRepairBusiness">查看整修单</button>
+          <button v-if="detailMode === 'approve'" class="danger-soft-btn action-btn" :disabled="saving || !canSubmitApproval" @click="submitApprove('reject')">驳回</button>
+          <button v-if="detailMode === 'approve'" class="primary-btn action-btn" :disabled="saving || !canSubmitApproval" @click="submitApprove('approve')">通过</button>
         </view>
       </view>
     </uni-popup>
@@ -221,6 +230,9 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { workflowTodoApi } from '../api/workflow/todo'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNavigation'
+import { entrustInquiryApi } from '@/api/entrust/inquiry'
+import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 
 const ACCESS_PERMISSIONS = ['workflow:todo:list', 'workflow:myTodo:list', 'workflow:list', 'workflow:process:query']
 const paging = ref(null)
@@ -235,6 +247,9 @@ const initialized = ref(false)
 const saving = ref(false)
 const currentRow = ref({})
 const detailData = ref({})
+const outsourceApprovalDetail = ref(null)
+const outsourcePricingLoading = ref(false)
+const outsourcePricingError = ref('')
 const detailMode = ref('view')
 const approveForm = reactive({ taskId: null, action: '', comment: '', approvalVersion: '' })
 const queryForm = reactive({ keyword: '', businessType: '' })
@@ -268,6 +283,27 @@ const detailInstance = computed(() => detailData.value.instance || detailData.va
 const timelineNodes = computed(() => detailData.value.nodes || detailData.value.nodeList || [])
 const records = computed(() => detailData.value.records || detailData.value.recordList || [])
 const detailTitle = computed(() => displayText(detailInstance.value.title || currentRow.value.title || detailInstance.value.processName, '待办详情'))
+const repairBusinessContext = computed(() => ({ ...currentRow.value, ...detailInstance.value }))
+const outsourceBusinessContext = computed(() => {
+  const data = detailData.value.data || {}
+  const businessData = detailData.value.businessData || detailData.value.business_data || data.businessData || data.business_data || {}
+  const payload = detailInstance.value.payload || detailData.value.payload || data.payload || {}
+  return { ...currentRow.value, ...detailInstance.value, ...payload, ...businessData }
+})
+const isOutsourceApproval = computed(() => {
+  const source = outsourceBusinessContext.value
+  const businessType = firstText(source.businessType, source.business_type).toLowerCase()
+  const processCode = firstText(source.processCode, source.process_code, source.templateCode, source.template_code).toLowerCase()
+  return businessType === 'outsource_order' || businessType === 'outsource_order_approval' || processCode === 'outsource_order_approval'
+})
+const canSubmitApproval = computed(() => !isOutsourceApproval.value || Boolean(outsourceApprovalDetail.value && !outsourcePricingError.value))
+const isRepairBusiness = computed(() => {
+  const source = repairBusinessContext.value
+  const nested = source.payload || source.businessData || source.business_data || {}
+  return [REPAIR_ENTRY_TYPE.QUALITY, REPAIR_ENTRY_TYPE.STANDARD].includes(
+    String(source.businessType ?? source.business_type ?? nested.businessType ?? nested.business_type ?? '')
+  )
+})
 
 function firstText(...values) {
   for (const value of values) {
@@ -409,23 +445,50 @@ async function openDetail(row, mode = 'view') {
   approveForm.action = ''
   approveForm.comment = ''
   approveForm.approvalVersion = ''
+  outsourceApprovalDetail.value = null
+  outsourcePricingError.value = ''
   detailPopup.value?.open()
-  if (!item.instanceId) return
+  if (!item.instanceId) {
+    await loadOutsourcePricingDetail()
+    return
+  }
   try {
     const res = await workflowTodoApi.detail(item.instanceId)
     detailData.value = res?.data || res || detailData.value
     approveForm.approvalVersion = resolveApprovalVersion(detailData.value, item)
+    await loadOutsourcePricingDetail()
   } catch (error) {
     toast.showErrorToast(error.message || '加载待办详情失败')
   }
 }
 
+async function loadOutsourcePricingDetail() {
+  if (!isOutsourceApproval.value) return
+  const source = outsourceBusinessContext.value
+  const orderId = Number(source.businessId ?? source.business_id ?? source.orderId ?? source.order_id ?? 0)
+  if (!orderId) { outsourcePricingError.value = '审批数据缺少委外工单 ID'; return }
+  outsourcePricingLoading.value = true
+  outsourcePricingError.value = ''
+  try {
+    const response = await entrustInquiryApi.orderApprovalDetail(orderId)
+    if (response.code !== 200) throw new Error(response.message || '加载委外价格明细失败')
+    outsourceApprovalDetail.value = response.data || null
+  } catch (error) {
+    outsourcePricingError.value = error?.message || '加载委外价格明细失败'
+  } finally {
+    outsourcePricingLoading.value = false
+  }
+}
+
 function closeDetail() {
   detailPopup.value?.close()
+  outsourceApprovalDetail.value = null
+  outsourcePricingError.value = ''
 }
 
 function submitApprove(action) {
   if (!approveForm.taskId) return toast.showToast('未获取到待办任务')
+  if (!canSubmitApproval.value) return toast.showErrorToast('委外价格明细未加载，暂不能审批')
   uni.showModal({
     title: action === 'approve' ? '确认通过' : '确认驳回',
     content: action === 'approve' ? '确认通过当前待办吗？' : '确认驳回当前待办吗？',
@@ -455,6 +518,25 @@ function submitApprove(action) {
 
 function businessTypeText(value) {
   return businessTypeMap[value] || value || '流程待办'
+}
+
+function openRepairBusiness() {
+  const source = repairBusinessContext.value
+  const nested = source.payload || source.businessData || source.business_data || {}
+  const target = resolveRepairMobilePath({
+    path: source.path || source.routePath || source.route_path || nested.path || nested.routePath || nested.route_path || '/abnormal/repair',
+    query: source.query || source.routeQuery || source.route_query || nested.query || nested.routeQuery || nested.route_query,
+    data: nested,
+    businessType: source.businessType ?? source.business_type,
+    flowType: source.flowType ?? source.flow_type,
+    repairId: source.repairId ?? source.repair_order_id ?? source.repairOrderId,
+    repairNo: source.repairNo ?? source.repair_no ?? source.businessNo ?? source.business_no,
+    exceptionId: source.exceptionId ?? source.exception_id,
+    autoOpen: 1,
+    from: 'workflow-todo',
+  })
+  closeDetail()
+  uni.navigateTo({ url: target.url })
 }
 
 function dateTimeText(value) {
@@ -597,6 +679,7 @@ onShow(() => {
 .detail-section-head { display:flex; align-items:center; justify-content:space-between; }
 .detail-section-head text:first-child { color:#0f172a; font-size:28rpx; font-weight:900; }
 .detail-section-head text:last-child { color:#64748b; font-size:23rpx; }
+.outsource-price-error { margin-top:16rpx; padding:16rpx; border-radius:12rpx; background:#fff1f2; color:#be123c; font-size:23rpx; }
 .empty-flow { margin-top:18rpx; color:#94a3b8; font-size:24rpx; text-align:center; }
 .flow-row { margin-top:18rpx; display:flex; align-items:flex-start; }
 .flow-rail { width:52rpx; flex-shrink:0; display:flex; justify-content:center; }
@@ -614,4 +697,7 @@ onShow(() => {
 .record-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; }
 .record-subtitle,.record-comment { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
 .action-section { padding-bottom:24rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

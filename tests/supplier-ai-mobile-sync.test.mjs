@@ -7,6 +7,7 @@ const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversatio
 const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
 const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConversation.js", import.meta.url), "utf8");
 const supplierPortalApiSource = readFileSync(new URL("../pages/supplier/api/supplier/supplier.js", import.meta.url), "utf8");
+const supplierQuoteApiSource = readFileSync(new URL("../pages/supplier/api/supplier/quote.js", import.meta.url), "utf8");
 const supplierDeliveryWorkbookSource = readFileSync(new URL("../pages/supplier/utils/supplierDeliveryWorkbook.js", import.meta.url), "utf8");
 const chainUtilitySource = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 const disputeUtilitySource = readFileSync(new URL("../utils/reconcileDispute.js", import.meta.url), "utf8");
@@ -130,15 +131,31 @@ test("mobile supplier AI shipment registration resolves ERP orders before openin
   assert.doesNotMatch(pageSource, /缺少订单标识，无法登记发货/, "shipment registration should not fail immediately when the order card only has a PO number");
 });
 
+test("mobile supplier AI reports supplier order exceptions through the web endpoint", () => {
+  assert.match(pageSource, /<text>异常上报<\/text>/, "supplier order cards should expose exception report, not only consultation text");
+  assert.match(pageSource, /@click\.stop="openSupplierOrderExceptionReport\(order\)"/, "order card exception action should open the report form directly");
+  assert.match(pageSource, /ref="supplierOrderExceptionPopup"[\s\S]*?确认采购异常上报[\s\S]*?提交异常上报/, "mobile should render the web-style supplier order exception form");
+  assert.match(pageSource, /async function openSupplierOrderExceptionReport\(order\)[\s\S]*?resolveSupplierExceptionOrder\(order\)[\s\S]*?supplierOrderExceptionPopup\.value\?\.open/, "opening the form should resolve authoritative order detail before rendering");
+  assert.match(pageSource, /function shouldOpenSupplierOrderExceptionReport\(content = ''\)[\s\S]*?发货异常[\s\S]*?异常咨询/, "typed exception requests should be intercepted locally");
+  assert.match(pageSource, /if \(shouldOpenSupplierOrderExceptionReport\(content\)\)[\s\S]*?openSupplierOrderExceptionReportFromContent\(content\)[\s\S]*?return/, "typed exception requests must not be sent to the AI messages endpoint");
+  assert.match(pageSource, /async function submitSupplierOrderExceptionReport\(\)[\s\S]*?supplierApi\.reportSupplierOrderException\(actionTargetId, supplierOrderExceptionPayload\(\)\)/, "submission should call the web supplier-order exception endpoint");
+  assert.match(supplierPortalApiSource, /reportSupplierOrderException\(orderSupplierId, data = \{\}\)[\s\S]*?\/api\/procurement\/supplier-orders\/\$\{encodeURIComponent\(orderSupplierId\)\}\/exceptions[\s\S]*?method:\s*'POST'/, "supplier portal API should expose the web exception endpoint");
+  assert.doesNotMatch(pageSource, /createSupplierExceptionSession\([\s\S]*?反馈订单/, "exception report must not create a chat session and prefill a message");
+});
+
 test("mobile supplier AI exposes shipped-order preview qr and export actions", () => {
-  assert.match(pageSource, /supplierOrderIsShipped\(order\)[\s\S]*?预览[\s\S]*?二维码[\s\S]*?导出 Excel/, "shipped supplier order cards should expose the web actions on mobile");
-  assert.match(pageSource, /async function openOrderPreview\(order = \{\}\)[\s\S]*?orderProcessReadonly\.value = true[\s\S]*?loadSupplierPurchaseOrderForAction\(order\)/, "preview should open the readonly order detail flow");
+  assert.match(pageSource, /supplierOrderIsShipped\(order\)[\s\S]*?预览发货单[\s\S]*?二维码[\s\S]*?导出 Excel/, "shipped supplier order cards should expose the web delivery actions on mobile");
+  assert.match(pageSource, /ref="deliveryPreviewPopup"[\s\S]*?发货单预览[\s\S]*?供应商发货单[\s\S]*?采购订单号[\s\S]*?发货总数/, "preview should render the web-style delivery document sheet");
+  assert.match(pageSource, /明细列|序号[\s\S]*?模具号[\s\S]*?物料号[\s\S]*?物料名称[\s\S]*?零件号[\s\S]*?规格\/型号[\s\S]*?本次发货[\s\S]*?待收货/, "delivery preview should expose the web delivery detail columns");
+  assert.match(pageSource, /async function openOrderPreview\(order = \{\}\)[\s\S]*?deliveryPreviewPopup\.value\?\.open\?\.?\('center'\)[\s\S]*?loadLatestOrderDeliveryDetail\(order\)/, "preview should load the ERP delivery document instead of the readonly order detail flow");
+  assert.match(pageSource, /function printDeliveryPreview\(\)[\s\S]*?请前往 Web 端进行打印/, "mobile print action should direct users to the web side");
+  assert.doesNotMatch(pageSource, /window\.print|contentWindow\.print|frameWindow\.print/, "mobile delivery preview must not invoke browser printing");
   assert.match(pageSource, /ref="deliveryQrPopup"[\s\S]*?deliveryQrImage[\s\S]*?发货单号/, "QR action should render the QR image and delivery number");
   assert.doesNotMatch(pageSource, /复制链接|打开详情页/, "QR popup should not expose link-copy or in-app detail actions");
   assert.doesNotMatch(pageSource, /scanDeliveryQrCode|scanSupplierDeliveryCode|扫一扫/, "mobile supplier order center should not expose camera scan entry");
   assert.match(pageSource, /qrcodeGenerator\(0,\s*'M'\)[\s\S]*?createDataURL/, "QR popup should generate an in-page QR image instead of only showing text");
   assert.match(pageSource, /import \{[\s\S]*?supplierDeliveryExportBatches,[\s\S]*?supplierDeliveryQrContent[\s\S]*?\} from '\.\.\/utils\/supplierDeliveryWorkbook'/, "QR rendering should use the supplier subpackage scan URL builder");
-  assert.match(pageSource, /async function exportOrderExcel\(order = \{\}\)[\s\S]*?loadSupplierPurchaseOrderForAction\(order\)[\s\S]*?supplierApi\.downloadPurchaseOrderDeliveryExport\(result\.erpOrderId\)[\s\S]*?openExportedSupplierOrderFile/, "export should download the current supplier order's delivery workbook through the mini-program file API");
+  assert.match(pageSource, /async function exportOrderExcel\(order = \{\}\)[\s\S]*?请前往网页端后台导出发货记录 Excel/, "mobile supplier delivery export should fall back to a clear web-backend prompt");
   assert.match(supplierPortalApiSource, /downloadPurchaseOrderDeliveryExport\(id\)[\s\S]*?'\/delivery-export'/, "the supplier page API must expose the delivery workbook download method it calls");
   assert.match(supplierPortalApiSource, /downloadPurchaseOrderDeliveryExport\(id\)[\s\S]*?'\/delivery-export'[\s\S]*?服务端尚未更新发货记录导出接口/, "a missing deployed backend route should be reported explicitly instead of looking like a mini-program limitation");
   assert.doesNotMatch(pageSource, /exportOrderExcel\(order = \{\}\)[\s\S]*?supplierApi\.downloadPurchaseOrder\(result/, "mobile delivery export should not use the plain purchase-order workbook endpoint");
@@ -154,10 +171,23 @@ test("mobile supplier AI exposes shipped-order preview qr and export actions", (
   assert.match(supplierDeliveryWorkbookSource, /export function supplierDeliveryExportBatches\(order = \{\}\)[\s\S]*?for \(const chain of chains\)[\s\S]*?deliveryBatches[\s\S]*?if \(batches\.length\)/, "delivery workbook export should use the current order's authoritative ERP delivery batches");
   assert.doesNotMatch(supplierDeliveryWorkbookSource, /AGENT_WEB_URL/, "supplier delivery QR links must not point at the Agent frontend port");
 });
+
+test("mobile supplier AI syncs pending quote and acceptance detail downloads", () => {
+  assert.match(pageSource, /class="supplier-quote-actions"[\s\S]*?下载明细[\s\S]*?downloadActiveQuoteDetail[\s\S]*?提交报价/, "pending quote sheet should expose detail download without replacing submit");
+  assert.match(pageSource, /async function downloadActiveQuoteDetail\(\)[\s\S]*?supplierQuoteApi\.downloadTaskDetail\(taskId\)[\s\S]*?下载报价明细失败/, "pending quote download should call the quote-task export API");
+  assert.match(supplierQuoteApiSource, /downloadTaskDetail\(taskId\)[\s\S]*?\/supplier\/quote-task\/\$\{encodeURIComponent\(id\)\}\/export\?_t=\$\{Date\.now\(\)\}[\s\S]*?供应商报价明细_/, "supplier quote API should expose the non-cached ERP quote-task detail export");
+  assert.match(pageSource, /:downloading="orderDetailDownloading"[\s\S]*?@download="downloadActiveSupplierOrderDetail"/, "supplier order detail sheet should route downloads back to the page");
+  assert.match(acceptanceSheetSource, /defineEmits\(\['accept', 'reject', 'ship', 'download'\]\)/, "acceptance sheet should expose a download event");
+  assert.match(acceptanceSheetSource, /readonly-actions[\s\S]*?下载明细[\s\S]*?登记发货/, "readonly order details should keep shipment and add download");
+  assert.match(acceptanceSheetSource, /v-else class="sheet-actions"[\s\S]*?下载明细[\s\S]*?拒绝[\s\S]*?确认接单/, "pending acceptance details should keep accept/reject and add download");
+  assert.match(supplierPortalApiSource, /downloadPurchaseOrder\(id\)[\s\S]*?supplierPurchaseOrderPath\(orderId, '\/export'\)\}\?_t=\$\{Date\.now\(\)\}/, "supplier purchase order detail export should be cache-busted");
+  assert.match(pageSource, /async function downloadActiveSupplierOrderDetail\(order = activeSupplierOrderView\.value\)[\s\S]*?resolveSupplierShipmentOrder\(targetOrder\)[\s\S]*?supplierApi\.downloadPurchaseOrder\(orderId\)[\s\S]*?下载订单明细失败/, "pending acceptance download should resolve the ERP purchase order and use the purchase-order export");
+});
 test("mobile supplier AI drawer renders the same project tree levels as the web sidebar", () => {
-  assert.doesNotMatch(pageSource, /getProjectSidebarTree\(\{ state: 'active' \}\)/, "supplier AI drawer should not call the missing supplier sidebar-tree endpoint");
-  assert.match(pageSource, /listSupplierOrderCenter\(\{[\s\S]*?shipmentStatus:\s*'all'[\s\S]*?includeDetails:\s*false[\s\S]*?\}\)/, "supplier AI drawer should build its project tree from the available supplier order center source");
-  assert.match(pageSource, /function buildProjectTreeRowsFromSupplierOrders\(orders = \[\]\)[\s\S]*?projectMap[\s\S]*?mold\.orders\.push/, "supplier AI drawer should aggregate supplier orders into project/mold/order tree rows");
+  assert.match(supplierApiSource, /getProjectSidebarTree\(params = \{\}\)[\s\S]*?\/api\/supplier\/sidebar-tree/, "supplier AI drawer should use the same supplier project tree endpoint as web");
+  assert.match(pageSource, /supplierResidentAiConversationApi\.getProjectSidebarTree\(\{ state: 'active' \}\)/, "supplier AI drawer should load the web-parity supplier sidebar tree first");
+  assert.match(pageSource, /listSupplierOrderCenter\(\{[\s\S]*?shipmentStatus:\s*'all'[\s\S]*?includeDetails:\s*false[\s\S]*?\}\)/, "supplier AI drawer should keep order-center aggregation only as a fallback");
+  assert.match(pageSource, /function buildProjectTreeRowsFromSupplierOrders\(orders = \[\]\)[\s\S]*?projectMap[\s\S]*?mold\.orders\.push/, "supplier AI drawer should still be able to aggregate supplier orders if the tree endpoint is unavailable");
   assert.match(pageSource, /v-for="mold in projectSidebarMolds\(project\)"/, "supplier AI drawer should render mold nodes below projects");
   assert.match(pageSource, /v-for="order in projectSidebarOrders\(mold\)"/, "supplier AI drawer should render order nodes below molds");
   assert.match(pageSource, /function projectSidebarMolds\(project = \{\}\)[\s\S]*?project\.molds/, "supplier AI drawer should read backend mold children");

@@ -265,7 +265,14 @@
             <view v-if="matchLoading" class="loading-text">正在加载候选加工商...</view>
             <view v-else-if="!matchSuppliers.length" class="mini-empty">暂无候选加工商</view>
             <template v-else>
-              <view v-if="noPriceSuppliers.length" class="detail-action-row">
+              <view v-if="isOperationOutsource" class="operation-flow-tip">
+                单工序委外由系统按匹配顺序逐家发送下单请求，不进入询价报价流程。
+              </view>
+              <view v-if="isOperationOutsource && dispatchSupplierName" class="operation-dispatch-tip">
+                当前已发送给「{{ dispatchSupplierName }}」待接单
+                <text v-if="dispatchProgressLabel">（{{ dispatchProgressLabel }}）</text>
+              </view>
+              <view v-if="!isOperationOutsource && noPriceSuppliers.length" class="detail-action-row">
                 <button class="batch-inquiry-btn" @click="openBatchInquiry">
                   <uni-icons type="paperplane-filled" size="17" color="#ea580c" />
                   <text>批量询价（{{ noPriceSuppliers.length }}个无价格加工方）</text>
@@ -277,7 +284,7 @@
                     <text class="supplier-title">{{ displayText(item.supplierName) }}</text>
                     <text class="supplier-subtitle">{{ displayText(item.contactName) }} · {{ displayText(item.contactPhone) }}</text>
                   </view>
-                  <view :class="inquiryStatusClass(item.inquiryStatus)"><text>{{ inquiryStatusText(item.inquiryStatus) }}</text></view>
+                  <view :class="supplierStatusClass(item)"><text>{{ supplierStatusText(item) }}</text></view>
                 </view>
                 <view class="supplier-info">
                   <text>覆盖率 {{ coverageText(item.coverageRate) }}</text>
@@ -292,13 +299,26 @@
         </template>
       </view>
     </uni-popup>
+    <uni-popup ref="buyerQuotePopup" type="bottom" background-color="transparent" :is-mask-click="false">
+      <OutsourceBuyerQuoteSheet
+        v-if="activeBuyerQuote.inquiryId"
+        :inquiry-id="activeBuyerQuote.inquiryId"
+        :project-id="activeBuyerQuote.projectId"
+        initial-mode="buyer_quote"
+        @close="closeBuyerQuote"
+        @completed="handleBuyerQuoteCompleted"
+      />
+    </uni-popup>
   </view>
 </template>
 
 <script setup>
 import { computed, ref, reactive } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { entrustProjectApi } from '../api/entrust/project'
+import { entrustProjectApi } from '@/api/entrust/project'
+import { entrustInquiryApi } from '@/api/entrust/inquiry'
+import { normalizeBuyerQuoteView } from '@/utils/entrustBuyerQuote'
+import OutsourceBuyerQuoteSheet from '@/components/entrust/OutsourceBuyerQuoteSheet.vue'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
@@ -307,6 +327,7 @@ const toast = useToast()
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const buyerQuotePopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -320,6 +341,7 @@ const matchResult = ref({})
 const partLoading = ref(false)
 const matchLoading = ref(false)
 const batchInquiryOpen = ref(false)
+const activeBuyerQuote = ref({ inquiryId: null, projectId: null })
 const inquirySubmitting = ref(false)
 const selectedSupplierIds = ref([])
 const activeDetailTab = ref('base')
@@ -348,6 +370,15 @@ const matchSuppliers = computed(() => {
   return ['A', 'B', 'C'].flatMap((group) => (groups[group] || []).map((item) => normalizeSupplier(item, group)))
 })
 const noPriceSuppliers = computed(() => matchSuppliers.value.filter((item) => !item.hasPrice))
+const isOperationOutsource = computed(() => String(detail.value?.outsourceType || detail.value?.outsource_type || '').toLowerCase() === 'operation')
+const dispatchSupplierName = computed(() => displayText(
+  matchResult.value?.dispatch_supplier_name ?? matchResult.value?.dispatchSupplierName,
+  ''
+))
+const dispatchProgressLabel = computed(() => displayText(
+  matchResult.value?.dispatch_progress_label ?? matchResult.value?.dispatchProgressLabel,
+  ''
+))
 const inquiryCandidates = computed(() => matchSuppliers.value.filter(canSelectSupplier))
 const allCandidatesSelected = computed(() => inquiryCandidates.value.length > 0 && inquiryCandidates.value.every((item) => selectedSupplierIds.value.includes(item.id)))
 
@@ -422,6 +453,10 @@ function normalizeSupplier(row = {}, group = '') {
     contactName: row.contact_name,
     contactPhone: row.contact_phone,
     inquiryStatus: row.inquiry_status,
+    isCurrentDispatch: Boolean(row.is_current_dispatch ?? row.isCurrentDispatch),
+    dispatchStatus: row.dispatch_status ?? row.dispatchStatus,
+    dispatchStatusLabel: row.dispatch_status_label ?? row.dispatchStatusLabel,
+    dispatchDeclineReason: row.dispatch_decline_reason ?? row.dispatchDeclineReason,
     hasPrice: Boolean(row.has_price),
     referencePrice: row.base_price ?? row.reference_price,
     coverageRate: row.coverage_ratio ?? row.coverage_rate,
@@ -489,20 +524,31 @@ function localDateText(date) {
 function canSelectSupplier(item) {
   return !item.inquiryStatus || item.inquiryStatus === 'quoted' || item.inquiryStatus === 'declined'
 }
-function openBatchInquiry() {
-  const today = new Date()
-  const deadline = new Date(today)
-  deadline.setDate(deadline.getDate() + 3)
-  inquiryForm.title = `${displayText(detail.value?.name, detail.value?.projectNo || '委外项目')} - 加工询价`
-  inquiryForm.customerName = '青岛瑞利杰金属有限公司'
-  inquiryForm.customerContact = ''
-  inquiryForm.customerPhone = ''
-  inquiryForm.inquiryDate = localDateText(today)
-  inquiryForm.deadline = localDateText(deadline)
-  inquiryForm.deliveryDate = dateText(detail.value?.requiredReceiveDate) === '-' ? '' : dateText(detail.value.requiredReceiveDate)
-  inquiryForm.materialPreparation = 'our_side'
-  selectedSupplierIds.value = []
-  batchInquiryOpen.value = true
+async function openBatchInquiry() {
+  if (isOperationOutsource.value) {
+    toast.showToast('单工序委外由系统逐家发送下单请求，不进入询价流程')
+    return
+  }
+  if (!['part', 'mold'].includes(String(detail.value?.outsourceType || '').toLowerCase())) {
+    toast.showErrorToast('当前委外类型不支持采购填价询价')
+    return
+  }
+  try {
+    const response = await entrustInquiryApi.projectBuyerQuote(detail.value.id)
+    if (response.code !== 200) throw new Error(response.message || '加载待发送询价单失败')
+    const quoteView = normalizeBuyerQuoteView(response)
+    if (!quoteView) throw new Error('当前项目没有待发送的询价单')
+    activeBuyerQuote.value = { inquiryId: quoteView.inquiryId, projectId: quoteView.projectId || detail.value.id }
+    buyerQuotePopup.value?.open?.('bottom')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '打开采购填价失败')
+  }
+}
+function closeBuyerQuote() { buyerQuotePopup.value?.close?.(); activeBuyerQuote.value = { inquiryId: null, projectId: null } }
+async function handleBuyerQuoteCompleted(event = {}) {
+  if (event.action !== 'inquiry_sent') return
+  closeBuyerQuote()
+  await loadMatch(detail.value.id)
 }
 function closeBatchInquiry() {
   if (inquirySubmitting.value) return
@@ -520,6 +566,10 @@ function toggleAllSuppliers() {
   selectedSupplierIds.value = allCandidatesSelected.value ? [] : inquiryCandidates.value.map((item) => item.id)
 }
 async function submitBatchInquiry() {
+  if (isOperationOutsource.value) {
+    toast.showErrorToast('单工序委外不能发送询价')
+    return
+  }
   const title = String(inquiryForm.title || '').trim()
   const customerName = String(inquiryForm.customerName || '').trim()
   const supplierIds = [...new Set(selectedSupplierIds.value)]
@@ -614,9 +664,11 @@ function statusText(row = {}) {
 }
 function statusClass(row = {}) {
   const label = statusText(row)
+  if (label.startsWith('已发送待接单')) return 'status-pill warning'
   if (label === '待决策') return 'status-pill warning'
-  if (label === '待询价') return 'status-pill muted'
-  if (label === '待报价' || label === '待接单') return 'status-pill warning'
+  if (['待匹配加工商', '待报价', '待接单', '待发送下单请求'].includes(label)) return 'status-pill warning'
+  if (['待询价', '自动询价中'].includes(label)) return 'status-pill muted'
+  if (['待采购填报价与区间', '待选加工商发询价', '待采购填成交价', '全部拒单，待人工处理'].includes(label)) return 'status-pill danger'
   if (label === '待下单') return 'status-pill primary'
   if (row.flowPhase === 'order') return 'status-pill success'
   if (row.status === 'completed' || row.status === 'confirmed') return 'status-pill success'
@@ -624,8 +676,23 @@ function statusClass(row = {}) {
   return 'status-pill primary'
 }
 function drawingStatusText(value) { return ({ splitting: '拆图中', done: '已就绪', partial: '部分就绪', error: '拆图失败' })[value] || '未拆图' }
-function inquiryStatusText(value) { return !value ? '未询价' : ({ sent: '已询价待回复', draft_quoted: '已询价待回复', quoted: '已报价', declined: '已拒绝' })[value] || value }
-function inquiryStatusClass(value) { return value === 'quoted' ? 'status-pill success' : value === 'declined' ? 'status-pill danger' : value ? 'status-pill warning' : 'status-pill muted' }
+function inquiryStatusText(value) { return !value ? '未询价' : ({ awaiting_buyer_quote: '待采购填价后发送', sent: '已询价待回复', draft_quoted: '已询价待回复', quoted: '已报价', declined: '已拒绝' })[value] || value }
+function inquiryStatusClass(value) { return value === 'quoted' ? 'status-pill success' : ['declined', 'awaiting_buyer_quote'].includes(value) ? 'status-pill danger' : value ? 'status-pill warning' : 'status-pill muted' }
+function dispatchStatusText(item = {}) {
+  if (item.isCurrentDispatch) return '当前待接单'
+  if (item.dispatchStatusLabel) return item.dispatchStatusLabel
+  return ({ pending_accept: '当前待接单', declined: '已拒单', timeout: '超时未响应', accepted: '已接单', passed: '已过号' })[item.dispatchStatus] || '未发送'
+}
+function dispatchStatusClass(item = {}) {
+  if (item.isCurrentDispatch || item.dispatchStatus === 'pending_accept') return 'status-pill warning'
+  if (item.dispatchStatus === 'accepted') return 'status-pill success'
+  if (item.dispatchStatus === 'declined') return 'status-pill danger'
+  if (['timeout', 'passed'].includes(item.dispatchStatus)) return 'status-pill muted'
+  if (item.dispatchStatus === 'queued') return 'status-pill primary'
+  return 'status-pill muted'
+}
+function supplierStatusText(item = {}) { return isOperationOutsource.value ? dispatchStatusText(item) : inquiryStatusText(item.inquiryStatus) }
+function supplierStatusClass(item = {}) { return isOperationOutsource.value ? dispatchStatusClass(item) : inquiryStatusClass(item.inquiryStatus) }
 function processListText(list = []) { return Array.isArray(list) && list.length ? list.map((item) => item.name || item).join('、') : '暂无匹配工艺' }
 function coverageText(value) { const num = Number(value); return Number.isFinite(num) ? `${Math.round(num * 100)}%` : '-' }
 function moneyText(value) { const num = Number(value); return Number.isFinite(num) ? `¥${num.toFixed(2)}` : '-' }
@@ -737,6 +804,8 @@ onShow(() => {
 .detail-action-row { margin-bottom:16rpx; }
 .batch-inquiry-btn { min-height:66rpx; margin:0; padding:0 20rpx; border-radius:14rpx; border:2rpx solid #fed7aa; background:#fff7ed; color:#ea580c; display:flex; align-items:center; justify-content:center; font-size:24rpx; font-weight:900; }
 .batch-inquiry-btn text { margin-left:8rpx; }
+.operation-flow-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.55; }
+.operation-dispatch-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; font-size:23rpx; font-weight:800; line-height:1.55; }
 .supplier-select-head { margin:28rpx 0 14rpx; display:flex; align-items:flex-end; justify-content:space-between; }
 .supplier-select-label { margin-bottom:4rpx; }
 .select-tip { color:#64748b; font-size:22rpx; }
@@ -751,4 +820,7 @@ onShow(() => {
 .loading-text,.mini-empty { padding:40rpx 0; color:#94a3b8; font-size:25rpx; text-align:center; }
 .part-info,.supplier-info { margin-top:14rpx; display:grid; grid-template-columns:repeat(3, 1fr); column-gap:12rpx; color:#64748b; font-size:22rpx; }
 .part-process { display:block; margin-top:14rpx; color:#475569; font-size:23rpx; line-height:1.45; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

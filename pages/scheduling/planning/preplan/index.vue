@@ -2164,4 +2164,7 @@ button::after { border:0; }
 .detail-actions { padding:18rpx 0 0; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
 .detail-action-btn { min-height:64rpx; border-radius:12rpx; display:flex; align-items:center; justify-content:center; font-size:23rpx; line-height:1.25; font-weight:900; box-sizing:border-box; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

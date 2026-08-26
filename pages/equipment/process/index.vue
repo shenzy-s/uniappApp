@@ -632,4 +632,7 @@ button::after { border:0; }
 .face-card-grid { margin-top:8rpx; display:grid; grid-template-columns:1fr 1fr; gap:8rpx 12rpx; }
 .face-card-grid text { min-width:0; color:#475569; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

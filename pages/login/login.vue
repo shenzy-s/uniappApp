@@ -124,9 +124,14 @@ import { onShow } from "@dcloudio/uni-app";
 import { userApi } from "../../api/system/user";
 import { useUserStore } from "../../store/user";
 import { useToast } from "../../hooks/useToast";
-import { STORAGE_KEY_TOKEN } from "../../constants/app";
+import { STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from "../../constants/app";
 import { consumePendingScanWorkOrderUrl } from "../../utils/scanWorkOrder";
-import { resolvePostLoginUrl } from "../../utils/roleHome";
+import {
+    resolveLoginLandingPage,
+    resolveStackedLoginLandingPage,
+    syncAiLandingRoleState,
+} from "../../utils/aiLandingPage";
+import { isPressCollectionUser, resolvePostLoginUrl } from "../../utils/roleHome";
 
 const REMEMBER_LOGIN_KEY = "remember_login_credentials";
 
@@ -256,6 +261,18 @@ export default {
             getCaptcha();
         };
 
+        const reLaunchToLandingPage = (priorityUrl = "") => {
+            const userInfo = userStore.userInfo.value
+                || uni.getStorageSync(STORAGE_KEY_USER_INFO)
+                || {};
+            const targetUrl = priorityUrl
+                || (isPressCollectionUser(userInfo)
+                    ? resolvePostLoginUrl(userInfo)
+                    : resolveLoginLandingPage(userInfo));
+            syncAiLandingRoleState(targetUrl);
+            uni.reLaunch({ url: resolveStackedLoginLandingPage(targetUrl) });
+        };
+
         const redirectIfLoggedIn = async () => {
             if (redirectCheckInFlight) {
                 return redirectCheckInFlight;
@@ -275,12 +292,7 @@ export default {
                     return false;
                 }
 
-                uni.reLaunch({
-                    url: resolvePostLoginUrl(
-                        userStore.userInfo.value || {},
-                        consumePendingScanWorkOrderUrl(),
-                    ),
-                });
+                reLaunchToLandingPage(consumePendingScanWorkOrderUrl());
                 return true;
             })();
 
@@ -333,12 +345,7 @@ export default {
                     }
 
                     toast.showSuccessToast("登录成功");
-                    uni.reLaunch({
-                        url: resolvePostLoginUrl(
-                            userStore.userInfo.value || {},
-                            consumePendingScanWorkOrderUrl(),
-                        ),
-                    });
+                    reLaunchToLandingPage(consumePendingScanWorkOrderUrl());
                 } else {
                     toast.showErrorToast(res.msg || "登录失败");
                     if (captchaEnabled.value) {

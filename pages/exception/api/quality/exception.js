@@ -1,5 +1,8 @@
 import { http } from '../request'
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../constants/app'
+import { uploadMultipartFile } from '../../utils/uploadFileCompat'
+
+export const EXCEPTION_LIST_LIMIT = 500
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -13,6 +16,18 @@ function buildUploadUrl(path) {
 
 function getUploadToken() {
   return normalizeText(uni.getStorageSync(STORAGE_KEY_TOKEN))
+}
+
+function normalizeAttachmentUpload(value) {
+  const data = typeof value === 'string' ? JSON.parse(value) : value
+  if (Number(data?.code) !== Number(API_CODE_SUCCESS) || !normalizeText(data?.fileName)) {
+    throw new Error(data?.msg || data?.message || '附件上传失败')
+  }
+  const rawUrl = data.url || data.fileName
+  return {
+    fileName: data.fileName,
+    url: /^https?:\/\//i.test(rawUrl) ? rawUrl : buildUploadUrl(rawUrl)
+  }
 }
 
 function ensureSuccess(res, fallbackMessage) {
@@ -85,6 +100,13 @@ export const exceptionApi = {
     return ensureSuccess(
       await http.post('/production/exception/update', data),
       '异常处理失败'
+    )
+  },
+
+  async ensureQualityDispatch(exceptionId) {
+    return ensureSuccess(
+      await http.post(`/system/repair/quality/from-exception/${encodeURIComponent(exceptionId)}`, {}),
+      '生成品质异常处理单失败'
     )
   },
 
@@ -187,27 +209,30 @@ export const exceptionApi = {
   },
 
   uploadAttachment(filePath, fileName = '') {
+    const token = getUploadToken()
+    const url = buildUploadUrl('/common/upload')
+    const header = token ? { Authorization: `Bearer ${token}` } : {}
+    const nativeUpload = uploadMultipartFile({
+      url,
+      filePath,
+      fileName,
+      name: 'file',
+      formData: fileName ? { fileName } : {},
+      header
+    })
+    if (nativeUpload) return nativeUpload.then(normalizeAttachmentUpload)
+
     return new Promise((resolve, reject) => {
-      const token = getUploadToken()
       const uploadOptions = {
-        url: buildUploadUrl('/common/upload'),
+        url,
         filePath,
         name: 'file',
-        header: token ? { Authorization: `Bearer ${token}` } : {},
+        header,
         success: (res) => {
           try {
-            const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-            if (data?.code === API_CODE_SUCCESS && normalizeText(data?.fileName)) {
-              const rawUrl = data.url || data.fileName
-              resolve({
-                fileName: data.fileName,
-                url: /^https?:\/\//i.test(rawUrl) ? rawUrl : buildUploadUrl(rawUrl)
-              })
-              return
-            }
-            reject(new Error(data?.msg || data?.message || '附件上传失败'))
+            resolve(normalizeAttachmentUpload(res.data))
           } catch (error) {
-            reject(new Error('附件上传响应解析失败'))
+            reject(error instanceof Error ? error : new Error('附件上传响应解析失败'))
           }
         },
         fail: (error) => {

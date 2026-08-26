@@ -557,4 +557,7 @@ function dateText(value) {
 .action-btn + .action-btn { margin-left:18rpx; }
 .primary-btn { background:#2f6df4; color:#fff; }
 .page-bottom-space { height:126rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

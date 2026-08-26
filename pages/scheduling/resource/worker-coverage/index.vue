@@ -1405,4 +1405,7 @@ button::after { border:0; }
 .device-option.active { color:#2563eb; font-weight:900; }
 .device-picker-empty { padding:60rpx 0; color:#94a3b8; font-size:24rpx; text-align:center; }
 .page-bottom-space { height:34rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

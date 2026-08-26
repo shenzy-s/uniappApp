@@ -1417,5 +1417,7 @@ button::after { border:0; }
 .generate-actions { padding-top:16rpx; margin-top:0; border-top:2rpx solid #eef2f7; }
 .generate-actions .action-btn { min-width:0; font-size:23rpx; }
 .generate-actions .primary-btn[disabled] { background:#93c5fd; color:#eff6ff; }
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 .page-bottom-space { height:calc(42rpx + env(safe-area-inset-bottom)); }
 </style>

@@ -60,7 +60,7 @@
             </view>
           </scroll-view>
 
-          <view class="list-head">
+          <view :class="(canImport || canExport || (canRemove && selectableRows.length)) ? 'list-head has-actions' : 'list-head'">
             <view>
               <text class="section-title">合同列表</text>
               <text class="section-tip">{{ listTipText }}</text>
@@ -1027,10 +1027,11 @@ onShow(() => {
 .status-tab { min-width:120rpx; height:62rpx; margin-right:12rpx; padding:0 20rpx; border-radius:31rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
 .status-tab.active { color:#fff; border-color:#2563eb; background:#2563eb; box-shadow:0 10rpx 22rpx rgba(37,99,235,.22); }
 .status-tab text { font-size:25rpx; font-weight:900; line-height:1; }
-.list-head { margin-top:20rpx; display:flex; align-items:flex-end; justify-content:space-between; }
+.list-head { position:relative; width:100%; margin-top:20rpx; display:flex; align-items:flex-end; justify-content:flex-start; box-sizing:border-box; }
+.list-head > view:first-child { flex:1; min-width:0; }
 .section-title { display:block; color:#0f172a; font-size:34rpx; font-weight:900; }
 .section-tip { display:block; margin-top:8rpx; color:#64748b; font-size:25rpx; }
-.head-actions { margin-left:16rpx; display:flex; align-items:center; flex-shrink:0; }
+.head-actions { margin-left:auto; display:flex; align-items:center; flex-shrink:0; }
 .head-btn { height:58rpx; margin:0 0 0 10rpx; padding:0 18rpx; border-radius:18rpx; border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; font-size:24rpx; font-weight:900; line-height:58rpx; }
 .contract-list { padding:18rpx 24rpx 0; }
 .contract-card { margin-bottom:18rpx; padding:22rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
@@ -1073,8 +1074,13 @@ onShow(() => {
 .state-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }
 .empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
-.page-bottom-space { height:140rpx; }
-.add-fab { position:fixed; right:28rpx; bottom:48rpx; z-index:20; min-width:132rpx; height:76rpx; margin:0; padding:0 24rpx; border:0; border-radius:38rpx; background:#2563eb; color:#fff; box-shadow:0 16rpx 32rpx rgba(37,99,235,.28); display:flex; align-items:center; justify-content:center; }
+.page-bottom-space { height:calc(140rpx + env(safe-area-inset-bottom)); }
+/* #ifdef APP-PLUS */
+.list-head.has-actions { min-height:58rpx; }
+.list-head.has-actions > view:first-child { padding-right:300rpx; }
+.list-head.has-actions .head-actions { position:absolute; right:0; bottom:0; margin-left:0; }
+/* #endif */
+.add-fab { position:fixed; right:28rpx; bottom:calc(48rpx + env(safe-area-inset-bottom)); z-index:20; min-width:132rpx; height:76rpx; margin:0; padding:0 24rpx; border:0; border-radius:38rpx; background:#2563eb; color:#fff; box-shadow:0 16rpx 32rpx rgba(37,99,235,.28); display:flex; align-items:center; justify-content:center; }
 .add-fab text { margin-left:8rpx; color:#fff; font-size:26rpx; font-weight:900; }
 .batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:calc(26rpx + env(safe-area-inset-bottom)); z-index:25; min-height:86rpx; padding:14rpx 16rpx; border-radius:20rpx; background:#0f172a; color:#fff; box-shadow:0 18rpx 36rpx rgba(15,23,42,.22); display:flex; align-items:center; box-sizing:border-box; }
 .batch-text { flex:1; min-width:0; color:#fff; font-size:25rpx; font-weight:900; }
@@ -1129,4 +1135,7 @@ onShow(() => {
 .attachment-action { min-width:78rpx; height:52rpx; margin:0 0 0 8rpx; padding:0 12rpx; border-radius:14rpx; font-size:22rpx; font-weight:900; line-height:52rpx; }
 .attachment-action.preview { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
 .attachment-action.download { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

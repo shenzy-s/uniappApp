@@ -166,7 +166,6 @@
             </view>
             <view class="line-meta">
               <text>模具 {{ displayText(line.mold_code) }}</text>
-              <text>参考 {{ formatMoney(line.total_amount) }}</text>
             </view>
             <view v-if="quoteMode === 'item'" class="line-input-row">
               <text class="field-label">单价</text>
@@ -263,20 +262,7 @@
                   <text class="preview-label">所需工艺</text>
                   <text class="preview-value">{{ processText(line.processes) }}</text>
                 </view>
-                <view class="preview-detail-item">
-                  <text class="preview-label">参考单价</text>
-                  <text class="preview-value price">{{ formatMoney(line.unit_price) }}</text>
-                </view>
-                <view class="preview-detail-item">
-                  <text class="preview-label">参考合计</text>
-                  <text class="preview-value price">{{ formatMoney(line.total_amount) }}</text>
-                </view>
               </view>
-            </view>
-
-            <view class="preview-total-row">
-              <text>参考总价</text>
-              <text>{{ formatMoney(previewRefTotal) }}</text>
             </view>
           </template>
 
@@ -321,22 +307,6 @@
                 <view class="preview-detail-item wide">
                   <text class="preview-label">所需工艺</text>
                   <text class="preview-value">{{ processText(line.processes) }}</text>
-                </view>
-                <view class="preview-detail-item">
-                  <text class="preview-label">参考加工费</text>
-                  <text class="preview-value">{{ formatMoney(line.processing_fee) }}</text>
-                </view>
-                <view class="preview-detail-item">
-                  <text class="preview-label">参考热处理费</text>
-                  <text class="preview-value">{{ formatMoney(line.heat_treatment_fee) }}</text>
-                </view>
-                <view class="preview-detail-item">
-                  <text class="preview-label">参考单价</text>
-                  <text class="preview-value">{{ formatMoney(line.unit_price_ref) }}</text>
-                </view>
-                <view class="preview-detail-item">
-                  <text class="preview-label">参考合计</text>
-                  <text class="preview-value">{{ formatMoney(line.total_amount) }}</text>
                 </view>
                 <view class="preview-detail-item">
                   <text class="preview-label">报价单价</text>
@@ -449,9 +419,6 @@ const activeStatusOption = computed(() => statusOptions.find((item) => item.valu
 const activeStatusLabel = computed(() => activeStatusOption.value?.label || '全部')
 const emptyTitle = computed(() => (queryStatus.value ? `暂无${activeStatusLabel.value}询价` : '暂无询价邀请'))
 const emptyDesc = computed(() => (queryStatus.value ? '可切换其他状态查看，或下拉刷新' : '下拉刷新后重试'))
-const previewRefTotal = computed(() =>
-  (currentItem.value.scope_json || []).reduce((sum, item) => sum + Number(item.total_amount || 0), 0)
-)
 const quotationPreviewLines = computed(() => buildQuotationPreviewLines(currentItem.value))
 const quotationLumpMode = computed(() => parseDraftMeta(currentItem.value.draft_quote_json)?.quote_mode === 'lump')
 const quotationPreviewTotal = computed(() => {
@@ -519,10 +486,6 @@ function buildQuotationPreviewLines(item = {}) {
       mold_code: draft.mold_code || scopeItem.mold_code || '',
       spec: draft.spec || scopeItem.spec || '',
       processes: draft.processes || scopeItem.processes || [],
-      processing_fee: scopeItem.processing_fee || 0,
-      heat_treatment_fee: scopeItem.heat_treatment_fee || 0,
-      unit_price_ref: scopeItem.unit_price || 0,
-      total_amount: scopeItem.total_amount || 0,
       unit_price: Number(draft.unit_price || 0),
       total_price: quotationLineTotal({ ...draft, qty }),
     }
@@ -997,4 +960,7 @@ button::after { border:none; }
 .preview-info > *:nth-child(n + 3), .preview-detail-grid > *:nth-child(n + 3) { margin-top:14rpx; }
 .preview-detail-grid > *.wide { margin-left:0 !important; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

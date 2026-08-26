@@ -201,6 +201,7 @@
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
+          <button v-if="isRepairMessage" class="primary-soft-btn action-btn" @click="openRepairMessage">查看整修单</button>
           <button v-if="detail.supportsRead !== false && !detail.readFlag" class="primary-soft-btn action-btn" @click="markRead(detail, true)">标记已读</button>
           <button v-if="canDelete(detail)" class="danger-soft-btn action-btn" @click="confirmDelete(detail, true)">删除</button>
         </view>
@@ -215,6 +216,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { messageApi } from './api/system/message'
 import { authGuard, hasAnyPermission } from './router/guard'
 import { useToast } from './hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../utils/repairNavigation'
 
 const ACCESS_PERMISSIONS = ['system:message:list', 'system:message:query', 'system:notice:list', 'workflow:list']
 const DELETE_PERMISSIONS = ['system:message:remove', '*:*:*']
@@ -267,6 +269,13 @@ const summaryChips = computed(() => [
 ])
 const showEmpty = computed(() => loaded.value && rows.value.length === 0)
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 条消息`)
+const isRepairMessage = computed(() => {
+  const source = detail.value
+  const nested = source.payload || source.businessData || source.business_data || {}
+  return [REPAIR_ENTRY_TYPE.QUALITY, REPAIR_ENTRY_TYPE.STANDARD].includes(
+    String(source.businessType ?? source.business_type ?? source.bizType ?? source.biz_type ?? nested.businessType ?? nested.business_type ?? '')
+  )
+})
 
 function normalizeRows(res) {
   const source = res?.rows ?? res?.data?.rows ?? res?.data?.list ?? res?.data ?? []
@@ -408,6 +417,25 @@ async function openDetail(row) {
   } catch (error) {
     toast.showErrorToast(error.message || '加载消息详情失败')
   }
+}
+
+function openRepairMessage() {
+  const source = detail.value
+  const nested = source.payload || source.businessData || source.business_data || {}
+  const target = resolveRepairMobilePath({
+    path: source.path || source.routePath || source.route_path || nested.path || nested.routePath || nested.route_path || '/abnormal/repair',
+    query: source.query || source.routeQuery || source.route_query || nested.query || nested.routeQuery || nested.route_query,
+    data: nested,
+    businessType: source.businessType ?? source.business_type ?? source.bizType ?? source.biz_type,
+    flowType: source.flowType ?? source.flow_type,
+    repairId: source.repairId ?? source.repair_order_id ?? source.repairOrderId,
+    repairNo: source.repairNo ?? source.repair_no ?? source.businessNo ?? source.business_no,
+    exceptionId: source.exceptionId ?? source.exception_id,
+    autoOpen: 1,
+    from: 'message-center',
+  })
+  closeDetail()
+  uni.navigateTo({ url: target.url })
 }
 
 function closeDetail() {
@@ -639,4 +667,7 @@ onShow(() => {
 .detail-section { margin-top:16rpx; padding:18rpx; border-radius:16rpx; background:#fff; border:2rpx solid #e2e8f0; }
 .detail-section-title { display:block; color:#0f172a; font-size:28rpx; font-weight:900; }
 .detail-content { display:block; margin-top:12rpx; color:#475569; font-size:25rpx; line-height:1.65; word-break:break-all; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

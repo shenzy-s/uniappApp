@@ -7,6 +7,7 @@
       class="page-paging"
       bg-color="#f4f7fb"
       :fixed="false"
+      :use-page-scroll="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -14,20 +15,51 @@
       :hide-empty-view="true"
       @query="queryInboundList"
     >
-      <template #top>
-        <view class="top-panel">
+      <view class="top-panel">
+          <view class="business-head">
+            <text class="business-title">发起业务</text>
+            <text class="business-tip">根据货物来源选择办理入口</text>
+          </view>
           <view class="business-actions">
+            <button v-if="canAdd" class="business-action order" @click="openPurchaseOrderInbound">
+              <text class="business-action-icon">单</text>
+              <view class="business-action-content">
+                <text class="business-action-text">采购订单入库</text>
+                <text class="business-action-desc">按采购订单直接登记入库</text>
+              </view>
+              <uni-icons type="right" size="16" color="#94a3b8" />
+            </button>
             <button v-if="canAdd" class="business-action supplier" @click="openSupplierInbound">
               <text class="business-action-icon">供</text>
-              <text class="business-action-text">供应商入库</text>
+              <view class="business-action-content">
+                <text class="business-action-text">供应商送货入库</text>
+                <text class="business-action-desc">按供应商发货单登记采购入库</text>
+              </view>
+              <uni-icons type="right" size="16" color="#94a3b8" />
             </button>
             <button v-if="canAdd" class="business-action processor" @click="openProcessorInbound">
               <text class="business-action-icon">加</text>
-              <text class="business-action-text">加工商入库</text>
+              <view class="business-action-content">
+                <text class="business-action-text">加工商送货入库</text>
+                <text class="business-action-desc">登记成品或半成品入库</text>
+              </view>
+              <uni-icons type="right" size="16" color="#94a3b8" />
+            </button>
+            <button v-if="canList" class="business-action rejection" @click="openRejectionRecords">
+              <text class="business-action-icon">拒</text>
+              <view class="business-action-content">
+                <text class="business-action-text">供应商拒收记录</text>
+                <text class="business-action-desc">查看拒收原因和重新发货状态</text>
+              </view>
+              <uni-icons type="right" size="16" color="#94a3b8" />
             </button>
             <button v-if="canModifyDelivery" class="business-action modify" @click="openDeliveryModify">
               <text class="business-action-icon">改</text>
-              <text class="business-action-text">修改发货单</text>
+              <view class="business-action-content">
+                <text class="business-action-text">申请修改供应商发货单</text>
+                <text class="business-action-desc">已提交的发货数量有误时使用</text>
+              </view>
+              <uni-icons type="right" size="16" color="#94a3b8" />
             </button>
           </view>
           <view class="query-toolbar">
@@ -49,45 +81,29 @@
 
           <view class="list-head">
             <view>
-              <text class="section-title">入库确认</text>
+              <text class="section-title">入库单</text>
               <text class="section-tip">{{ listTipText }}</text>
             </view>
           </view>
 
-          <scroll-view scroll-x class="action-scroll" show-scrollbar="false">
-            <view class="action-row">
-              <button class="toolbar-btn primary" @click="goCreateInbound('manual')">
-                <uni-icons type="plusempty" size="16" color="#2f7df6" />
-                <text>新增</text>
-              </button>
-              <button class="toolbar-btn" @click="goCreateInbound('supplier')">
-                <uni-icons type="plusempty" size="16" color="#64748b" />
-                <text>供应商入库</text>
-              </button>
-              <button class="toolbar-btn warning" @click="openDeliveryModify">
-                <uni-icons type="compose" size="16" color="#d97706" />
-                <text>修改发货单</text>
-              </button>
-              <button class="toolbar-btn" @click="goCreateInbound('processor')">
-                <uni-icons type="plusempty" size="16" color="#64748b" />
-                <text>加工商入库</text>
-              </button>
-              <button :class="singleActionDisabled ? 'toolbar-btn success disabled' : 'toolbar-btn success'" @click="updateSelectedInbound">
+          <view class="selection-actions">
+            <text class="selection-tip">{{ selectionTipText }}</text>
+            <view v-if="selectedIds.length > 0" class="selection-buttons">
+              <button v-if="canEdit" :class="singleActionDisabled ? 'toolbar-btn success disabled' : 'toolbar-btn success'" @click="updateSelectedInbound">
                 <uni-icons type="compose" size="16" :color="singleActionDisabled ? '#94a3b8' : '#16a34a'" />
-                <text>修改</text>
+                <text>修改入库单</text>
               </button>
-              <button :class="singleActionDisabled ? 'toolbar-btn confirm disabled' : 'toolbar-btn confirm'" @click="confirmSelectedInbound">
+              <button v-if="canConfirm" :class="singleActionDisabled ? 'toolbar-btn confirm disabled' : 'toolbar-btn confirm'" @click="confirmSelectedInbound">
                 <uni-icons type="checkmarkempty" size="16" :color="singleActionDisabled ? '#94a3b8' : '#d97706'" />
-                <text>确认实物入库</text>
+                <text>确认所选入库</text>
               </button>
-              <button :class="multipleActionDisabled ? 'toolbar-btn danger disabled' : 'toolbar-btn danger'" @click="deleteSelectedInbound">
+              <button v-if="canRemove" :class="multipleActionDisabled ? 'toolbar-btn danger disabled' : 'toolbar-btn danger'" @click="deleteSelectedInbound">
                 <uni-icons type="trash" size="16" :color="multipleActionDisabled ? '#94a3b8' : '#dc2626'" />
-                <text>删除</text>
+                <text>删除所选</text>
               </button>
             </view>
-          </scroll-view>
-        </view>
-      </template>
+          </view>
+      </view>
 
       <view v-if="loaded && rows.length === 0" class="state-card empty-card">
         <uni-icons type="folder-add" size="30" color="#94a3b8" />
@@ -276,6 +292,7 @@ const confirmingId = ref(null)
 const selectedIds = ref([])
 const detail = reactive({ detailList: [] })
 const canAdd = computed(() => hasAnyPermission(['material:inbound:add']))
+const canList = computed(() => hasAnyPermission(['material:inbound:list']))
 const canEdit = computed(() => hasAnyPermission(['material:inbound:edit']))
 const canConfirm = computed(() => hasAnyPermission(['material:inbound:edit']))
 const canRemove = computed(() => hasAnyPermission(['material:inbound:remove']))
@@ -329,6 +346,9 @@ const listTipText = computed(() => {
   const total = totalCount.value || rows.value.length
   return `共 ${total} 条，状态：${activeStatusLabel.value}，检验：${activeInspectLabel.value}`
 })
+const selectionTipText = computed(() => selectedIds.value.length > 0
+  ? `已选 ${selectedIds.value.length} 条`
+  : '勾选入库单后可修改、确认或删除')
 
 function trim(value) {
   return value == null ? '' : String(value).trim()
@@ -477,22 +497,6 @@ function ensureAnySelection() {
   return selectedRows.value
 }
 
-function goCreateInbound(mode = 'supplier') {
-  if (!canAdd.value) {
-    toast.showErrorToast('暂无新增入库权限')
-    return
-  }
-  if (mode === 'manual') {
-    uni.navigateTo({ url: '/pages/material-inbound/index?mode=manual' })
-    return
-  }
-  if (mode === 'processor') {
-    uni.navigateTo({ url: '/pages/material-inbound/index?mode=processor' })
-    return
-  }
-  uni.navigateTo({ url: '/pages/material-inbound/index?mode=supplier' })
-}
-
 function updateSelectedInbound() {
   if (!canEdit.value) {
     toast.showErrorToast('暂无修改入库权限')
@@ -512,12 +516,20 @@ function openSupplierInbound() {
   uni.navigateTo({ url: '/pages/material-inbound/index?mode=supplier' })
 }
 
+function openPurchaseOrderInbound() {
+  uni.navigateTo({ url: '/pages/material-inbound/index?mode=order' })
+}
+
 function openProcessorInbound() {
   uni.navigateTo({ url: '/pages/material-inbound/index?mode=processor' })
 }
 
 function openDeliveryModify() {
   uni.navigateTo({ url: '/pages/material-inbound/modify-delivery' })
+}
+
+function openRejectionRecords() {
+  uni.navigateTo({ url: '/pages/material-inbound/rejection-records' })
 }
 
 function openFilter() {
@@ -694,42 +706,66 @@ onShow(() => {
 
 <style scoped>
 .page {
-  height: calc(100vh - var(--window-top));
+  min-height: calc(100vh - var(--window-top));
+  height: auto;
   background: #f4f7fb;
 }
 .page-paging {
-  height: 100%;
+  min-height: calc(100vh - var(--window-top));
+  height: auto;
 }
 .top-panel {
   padding: 20rpx 24rpx 10rpx;
 }
+.business-head {
+  margin-bottom: 14rpx;
+}
+.business-title {
+  display: block;
+  font-size: 29rpx;
+  line-height: 1.35;
+  font-weight: 800;
+  color: #0f172a;
+}
+.business-tip {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #64748b;
+}
 .business-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12rpx;
   margin-bottom: 18rpx;
 }
 .business-action {
   min-width: 0;
-  height: 92rpx;
+  min-height: 116rpx;
   margin: 0;
-  padding: 0 10rpx;
+  padding: 16rpx;
   border: 2rpx solid #dbe5f1;
   border-radius: 18rpx;
   background: #ffffff;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8rpx;
+  justify-content: flex-start;
+  gap: 12rpx;
+  text-align: left;
+  line-height: normal;
+}
+.business-action.modify {
+  grid-column: 1 / -1;
 }
 .business-action::after {
   border: 0;
 }
 .business-action-icon {
-  width: 38rpx;
-  height: 38rpx;
+  flex: 0 0 44rpx;
+  width: 44rpx;
+  height: 44rpx;
   border-radius: 12rpx;
-  line-height: 38rpx;
+  line-height: 44rpx;
   text-align: center;
   color: #ffffff;
   background: #2f7df6;
@@ -739,16 +775,34 @@ onShow(() => {
 .business-action.processor .business-action-icon {
   background: #16a34a;
 }
+.business-action.supplier .business-action-icon {
+  background: #0891b2;
+}
+.business-action.rejection .business-action-icon {
+  background: #dc2626;
+}
 .business-action.modify .business-action-icon {
   background: #d97706;
 }
+.business-action-content {
+  flex: 1;
+  min-width: 0;
+}
 .business-action-text {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #334155;
-  font-size: 23rpx;
-  font-weight: 700;
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.business-action-desc {
+  display: block;
+  margin-top: 7rpx;
+  color: #64748b;
+  font-size: 20rpx;
+  line-height: 1.35;
 }
 .query-toolbar,
 .record-head,
@@ -805,19 +859,29 @@ onShow(() => {
   margin-top: 18rpx;
   padding: 0 2rpx;
 }
-.action-scroll {
+.selection-actions {
   margin-top: 16rpx;
-  width: 100%;
-  white-space: nowrap;
+  padding: 14rpx 16rpx;
+  border-radius: 14rpx;
+  background: #eef3f9;
 }
-.action-row {
-  display: inline-flex;
+.selection-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 12rpx;
-  padding: 2rpx 2rpx 8rpx;
+  margin-top: 12rpx;
+}
+.selection-tip {
+  display: block;
+  color: #64748b;
+  font-size: 22rpx;
+  line-height: 1.4;
 }
 .toolbar-btn {
   height: 64rpx;
-  min-width: 132rpx;
+  min-width: 0;
+  flex: 1 1 200rpx;
   margin: 0;
   padding: 0 18rpx;
   border-radius: 12rpx;
@@ -1179,4 +1243,7 @@ button::after {
   margin-left: 16rpx;
 }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

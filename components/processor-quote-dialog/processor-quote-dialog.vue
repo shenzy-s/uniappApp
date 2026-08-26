@@ -31,21 +31,34 @@
             <text class="context-value">{{ displayText(currentItem.order_no) }}</text>
           </view>
           <view class="context-item">
-            <text class="context-label">截止</text>
+            <text class="context-label">报价截止</text>
             <text class="context-value">{{ formatDateText(currentItem.deadline) }}</text>
+          </view>
+          <view class="context-item">
+            <text class="context-label">要求交期</text>
+            <text class="context-value">{{ formatDateText(currentItem.delivery_date, true) }}</text>
           </view>
         </view>
 
-        <view class="tax-quote-tip">当前报价按含税价提交，默认税率 13%</view>
+        <view class="buyer-target-card">
+          <text>采购方目标报价</text>
+          <text>{{ buyerTargetQuoteText }}</text>
+          <text>整单总额，仅供本次报价参考</text>
+        </view>
 
-        <view class="quote-mode">
+        <view class="tax-option" @click="quoteForm.taxIncluded = !quoteForm.taxIncluded">
+          <checkbox :checked="quoteForm.taxIncluded" color="#2f7df6" @click.stop="quoteForm.taxIncluded = !quoteForm.taxIncluded" />
+          <text>报价含税（默认勾选，取消则为不含税）</text>
+        </view>
+
+        <view v-if="quoteLines.length > 1" class="quote-mode">
           <button :class="quoteMode === 'item' ? 'mode-btn active' : 'mode-btn'" @click="setQuoteMode('item')">分项报价</button>
           <button :class="quoteMode === 'lump' ? 'mode-btn active' : 'mode-btn'" @click="setQuoteMode('lump')">整单总价</button>
         </view>
 
         <view v-if="quoteMode === 'lump'" class="field-block">
           <text class="field-label required">整单总价</text>
-          <input v-model="quoteForm.totalText" class="input" type="digit" placeholder="请输入含税总价" placeholder-class="placeholder" />
+          <input v-model="quoteForm.totalText" class="input" type="digit" placeholder="请输入整单总价" placeholder-class="placeholder" />
         </view>
 
         <view class="field-block">
@@ -63,13 +76,15 @@
             <view class="line-head">
               <view class="line-main">
                 <text class="line-title">{{ displayText(line.part_no) }}</text>
-                <text class="line-subtitle">{{ displayText(line.part_name) }} / {{ displayText(line.material) }}</text>
+                <text class="line-subtitle">{{ displayText(line.part_name) }}</text>
               </view>
               <text class="qty-text">x{{ formatNumberText(line.qty, 0) }}</text>
             </view>
-            <view class="line-meta">
-              <text>模具 {{ displayText(line.mold_code) }}</text>
-              <text>参考 {{ formatMoney(line.total_amount) }}</text>
+            <view class="line-details">
+              <view class="wide"><text>所需工艺</text><text>{{ lineProcessesText(line) }}</text></view>
+              <view><text>模具号</text><text>{{ displayText(line.mold_code || line.moldCode || line.mold_no) }}</text></view>
+              <view><text>材质</text><text>{{ displayText(line.material) }}</text></view>
+              <view class="wide"><text>长 × 宽 × 高</text><text>{{ lineDimensionsText(line) }}</text></view>
             </view>
             <view v-if="quoteMode === 'item'" class="line-input-row">
               <text class="field-label">单价</text>
@@ -91,9 +106,6 @@
         </scroll-view>
 
         <view class="sheet-actions">
-          <button class="ghost-btn action-btn" :disabled="submitting" @click="saveDraft">
-            {{ submitting ? '处理中...' : '保存草稿' }}
-          </button>
           <button class="primary-btn action-btn" :disabled="submitting" @click="submitQuote">
             {{ submitting ? '处理中...' : '发送报价' }}
           </button>
@@ -117,7 +129,7 @@ import {
   trimText,
 } from '../../pages/processor/shared'
 
-const emit = defineEmits(['saved', 'submitted', 'closed'])
+const emit = defineEmits(['submitted', 'closed'])
 const props = defineProps({
   todo: {
     type: Object,
@@ -138,7 +150,7 @@ const currentTodo = ref({})
 const currentItem = ref({})
 const quoteMode = ref('item')
 const quoteLines = ref([])
-const quoteForm = reactive({ totalText: '', deliveryDate: '', note: '' })
+const quoteForm = reactive({ totalText: '', deliveryDate: '', note: '', taxIncluded: true })
 let loadSequence = 0
 
 function isAlreadySubmittedQuoteResponse(response = {}) {
@@ -164,6 +176,13 @@ function handleInvalidSubmittedQuote(response = {}) {
 const QUOTE_META_PART_NO = '__QUOTE_META__'
 const todoTitle = computed(() => trimText(currentTodo.value?.title))
 const quoteTotalText = computed(() => formatMoney(quoteTotal()))
+const buyerTargetQuoteText = computed(() => {
+  const value = currentItem.value.our_quote_amount ?? currentItem.value.ourQuoteAmount
+  const amount = Number(value)
+  return value !== null && value !== undefined && value !== '' && Number.isFinite(amount) && amount > 0
+    ? formatMoney(amount)
+    : '—'
+})
 
 function todoPayload(todo = {}) {
   return todo?.payload && typeof todo.payload === 'object' ? todo.payload : {}
@@ -218,10 +237,13 @@ function buildQuoteLines(item) {
 function applyInvitation(item) {
   currentItem.value = item
   const meta = parseDraftMeta(item.draft_quote_json)
-  quoteMode.value = meta?.quote_mode === 'lump' ? 'lump' : 'item'
+  quoteMode.value = Array.isArray(item.scope_json) && item.scope_json.length > 1 && meta?.quote_mode === 'lump'
+    ? 'lump'
+    : 'item'
   quoteForm.totalText = meta?.quote_mode === 'lump' && meta.lump_sum ? String(meta.lump_sum) : ''
   quoteForm.deliveryDate = dateValue(meta?.delivery_date || item.delivery_date)
   quoteForm.note = ''
+  quoteForm.taxIncluded = meta?.tax_included !== false && meta?.tax_included !== 'false'
   quoteLines.value = buildQuoteLines(item)
 }
 
@@ -229,16 +251,24 @@ async function loadInvitation(todo, sequence) {
   loading.value = true
   loadError.value = ''
   try {
-    const response = await processorApi.listInvitations()
+    const invitationId = invitationIdOf(todo)
+    const response = invitationId
+      ? await processorApi.getInvitation(invitationId)
+      : await processorApi.listInvitations()
     if (sequence !== loadSequence) return
     if (response.code !== API_CODE_SUCCESS) {
       loadError.value = response.message || '加载询价失败'
       return
     }
-    const rows = Array.isArray(response.data) ? response.data : []
-    const item = findInvitation(rows, todo)
+    const item = invitationId
+      ? (response.data && typeof response.data === 'object' && !Array.isArray(response.data) ? response.data : null)
+      : findInvitation(Array.isArray(response.data) ? response.data : [], todo)
     if (!item) {
       loadError.value = '未找到这条询价，请刷新待办后重试'
+      return
+    }
+    if (invitationId && String(item.invitation_id || item.invitationId || '') !== String(invitationId)) {
+      loadError.value = '询价数据与当前待办不一致，请刷新待办后重试'
       return
     }
     if (!['sent', 'draft_quoted'].includes(item.invitation_status)) {
@@ -289,6 +319,33 @@ function lineKey(line, index) {
   return `${line.part_no || line.part_code || 'line'}-${index}`
 }
 
+function lineProcessesText(line = {}) {
+  const source = line.processes ?? line.processes_json ?? line.processesJson ??
+    line.process_list ?? line.processList ?? line.required_processes ?? line.requiredProcesses ?? line.process
+  if (!Array.isArray(source)) return displayText(source)
+  const names = source
+    .map((process) => {
+      if (typeof process === 'string' || typeof process === 'number') return trimText(process)
+      if (!process || typeof process !== 'object') return ''
+      return trimText(
+        process.processName || process.process_name || process.name || process.label ||
+        process.processCode || process.process_code || process.code
+      )
+    })
+    .filter(Boolean)
+  return names.length ? [...new Set(names)].join('、') : '-'
+}
+
+function lineDimensionsText(line = {}) {
+  const length = line.length_val ?? line.lengthVal ?? line.length
+  const width = line.width_val ?? line.widthVal ?? line.width
+  const height = line.thickness_val ?? line.thicknessVal ?? line.thickness ?? line.height
+  const dimensions = [length, width, height]
+    .map((value) => trimText(value))
+    .filter(Boolean)
+  return dimensions.length >= 2 ? dimensions.join(' × ') : displayText(line.spec)
+}
+
 function onDeliveryDateChange(event) {
   quoteForm.deliveryDate = event?.detail?.value || ''
 }
@@ -322,7 +379,11 @@ function buildDraftJson() {
     unit_price: quoteMode.value === 'item' ? (parseNumberInput(line.unitPriceText) || 0) : 0,
     total_price: quoteMode.value === 'item' ? lineTotal(line) : 0,
   }))
-  const meta = { part_no: QUOTE_META_PART_NO, delivery_date: quoteForm.deliveryDate || null }
+  const meta = {
+    part_no: QUOTE_META_PART_NO,
+    delivery_date: quoteForm.deliveryDate || null,
+    tax_included: quoteForm.taxIncluded,
+  }
   if (quoteMode.value === 'lump') return [{ ...meta, quote_mode: 'lump', lump_sum: quoteTotal() }, ...lines]
   return [meta, ...lines]
 }
@@ -360,26 +421,6 @@ function confirmDeliveryDateIfNeeded(requiredDate, promisedDate) {
   })
 }
 
-async function saveDraft() {
-  if (!validateQuote()) return
-  submitting.value = true
-  try {
-    const response = await processorApi.saveDraftQuote(currentItem.value.invitation_id, {
-      draft_quote_json: buildDraftJson(),
-    })
-    if (response.code !== API_CODE_SUCCESS) {
-      if (handleInvalidSubmittedQuote(response)) return
-      toast.showErrorToast(response.message || '保存失败')
-      return
-    }
-    toast.showSuccessToast('草稿已保存')
-    emit('saved', { invitationId: currentItem.value.invitation_id, todoId: currentTodo.value.id })
-    close()
-  } finally {
-    submitting.value = false
-  }
-}
-
 async function submitQuote() {
   if (!validateQuote()) return
   if (!quoteForm.deliveryDate) {
@@ -400,6 +441,8 @@ async function submitQuote() {
     const response = await processorApi.submitQuote(currentItem.value.invitation_id, {
       unit_price: quoteTotal(),
       delivery_date: quoteForm.deliveryDate,
+      quote_mode: quoteMode.value,
+      tax_included: quoteForm.taxIncluded,
       lines: buildSubmitLines(),
       note: `${quoteMode.value === 'lump' ? '【整单总价】' : ''}${trimText(quoteForm.note)}`,
     })
@@ -420,7 +463,7 @@ async function submitQuote() {
 
 <style scoped>
 .quote-sheet { height:88vh; padding:28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:28rpx 28rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
-.sheet-head, .quote-context, .quote-mode, .line-head, .line-input-row, .quote-summary, .sheet-actions { display:flex; align-items:center; }
+.sheet-head, .quote-mode, .line-head, .line-input-row, .quote-summary, .sheet-actions { display:flex; align-items:center; }
 .sheet-head { flex-shrink:0; }
 .sheet-head, .quote-summary { justify-content:space-between; gap:16rpx; }
 .sheet-main, .line-main { flex:1; min-width:0; }
@@ -431,11 +474,16 @@ async function submitQuote() {
 .sheet-state.error { color:#dc2626; }
 .retry-btn { height:64rpx; min-height:0; margin:0; padding:0 24rpx; border:none; border-radius:12rpx; background:#2f7df6; color:#fff; font-size:24rpx; }
 .quote-form-scroll { flex:1; width:100%; height:0; min-height:0; overflow:hidden; }
-.quote-context { gap:12rpx; margin-top:22rpx; }
-.context-item { flex:1; min-width:0; padding:14rpx; border-radius:12rpx; background:#f8fafc; }
+.quote-context { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; margin-top:22rpx; }
+.context-item { min-width:0; padding:14rpx; border-radius:12rpx; background:#f8fafc; }
 .context-label { display:block; font-size:21rpx; color:#94a3b8; }
 .context-value { display:block; margin-top:6rpx; font-size:23rpx; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tax-quote-tip { margin:16rpx 0; padding:14rpx 18rpx; border-radius:12rpx; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.5; }
+.buyer-target-card { display:flex; align-items:baseline; gap:10rpx; margin:16rpx 0 12rpx; padding:16rpx 18rpx; border:2rpx solid #a7d9cf; border-radius:12rpx; background:#eef9f6; }
+.buyer-target-card text:first-child { flex-shrink:0; color:#64748b; font-size:22rpx; }
+.buyer-target-card text:nth-child(2) { flex-shrink:0; color:#047857; font-size:30rpx; font-weight:800; }
+.buyer-target-card text:last-child { min-width:0; color:#94a3b8; font-size:20rpx; }
+.tax-option { display:flex; align-items:center; gap:10rpx; margin-bottom:16rpx; padding:14rpx 16rpx; border:2rpx solid #e2e8f0; border-radius:12rpx; color:#475569; font-size:22rpx; }
+.tax-option checkbox { flex-shrink:0; transform:scale(.8); }
 .quote-mode { gap:12rpx; padding:8rpx; border-radius:14rpx; background:#f8fafc; }
 .mode-btn { flex:1; height:62rpx; min-height:0; margin:0; border:none; border-radius:12rpx; background:transparent; color:#64748b; font-size:24rpx; }
 .mode-btn.active { background:#2f7df6; color:#fff; font-weight:700; }
@@ -451,8 +499,11 @@ async function submitQuote() {
 .line-card { padding:18rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #e6ebf2; }
 .line-card + .line-card { margin-top:14rpx; }
 .qty-text { flex-shrink:0; font-size:24rpx; color:#2f7df6; font-weight:700; }
-.line-meta { display:flex; justify-content:space-between; gap:12rpx; }
-.line-meta text { font-size:23rpx; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.line-details { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx 18rpx; margin-top:14rpx; }
+.line-details view { min-width:0; }
+.line-details .wide { grid-column:1 / -1; }
+.line-details view > text:first-child { display:block; color:#94a3b8; font-size:20rpx; }
+.line-details view > text:last-child { display:block; margin-top:3rpx; color:#475569; font-size:22rpx; line-height:1.4; overflow-wrap:anywhere; }
 .line-input-row { gap:12rpx; margin-top:16rpx; }
 .line-input-row .field-label { margin:0; flex-shrink:0; }
 .line-input { flex:1; height:66rpx; padding:0 16rpx; }
@@ -468,7 +519,7 @@ async function submitQuote() {
 button::after { border:none; }
 
 /* #ifdef APP-PLUS */
-.sheet-head, .quote-context, .quote-mode, .line-input-row, .sheet-actions { gap:0; }
-.sheet-head > * + *, .quote-context > * + *, .quote-mode > * + *, .line-input-row > * + *, .sheet-actions > * + * { margin-left:12rpx; }
+.sheet-head, .quote-mode, .line-input-row, .sheet-actions { gap:0; }
+.sheet-head > * + *, .quote-mode > * + *, .line-input-row > * + *, .sheet-actions > * + * { margin-left:12rpx; }
 /* #endif */
 </style>

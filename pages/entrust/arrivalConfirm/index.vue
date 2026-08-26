@@ -574,4 +574,7 @@ button::after { border:none; }
 .info-grid > *:not(:nth-child(2n + 1)), .detail-grid > *:not(:nth-child(2n + 1)) { margin-left:12rpx; }
 .info-grid > *:nth-child(n + 3), .detail-grid > *:nth-child(n + 3) { margin-top:12rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>
