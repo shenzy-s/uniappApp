@@ -13,7 +13,7 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { attachedOrderCostingApi } from '../../../api/purchase/attachedOrderCosting'
+import { attachedOrderCostingApi } from '../api/purchase/attachedOrderCosting'
 
 const DRAWING_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'])
 const DRAWING_CAD_EXTENSIONS = new Set(['dwg', 'dxf'])

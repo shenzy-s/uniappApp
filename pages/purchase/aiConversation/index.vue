@@ -1918,7 +1918,7 @@ import {
   outsourceFlowPresentation,
   purchaseResponsibilityPresentation,
   sortPurchaseTodoCards
-} from '../../../utils/purchaseTodoDisplay'
+} from '../utils/purchaseTodoDisplay'
 
 const roleKey = ref('purchase_user')
 const drawingPreviewDialog = ref(null)

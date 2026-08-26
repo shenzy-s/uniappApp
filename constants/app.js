@@ -1,5 +1,5 @@
 // Change only this value when switching the backend used by H5, Android and iOS.
-export const ACTIVE_ENV = 'test'
+export const ACTIVE_ENV = 'production'
 
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({

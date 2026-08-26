@@ -180,7 +180,7 @@ test('exception association, route, entries and action safety match the plan', (
 test('quality actions expose server execution modes and stage attachments on App and mini-program', () => {
   const detailPage = read('pages/exception/quality-repair/index.vue')
   const reportPage = read('pages/exception/index.vue')
-  const filePicker = read('utils/filePickerCompat.js')
+  const filePicker = read('pages/exception/utils/filePickerCompat.js')
   const rootExceptionApi = read('api/quality/exception.js')
   const packageExceptionApi = read('pages/exception/api/quality/exception.js')
   const backendModels = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/entity/vo/repair_order_flow_vo.py')
@@ -200,7 +200,7 @@ test('quality actions expose server execution modes and stage attachments on App
     assert.match(backendModels, new RegExp(`class ${model}[\\s\\S]*?attachments:`))
   }
   for (const page of [detailPage, reportPage]) {
-    assert.match(page, /from ['"](?:\.\.\/)+utils\/filePickerCompat['"]/)
+    assert.match(page, /from ['"](?:\.\/|\.\.\/)utils\/filePickerCompat['"]/)
     assert.match(page, /chooseFilesCompat\(/)
     assert.match(page, /normalizeChosenFiles\(/)
   }

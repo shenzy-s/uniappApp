@@ -276,7 +276,7 @@ import {
   filePickerErrorMessage,
   isFilePickerCancel,
   normalizeChosenFiles
-} from '../../../utils/filePickerCompat'
+} from '../utils/filePickerCompat'
 
 const KNOWN_NODES = ['pending_quality_dispatch', 'pending_solution', 'pending_parallel_processing', 'pending_supplier_collaboration', 'pending_reporter_confirm', 'pending_quality_archive', 'archive', 'archived', 'closed']
 const QUALITY_ROLES = ['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']

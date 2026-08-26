@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { read } from './helpers/entrust-source.mjs'
 
-const source = read('utils/purchaseTodoDisplay.js')
+const source = read('pages/purchase/utils/purchaseTodoDisplay.js')
 const model = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 
 test('委外六阶段映射为业务状态、责任方和下一步', () => {

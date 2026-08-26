@@ -436,6 +436,10 @@
                 },
                 {
                     "type" : "file",
+                    "value" : "utils/uploadFileCompat.js"
+                },
+                {
+                    "type" : "file",
                     "value" : "utils/reconcileWorkflowApproval.js"
                 },
                 {

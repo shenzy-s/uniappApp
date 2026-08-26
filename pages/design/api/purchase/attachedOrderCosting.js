@@ -1,7 +1,7 @@
 import { BASE_URL, STORAGE_KEY_TOKEN, TIMEOUT, API_CODE_TOKEN_EXPIRED, STORAGE_KEY_USER_INFO } from '../../constants/app'
 import { http } from '../request'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
-import { uploadMultipartFile } from '../../utils/uploadFileCompat'
+import { uploadMultipartFile } from '../design/uploadFileCompat'
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
