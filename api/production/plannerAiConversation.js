@@ -85,7 +85,10 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           return
         }
         const message = caigouErrorMessage(res.data, `CAI_GOU 请求失败 (${res.statusCode})`)
-        reject(new Error(String(message)))
+        const error = new Error(String(message))
+        error.payload = res.data
+        error.statusCode = res.statusCode
+        reject(error)
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -183,6 +186,7 @@ function failure(error, fallback, defaults = {}) {
   return {
     code: 500,
     message: error?.message || fallback,
+    data: error?.payload,
     ...defaults
   }
 }
@@ -452,6 +456,21 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async checkMoldZipImport(sessionId, moldNo) {
+    if (!sessionId || !moldNo) return { code: 500, message: '会话或模具编号不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/mold-zip/check`,
+        method: 'POST',
+        data: { moldNo },
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '模具 ZIP 导入检查失败')
+    }
+  },
+
   async importMoldZip(sessionId, filePath) {
     try {
       const data = await caigouUploadFile({
@@ -467,20 +486,68 @@ export const productionPlannerAiConversationApi = {
 
   async previewCostSheet(sessionId, filePath, options = {}) {
     try {
+      const plannedDueTime = firstText(options.plannedDueTime, options.planned_due_time)
+      const preplanGranularity = firstText(options.preplanGranularity, options.preplan_granularity, 'face')
+      const moldBusinessType = firstText(options.moldBusinessType, options.mold_business_type)
+      const formData = {
+        fileName: options.fileName || '',
+        sheetScope: options.sheetScope || 'first',
+        previewLimit: String(options.previewLimit || 200),
+        preplanGranularity
+      }
+      if (plannedDueTime) formData.plannedDueTime = plannedDueTime
+      if (moldBusinessType) formData.moldBusinessType = moldBusinessType
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preview`,
         filePath,
         fileName: options.fileName || '',
-        formData: {
-          fileName: options.fileName || '',
-          sheetScope: options.sheetScope || 'first',
-          previewLimit: String(options.previewLimit || 200)
-        },
+        formData,
         timeout: 600000
       })
       return success(data)
     } catch (error) {
       return failure(error, '核算清单上传失败')
+    }
+  },
+
+  async inspectCostSheet(sessionId, filePath, options = {}) {
+    try {
+      const moldBusinessType = firstText(options.moldBusinessType, options.mold_business_type)
+      const formData = {}
+      if (moldBusinessType) formData.moldBusinessType = moldBusinessType
+      const data = await caigouUploadFile({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/inspect`,
+        filePath,
+        fileName: options.fileName || '',
+        name: 'files',
+        formData,
+        timeout: 600000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '核算清单上传失败')
+    }
+  },
+
+  async launchCostSheetPreplan(sessionId, uploadId, options = {}) {
+    if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/preplan`,
+        method: 'POST',
+        data: {
+          partOutsourceKeys: Array.isArray(options.partOutsourceKeys) ? options.partOutsourceKeys : [],
+          part_outsource_keys: Array.isArray(options.partOutsourceKeys) ? options.partOutsourceKeys : [],
+          plannedDueTime: options.plannedDueTime || options.planned_due_time || '',
+          planned_due_time: options.plannedDueTime || options.planned_due_time || '',
+          preplanGranularity: options.preplanGranularity || options.preplan_granularity || 'face',
+          preplan_granularity: options.preplanGranularity || options.preplan_granularity || 'face'
+        },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '启动核算清单自动预排产失败')
     }
   },
 
@@ -522,6 +589,18 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async approveCostSheetOutsourceAndSchedule(payload = {}) {
+    try {
+      const data = await http.post('/production/preplanOrder/cost-sheet/outsource-due/confirm/async', payload)
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || '确认审批并批量排程任务已提交'
+      })
+    } catch (error) {
+      return failure(error, '提交确认审批并批量排程失败')
+    }
+  },
+
   async getCostSheetOutsourceApprovalTask(taskId) {
     try {
       const data = await http.get(`/production/preplanOrder/cost-sheet/outsource-approval/task/${encodeURIComponent(taskId)}`)
@@ -530,7 +609,31 @@ export const productionPlannerAiConversationApi = {
         message: data?.msg || data?.message || 'success'
       })
     } catch (error) {
-      return failure(error, '查询委外交期确认进度失败')
+      return failure(error, '查询确认审批并批量排程进度失败')
+    }
+  },
+
+  async getMaterialHandoffReminderConfig() {
+    try {
+      const data = await http.get('/production/preplanOrder/material-handoff/reminder-config')
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || 'success'
+      })
+    } catch (error) {
+      return failure(error, '读取备料提醒时间失败')
+    }
+  },
+
+  async updateMaterialHandoffReminderConfig(reminderTime) {
+    try {
+      const data = await http.put('/production/preplanOrder/material-handoff/reminder-config', { reminderTime })
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || '备料提醒时间已保存'
+      })
+    } catch (error) {
+      return failure(error, '保存备料提醒时间失败')
     }
   },
 

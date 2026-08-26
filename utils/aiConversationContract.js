@@ -103,7 +103,7 @@ export function normalizeRoleTask(raw = {}, index = 0) {
     status: firstText(task.status, payload.status),
     version: task.version ?? payload.version ?? null,
     title: firstText(task.title, payload.title, '待办事项'),
-    summary: firstText(task.summary, task.subtitle, task.description, payload.summary),
+    summary: firstText(task.summary, task.subtitle, task.description, payload.summary, payload.subtitle),
     sourceBizId: firstText(task.sourceBizId, task.source_biz_id, payload.sourceBizId, payload.source_biz_id),
     sourceBizType: firstText(task.sourceBizType, task.source_biz_type, payload.sourceBizType, payload.source_biz_type),
     updatedAt: firstText(task.updatedAt, task.updated_at, task.createdAt, task.created_at),

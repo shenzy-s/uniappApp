@@ -23,6 +23,12 @@ function failure(error, fallback) {
   return { code: 500, message: error?.message || fallback, data: [] }
 }
 
+function isLegacyNotificationMissing(error) {
+  const message = String(error?.message || '')
+  return message.includes('/api/ai/agent-notification') &&
+    (message.includes('Not Found') || message.includes('Request failed (404)'))
+}
+
 /**
  * 与管理端 Agent Notification 保持同一协议：通知按 role_resident 隔离，
  * 已读状态由 ERP 统一保存，不在客户端维护副本。
@@ -41,6 +47,7 @@ export const agentNotificationApi = {
       }
       return success(toList(payload))
     } catch (error) {
+      if (isLegacyNotificationMissing(error)) return success([])
       return failure(error, '读取 AI 通知失败')
     }
   },
@@ -53,6 +60,7 @@ export const agentNotificationApi = {
       }
       return success(null)
     } catch (error) {
+      if (isLegacyNotificationMissing(error)) return success(null)
       return failure(error, '通知标记已读失败')
     }
   },
@@ -65,6 +73,7 @@ export const agentNotificationApi = {
       }
       return success(null)
     } catch (error) {
+      if (isLegacyNotificationMissing(error)) return success(null)
       return failure(error, '全部标记已读失败')
     }
   }

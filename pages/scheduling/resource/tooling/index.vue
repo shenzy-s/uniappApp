@@ -1020,8 +1020,8 @@ onShow(() => {
 .info-grid text:first-child { color:#64748b; font-size:20rpx; }
 .info-grid text:last-child { margin-top:6rpx; color:#0f172a; font-size:24rpx; font-weight:900; }
 .remark-box { margin-top:16rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; color:#334155; font-size:22rpx; line-height:1.45; }
-.card-actions { margin-top:16rpx; display:flex; gap:10rpx; flex-wrap:wrap; }
-.mini-btn { height:56rpx; min-width:108rpx; border:0; border-radius:14rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; }
+.card-actions { margin-top:16rpx; display:flex; justify-content:flex-end; gap:10rpx; flex-wrap:wrap; }
+.mini-btn { height:56rpx; min-width:108rpx; margin:0; padding:0 18rpx; border:0; border-radius:14rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; line-height:56rpx; }
 .mini-btn.danger { color:#be123c; background:#ffe4e6; }
 .popup-panel { max-height:82vh; padding:24rpx; border-radius:28rpx 28rpx 0 0; box-sizing:border-box; overflow-y:auto; }
 .popup-head { display:flex; align-items:center; justify-content:space-between; gap:18rpx; padding-bottom:18rpx; border-bottom:2rpx solid #eef2f7; }

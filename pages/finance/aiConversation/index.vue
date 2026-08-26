@@ -1,7 +1,6 @@
 ﻿<template>
   <view class="finance-page">
     <view class="role-head">
-      <button class="menu-btn back-btn" @click="goBack"><uni-icons type="left" size="22" color="#334155" /></button>
       <button class="menu-btn" @click="openDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
       <view class="role-title-wrap">
         <text class="role-title">{{ headTitle }}</text>
@@ -1850,15 +1849,6 @@ function openDrawer() {
   drawerPopup.value?.open('left')
 }
 
-function goBack() {
-  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
-  if (pages.length > 1) {
-    uni.navigateBack({ delta: 1 })
-    return
-  }
-  uni.reLaunch({ url: '/pages/index/index' })
-}
-
 async function ensureResidentSession() {
   if (residentSessionId.value) return residentSessionId.value
   const res = await financeAiConversationApi.getResidentSession()
@@ -2870,35 +2860,4 @@ onUnload(() => pauseFinanceReconcileConversationPolling())
 .finance-reconcile-conversation-card{margin:0 0 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx;box-sizing:border-box}.finance-reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.finance-reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.finance-reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b;word-break:break-all}.finance-reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.finance-reconcile-conversation-state{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#64748b;font-size:21rpx}.finance-reconcile-conversation-state.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-state.error button{width:auto;min-height:48rpx;margin:0;padding:0 13rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;color:#b91c1c;font-size:19rpx}.finance-reconcile-conversation-flow-scroll{width:100%}.finance-reconcile-conversation-flow{min-width:max-content;padding:4rpx 8rpx 7rpx;display:flex;align-items:flex-start}.finance-reconcile-conversation-flow-step{position:relative;width:150rpx;display:grid;justify-items:center;gap:5rpx;color:#64748b;text-align:center}.finance-reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#cbd5e1}.finance-reconcile-conversation-flow-step:first-child:before{display:none}.finance-reconcile-conversation-flow-dot{z-index:1;width:22rpx;height:22rpx;border:4rpx solid #cbd5e1;border-radius:50%;background:#fff;box-sizing:border-box}.finance-reconcile-conversation-flow-step.done .finance-reconcile-conversation-flow-dot{border-color:#3b82f6;background:#dbeafe}.finance-reconcile-conversation-flow-step>text:nth-child(2){font-size:19rpx;font-weight:900;color:#0f172a}.finance-reconcile-conversation-flow-step>text:last-child{font-size:17rpx;color:#64748b}.finance-reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.finance-reconcile-conversation-summary>view{min-width:0;padding:11rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-conversation-summary>view:last-child:nth-child(odd){grid-column:1/-1}.finance-reconcile-conversation-summary text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-conversation-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.finance-reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 /* Use the actual uni-app viewport when a native navigation bar or safe area is present. */
 .finance-page { height:calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); max-height:calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); }
-.back-btn {
-  position: fixed;
-  left: 16rpx;
-  top: 16rpx;
-  z-index: 1000;
-  width: 58rpx;
-  height: 58rpx;
-  min-width: 58rpx;
-  min-height: 58rpx;
-  margin: 0;
-  padding: 0;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  box-sizing: border-box;
-  overflow: visible;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.back-btn::after {
-  border: 0;
-}
-.back-btn :deep(uni-icons) {
-  display: block;
-  line-height: 1;
-}
 </style>

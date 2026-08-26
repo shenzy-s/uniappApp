@@ -5,7 +5,7 @@
       <text v-if="triggerBadgeCount" class="workbench-reminder-badge">{{ triggerBadgeText }}</text>
     </button>
 
-    <view v-if="bannerVisible" :class="expanded ? 'message-layer expanded' : 'message-layer'" :style="messageLayerStyle">
+    <view v-if="layerVisible" :class="expanded ? 'message-layer expanded' : 'message-layer'" :style="messageLayerStyle">
       <view v-if="expanded" class="message-mask"></view>
       <view class="message-box">
         <view class="message-wrap">
@@ -166,6 +166,7 @@ isH5Runtime = true
 
 const items = computed(() => reminderStore.items.value)
 const bannerVisible = computed(() => reminderStore.bannerVisible.value)
+const layerVisible = computed(() => bannerVisible.value || (props.showTrigger && reminderStore.panelOpen.value))
 const triggerBadgeCount = computed(() => Number(reminderStore.total.value || 0))
 const triggerBadgeText = computed(() => (triggerBadgeCount.value > 99 ? '99+' : String(triggerBadgeCount.value)))
 const bannerText = computed(() => {
@@ -392,7 +393,10 @@ async function submitApproval() {
   }
 }
 
-function openPanel() {
+async function openPanel() {
+  if (!items.value.length && !reminderStore.loading.value) {
+    await reminderStore.refresh({ force: true })
+  }
   selectItem(reminderStore.firstItem.value || items.value[0])
   viewMode.value = 'list'
   reminderStore.openPanel()

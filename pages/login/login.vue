@@ -126,7 +126,12 @@ import { useUserStore } from "../../store/user";
 import { useToast } from "../../hooks/useToast";
 import { STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from "../../constants/app";
 import { consumePendingScanWorkOrderUrl } from "../../utils/scanWorkOrder";
-import { resolveLoginLandingPage, syncAiLandingRoleState } from "../../utils/aiLandingPage";
+import {
+    resolveLoginLandingPage,
+    resolveStackedLoginLandingPage,
+    syncAiLandingRoleState,
+} from "../../utils/aiLandingPage";
+import { isPressCollectionUser, resolvePostLoginUrl } from "../../utils/roleHome";
 
 const REMEMBER_LOGIN_KEY = "remember_login_credentials";
 
@@ -257,12 +262,15 @@ export default {
         };
 
         const reLaunchToLandingPage = (priorityUrl = "") => {
-            const targetUrl = resolveLoginLandingPage(
-                userStore.userInfo.value || uni.getStorageSync(STORAGE_KEY_USER_INFO) || {},
-                priorityUrl,
-            );
+            const userInfo = userStore.userInfo.value
+                || uni.getStorageSync(STORAGE_KEY_USER_INFO)
+                || {};
+            const targetUrl = priorityUrl
+                || (isPressCollectionUser(userInfo)
+                    ? resolvePostLoginUrl(userInfo)
+                    : resolveLoginLandingPage(userInfo));
             syncAiLandingRoleState(targetUrl);
-            uni.reLaunch({ url: targetUrl });
+            uni.reLaunch({ url: resolveStackedLoginLandingPage(targetUrl) });
         };
 
         const redirectIfLoggedIn = async () => {

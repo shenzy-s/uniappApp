@@ -33,6 +33,10 @@ test('委外采购价格动作在采购人员页面内打开对应待办表单',
     assert.match(page, new RegExp(actionType.replaceAll('.', '\\.')))
   }
   assert.match(panel, /defineExpose\(\{ reload: loadAll, openAction \}\)/)
+  assert.match(panel, /function openRow\(row\) \{ emit\('open-row', row\) \}/)
+  assert.match(page, /class="outsource-quote-layer"/)
+  assert.match(page, /<outsource-buyer-quote-sheet/)
+  assert.doesNotMatch(panel, /ref="quotePopup"/)
 })
 
 test('委外流程追踪和业务动作已迁入采购人员页面', () => {

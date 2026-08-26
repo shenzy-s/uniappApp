@@ -3,9 +3,6 @@
     <workbench-reminder />
 
     <view class="chat-head">
-      <button class="icon-btn back-btn" @click="goBack">
-        <uni-icons type="left" size="22" color="#334155" />
-      </button>
       <button class="icon-btn menu-btn" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
@@ -159,7 +156,7 @@
                     <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
                   </view>
                   <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
-                  <view class="compact-task-meta">
+                  <view class="compact-task-meta inbound-meta">
                     <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
                       <text>{{ meta.label }}</text>
                       <text>{{ meta.value }}</text>
@@ -2213,14 +2210,6 @@ async function refreshCurrentSessionMessages() {
 }
 
 function openSessionDrawer() { sessionDrawer.value?.open?.() }
-function goBack() {
-  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
-  if (pages.length > 1) {
-    uni.navigateBack({ delta: 1 })
-    return
-  }
-  uni.reLaunch({ url: '/pages/index/index' })
-}
 function closeSessionDrawer() { sessionDrawer.value?.close?.() }
 function taskKey(task) { return firstText(task?.id, task?.source_biz_id, task?.title, JSON.stringify(task || {}).slice(0, 80)) }
 function taskPayload(task = {}) {
@@ -2401,6 +2390,62 @@ function warehouseTaskExpandedMeta(task = {}) {
     { label: '更新时间', value: formatTime(firstText(task.updated_at, task.updatedAt, payload.updatedAt, payload.updated_at)) }
   ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
+function warehouseTaskPartyMeta(task = {}) {
+  const payload = isOutsourceMaterialSupplyTask(task) ? outsourceSupplyPayload(task) : taskPayload(task)
+  const rawPayload = getRecord(task?.payload) || {}
+  const order = getRecord(payload.order) || getRecord(rawPayload.order) || {}
+  const processor = getRecord(payload.processor) || getRecord(rawPayload.processor) || {}
+  const supplier = getRecord(payload.supplier) || getRecord(rawPayload.supplier) || {}
+  const partner = getRecord(payload.partner) || getRecord(rawPayload.partner) || {}
+  const details = warehouseTaskDetails(task)
+  const sourceType = compactText(payload.sourceType || payload.source_type || task?.source_biz_type || task?.sourceBizType).toLowerCase()
+  const taskType = compactText(task?.task_type || task?.taskType || task?.kind).toLowerCase()
+  const isProcessor = warehouseTaskActionKind(task) === 'processorInbound' || sourceType.includes('processor') || sourceType.includes('outsource') || taskType.includes('processor') || Boolean(firstText(
+    payload.processorName,
+    payload.processor_name,
+    rawPayload.processorName,
+    rawPayload.processor_name,
+    order.processorName,
+    order.processor_name,
+    processor.name,
+    processor.partnerName,
+    processor.partner_name,
+    ...details.map((row) => firstText(row.processorName, row.processor_name))
+  ))
+  const value = firstText(
+    payload.processorName,
+    payload.processor_name,
+    payload.supplierName,
+    payload.supplier_name,
+    payload.partnerName,
+    payload.partner_name,
+    rawPayload.processorName,
+    rawPayload.processor_name,
+    rawPayload.supplierName,
+    rawPayload.supplier_name,
+    rawPayload.partnerName,
+    rawPayload.partner_name,
+    order.processorName,
+    order.processor_name,
+    order.supplierName,
+    order.supplier_name,
+    order.partnerName,
+    order.partner_name,
+    processor.name,
+    processor.partnerName,
+    processor.partner_name,
+    supplier.name,
+    supplier.supplierName,
+    supplier.supplier_name,
+    supplier.partnerName,
+    supplier.partner_name,
+    partner.name,
+    partner.partnerName,
+    partner.partner_name,
+    ...details.map((row) => firstText(row.processorName, row.processor_name, row.supplierName, row.supplier_name, row.partnerName, row.partner_name))
+  )
+  return { label: isProcessor ? '加工商名称' : '供应商名称', value: displayValue(value) }
+}
 function warehouseCompactMeta(task = {}) {
   if (isOutsourceMaterialSupplyTask(task)) {
     const payload = outsourceSupplyPayload(task)
@@ -2411,12 +2456,11 @@ function warehouseCompactMeta(task = {}) {
       { label: '来源', value: outsourceShipmentSource(task) }
     ].filter(Boolean).filter((entry) => firstText(entry.value)).slice(0, 3).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
   }
-  const expanded = warehouseTaskExpandedMeta(task)
   const summary = warehouseTaskMeta(task)
   return [
-    expanded.find((entry) => entry.label === '工单'),
-    ...summary
-  ].filter(Boolean).filter((entry, index, list) => list.findIndex((item) => item.label === entry.label) === index).slice(0, 3)
+    warehouseTaskPartyMeta(task),
+    summary.find((entry) => entry.label === '入库类型') || { label: '入库类型', value: inboundTypeLabel(task, taskPayload(task)) }
+  ].filter(Boolean)
 }
 function warehouseTaskStatusLabel(task = {}) {
   const labels = { pending: '待处理', in_progress: '处理中', waiting_external: '外部等待' }
@@ -2443,6 +2487,15 @@ function openWarehouseTaskDetail(task = {}) {
 }
 function closeWarehouseTaskDetail() {
   warehouseTaskPopup.value?.close?.()
+}
+function sourceLabel(task = {}, payload = {}) {
+  if (isOutsourceMaterialSupplyTask(task)) {
+    return firstText(payload.sourceLabel, payload.source_label, '委外发货')
+  }
+  if (warehouseTaskActionKind(task) === 'processorInbound') {
+    return firstText(payload.sourceLabel, payload.source_label, '加工商入库')
+  }
+  return firstText(payload.sourceLabel, payload.source_label, '供应商入库')
 }
 function inboundTypeLabel(task, payload) {
   if (isWarehouseReconcileTask(task)) return '对账审批'
@@ -3314,7 +3367,7 @@ onShow(() => {
 .warehouse-group .warehouse-toggle { border-color: #bfdbfe; }
 .warehouse-group .warehouse-toggle > text { color: #1d4ed8; }
 .compact-task-list { padding: 14rpx; border-top: 1rpx solid #e2e8f0; background: #f8fafc; display: grid; gap: 12rpx; }
-.compact-task-card { width: 100%; min-height: 330rpx; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-shadow: 0 5rpx 16rpx rgba(15,23,42,.04); text-align: left; box-sizing: border-box; }
+.compact-task-card { display: block; width: 100%; min-height: 330rpx; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-shadow: 0 5rpx 16rpx rgba(15,23,42,.04); text-align: left; box-sizing: border-box; }
 .compact-task-card:active { border-color: #93c5fd; background: #f8fbff; }
 .compact-task-card.outsource-card { border-left: 5rpx solid #14b8a6; }
 .compact-task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10rpx; }
@@ -3322,6 +3375,7 @@ onShow(() => {
 .compact-task-head .task-time { flex: 0 0 auto; max-width: 148rpx; margin-top: 2rpx; font-size: 19rpx; }
 .compact-task-title { display: block; min-height: 70rpx; margin-top: 14rpx; color: #0f172a; font-size: 25rpx; line-height: 1.4; font-weight: 900; white-space: normal; word-break: break-all; overflow-wrap: anywhere; }
 .compact-task-meta { margin-top: 16rpx; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8rpx; }
+.compact-task-meta.inbound-meta { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .compact-task-meta > view { min-width: 0; min-height: 82rpx; padding: 12rpx 10rpx; border-radius: 9rpx; background: #f1f5f9; box-sizing: border-box; }
 .compact-task-meta text { display: block; white-space: normal; word-break: break-all; overflow-wrap: anywhere; }
 .compact-task-meta text:first-child { color: #64748b; font-size: 18rpx; }
@@ -3603,36 +3657,5 @@ button::after { border: 0; }
   .order-stats view:last-child { border-bottom: 0; }
   .order-panel-head { align-items: stretch; flex-direction: column; }
   .filters { justify-content: flex-start; }
-}
-.back-btn {
-  position: fixed;
-  left: 16rpx;
-  top: 16rpx;
-  z-index: 1000;
-  width: 58rpx;
-  height: 58rpx;
-  min-width: 58rpx;
-  min-height: 58rpx;
-  margin: 0;
-  padding: 0;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  box-sizing: border-box;
-  overflow: visible;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.back-btn::after {
-  border: 0;
-}
-.back-btn :deep(uni-icons) {
-  display: block;
-  line-height: 1;
 }
 </style>

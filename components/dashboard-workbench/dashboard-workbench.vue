@@ -66,6 +66,7 @@
             <view class="kpi-side">
               <text>{{ item.sideTop }}</text>
               <text>{{ item.sideValue }}</text>
+              <text v-if="item.sideBottom" class="kpi-side-detail">{{ item.sideBottom }}</text>
             </view>
           </view>
         </view>
@@ -187,29 +188,103 @@
         <view class="sheet-head">
           <view>
             <text class="sheet-title">自定义快捷入口</text>
-            <text class="sheet-subtitle">选择需要在工作台展示的入口</text>
+            <text class="sheet-subtitle">请选择要添加到快捷入口的菜单项</text>
           </view>
-          <uni-icons type="closeempty" size="24" color="#64748b" @click="quickPopup?.close()" />
+          <uni-icons type="closeempty" size="24" color="#64748b" @click="cancelQuickConfig" />
+        </view>
+        <view class="quick-config-hint">
+          <text>只能选择当前账号有权限且支持移动端打开的入口</text>
+          <text>{{ draftQuickKeys.length }} 项已选</text>
         </view>
         <scroll-view scroll-y class="quick-config-scroll" :show-scrollbar="true">
           <view class="quick-config">
-            <view
-              v-for="entry in quickSource"
-              :key="entry.key"
-              :class="['config-row', selectedQuickKeys.includes(entry.key) ? 'checked' : '']"
-              @click="toggleQuick(entry.key)"
-            >
-              <view class="quick-icon" :style="{ backgroundColor: entry.bg, color: entry.color }">
-                <text>{{ entry.icon }}</text>
+            <view v-for="group in quickConfigGroups" :key="group.key" class="config-group">
+              <view class="config-group-head" @click="toggleQuickGroup(group)">
+                <view class="config-group-title">
+                  <uni-icons type="bottom" size="14" color="#94a3b8" />
+                  <uni-icons :type="quickGroupCheckIcon(group)" size="18" color="#2563eb" />
+                  <text>{{ group.label }}</text>
+                </view>
+                <text>{{ selectedQuickCount(group) }}/{{ group.entries.length }}</text>
               </view>
-              <view class="config-main">
-                <text>{{ entry.label }}</text>
-                <text>{{ entry.desc }}</text>
-              </view>
-              <uni-icons :type="selectedQuickKeys.includes(entry.key) ? 'checkbox-filled' : 'circle'" size="22" color="#2563eb" />
+              <template v-for="node in group.children" :key="node.key">
+                <view
+                  v-if="node.children?.length"
+                  class="config-branch-row level-1"
+                  @click="toggleQuickGroup(node)"
+                >
+                  <view class="config-group-title">
+                    <uni-icons type="bottom" size="13" color="#94a3b8" />
+                    <uni-icons :type="quickGroupCheckIcon(node)" size="17" color="#2563eb" />
+                    <text>{{ node.label }}</text>
+                  </view>
+                  <text>{{ selectedQuickCount(node) }}/{{ node.entries.length }}</text>
+                </view>
+                <view
+                  v-else
+                  :class="['config-row', 'config-leaf-row', 'level-1', draftQuickKeys.includes(node.key) ? 'checked' : '', node.disabled ? 'disabled' : '']"
+                  @click="!node.disabled && toggleDraftQuick(node.key)"
+                >
+                  <view class="quick-icon" :style="{ backgroundColor: node.bg, color: node.color }">
+                    <text>{{ node.icon }}</text>
+                  </view>
+                  <view class="config-main">
+                    <text>{{ node.label }}</text>
+                    <text>{{ node.desc }}</text>
+                  </view>
+                  <uni-icons :type="draftQuickKeys.includes(node.key) ? 'checkbox-filled' : 'circle'" size="22" :color="node.disabled ? '#cbd5e1' : '#2563eb'" />
+                </view>
+                <template v-for="child in node.children || []" :key="child.key">
+                  <view
+                    v-if="child.children?.length"
+                    class="config-branch-row level-2"
+                    @click="toggleQuickGroup(child)"
+                  >
+                    <view class="config-group-title">
+                      <uni-icons type="bottom" size="13" color="#94a3b8" />
+                      <uni-icons :type="quickGroupCheckIcon(child)" size="17" color="#2563eb" />
+                      <text>{{ child.label }}</text>
+                    </view>
+                    <text>{{ selectedQuickCount(child) }}/{{ child.entries.length }}</text>
+                  </view>
+                  <view
+                    v-else
+                    :class="['config-row', 'config-leaf-row', 'level-2', draftQuickKeys.includes(child.key) ? 'checked' : '', child.disabled ? 'disabled' : '']"
+                    @click="!child.disabled && toggleDraftQuick(child.key)"
+                  >
+                    <view class="quick-icon" :style="{ backgroundColor: child.bg, color: child.color }">
+                      <text>{{ child.icon }}</text>
+                    </view>
+                    <view class="config-main">
+                      <text>{{ child.label }}</text>
+                      <text>{{ child.desc }}</text>
+                    </view>
+                    <uni-icons :type="draftQuickKeys.includes(child.key) ? 'checkbox-filled' : 'circle'" size="22" :color="child.disabled ? '#cbd5e1' : '#2563eb'" />
+                  </view>
+                  <view
+                    v-for="leaf in child.children || []"
+                    :key="leaf.key"
+                    :class="['config-row', 'config-leaf-row', 'level-3', draftQuickKeys.includes(leaf.key) ? 'checked' : '', leaf.disabled ? 'disabled' : '']"
+                    @click="!leaf.disabled && toggleDraftQuick(leaf.key)"
+                  >
+                    <view class="quick-icon" :style="{ backgroundColor: leaf.bg, color: leaf.color }">
+                      <text>{{ leaf.icon }}</text>
+                    </view>
+                    <view class="config-main">
+                      <text>{{ leaf.label }}</text>
+                      <text>{{ leaf.desc }}</text>
+                    </view>
+                    <uni-icons :type="draftQuickKeys.includes(leaf.key) ? 'checkbox-filled' : 'circle'" size="22" :color="leaf.disabled ? '#cbd5e1' : '#2563eb'" />
+                  </view>
+                </template>
+              </template>
             </view>
           </view>
         </scroll-view>
+        <view class="quick-config-actions">
+          <button class="btn ghost" @click="cancelQuickConfig">取消</button>
+          <button class="btn primary" @click="saveQuickConfig">保存</button>
+        </view>
       </view>
     </uni-popup>
 
@@ -269,6 +344,7 @@ import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue
 import { dashboardWorkbenchApi } from './api/dashboard/workbench'
 import { designOrderApi } from './api/design/order'
 import { exceptionApi } from './api/quality/exception'
+import { userApi } from '../../api/system/user'
 import { authGuard, hasAnyPermission } from '../../router/guard'
 import { useToast } from '../../hooks/useToast'
 import { useUserStore } from '../../store/user'
@@ -295,12 +371,14 @@ const purchaseSummary = ref({})
 const workOrderOverview = ref({})
 const designOrderRows = ref([])
 const designRepairRows = ref([])
+const sidebarQuickTree = ref([])
 const periodType = ref('today')
 const activeActionMode = ref('todo')
 const activeTodoTab = ref('all')
 const initialized = ref(false)
 const currentTime = ref(new Date())
 const selectedQuickKeys = ref(loadQuickKeys())
+const draftQuickKeys = ref([])
 const activeTodo = ref(null)
 const processing = ref(false)
 const loading = ref(false)
@@ -309,9 +387,12 @@ const processForm = ref({ action: 'approve', comment: '' })
 let clockTimer = null
 
 const periodOptions = [
-  { label: '今日', value: 'today' },
+  { label: '今天', value: 'today' },
+  { label: '昨天', value: 'yesterday' },
   { label: '本周', value: 'week' },
   { label: '本月', value: 'month' },
+  { label: '近7天', value: '7days' },
+  { label: '近30天', value: '30days' },
 ]
 
 const processActions = [
@@ -383,33 +464,118 @@ const todayFocusText = computed(() => {
 const activeModeIndex = computed(() => activeActionMode.value === 'todo' ? 0 : 1)
 const actionModeLabels = computed(() => [`待办(${visibleTodoRows.value.length})`, `动态(${activityRows.value.length})`])
 
-const quickSource = [
-  { key: 'designUpload', label: '设计上传', desc: '五金/钢料清单导入', icon: '设', bg: '#eef4ff', color: '#2563eb', path: '/pages/design/upload/index', permissions: ['design:upload:list', 'design:upload:parse', 'design:upload:import', 'design:upload:change'] },
-  { key: 'designOrder', label: '设计订单', desc: '设计清单与审批', icon: '订', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/design/order/index', permissions: ['design:order:list'] },
-  { key: 'designChange', label: '设变申请', desc: '设计变更处理', icon: '变', bg: '#fff7ed', color: '#ea580c', path: '/pages/exception/design-change/index', permissions: ['designChange:apply:list'] },
-  { key: 'dashboard', label: '排产工作台', desc: '查看排产任务', icon: '排', bg: '#eff6ff', color: '#2563eb', path: '/pages/dashboard/workbench', permissions: [] },
-  { key: 'procedureReport', label: '工序报工', desc: '移动端快速报工', icon: '序', bg: '#f0fdf4', color: '#16a34a', path: '/pages/work-report/index', permissions: ['production:procedureWorkReport:list'] },
-  { key: 'workReport', label: '工单报工', desc: '工单报工记录', icon: '报', bg: '#eef4ff', color: '#3a7afe', path: '/pages/work-order-report/index', permissions: ['production:workReport:list'] },
-  { key: 'workOrder', label: '生产工单', desc: '跟踪生产任务', icon: '单', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/workOrder/index', permissions: ['production:workOrder:list'] },
-  { key: 'preplan', label: '预排产工单', desc: '查看预排结果', icon: '预', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/production/preplanOrder/index', permissions: ['production:preplanOrder:list'] },
-  { key: 'purchaseRequest', label: '采购申请', desc: '处理采购需求', icon: '采', bg: '#ecfeff', color: '#0891b2', path: '/pages/purchase/request/index', permissions: ['purchase:request:list'] },
-  { key: 'approval', label: '采购审批', desc: '审批待处理', icon: '审', bg: '#fff1f2', color: '#e11d48', path: '/pages/purchase/approval/index', permissions: ['purchase:approval:list', 'purchase:approval:approve'] },
-  { key: 'exception', label: '异常中心', desc: '质量与生产异常', icon: '异', bg: '#fef2f2', color: '#dc2626', path: '/pages/exception/index', permissions: ['production:exception:list', 'exception:list'] },
-  { key: 'partStatus', label: '多模具协同看板', desc: '同步 Web 端全业务协同状态舱', icon: '追', bg: '#ecfeff', color: '#0891b2', path: '/pages/part-status/query/index', permissions: ['partStatus:query'] },
+const defaultQuickSource = [
+  { key: 'workOrder', group: 'production', label: '工单管理', desc: '生产工单任务', icon: '单', bg: '#eef4ff', color: '#2563eb', path: '/pages/production/workOrder/index', permissions: ['production:workOrder:list'] },
+  { key: 'visualScreen', group: 'production', label: '运营看板', desc: '工单运营数据', icon: '看', bg: '#ecfeff', color: '#0891b2', path: '/pages/dashboard/visualScreen', permissions: ['production:visualScreen:list'] },
+  { key: 'preplan', group: 'production', label: '预排产工单', desc: '查看预排结果', icon: '预', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/production/preplanOrder/index', permissions: ['production:preplanOrder:list'] },
+  { key: 'procedureReport', group: 'production', label: '工序报工', desc: '移动端快速报工', icon: '序', bg: '#f0fdf4', color: '#16a34a', path: '/pages/work-report/index', permissions: ['production:procedureWorkReport:list'] },
+  { key: 'workReport', group: 'production', label: '工单报工', desc: '工单报工记录', icon: '报', bg: '#eef4ff', color: '#3a7afe', path: '/pages/work-order-report/index', permissions: ['production:workReport:list'] },
+  { key: 'partStatus', group: 'production', label: '零件状态', desc: '多模具协同状态', icon: '追', bg: '#ecfeff', color: '#0891b2', path: '/pages/part-status/query/index', permissions: ['partStatus:query'] },
+  { key: 'teamLeaderAiConversation', group: 'ai', label: '班组长AI对话', desc: '班组长常驻助手', icon: '班', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/teamLeaderAiConversation/index', permissions: ['ai:procurementConversation:productionLeader'] },
+  { key: 'productionAiConversation', group: 'ai', label: '排产人员AI对话', desc: '排产业务助手', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/aiConversation/index', permissions: ['ai:productionConversation:list', 'production:aiConversation:list'] },
+  { key: 'procurementAiConversation', group: 'ai', label: '采购人员AI对话', desc: '采购角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/purchase/aiConversation/index', permissions: ['ai:procurementConversation:list', 'purchase:aiConversation:list'] },
+  { key: 'designAiConversation', group: 'ai', label: '设计人员AI对话', desc: '设计角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/design/aiConversation/index', permissions: ['ai:designConversation:list', 'design:aiConversation:list'] },
+  { key: 'qualityAiConversation', group: 'ai', label: '品质人员AI对话', desc: '品质角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/quality/aiConversation/index', permissions: ['ai:qualityConversation:list', 'quality:aiConversation:list'] },
+  { key: 'warehouseAiConversation', group: 'ai', label: '仓库人员AI对话', desc: '仓库角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/warehouse/aiConversation/index', permissions: ['ai:warehouseConversation:list', 'warehouse:aiConversation:list'] },
+  { key: 'supplierAiConversation', group: 'ai', label: '供应商AI对话', desc: '供应商驻场助手', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/supplier/residentAiConversation/index', permissions: ['ai:supplierConversation:list', 'supplier:aiConversation:list'] },
+  { key: 'message', group: 'workflow', label: '消息中心', desc: '审批和系统消息', icon: '消', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/message/index', permissions: ['system:message:list'] },
+  { key: 'application', group: 'workflow', label: '我的申请', desc: '流程申请记录', icon: '申', bg: '#f0fdf4', color: '#16a34a', path: '/pages/workflow/application/index', permissions: ['workflow:application:list'] },
+  { key: 'todo', group: 'workflow', label: '我的待办', desc: '流程待办处理', icon: '待', bg: '#fff1f2', color: '#e11d48', path: '/pages/workflow/todo/index', permissions: ['workflow:todo:list'] },
+  { key: 'purchaseRequest', group: 'purchase', label: '物料采购', desc: '采购申请处理', icon: '采', bg: '#fff7ed', color: '#ea580c', path: '/pages/purchase/request/index', permissions: ['purchase:request:list'] },
+  { key: 'purchaseOrder', group: 'purchase', label: '采购订单', desc: '采购订单跟踪', icon: '订', bg: '#eef4ff', color: '#2563eb', path: '/pages/purchase/order/index', permissions: ['purchase:order:list'] },
+  { key: 'approval', group: 'purchase', label: '采购审批', desc: '采购审批待处理', icon: '审', bg: '#fff1f2', color: '#e11d48', path: '/pages/purchase/approval/index', permissions: ['purchase:approval:list', 'purchase:approval:approve'] },
+  { key: 'supplierDelivery', group: 'purchase', label: '供应商发货', desc: '发货与到货跟踪', icon: '发', bg: '#f0fdf4', color: '#16a34a', path: '/pages/purchase/supplierDelivery/index', permissions: ['purchase:supplierDelivery:list'] },
+  { key: 'qualityWorkOrder', group: 'quality', label: '待质检工单', desc: '工单质检队列', icon: '质', bg: '#eef4ff', color: '#2563eb', path: '/pages/quality/inspectionTask/index', permissions: ['quality:inspection:list', 'production:workOrder:list'] },
+  { key: 'qualityInventory', group: 'quality', label: '库存质检', desc: '库存品质放行', icon: '库', bg: '#ecfeff', color: '#0891b2', path: '/pages/warehouse/inventory/index', permissions: ['warehouse:partInventory:list'] },
+  { key: 'qualityExceptionCenter', group: 'quality', label: '异常中心', desc: '质量与生产异常', icon: '异', bg: '#fef2f2', color: '#dc2626', path: '/pages/exception/center/index', permissions: ['production:exception:list', 'entrust:exception:list', 'entrust:exception:our', 'exception:list'] },
+  { key: 'qualityPartCheck', group: 'quality', label: '零件齐套', desc: '零件齐套检查', icon: '齐', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/production/partCheck/index', permissions: ['part:check:list', 'production:partCheck:list'] },
+  { key: 'qualityMaterialCheck', group: 'quality', label: '物料齐套', desc: '物料齐套检查', icon: '套', bg: '#f0fdf4', color: '#16a34a', path: '/pages/warehouse/materialCheck/index', permissions: ['material:check:list', 'warehouse:materialCheck:list'] },
+  { key: 'designUploadHardware', group: 'design', label: '上传五金清单', desc: '五金清单导入', icon: '金', bg: '#eef4ff', color: '#2563eb', path: '/pages/design/upload/index?sheetType=hardware', permissions: ['design:upload:list', 'design:upload:parse', 'design:upload:import', 'design:upload:change'] },
+  { key: 'designUploadSteel', group: 'design', label: '上传钢料清单', desc: '钢料清单导入', icon: '钢', bg: '#ecfeff', color: '#0891b2', path: '/pages/design/upload/index?sheetType=steel', permissions: ['design:upload:list', 'design:upload:parse', 'design:upload:import', 'design:upload:change'] },
+  { key: 'designOrder', group: 'design', label: '设计订单', desc: '设计清单与审批', icon: '设', bg: '#f0fdf4', color: '#16a34a', path: '/pages/design/order/index', permissions: ['design:order:list'] },
+  { key: 'designChange', group: 'design', label: '设变申请', desc: '设计变更处理', icon: '变', bg: '#ecfeff', color: '#0891b2', path: '/pages/exception/design-change/index', permissions: ['designChange:apply:list'] },
+  { key: 'supplierOrder', group: 'supplier', label: '供应商订单', desc: '供应商接单处理', icon: '单', bg: '#eef4ff', color: '#2563eb', path: '/pages/supplier/order/index', permissions: ['supplier:purchaseOrder:list', 'supplier:order:list'] },
+  { key: 'supplierDeliveryManage', group: 'supplier', label: '发货管理', desc: '供应商发货管理', icon: '发', bg: '#f0fdf4', color: '#16a34a', path: '/pages/supplier/delivery/index', permissions: ['supplier:delivery:list'] },
+  { key: 'supplierDeliveryException', group: 'supplier', label: '发货异常', desc: '供应商异常处理', icon: '异', bg: '#fff1f2', color: '#e11d48', path: '/pages/supplier/deliveryException/index', permissions: ['supplier:delivery:list'] },
+]
+
+const quickConfigGroupMeta = [
+  { key: 'production', label: '生产制造' },
+  { key: 'ai', label: 'AI 管理' },
+  { key: 'workflow', label: '流程消息' },
+  { key: 'purchase', label: '采购管理' },
+  { key: 'quality', label: '质量管理' },
+  { key: 'design', label: '设计管理' },
+  { key: 'supplier', label: '供应商协同' },
+  { key: 'other', label: '其他入口' },
+]
+
+const quickRouteMappings = [
+  routeMapping(['production/workorder', '/production/workorder', '生产工单'], '/pages/production/workOrder/index', '生产工单任务', ['production:workOrder:list'], '#eef4ff', '#2563eb'),
+  routeMapping(['visualscreen', '运营看板'], '/pages/dashboard/visualScreen', '工单运营数据', ['production:visualScreen:list'], '#ecfeff', '#0891b2'),
+  routeMapping(['preplanorder', '预排产工单'], '/pages/production/preplanOrder/index', '查看预排结果', ['production:preplanOrder:list'], '#f5f3ff', '#7c3aed'),
+  routeMapping(['procedureworkreport', '工序报工'], '/pages/work-report/index', '移动端快速报工', ['production:procedureWorkReport:list'], '#f0fdf4', '#16a34a'),
+  routeMapping(['workorderreport', '工单报工'], '/pages/work-order-report/index', '工单报工记录', ['production:workReport:list'], '#eef4ff', '#3a7afe'),
+  routeMapping(['part-status', 'partstatus', '零件状态', '多模具'], '/pages/part-status/query/index', '多模具协同状态', ['partStatus:query'], '#ecfeff', '#0891b2'),
+  routeMapping(['workflow/todo', 'mytodo', '我的待办'], '/pages/workflow/todo/index', '流程待办处理', ['workflow:todo:list'], '#fff1f2', '#e11d48'),
+  routeMapping(['workflow/application', 'myapplication', '我的申请'], '/pages/workflow/application/index', '流程申请记录', ['workflow:application:list'], '#f0fdf4', '#16a34a'),
+  routeMapping(['message', 'approvalmessage', '消息中心'], '/pages/message/index', '审批和系统消息', ['system:message:list'], '#f5f3ff', '#7c3aed'),
+  routeMapping(['purchase/request', '采购申请', '物料采购'], '/pages/purchase/request/index', '采购申请处理', ['purchase:request:list'], '#fff7ed', '#ea580c'),
+  routeMapping(['purchase/order', '采购订单'], '/pages/purchase/order/index', '采购订单跟踪', ['purchase:order:list'], '#eef4ff', '#2563eb'),
+  routeMapping(['purchase/approval', '采购审批'], '/pages/purchase/approval/index', '采购审批待处理', ['purchase:approval:list', 'purchase:approval:approve'], '#fff1f2', '#e11d48'),
+  routeMapping(['purchase/supplierdelivery', '供应商发货'], '/pages/purchase/supplierDelivery/index', '发货与到货跟踪', ['purchase:supplierDelivery:list'], '#f0fdf4', '#16a34a'),
+  routeMapping(['design/upload', '上传五金', '上传钢料', '设计上传'], '/pages/design/upload/index', '清单导入', ['design:upload:list', 'design:upload:parse', 'design:upload:import', 'design:upload:change'], '#eef4ff', '#2563eb'),
+  routeMapping(['design/order', '设计订单'], '/pages/design/order/index', '设计清单与审批', ['design:order:list'], '#f0fdf4', '#16a34a'),
+  routeMapping(['designchange', 'design-change', '设变申请'], '/pages/exception/design-change/index', '设计变更处理', ['designChange:apply:list'], '#ecfeff', '#0891b2'),
+  routeMapping(['quality/inspectiontask', '待质检工单'], '/pages/quality/inspectionTask/index', '工单质检队列', ['quality:inspection:list', 'production:workOrder:list'], '#eef4ff', '#2563eb'),
+  routeMapping(['warehouse/partinventory', 'warehouse/inventory', '库存质检'], '/pages/warehouse/inventory/index', '库存品质放行', ['warehouse:partInventory:list'], '#ecfeff', '#0891b2'),
+  routeMapping(['exception/center', 'exception-center', '异常中心'], '/pages/exception/center/index', '质量与生产异常', ['production:exception:list', 'entrust:exception:list', 'entrust:exception:our', 'exception:list'], '#fef2f2', '#dc2626'),
+  routeMapping(['partcheck', '零件齐套'], '/pages/production/partCheck/index', '零件齐套检查', ['part:check:list', 'production:partCheck:list'], '#f5f3ff', '#7c3aed'),
+  routeMapping(['materialcheck', '物料齐套'], '/pages/warehouse/materialCheck/index', '物料齐套检查', ['material:check:list', 'warehouse:materialCheck:list'], '#f0fdf4', '#16a34a'),
+  routeMapping(['supplier/order', '供应商订单'], '/pages/supplier/order/index', '供应商接单处理', ['supplier:purchaseOrder:list', 'supplier:order:list'], '#eef4ff', '#2563eb'),
+  routeMapping(['supplier/deliveryexception', '发货异常'], '/pages/supplier/deliveryException/index', '供应商异常处理', ['supplier:delivery:list'], '#fff1f2', '#e11d48'),
+  routeMapping(['supplier/delivery', '发货管理'], '/pages/supplier/delivery/index', '供应商发货管理', ['supplier:delivery:list'], '#f0fdf4', '#16a34a'),
+  routeMapping(['production-leader/aiconversation', 'productionleader', '班组长ai', '班组长对话'], '/pages/production/teamLeaderAiConversation/index', '班组长常驻助手', ['ai:procurementConversation:productionLeader'], '#fff7ed', '#ea580c'),
+  routeMapping(['production/aiconversation', '排产人员ai'], '/pages/production/aiConversation/index', '排产业务助手', ['ai:productionConversation:list', 'production:aiConversation:list'], '#fff7ed', '#ea580c'),
+  routeMapping(['purchase/aiconversation', '采购人员ai'], '/pages/purchase/aiConversation/index', '采购角色会话', ['ai:procurementConversation:list', 'purchase:aiConversation:list'], '#fff7ed', '#ea580c'),
+  routeMapping(['design/aiconversation', '设计人员ai'], '/pages/design/aiConversation/index', '设计角色会话', ['ai:designConversation:list', 'design:aiConversation:list'], '#fff7ed', '#ea580c'),
+  routeMapping(['quality/aiconversation', '品质人员ai'], '/pages/quality/aiConversation/index', '品质角色会话', ['ai:qualityConversation:list', 'quality:aiConversation:list'], '#fff7ed', '#ea580c'),
+  routeMapping(['warehouse/aiconversation', '仓库人员ai'], '/pages/warehouse/aiConversation/index', '仓库角色会话', ['ai:warehouseConversation:list', 'warehouse:aiConversation:list'], '#fff7ed', '#ea580c'),
+  routeMapping(['supplier/residentaiconversation', '供应商ai'], '/pages/supplier/residentAiConversation/index', '供应商驻场助手', ['ai:supplierConversation:list', 'supplier:aiConversation:list'], '#fff7ed', '#ea580c'),
 ]
 
 const toolEntries = [
   { key: 'scan', label: '扫码', icon: 'scan', action: 'scan' },
   { key: 'message', label: '消息', icon: 'notification', path: '/pages/exception/index' },
   { key: 'approval', label: '审批', icon: 'checkbox', path: '/pages/purchase/approval/index' },
+  { key: 'partStatus', label: '零件状态', icon: 'search', path: '/pages/part-status/query/index' },
+  { key: 'preplan', label: '重置计算', icon: 'refresh', path: '/pages/scheduling/planning/preplan/index' },
+  { key: 'calendar', label: '生产日历', icon: 'calendar', path: '/pages/scheduling/planning/gantt/index' },
   { key: 'profile', label: '我的', icon: 'person', path: '/pages/profile/index' },
 ]
 
-const visibleQuickSource = computed(() => quickSource.filter((item) => hasAnyPermission(item.permissions)))
+const quickSource = computed(() => sidebarQuickLeaves.value.length ? sidebarQuickLeaves.value : defaultQuickSource)
+const visibleQuickSource = computed(() => quickSource.value.filter((item) => item.path && hasAnyPermission(item.permissions)))
 const quickEntries = computed(() => {
   const selected = selectedQuickKeys.value.filter((key) => visibleQuickSource.value.some((item) => item.key === key))
-  const keys = selected.length ? selected : visibleQuickSource.value.slice(0, 6).map((item) => item.key)
-  return visibleQuickSource.value.filter((item) => keys.includes(item.key)).slice(0, 8)
+  const keys = selected.length ? selected : visibleQuickSource.value.slice(0, 12).map((item) => item.key)
+  return visibleQuickSource.value.filter((item) => keys.includes(item.key)).slice(0, 12)
+})
+const quickConfigGroups = computed(() => {
+  if (sidebarQuickTree.value.length) return sidebarQuickTree.value
+  const groupMap = new Map(quickConfigGroupMeta.map((group) => [group.key, { ...group, entries: [], children: [] }]))
+  visibleQuickSource.value.forEach((entry) => {
+    const groupKey = entry.group || 'other'
+    const group = groupMap.get(groupKey) || groupMap.get('other')
+    group.entries.push(entry)
+    group.children.push(entry)
+  })
+  return Array.from(groupMap.values()).filter((group) => group.children.length > 0)
+})
+const sidebarQuickLeaves = computed(() => {
+  const entries = []
+  sidebarQuickTree.value.forEach((node) => collectQuickNodeEntries(node, entries))
+  return entries
 })
 
 const designHardwareRows = computed(() => designOrderRows.value.filter((item) => item.typeLabel === '五金'))
@@ -471,33 +637,72 @@ const kpiCards = computed(() => {
   const purchase = purchaseSummary.value || {}
   const workOrder = workOrderOverview.value?.data || workOrderOverview.value || {}
   const purchaseTodo = purchaseTodoCount(purchase)
+  const totalOrders = firstNumber(overview.totalOrders, overview.orderTotal, workOrder.total, workOrder.totalCount, workOrder.orderTotal, visibleTodoRows.value.length)
+  const finishedOrders = firstNumber(workOrder.finished, workOrder.finishedCount, workOrder.completed, workOrder.completedCount, workOrder.doneCount, 0)
+  const runningOrders = firstNumber(workOrder.running, workOrder.runningCount, workOrder.processing, workOrder.processingCount, workOrder.inProgressCount, countByCategory('work_order'))
+  const openedOrders = firstNumber(workOrder.started, workOrder.opened, workOrder.openCount, workOrder.startCount, 0)
+  const closedOrders = firstNumber(workOrder.closed, workOrder.closedCount, workOrder.settledCount, 0)
+  const riskCount = firstNumber(overview.riskOrders, overview.overdueOrders, workOrder.riskOrders, workOrder.overdueOrders, countByCategory('abnormal'))
   return [
     {
       key: 'schedule',
-      label: '排产任务',
-      value: numberText(overview.totalOrders ?? overview.orderTotal ?? 0),
-      foot: periodLabel.value,
-      sideTop: '风险',
-      sideValue: numberText(overview.riskOrders ?? overview.overdueOrders ?? countByCategory('abnormal')),
+      label: '工单总数',
+      value: numberText(totalOrders),
+      foot: `待下工单 ${numberText(firstNumber(workOrder.pending, workOrder.pendingCount, workOrder.waitingCount, 0))} 单`,
+      sideTop: '已完成',
+      sideValue: `${numberText(finishedOrders)} 单`,
+      sideBottom: `进行中 ${numberText(runningOrders)} 单`,
       tone: 'blue',
     },
     {
       key: 'workOrder',
-      label: '生产工单',
-      value: numberText(workOrder.total ?? workOrder.totalCount ?? workOrder.todoCount ?? countByCategory('work_order')),
-      foot: '生产待处理',
-      sideTop: '待办',
-      sideValue: numberText(workOrder.todoCount ?? workOrder.todoTotal ?? 0),
+      label: '进行中工单',
+      value: numberText(runningOrders),
+      foot: `已下工单 ${numberText(openedOrders)} 单`,
+      sideTop: '已完成',
+      sideValue: `${numberText(finishedOrders)} 单`,
+      sideBottom: periodLabel.value,
       tone: 'green',
     },
     {
-      key: 'purchase',
-      label: '采购待办',
-      value: numberText(purchaseTodo),
-      foot: '采购工作台',
-      sideTop: '审批',
-      sideValue: numberText(countByCategory('workflow')),
+      key: 'completion',
+      label: '工单完成率',
+      value: percentText(firstNumber(workOrder.completionRate, workOrder.finishRate, workOrder.completedRate, 0)),
+      foot: `已完成 ${numberText(finishedOrders)} 单`,
+      sideTop: '已结工单',
+      sideValue: `${numberText(closedOrders)} 单`,
+      sideBottom: `工单总数 ${numberText(totalOrders)} 单`,
       tone: 'purple',
+    },
+    {
+      key: 'cycle',
+      label: '周期完工',
+      value: numberText(firstNumber(workOrder.cycleFinished, workOrder.periodFinished, workOrder.periodDoneCount, 0)),
+      foot: `开工 ${numberText(openedOrders)} 单`,
+      sideTop: '产能达成率',
+      sideValue: percentText(firstNumber(workOrder.capacityRate, workOrder.capacityAchieveRate, 0)),
+      sideBottom: `已结工单 ${numberText(closedOrders)} 单`,
+      tone: 'warning',
+    },
+    {
+      key: 'material',
+      label: '缺料零件',
+      value: numberText(firstNumber(workOrder.shortageParts, workOrder.shortagePartCount, workOrder.materialShortageCount, purchase.shortageCount, purchaseTodo)),
+      foot: `受阻 ${numberText(firstNumber(workOrder.blockedCount, workOrder.blockedOrders, purchaseTodo, 0))} 个`,
+      sideTop: '齐套率',
+      sideValue: percentText(firstNumber(workOrder.kitRate, workOrder.readyRate, workOrder.materialReadyRate, purchase.kitRate, 0)),
+      sideBottom: `齐套零件 ${numberText(firstNumber(workOrder.readyParts, workOrder.kitPartCount, purchase.readyCount, 0))} 个`,
+      tone: 'warning',
+    },
+    {
+      key: 'exception',
+      label: '异常工单',
+      value: numberText(riskCount),
+      foot: `待重排 ${numberText(firstNumber(workOrder.rescheduleCount, workOrder.replanCount, countByCategory('work_order'), 0))} 单`,
+      sideTop: '未关闭异常',
+      sideValue: numberText(firstNumber(workOrder.unclosedExceptionCount, workOrder.openExceptionCount, riskCount, 0)),
+      sideBottom: `累计异常 ${numberText(firstNumber(workOrder.exceptionTotal, workOrder.abnormalTotal, riskCount, 0))} 单`,
+      tone: 'danger',
     },
   ]
 })
@@ -518,6 +723,10 @@ const todoTabs = computed(() => [
 ])
 const summaryRows = computed(() => [
   { key: 'all', label: '全部待处理', count: visibleTodoRows.value.length, mode: 'todo', tab: 'all' },
+  { key: 'purchase', label: '采购待办', count: countByCategory('purchase'), mode: 'todo', tab: 'purchase' },
+  { key: 'design', label: '设计审批', count: countByCategory('design'), mode: 'todo', tab: 'design' },
+  { key: 'quality', label: '品质待检', count: countByCategory('quality'), mode: 'todo', tab: 'quality' },
+  { key: 'supplier', label: '供应商待办', count: countByCategory('supplier'), mode: 'todo', tab: 'supplier' },
   { key: 'work_order', label: '工单排产', count: countByCategory('work_order'), mode: 'todo', tab: 'work_order' },
   { key: 'abnormal', label: '异常处理', count: countByCategory('abnormal'), mode: 'todo', tab: 'abnormal' },
   { key: 'activity', label: '近期动态', count: activityRows.value.length, mode: 'activity', tab: 'all' },
@@ -578,7 +787,7 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
   loading.value = true
   console.log('[dashboard-workbench] query start', { pageNo, pageSize })
   try {
-    const [workflowRes, purchaseRes, purchaseSplitRes, workOrderRes, messageRes, designOrderRes, designRepairRes] = await Promise.all([
+    const [workflowRes, purchaseRes, purchaseSplitRes, workOrderRes, messageRes, designOrderRes, designRepairRes, routerRes] = await Promise.all([
       dashboardWorkbenchApi.workflowTodos({ pageNum: 1, pageSize: 50 }),
       canViewPurchaseWorkbench.value ? dashboardWorkbenchApi.purchaseSummary() : Promise.resolve(null),
       canViewPurchaseWorkbench.value ? dashboardWorkbenchApi.purchaseSplitRows() : Promise.resolve(null),
@@ -588,6 +797,7 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
       showDesignWorkbench.value && canViewDesignRepairException.value
         ? exceptionApi.list({ type: 'mold_repair_modify', sourceType: 'design', activeOnly: 1, limit: 80 }).catch((error) => ({ code: 500, message: error?.message, rows: [] }))
         : Promise.resolve(null),
+      sidebarQuickTree.value.length ? Promise.resolve(null) : userApi.getRouters().catch(() => null),
     ])
 
     purchaseSummary.value = purchaseRes ? unwrapData(purchaseRes) : {}
@@ -595,6 +805,9 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
     designOrderRows.value = designOrderRes ? extractRows(designOrderRes).map(normalizeDesignOrderRow) : []
     designRepairRows.value = designRepairRes ? extractRows(designRepairRes).map(normalizeDesignRepairRow) : []
     dashboardOverview.value = buildOverviewFromWorkOrder(workOrderOverview.value)
+    if (routerRes) {
+      sidebarQuickTree.value = buildQuickMenuTree(extractRouterRows(routerRes))
+    }
 
     const workflowRows = extractRows(workflowRes)
     const purchaseSplitRows = purchaseSplitRes ? extractRows(purchaseSplitRes) : []
@@ -673,6 +886,17 @@ function extractRows(response = {}) {
   return []
 }
 
+function extractRouterRows(response = {}) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response.data)) return response.data
+  if (Array.isArray(response.rows)) return response.rows
+  if (Array.isArray(response.routers)) return response.routers
+  if (Array.isArray(response.data?.routers)) return response.data.routers
+  if (Array.isArray(response.data?.rows)) return response.data.rows
+  if (Array.isArray(response.data?.data)) return response.data.data
+  return []
+}
+
 function extractWorkOrderTodos(response = {}) {
   const data = unwrapData(response)
   if (Array.isArray(data.todoItems) || Array.isArray(data.todos) || Array.isArray(data.rows)) {
@@ -681,6 +905,101 @@ function extractWorkOrderTodos(response = {}) {
   if (data.data && typeof data.data === 'object') return extractWorkOrderTodos(data.data)
   if (data.result && typeof data.result === 'object') return extractWorkOrderTodos(data.result)
   return []
+}
+
+function buildQuickMenuTree(routes = [], parentPath = '') {
+  return toArray(routes)
+    .filter((route) => !route.hidden && (route.meta?.title || route.name))
+    .map((route, index) => normalizeQuickMenuNode(route, parentPath, index))
+    .filter(Boolean)
+}
+
+function routeMapping(keywords, path, desc, permissions, bg, color) {
+  const words = toArray(keywords).map((item) => String(item).toLowerCase())
+  return {
+    path,
+    desc,
+    permissions,
+    bg,
+    color,
+    match: (text) => words.some((keyword) => text.includes(keyword)),
+  }
+}
+
+function normalizeQuickMenuNode(route = {}, parentPath = '', index = 0) {
+  const webPath = joinRoutePath(parentPath, route.path)
+  const children = buildQuickMenuTree(route.children || [], webPath)
+  const title = route.meta?.title || route.name || route.path || '未命名菜单'
+  const mobileTarget = resolveMobileQuickTarget(route, webPath)
+  const leafEntries = []
+  const childNodes = children.filter(Boolean)
+  const selectable = Boolean(mobileTarget.path && !childNodes.length)
+  const node = {
+    key: selectable ? mobileTarget.path : `menu-${webPath || title}-${index}`,
+    label: title,
+    desc: selectable ? mobileTarget.desc : '侧边栏菜单分组',
+    icon: resolveQuickMenuIcon(route.meta?.icon, title),
+    bg: mobileTarget.bg || '#f8fafc',
+    color: mobileTarget.color || '#64748b',
+    path: mobileTarget.path,
+    permissions: mobileTarget.permissions || [],
+    disabled: !selectable,
+    children: childNodes,
+    entries: leafEntries,
+  }
+  collectQuickNodeEntries(node, leafEntries)
+  if (!node.entries.length && node.disabled) return null
+  return node
+}
+
+function collectQuickNodeEntries(node = {}, entries = []) {
+  if (!node.disabled && node.path) {
+    entries.push(node)
+  }
+  toArray(node.children).forEach((child) => collectQuickNodeEntries(child, entries))
+  return entries
+}
+
+function joinRoutePath(parentPath = '', routePath = '') {
+  const routeText = String(routePath || '')
+  if (!routeText) return parentPath || ''
+  if (/^(https?:|\/)/.test(routeText)) return routeText.replace(/\/+/g, '/').replace(/^http:\//, 'http://').replace(/^https:\//, 'https://')
+  const base = String(parentPath || '').replace(/\/+$/, '')
+  return `${base}/${routeText}`.replace(/\/+/g, '/')
+}
+
+function resolveMobileQuickTarget(route = {}, webPath = '') {
+  const text = [
+    webPath,
+    route.name,
+    route.meta?.title,
+    route.component,
+  ].filter(Boolean).join(' ').toLowerCase()
+  const permission = route.meta?.perms || route.meta?.permission || route.permission
+  const permissions = Array.isArray(permission) ? permission : (permission ? [permission] : [])
+  const matched = quickRouteMappings.find((item) => item.match(text, route, webPath))
+  if (!matched) return { path: '', permissions }
+  return {
+    path: matched.path,
+    desc: matched.desc || route.meta?.title || '',
+    bg: matched.bg,
+    color: matched.color,
+    permissions: matched.permissions || permissions,
+  }
+}
+
+function resolveQuickMenuIcon(icon = '', title = '') {
+  const text = `${icon} ${title}`.toLowerCase()
+  if (text.includes('ai')) return 'AI'
+  if (text.includes('purchase') || title.includes('采购')) return '采'
+  if (text.includes('design') || title.includes('设计')) return '设'
+  if (text.includes('quality') || title.includes('质')) return '质'
+  if (text.includes('warehouse') || title.includes('仓') || title.includes('库')) return '库'
+  if (text.includes('supplier') || title.includes('供应')) return '供'
+  if (text.includes('workflow') || title.includes('流程') || title.includes('待办')) return '流'
+  if (title.includes('工单')) return '单'
+  if (title.includes('异常')) return '异'
+  return String(title || '菜').slice(0, 1)
 }
 
 function normalizeWorkflowTodo(row = {}, index = 0) {
@@ -957,15 +1276,51 @@ async function submitProcess() {
 }
 
 function openQuickConfig() {
+  draftQuickKeys.value = selectedQuickKeys.value.filter((key) => visibleQuickSource.value.some((item) => item.key === key))
   quickPopup.value?.open('bottom')
 }
 
-function toggleQuick(key) {
-  const set = new Set(selectedQuickKeys.value)
+function cancelQuickConfig() {
+  draftQuickKeys.value = []
+  quickPopup.value?.close()
+}
+
+function toggleDraftQuick(key) {
+  const set = new Set(draftQuickKeys.value)
   if (set.has(key)) set.delete(key)
   else set.add(key)
-  selectedQuickKeys.value = Array.from(set)
+  draftQuickKeys.value = Array.from(set)
+}
+
+function selectedQuickCount(group = {}) {
+  const keys = new Set(draftQuickKeys.value)
+  return toArray(group.entries).filter((entry) => keys.has(entry.key)).length
+}
+
+function quickGroupCheckIcon(group = {}) {
+  const selectedCount = selectedQuickCount(group)
+  if (!selectedCount) return 'circle'
+  return selectedCount === toArray(group.entries).length ? 'checkbox-filled' : 'circle-filled'
+}
+
+function toggleQuickGroup(group = {}) {
+  const entries = toArray(group.entries)
+  if (!entries.length) return
+  const set = new Set(draftQuickKeys.value)
+  const allSelected = entries.every((entry) => set.has(entry.key))
+  entries.forEach((entry) => {
+    if (allSelected) set.delete(entry.key)
+    else set.add(entry.key)
+  })
+  draftQuickKeys.value = Array.from(set)
+}
+
+function saveQuickConfig() {
+  const allowedKeys = new Set(visibleQuickSource.value.map((item) => item.key))
+  selectedQuickKeys.value = draftQuickKeys.value.filter((key) => allowedKeys.has(key))
   uni.setStorageSync(QUICK_STORAGE_KEY, JSON.stringify(selectedQuickKeys.value))
+  quickPopup.value?.close()
+  toast.showSuccessToast('快捷入口已保存')
 }
 
 function openTool(tool) {
@@ -1128,6 +1483,22 @@ function numberText(value) {
   return Number.isFinite(number) ? String(number) : '0'
 }
 
+function firstNumber(...values) {
+  for (const value of values) {
+    if (value === undefined || value === null || value === '') continue
+    const number = Number(value)
+    if (Number.isFinite(number)) return number
+  }
+  return 0
+}
+
+function percentText(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '0%'
+  const normalized = number > 0 && number <= 1 ? number * 100 : number
+  return `${Number.isInteger(normalized) ? normalized : normalized.toFixed(2)}%`
+}
+
 function formatClock(date) {
   const pad = (value) => String(value).padStart(2, '0')
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
@@ -1162,8 +1533,8 @@ function formatTime(value) {
 .top-card-head text { color:#475569; font-size:24rpx; font-weight:800; }
 .weather-main,.clock-time { display:block; margin-top:18rpx; color:#0f172a; font-size:34rpx; font-weight:900; }
 .weather-sub,.clock-date,.clock-week { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; }
-.period-panel { margin:20rpx 24rpx 0; padding:8rpx; border-radius:999rpx; background:#e2e8f0; display:flex; }
-.period-item { flex:1; height:58rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; color:#475569; font-size:25rpx; font-weight:800; }
+.period-panel { margin:20rpx 24rpx 0; padding:8rpx; border-radius:26rpx; background:#e2e8f0; display:flex; flex-wrap:wrap; }
+.period-item { width:33.333%; height:58rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; color:#475569; font-size:25rpx; font-weight:800; }
 .period-item.active { background:#fff; color:#2563eb; box-shadow:0 8rpx 18rpx rgba(37,99,235,.14); }
 .kpi-grid { margin:20rpx 24rpx 0; }
 .kpi-card { padding:22rpx; border-radius:18rpx; border:2rpx solid #dbe5f1; background:#fff; display:flex; justify-content:space-between; align-items:center; }
@@ -1175,13 +1546,14 @@ function formatTime(value) {
 .kpi-card.tone-danger { background:#fff1f2; border-color:#fecdd3; }
 .kpi-label,.kpi-foot,.kpi-side text:first-child { display:block; color:#64748b; font-size:23rpx; }
 .kpi-value { display:block; margin-top:8rpx; color:#0f172a; font-size:38rpx; font-weight:900; }
-.kpi-side { min-width:130rpx; padding:18rpx; border-radius:16rpx; background:rgba(255,255,255,.7); text-align:center; }
-.kpi-side text:last-child { display:block; margin-top:6rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
+.kpi-side { min-width:150rpx; max-width:210rpx; padding:18rpx; border-radius:16rpx; background:rgba(255,255,255,.7); text-align:center; }
+.kpi-side text:nth-child(2) { display:block; margin-top:6rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
+.kpi-side-detail { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1.3; font-weight:700; }
 .panel { padding:24rpx; }
 .plain-action { flex:0 0 auto; display:flex; align-items:center; padding:10rpx 14rpx; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:23rpx; font-weight:800; }
 .plain-action text { margin-left:6rpx; }
 .tool-grid,.quick-grid { display:flex; flex-wrap:wrap; margin-top:20rpx; }
-.tool-item { width:25%; min-height:96rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#334155; font-size:23rpx; }
+.tool-item { width:25%; min-height:96rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#334155; font-size:23rpx; text-align:center; }
 .tool-item text { margin-top:8rpx; }
 .quick-entry { width:25%; min-height:118rpx; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; color:#334155; font-size:23rpx; text-align:center; }
 .quick-icon { width:68rpx; height:68rpx; border-radius:18rpx; display:flex; align-items:center; justify-content:center; font-size:28rpx; font-weight:900; }
@@ -1216,16 +1588,42 @@ function formatTime(value) {
 .bottom-space { height:calc(72rpx + env(safe-area-inset-bottom)); }
 .sheet { max-height:82vh; padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; overflow:auto; }
 .embedded .sheet { transform:translateY(calc(-118rpx - env(safe-area-inset-bottom))); }
-.quick-scroll-sheet { overflow:hidden; }
-.quick-config-scroll { max-height:60vh; margin-top:20rpx; }
-.quick-config { margin-top:20rpx; }
-.quick-config-scroll .quick-config { margin-top:0; padding-bottom:12rpx; }
-.config-row { min-height:92rpx; padding:16rpx; border:1rpx solid #e2e8f0; border-radius:16rpx; background:#fff; }
+.quick-scroll-sheet { height:78vh; display:flex; flex-direction:column; overflow:hidden; padding-bottom:calc(140rpx + env(safe-area-inset-bottom)); }
+.quick-config-hint { margin-top:14rpx; padding:14rpx 0; border-top:1rpx solid #e2e8f0; color:#64748b; font-size:23rpx; line-height:1.45; display:flex; justify-content:space-between; gap:16rpx; }
+.quick-config-hint text:first-child { flex:1; min-width:0; }
+.quick-config-hint text:last-child { flex:0 0 auto; color:#2563eb; font-weight:900; }
+.quick-config-scroll { flex:1; min-height:0; margin-top:8rpx; }
+.quick-config { padding-bottom:16rpx; }
+.config-group { border-bottom:1rpx solid #e2e8f0; padding-bottom:8rpx; }
+.config-group + .config-group { margin-top:8rpx; }
+.config-group-head { min-height:66rpx; padding:0 8rpx; display:flex; align-items:center; justify-content:space-between; color:#334155; font-size:25rpx; font-weight:900; }
+.config-group-title { flex:1; min-width:0; display:flex; align-items:center; }
+.config-group-title text { margin-left:10rpx; }
+.config-group-title .uni-icons + .uni-icons { margin-left:8rpx; }
+.config-group-head > text { min-width:58rpx; height:38rpx; border-radius:999rpx; background:#eff6ff; color:#2563eb; display:flex; align-items:center; justify-content:center; font-size:21rpx; }
+.config-branch-row { min-height:62rpx; padding:0 8rpx 0 42rpx; display:flex; align-items:center; justify-content:space-between; color:#334155; font-size:24rpx; font-weight:800; position:relative; }
+.config-branch-row::before { content:''; position:absolute; left:22rpx; top:0; bottom:0; width:1rpx; background:#e2e8f0; }
+.config-branch-row::after { content:''; position:absolute; left:22rpx; top:31rpx; width:16rpx; height:1rpx; background:#e2e8f0; }
+.config-branch-row > text { min-width:58rpx; height:36rpx; border-radius:999rpx; background:#f8fafc; color:#2563eb; display:flex; align-items:center; justify-content:center; font-size:20rpx; }
+.config-row { min-height:86rpx; padding:14rpx 8rpx 14rpx 54rpx; border:0; border-radius:0; background:#fff; position:relative; }
+.config-row::before { content:''; position:absolute; left:28rpx; top:0; bottom:0; width:1rpx; background:#e2e8f0; }
+.config-row::after { content:''; position:absolute; left:28rpx; top:42rpx; width:18rpx; height:1rpx; background:#e2e8f0; }
+.config-row.level-2 { padding-left:84rpx; }
+.config-row.level-2::before { left:58rpx; }
+.config-row.level-2::after { left:58rpx; }
+.config-row.level-3 { padding-left:112rpx; }
+.config-row.level-3::before { left:86rpx; }
+.config-row.level-3::after { left:86rpx; }
+.config-branch-row.level-2 { padding-left:72rpx; }
+.config-branch-row.level-2::before { left:52rpx; }
+.config-branch-row.level-2::after { left:52rpx; }
 .config-row + .config-row { margin-top:12rpx; }
-.config-row.checked { border-color:#93c5fd; background:#eff6ff; }
+.config-row.checked { background:#f8fbff; }
+.config-row.disabled { opacity:.58; }
 .config-main { flex:1; min-width:0; margin-left:16rpx; }
 .config-main text:first-child { display:block; color:#0f172a; font-size:26rpx; font-weight:900; }
 .config-main text:last-child { display:block; margin-top:5rpx; color:#64748b; font-size:22rpx; }
+.quick-config-actions { position:absolute; left:24rpx; right:24rpx; bottom:calc(24rpx + env(safe-area-inset-bottom)); display:flex; padding-top:18rpx; background:#fff; border-top:1rpx solid #e2e8f0; }
 .process-body { margin-top:20rpx; }
 .process-summary { padding:18rpx; border-radius:16rpx; background:#f8fafc; color:#334155; font-size:24rpx; }
 .process-summary text:last-child { color:#2563eb; font-weight:900; }

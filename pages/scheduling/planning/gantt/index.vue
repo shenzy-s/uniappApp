@@ -65,6 +65,22 @@
               <button class="scale-step-btn" :disabled="scaleNum >= 99" @click.stop="stepScale(1)">+</button>
             </view>
           </view>
+          <view v-if="activePreplanSessionId" class="preplan-alert">
+            <uni-icons type="info" size="18" :color="preplanError ? '#faad14' : '#1677ff'" />
+            <view>
+              <text class="preplan-alert-title">{{ preplanError || (preplanSession?.session_code ? `正在对比预排产会话 ${preplanSession.session_code}` : '正在展示预排产结果') }}</text>
+              <text class="preplan-alert-desc">{{ preplanLoading ? '正在加载预排产结果...' : '预排产页面带会话进入时，这里会额外展示预排产条形结果。' }}</text>
+            </view>
+          </view>
+          <view v-if="preplanSummary && !preplanError" class="preplan-summary">
+            <view class="preplan-summary-main">
+              <text class="preplan-summary-badge">预排产</text>
+              <text class="preplan-summary-code">{{ preplanSummary.sessionCode }}</text>
+              <text class="preplan-summary-meta">{{ preplanSummary.modeText }}</text>
+              <text class="preplan-summary-meta">{{ preplanSummary.scopeText }}</text>
+            </view>
+            <text class="preplan-summary-count">{{ preplanSummary.taskCount }} 道预排工序</text>
+          </view>
           <view class="chart-wrap">
             <view class="chart-left">
               <view class="chart-head-cell">工序名称</view>
@@ -243,6 +259,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { ganttApi } from '../../api/scheduling/gantt'
+import { schedulingPreplanApi } from '../../api/scheduling/preplan'
 import { useToast } from '../../hooks/useToast'
 import { authGuard } from '../../router/guard'
 
@@ -253,9 +270,13 @@ const toast = useToast()
 const initialized = ref(false)
 const loading = ref(false)
 const barsLoading = ref(false)
+const preplanLoading = ref(false)
 const mode = ref('gantt')
 const planRows = ref([])
 const bars = ref([])
+const preplanSession = ref(null)
+const preplanTasks = ref([])
+const preplanError = ref('')
 const allParts = ref([])
 const selectedParts = ref([])
 const filterProject = ref('')
@@ -333,6 +354,9 @@ const moldLabels = computed(() => moldValues.value.map((item) => item || '全部
 const moldIndex = computed(() => Math.max(0, moldValues.value.indexOf(filterMold.value)))
 const selectedMoldLabel = computed(() => filterMold.value || '全部模具')
 
+const activePreplanSessionId = computed(() => trimText(routeContext.value?.preplanSession))
+const preplanTaskParts = computed(() => [...new Set(preplanTasks.value.map((item) => resolvePartName(item)).filter(Boolean))].sort())
+
 const filteredPlanRows = computed(() => {
   let rows = planRows.value
   if (filterProject.value) rows = rows.filter((item) => trimText(item.project) === filterProject.value)
@@ -376,6 +400,15 @@ const ganttRows = computed(() => {
       })
       result.push(...workRows)
     })
+  if (activePreplanSessionId.value && preplanBarRows.value.length) {
+    result.push({
+      rowType: 'section',
+      source: 'preplan',
+      key: 'section-preplan',
+      title: `预排产结果 · ${preplanSession.value?.session_code || activePreplanSessionId.value}`,
+    })
+    result.push(...preplanBarRows.value)
+  }
   return result
 })
 
@@ -394,6 +427,28 @@ const selectedPartsLabel = computed(() => {
   if (!selectedParts.value.length) return '请选择零件'
   if (selectedParts.value.length === allParts.value.length) return `全部工件 (${allParts.value.length})`
   return `${selectedParts.value.length} 个工件`
+})
+
+const preplanBarRows = computed(() => {
+  if (!activePreplanSessionId.value) return []
+  const selected = selectedParts.value
+  return preplanTasks.value
+    .filter((item) => !selected.length || selected.some((part) => matchesPart(item, part)))
+    .map((item, index) => normalizePreplanTask(item, index))
+    .filter((item) => item.startTime && item.endTime)
+    .sort(compareGanttTimeRows)
+})
+const preplanSummary = computed(() => {
+  if (!activePreplanSessionId.value || !preplanSession.value) return null
+  const session = preplanSession.value
+  return {
+    sessionCode: session.session_code || activePreplanSessionId.value,
+    modeText: session.schedule_mode === 'forward' ? '正排预案' : '倒排预案',
+    scopeText: session.scope_label || session.part_name || '订单级预案',
+    orderName: session.order_name || routeContext.value?.order || '-',
+    moldCode: session.mold_code || filterMold.value || '-',
+    taskCount: preplanBarRows.value.length,
+  }
 })
 
 const timeRange = computed(() => {
@@ -524,6 +579,11 @@ function progressPercent(value) {
   if (!Number.isFinite(num)) return 0
   return Math.max(0, Math.min(100, Math.round(num)))
 }
+function formatHours(value) {
+  const num = Number(value || 0)
+  if (!Number.isFinite(num) || num <= 0) return '-'
+  return `${num.toFixed(num >= 10 ? 0 : 1)}h`
+}
 function normalizeSharedParts(value) {
   if (Array.isArray(value)) return value.map(trimText).filter(Boolean)
   if (typeof value === 'string') return value.split(/[,\s，、]+/).map(trimText).filter(Boolean)
@@ -555,6 +615,35 @@ function normalizeBars(rows = []) {
       reference: item.reference || item.mo_ref || item.order_ref || item.gongdan_id || '',
     }
   })
+}
+function normalizePreplanTask(item = {}, index = 0) {
+  const startdate = item.startdate || item.start || item.start_time || item.startDate || ''
+  const enddate = item.enddate || item.end || item.end_time || item.endDate || ''
+  const occupiedEnddate = item.occupied_enddate || item.occupiedEndDate || item.occupied_end || enddate
+  const operation = item.operation || item.operation_name || item.name || item.label || '预排工序'
+  const partName = resolvePartName(item)
+  const resource = item.recommended_resource_id || item.resource_id || item.resource || item.machine || item.machine_id || ''
+  return {
+    ...item,
+    source: 'preplan',
+    key: `preplan-${item.operation_key || item.operation_id || index}`,
+    item: partName,
+    label: operation,
+    operation_name: operation,
+    startdate,
+    enddate,
+    occupied_enddate: occupiedEnddate,
+    startTime: parseTime(startdate),
+    endTime: parseTime(enddate),
+    occupiedEndTime: parseTime(occupiedEnddate),
+    duration_display: item.duration_display || formatHours(item.estimated_hours || item.duration_hours || item.base_hour),
+    resource,
+    status: item.is_outsourced ? 'outsourced' : (item.status || item.schedule_type || 'preplan'),
+    reference: item.order_name || preplanSession.value?.order_name || routeContext.value?.order || '',
+    gongdan_id: item.order_name || preplanSession.value?.order_name || routeContext.value?.order || '',
+    mold_code: item.mold_code || preplanSession.value?.mold_code || filterMold.value,
+    project_code: item.project_code || preplanSession.value?.project_code || filterProject.value,
+  }
 }
 function matchesPart(item, part) {
   const target = trimText(part)
@@ -616,6 +705,7 @@ function statusClass(status) {
   return 'default'
 }
 function barColor(row = {}) {
+  if (row.source === 'preplan') return '#13c2c2'
   if (row.resource_blocked || row.resourceBlocked) return '#ff4d4f'
   const rawStatus = trimText(row.status || row.status_label || row.statusLabel)
   const statusKey = rawStatus.toLowerCase()
@@ -692,12 +782,14 @@ async function loadPlan() {
       filterMold.value = routeTarget.mold
       selectedPlanMold.value = filterMold.value
       selectedParts.value = []
+      await loadPreplanResult()
       await loadBars()
     } else {
       filterProject.value = trimText(routeTarget.project)
       filterMold.value = ''
       selectedPlanMold.value = ''
       selectedParts.value = []
+      await loadPreplanResult()
       await loadBars()
     }
   } finally {
@@ -723,12 +815,40 @@ async function loadBars() {
       if (itemName) partSet.add(itemName)
       normalizeSharedParts(item.shared_parts || item.sharedParts).forEach((part) => partSet.add(part))
     })
+    preplanTaskParts.value.forEach((part) => partSet.add(part))
     allParts.value = [...partSet].sort()
     selectedParts.value = selectedParts.value.filter((part) => allParts.value.includes(part))
     applyRoutePartContext()
     if (!selectedParts.value.length && allParts.value.length) selectedParts.value = [...allParts.value]
   } finally {
     barsLoading.value = false
+    reloadRows()
+  }
+}
+async function loadPreplanResult() {
+  const sessionId = activePreplanSessionId.value
+  preplanSession.value = null
+  preplanTasks.value = []
+  preplanError.value = ''
+  if (!sessionId) return
+  preplanLoading.value = true
+  try {
+    const response = await schedulingPreplanApi.result(sessionId)
+    if (response?.code !== 200 || response?.data?.error) {
+      preplanError.value = response?.data?.error || response?.msg || '预排产结果加载失败'
+      toast.showToast(preplanError.value)
+      return
+    }
+    const data = response.data || {}
+    preplanSession.value = data.session || {}
+    preplanTasks.value = Array.isArray(data.tasks) ? data.tasks : []
+    if (preplanSession.value?.project_code && !filterProject.value) filterProject.value = preplanSession.value.project_code
+    if (preplanSession.value?.mold_code && !filterMold.value) {
+      filterMold.value = preplanSession.value.mold_code
+      selectedPlanMold.value = preplanSession.value.mold_code
+    }
+  } finally {
+    preplanLoading.value = false
     reloadRows()
   }
 }
@@ -803,6 +923,8 @@ function parseRouteContext(options = {}) {
     project: decodeRouteValue(options.project || options.projectNo || options.project_no),
     mold: decodeRouteValue(options.mold || options.moldNo || options.mold_no),
     part: decodeRouteValue(options.part || options.partNo || options.part_no || options.item),
+    order: decodeRouteValue(options.order || options.work_order || options.workOrder),
+    preplanSession: decodeRouteValue(options.preplan_session || options.preplanSession || options.session_id),
     keyword: decodeRouteValue(options.keyword || options.search || options.q)
   }
 }
@@ -847,7 +969,7 @@ onShow(() => {
 
 <style scoped>
 .page { width:100vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; overflow:hidden; box-sizing:border-box; }
-.page-scroll { width:100%; height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; box-sizing:border-box; }
+.page-scroll { width:100%; height:100%; min-height:0; -webkit-overflow-scrolling:touch; box-sizing:border-box; }
 .page-content { min-height:100%; background:#f4f7fb; box-sizing:border-box; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.selector-card,.chart-card,.plan-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
@@ -865,6 +987,14 @@ onShow(() => {
 .section-title { display:block; font-size:31rpx; line-height:1.3; font-weight:900; color:#0f172a; }
 .section-title.small { font-size:26rpx; }
 .section-tip,.empty-desc,.popup-subtitle { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.45; color:#64748b; }
+.preplan-alert { margin-top:18rpx; padding:18rpx; border:2rpx solid #91caff; border-radius:14rpx; background:#e6f4ff; display:grid; grid-template-columns:auto 1fr; gap:14rpx; align-items:start; box-sizing:border-box; }
+.preplan-alert-title { display:block; color:#0f172a; font-size:24rpx; line-height:1.4; font-weight:900; word-break:break-word; }
+.preplan-alert-desc { display:block; margin-top:8rpx; color:#334155; font-size:22rpx; line-height:1.45; word-break:break-word; }
+.preplan-summary { margin-top:14rpx; padding:16rpx 18rpx; border:2rpx solid #b5f5ec; border-radius:14rpx; background:#e6fffb; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.preplan-summary-main { flex:1; min-width:0; display:flex; flex-wrap:wrap; gap:10rpx; align-items:center; }
+.preplan-summary-badge { flex-shrink:0; padding:6rpx 12rpx; border-radius:999rpx; background:#13c2c2; color:#fff; font-size:20rpx; line-height:1.2; font-weight:900; }
+.preplan-summary-code,.preplan-summary-meta,.preplan-summary-count { color:#0f766e; font-size:22rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.preplan-summary-count { flex-shrink:0; text-align:right; }
 .selector-scope { margin-top:0; }
 button::after { border:0; }
 .mode-btn,.part-picker,.ghost-btn,.soft-btn,.primary-btn,.popup-close { margin:0; padding:0; border:0; }

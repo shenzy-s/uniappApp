@@ -236,15 +236,25 @@
                 </button>
               </view>
               <textarea v-model="inputText" class="home-input" auto-height :focus="composerFocused" placeholder="可直接上传模具 ZIP 或核算清单，导入/预览结果会在会话卡片里显示，也可以输入排产侧问题..." />
-              <view v-if="selectedFile" class="file-chip">
+              <view v-if="selectedUploadFileLabel" class="file-chip">
                 <uni-icons type="paperclip" size="16" color="#64748b" />
-                <text>{{ selectedFile.name }}</text>
-                <button @click="selectedFile = null"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
+                <text>{{ selectedUploadFileLabel }}</text>
+                <button @click="clearSelectedUploadFiles"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
               </view>
               <view class="composer-footer">
                 <view class="sheet-toggle">
                   <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
                   <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
+                </view>
+                <view v-if="uploadType === 'costSheet'" class="sheet-toggle cost-sheet-business-toggle">
+                  <button
+                    v-for="option in COST_SHEET_MOLD_BUSINESS_TYPES"
+                    :key="option.value"
+                    :class="costSheetMoldBusinessType === option.value ? 'active' : ''"
+                    @click="changeCostSheetMoldBusinessType(option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
                 </view>
                 <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
                 <button class="round-send" :disabled="!canSend" @click="sendMessage">
@@ -257,13 +267,41 @@
           <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>
           <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
             <view class="avatar"><text>{{ message.role === 'user' ? '我' : 'AI' }}</text></view>
-            <view class="bubble-wrap">
+            <view :class="['bubble-wrap', messageHasWideCard(message) ? 'has-wide-card' : '']">
               <view class="message-meta">
                 <text>{{ message.role === 'user' ? '排产人员' : '排产助手' }}</text>
                 <text>{{ formatTime(message.createdAt) }}</text>
               </view>
-              <view class="bubble">
+              <view :class="['bubble', messageHasWideCard(message) ? 'has-wide-card' : '']">
                 <text v-if="message.content" class="message-content">{{ message.content }}</text>
+                <view v-if="message.moldZipImportProgress" :class="['mold-zip-progress-card', moldZipProgressStatusClass(message.moldZipImportProgress)]">
+                  <view class="mold-zip-progress-head">
+                    <view class="cost-sheet-preplan-icon">
+                      <uni-icons type="folder-add" size="17" color="#2563eb" />
+                    </view>
+                    <view>
+                      <text>{{ moldZipProgressTitle(message.moldZipImportProgress) }}</text>
+                      <text>模具 ZIP 导入进度</text>
+                    </view>
+                    <text class="mold-zip-status">{{ moldZipStatusLabel(message.moldZipImportProgress) }}</text>
+                  </view>
+                  <view class="cost-sheet-progress-track mold-zip-progress-track">
+                    <view :style="{ width: `${moldZipProgressPercent(message.moldZipImportProgress)}%` }" />
+                  </view>
+                  <view class="cost-sheet-progress-meta">
+                    <text>{{ moldZipStageLabel(message.moldZipImportProgress) }}</text>
+                    <text>{{ moldZipProgressPercentLabel(message.moldZipImportProgress) }}</text>
+                  </view>
+                  <view class="mold-zip-progress-grid">
+                    <view v-for="item in moldZipProgressStats(message.moldZipImportProgress)" :key="item.label">
+                      <text>{{ item.label }}</text>
+                      <text>{{ item.value }}</text>
+                    </view>
+                  </view>
+                  <view v-if="moldZipProgressError(message.moldZipImportProgress)" class="mold-zip-progress-error">
+                    {{ moldZipProgressError(message.moldZipImportProgress) }}
+                  </view>
+                </view>
                 <view v-if="message.costSheetPreview && !message.costSheetPreplanResult" class="cost-sheet-preplan-card">
                   <view class="cost-sheet-preplan-head">
                     <view class="cost-sheet-preplan-icon">
@@ -273,12 +311,28 @@
                       <text>{{ message.costSheetPreview.fileName }}</text>
                       <text>核算清单预览</text>
                     </view>
-                    <button class="cost-sheet-open-btn" @click="openCostSheetPreview(message.costSheetPreview)">打开大表</button>
+                    <button class="cost-sheet-open-btn" @click="openCostSheetPreview(message.costSheetPreview)">预览查看</button>
                   </view>
-                  <view class="cost-sheet-preview-summary" @click="openCostSheetPreview(message.costSheetPreview)">
-                    <text>核算清单预览</text>
-                    <text>{{ costSheetPreviewSummary(message.costSheetPreview) }}</text>
-                    <uni-icons type="down" size="15" color="#64748b" />
+                  <view v-if="costSheetPreviewStats(message.costSheetPreview).length" class="cost-sheet-preview-stat-row">
+                    <text v-for="item in costSheetPreviewStats(message.costSheetPreview).slice(0, 3)" :key="item.label">{{ item.label }} {{ item.value }}</text>
+                  </view>
+                  <scroll-view v-if="costSheetCardColumns(message.costSheetPreview).length && costSheetCardRows(message.costSheetPreview).length" scroll-x class="cost-sheet-card-table-scroll">
+                    <view class="cost-sheet-card-table" :style="{ minWidth: `${Math.max(costSheetCardColumns(message.costSheetPreview).length * 150, 620)}rpx` }">
+                      <view class="cost-sheet-card-table-row head">
+                        <text v-for="column in costSheetCardColumns(message.costSheetPreview)" :key="column.key">{{ column.label }}</text>
+                      </view>
+                      <view v-for="(row, rowIndex) in costSheetCardRows(message.costSheetPreview)" :key="`cost-sheet-row-${rowIndex}`" class="cost-sheet-card-table-row">
+                        <text v-for="(column, columnIndex) in costSheetCardColumns(message.costSheetPreview)" :key="column.key">{{ costSheetCellText(costSheetRowCell(row, column, columnIndex)) }}</text>
+                      </view>
+                    </view>
+                  </scroll-view>
+                  <view v-else class="cost-sheet-preview-empty">暂未识别到可预览明细</view>
+                  <text class="cost-sheet-preview-foot">{{ costSheetPreviewFootText(message.costSheetPreview) }}</text>
+                  <view class="cost-sheet-card-actions">
+                    <button @click="openCostSheetPreview(message.costSheetPreview)">提前零件委外</button>
+                    <button class="primary" :disabled="costSheetLaunching || !costSheetCanLaunchPreplan(message.costSheetPreview)" @click="launchCostSheetAutoPreplan(message.costSheetPreview)">
+                      {{ costSheetLaunching ? '启动中' : '自动预排产' }}
+                    </button>
                   </view>
                 </view>
                 <view v-if="message.costSheetPreplanProgress" class="cost-sheet-progress-card">
@@ -288,7 +342,7 @@
                     </view>
                     <view>
                       <text>{{ costSheetPreplanFileName(message.costSheetPreplanProgress) }}</text>
-                      <text>核算清单自动预排产处理中</text>
+                      <text>{{ costSheetProgressSubtitle(message.costSheetPreplanProgress) }}</text>
                     </view>
                   </view>
                   <view class="cost-sheet-progress-track">
@@ -296,7 +350,7 @@
                   </view>
                   <view class="cost-sheet-progress-meta">
                     <text>{{ costSheetProgressStatus(message.costSheetPreplanProgress) }}</text>
-                    <text>{{ costSheetProgressPercent(message.costSheetPreplanProgress) }}%</text>
+                    <text>{{ costSheetProgressMeta(message.costSheetPreplanProgress) }}</text>
                   </view>
                 </view>
                 <view v-if="message.costSheetPreplanResult" class="cost-sheet-preplan-card">
@@ -427,15 +481,25 @@
           </button>
         </view>
         <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." @focus="onComposerFocus" @blur="onComposerBlur" />
-        <view v-if="selectedFile" class="file-chip">
+        <view v-if="selectedUploadFileLabel" class="file-chip">
           <uni-icons type="paperclip" size="16" color="#64748b" />
-          <text>{{ selectedFile.name }}</text>
-          <button @click="selectedFile = null"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
+          <text>{{ selectedUploadFileLabel }}</text>
+          <button @click="clearSelectedUploadFiles"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
         </view>
         <view class="composer-footer">
           <view class="sheet-toggle">
             <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
             <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
+          </view>
+          <view v-if="uploadType === 'costSheet'" class="sheet-toggle cost-sheet-business-toggle">
+            <button
+              v-for="option in COST_SHEET_MOLD_BUSINESS_TYPES"
+              :key="option.value"
+              :class="costSheetMoldBusinessType === option.value ? 'active' : ''"
+              @click="changeCostSheetMoldBusinessType(option.value)"
+            >
+              {{ option.label }}
+            </button>
           </view>
           <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
           <button class="round-send" :disabled="!canSend" @click="sendMessage">
@@ -1675,34 +1739,191 @@
       <view class="cost-sheet-preview-dialog">
         <view class="preview-dialog-head">
           <view>
-            <text>只读预览</text>
+            <text>核算清单预览与处理</text>
             <text>{{ activeCostSheetPreview.fileName || '核算清单' }}</text>
           </view>
           <button @click="closeCostSheetPreview">
             <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
-        <view v-if="costSheetPreviewStats(activeCostSheetPreview).length" class="preview-dialog-stats">
-          <text v-for="item in costSheetPreviewStats(activeCostSheetPreview)" :key="item.label">{{ item.label }} {{ item.value }}</text>
+        <view class="preview-dialog-tip">
+          <text>选择整件委外零件</text>
+          <text>按项目号和模具号展开查看；勾选零件并设置委外交期后，系统将立即发送委外数据并通知仓储小铃铛。</text>
         </view>
-        <scroll-view class="preview-dialog-body" scroll-x scroll-y :show-scrollbar="true">
-          <view class="preview-sheet" :style="{ minWidth: `${Math.max(activePreviewColumns.length * 160, 900)}rpx` }">
+        <scroll-view class="preview-dialog-body" scroll-y :show-scrollbar="true">
+          <view v-if="activeInspectionItems.length" class="cost-sheet-inspection-panel">
+            <view class="cost-sheet-inspection-head">
+              <view>
+                <text>项目零件</text>
+                <text>共 {{ activeInspectionItems.length }} 个零件 · 已选 {{ costSheetSelectedPartKeys.length }} 个 · 当前第 {{ costSheetPreviewPage }} 页</text>
+              </view>
+              <text>每页 {{ COST_SHEET_PREVIEW_PAGE_SIZE }} 个零件</text>
+            </view>
+            <view class="cost-sheet-inspection-tree">
+              <view v-for="group in activeInspectionGroups" :key="group.key" class="cost-sheet-inspection-group">
+                <view class="cost-sheet-inspection-group-head" @click="toggleCostSheetInspectionGroup(group.key)">
+                  <uni-icons :type="costSheetInspectionGroupCollapsed(group.key) ? 'right' : 'bottom'" size="15" color="#4b6f91" />
+                  <text>项目号</text>
+                  <text>{{ group.projectNo || '-' }}</text>
+                  <view>
+                    <text>{{ group.molds.length }} 个模具</text>
+                    <text>{{ group.items.length }} 个零件（本页）</text>
+                  </view>
+                </view>
+                <block v-if="!costSheetInspectionGroupCollapsed(group.key)">
+                  <view v-for="mold in group.molds" :key="mold.key" class="cost-sheet-inspection-mold">
+                    <view class="cost-sheet-inspection-mold-head" @click="toggleCostSheetInspectionMold(mold.key)">
+                      <uni-icons :type="costSheetInspectionMoldCollapsed(mold.key) ? 'right' : 'bottom'" size="15" color="#4b6f91" />
+                      <text>模具号</text>
+                      <text>{{ mold.moldNo || '-' }}</text>
+                      <view>
+                        <text>{{ mold.items.length }} 个零件</text>
+                        <text>已选 {{ costSheetSelectedCountForItems(mold.items) }}</text>
+                      </view>
+                    </view>
+                    <scroll-view v-if="!costSheetInspectionMoldCollapsed(mold.key)" class="cost-sheet-inspection-table-scroll" scroll-x :show-scrollbar="true">
+                      <view class="cost-sheet-inspection-table">
+                        <view class="cost-sheet-inspection-row head">
+                          <text>选择</text>
+                          <text>序号</text>
+                          <text>零件编号</text>
+                          <text>零件名称</text>
+                          <text>材料</text>
+                          <text>规格</text>
+                          <text>数量</text>
+                          <text>重量</text>
+                          <text>工艺路线</text>
+                          <text>工序数</text>
+                          <text>核算工时</text>
+                        </view>
+                        <block v-for="item in mold.items" :key="item.key">
+                          <view class="cost-sheet-inspection-row">
+                            <view class="cost-sheet-check-cell" @click="toggleCostSheetPart(item)">
+                              <view :class="costSheetPartSelected(item) ? 'cost-sheet-check active' : 'cost-sheet-check'"></view>
+                            </view>
+                            <text>{{ item.sequence || '-' }}</text>
+                            <text>{{ item.partNo || '-' }}</text>
+                            <text>{{ item.partName || '-' }}</text>
+                            <text>{{ item.material || '-' }}</text>
+                            <text>{{ item.specification || '-' }}</text>
+                            <text>{{ item.quantity || '-' }}</text>
+                            <text>{{ item.weight || '-' }}</text>
+                            <text>{{ item.processRoute || '-' }}</text>
+                            <button @click="toggleCostSheetPartOperations(item)">{{ item.operationCount || '-' }}</button>
+                            <text>{{ item.accountingHours || '0 h' }}</text>
+                          </view>
+                          <view v-if="expandedCostSheetPartKey === item.key" class="cost-sheet-operation-detail">
+                            <view class="cost-sheet-operation-title">{{ item.partNo || item.partName || '零件' }} 工序明细</view>
+                          <view class="cost-sheet-operation-row head">
+                            <text>工序序号</text>
+                            <text>工序中文名称</text>
+                            <text>英文编码</text>
+                            <text>核算工时</text>
+                            <text>参考金额</text>
+                          </view>
+                          <view v-for="(operation, opIndex) in item.operations" :key="`${item.key}-op-${opIndex}`" class="cost-sheet-operation-row">
+                            <text>{{ operation.sequence || opIndex + 1 }}</text>
+                            <text>{{ operation.name || '-' }}</text>
+                            <text>{{ operation.code || '-' }}</text>
+                            <text>{{ operation.hours || '0 h' }}</text>
+                            <text>{{ operation.referencePrice || '-' }}</text>
+                          </view>
+                          <view v-if="!item.operations.length" class="cost-sheet-operation-empty">暂无工序明细</view>
+                        </view>
+                        </block>
+                      </view>
+                    </scroll-view>
+                  </view>
+                </block>
+              </view>
+            </view>
+          </view>
+          <view v-else class="preview-sheet" :style="{ minWidth: `${Math.max(activePreviewColumns.length * 160, 900)}rpx` }">
             <view class="preview-sheet-head">
               <text>{{ activePreviewSheet.name || '报价单' }}</text>
               <text>{{ costSheetPreviewFootText(activeCostSheetPreview, true) }}</text>
             </view>
-            <view class="preview-table">
-              <view class="preview-row preview-head">
-                <text v-for="column in activePreviewColumns" :key="column.key">{{ column.label }}</text>
+            <scroll-view class="preview-table-scroll" scroll-x :show-scrollbar="true">
+              <view class="preview-table">
+                <view class="preview-row preview-head">
+                  <text v-for="column in activePreviewColumns" :key="column.key">{{ column.label }}</text>
+                </view>
+                <view v-for="(row, rowIndex) in activePreviewRows" :key="`preview-row-${rowIndex}`" class="preview-row">
+                  <text v-for="(column, columnIndex) in activePreviewColumns" :key="`${rowIndex}-${column.key}`">{{ costSheetCellText(costSheetRowCell(row, column, columnIndex)) }}</text>
+                </view>
               </view>
-              <view v-for="(row, rowIndex) in activePreviewRows" :key="`preview-row-${rowIndex}`" class="preview-row">
-                <text v-for="(column, columnIndex) in activePreviewColumns" :key="`${rowIndex}-${column.key}`">{{ costSheetCellText(costSheetRowCell(row, column, columnIndex)) }}</text>
-              </view>
-            </view>
+            </scroll-view>
           </view>
         </scroll-view>
         <view class="preview-dialog-foot">
-          <text>{{ costSheetPreviewFootText(activeCostSheetPreview) }}</text>
+          <view class="preview-dialog-pages">
+            <button :disabled="costSheetPreviewPage <= 1" @click="changeCostSheetPreviewPage(-1)">上一页</button>
+            <text>第 {{ costSheetPreviewPage }} / {{ activeInspectionPageTotal }} 页</text>
+            <button :disabled="costSheetPreviewPage >= activeInspectionPageTotal" @click="changeCostSheetPreviewPage(1)">下一页</button>
+          </view>
+          <view class="preview-dialog-actions">
+            <view class="preview-dialog-due">
+              <text>委外交期</text>
+              <picker mode="date" :value="costSheetDueDate" @change="changeCostSheetDueDate">
+                <view>{{ costSheetDueDate || '选择日期' }}</view>
+              </picker>
+              <picker mode="time" :value="costSheetDueTime" @change="changeCostSheetDueTime">
+                <view>{{ costSheetDueTime || '选择时间' }}</view>
+              </picker>
+            </view>
+            <button :disabled="!activeInspectionPageItems.length" @click="selectCurrentCostSheetPage">选中当前页</button>
+            <button class="primary" :disabled="!costSheetSelectedPartKeys.length || costSheetLaunching" @click="launchSelectedCostSheetOutsource">委外</button>
+          </view>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="costSheetDueDialog" type="center" background-color="transparent" :is-mask-click="false">
+      <view class="cost-sheet-due-dialog">
+        <view class="cost-sheet-due-head">
+          <view>
+            <text class="cost-sheet-due-kicker">核算清单统一预排产</text>
+            <text class="cost-sheet-due-title">填写本批预排产交期</text>
+          </view>
+          <button @click="cancelCostSheetPreplanOptions">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <view class="cost-sheet-due-body">
+          <view class="cost-sheet-due-field">
+            <text>预排产交期（必填）</text>
+            <view class="cost-sheet-due-picker-row">
+              <picker mode="date" :value="costSheetDueDate" @change="changeCostSheetDueDate">
+                <view :class="costSheetDueDate ? 'cost-sheet-due-picker' : 'cost-sheet-due-picker placeholder'">
+                  {{ costSheetDueDate || '年/月/日' }}
+                </view>
+              </picker>
+              <picker mode="time" :value="costSheetDueTime" @change="changeCostSheetDueTime">
+                <view :class="costSheetDueTime ? 'cost-sheet-due-picker' : 'cost-sheet-due-picker placeholder'">
+                  {{ costSheetDueTime || '--:--' }}
+                </view>
+              </picker>
+            </view>
+          </view>
+          <view class="cost-sheet-due-field">
+            <text>预排方式</text>
+            <view class="cost-sheet-mode-options">
+              <button
+                v-for="item in costSheetPreplanGranularityOptions"
+                :key="item.value"
+                :class="costSheetPreplanGranularity === item.value ? 'active' : ''"
+                @click="costSheetPreplanGranularity = item.value"
+              >
+                <view></view>
+                <text>{{ item.label }}</text>
+              </button>
+            </view>
+          </view>
+          <text class="cost-sheet-due-tip">本次填写的时间和预排方式将应用于整批核算清单；按工序会生成工序级预排建议。</text>
+        </view>
+        <view class="cost-sheet-due-foot">
+          <button @click="cancelCostSheetPreplanOptions">取消</button>
+          <button class="primary" :disabled="!canConfirmCostSheetDue" @click="confirmCostSheetPreplanOptions">开始统一预排产</button>
         </view>
       </view>
     </uni-popup>
@@ -1711,7 +1932,7 @@
       <view class="preplan-dialog">
         <view class="preplan-dialog-head">
           <view>
-            <text class="preplan-dialog-kicker">排产工具</text>
+            <text class="preplan-dialog-kicker">{{ activePreplanSection.variant === 'session' ? '与预排产工作台共用同一结果' : '排产工具' }}</text>
             <text class="preplan-dialog-title">{{ activePreplanSection.title || '预排产明细' }}</text>
           </view>
           <button class="preplan-dialog-close" @click="closePreplanDialog">
@@ -1722,6 +1943,7 @@
           <text>{{ preplanDialogToolbarText(activePreplanSection) }}</text>
           <view v-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-actions">
             <button @click="preplanDueOpen = !preplanDueOpen">委外交期</button>
+            <button @click="togglePreplanAddPanel">添加委外</button>
           </view>
           <text v-else-if="activePreplanSection.extra">{{ activePreplanSection.extra }}</text>
         </view>
@@ -1752,43 +1974,170 @@
                 <text>失败 {{ preplanDueTaskNumber(preplanDueTask, 'failedCount', 'failed_count') }}</text>
               </view>
             </view>
-            <view v-for="(row, index) in activePreplanRows" :key="`approval-${index}`" class="preplan-approval-card">
-              <view class="preplan-approval-head">
-                <text>{{ costSheetPreplanRowTitle(row) }}</text>
-                <text>{{ costSheetApprovalStatusText(row) }}</text>
+            <view v-if="preplanAddOpen" class="preplan-add-selector">
+              <view class="preplan-add-type-row">
+                <text>委外类型</text>
+                <view class="preplan-add-type-tabs">
+                  <button :class="preplanAddScope === 'part' ? 'active' : ''" @click="changePreplanAddScope('part')">零件委外</button>
+                  <button :class="preplanAddScope === 'operation' ? 'active' : ''" @click="changePreplanAddScope('operation')">工序委外</button>
+                </view>
               </view>
-              <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
-              <label class="preplan-reason-field">
-                <text>本工单委外交期</text>
-                <picker mode="date" :value="preplanDueDateForRow(row) || preplanDefaultDueDate" @change="changePreplanDueDate(row, $event)">
-                  <view :class="effectivePreplanDueDate(row) ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
-                    {{ effectivePreplanDueDate(row) || '年 / 月 / 日' }}
-                  </view>
-                </picker>
-              </label>
-              <text class="preplan-due-status">{{ preplanDueDateForRow(row) ? '已单独设置交期' : (preplanDefaultDueDate ? '使用默认交期' : '待填写交期') }}</text>
-              <label class="preplan-reason-field">
-                <text>委外原因</text>
-                <input :value="costSheetApprovalReason(row)" disabled />
-              </label>
-              <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
-                <button
-                  v-for="(operation, opIndex) in costSheetPreplanOperations(row)"
-                  :key="`approval-op-${index}-${opIndex}`"
-                  :class="costSheetOperationSuggested(row, operation) ? 'preplan-operation-choice active' : 'preplan-operation-choice'"
-                >
-                  {{ costSheetOperationText(operation) }}
-                </button>
+              <view class="preplan-add-picker-grid">
+                <view class="preplan-add-column">
+                  <text class="preplan-add-column-title">选择工单</text>
+                  <scroll-view class="preplan-add-list" scroll-y>
+                    <button
+                      v-for="(row, index) in preplanAddRows"
+                      :key="`preplan-add-row-${index}`"
+                      :class="costSheetPreplanRowKey(row) === preplanAddSelectedRowKey ? 'active' : ''"
+                      @click="selectPreplanAddRow(row)"
+                    >
+                      {{ costSheetApprovalOrderTitle(row) }}
+                    </button>
+                  </scroll-view>
+                </view>
+                <view class="preplan-add-column">
+                  <text class="preplan-add-column-title">选择工序</text>
+                  <scroll-view class="preplan-add-list" scroll-y>
+                    <button
+                      v-for="(operation, opIndex) in preplanAddOperations"
+                      :key="`preplan-add-operation-${opIndex}`"
+                      :class="preplanAddScope === 'operation' && preplanAddOperationSelected(operation, opIndex) ? 'active' : ''"
+                      @click="togglePreplanAddOperation(operation, opIndex)"
+                    >
+                      {{ costSheetOperationText(operation) }}
+                    </button>
+                  </scroll-view>
+                </view>
+              </view>
+              <view class="preplan-add-selector-actions">
+                <button @click="cancelPreplanAddOutsource">取消</button>
+                <button class="primary" :disabled="!preplanAddConfirmable" @click="confirmPreplanAddOutsource">确认添加</button>
               </view>
             </view>
-            <view class="preplan-approval-footer">
-              <button
-                :class="canSubmitPreplanDue || preplanDueSubmitting ? 'preplan-due-submit active' : 'preplan-due-submit'"
-                :disabled="!canSubmitPreplanDue || preplanDueSubmitting"
-                @click="submitPreplanDueConfirmation"
+            <view class="preplan-approval-group-list">
+              <view
+                v-for="boardGroup in activeApprovalBoardGroups"
+                :key="boardGroup.key"
+                :class="boardGroup.rawKey === 'shared' ? 'preplan-approval-group shared' : 'preplan-approval-group independent'"
               >
-                {{ preplanDueSubmitting ? preplanDueSubmitText : '确认交期' }}
-              </button>
+                <view class="preplan-approval-group-head" @click="toggleSkippedGroup(boardGroup.key)">
+                  <view>
+                    <text>{{ boardGroup.label }}</text>
+                    <text>{{ boardGroup.rows.length }} 个预排产工单</text>
+                  </view>
+                  <view>
+                    <uni-icons :type="openedSkippedGroups.includes(boardGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
+                  </view>
+                </view>
+                <view v-if="openedSkippedGroups.includes(boardGroup.key)" class="preplan-approval-order-list">
+                  <view v-for="group in boardGroup.moldGroups" :key="group.key" class="preplan-approval-mold-group">
+                    <view class="preplan-approval-mold-head" @click="toggleSkippedGroup(group.key)">
+                      <view>
+                        <text>模具号：{{ group.moldNo }}</text>
+                        <text>{{ group.rows.length }} 个预排产工单</text>
+                      </view>
+                      <view>
+                        <text v-if="group.dueDate">交期：{{ group.dueDate }}</text>
+                        <uni-icons :type="openedSkippedGroups.includes(group.key) ? 'up' : 'down'" size="15" color="#2563eb" />
+                      </view>
+                    </view>
+                    <view v-if="openedSkippedGroups.includes(group.key)" class="preplan-approval-row-list">
+                      <view v-for="(row, index) in group.rows" :key="`approval-${group.key}-${index}`" class="preplan-approval-card">
+                        <view class="preplan-approval-head">
+                          <view>
+                            <text>{{ costSheetApprovalOrderTitle(row) }}</text>
+                            <text>{{ costSheetApprovalScopeSummary(row) }}</text>
+                          </view>
+                          <view>
+                            <text>{{ costSheetApprovalStatusText(row) }}</text>
+                          </view>
+                        </view>
+                        <view class="preplan-approval-detail">
+                          <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
+                          <label class="preplan-reason-field">
+                            <text>委外原因</text>
+                            <view class="preplan-reason-value">{{ costSheetApprovalReason(row) }}</view>
+                          </label>
+                          <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
+                            <button
+                              v-for="(operation, opIndex) in costSheetPreplanOperations(row)"
+                              :key="`approval-op-${group.key}-${index}-${opIndex}`"
+                              :class="costSheetOperationSelected(row, operation, opIndex) ? 'preplan-operation-choice active' : 'preplan-operation-choice'"
+                              @click.stop="togglePreplanOperationSelection(row, operation, opIndex)"
+                            >
+                              {{ costSheetOperationText(operation) }}
+                            </button>
+                          </view>
+                          <view v-else class="preplan-operation-empty">暂无可选择工序</view>
+                          <view class="preplan-approval-actions">
+                            <button @click.stop="togglePreplanWholeOutsource(row)">{{ costSheetApprovalWholeSelected(row) ? '取消委外' : '设为整体委外' }}</button>
+                            <button @click.stop="clearPreplanOperationSelection(row)">删除建议</button>
+                          </view>
+                        </view>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view v-else-if="activePreplanSection.variant === 'session'" class="preplan-dialog-section preplan-session-section">
+            <view class="preplan-session-toolbar">
+              <view>
+                <text>预排会话</text>
+                <picker mode="selector" :range="activePreplanSessionOptions" :value="selectedPreplanSessionIndex" @change="changePreplanSession">
+                  <view class="preplan-session-picker">
+                    <text>{{ selectedPreplanSessionId || '请选择预排会话' }}</text>
+                    <uni-icons type="down" size="14" color="#64748b" />
+                  </view>
+                </picker>
+              </view>
+              <button :disabled="!selectedPreplanSessionId" @click="openSelectedPreplanWorkbench">打开预排产工作台</button>
+            </view>
+            <view v-if="preplanSessionLoading" class="preplan-dialog-empty">正在读取预排会话...</view>
+            <view v-else-if="preplanSessionError" class="preplan-dialog-empty">{{ preplanSessionError }}</view>
+            <view v-else-if="preplanSessionResult" class="preplan-session-result">
+              <view class="preplan-session-stat-grid">
+                <view v-for="stat in preplanSessionStats(preplanSessionResult)" :key="stat.label">
+                  <text>{{ stat.value }}</text>
+                  <text>{{ stat.label }}</text>
+                </view>
+              </view>
+              <scroll-view scroll-x class="preplan-session-table-scroll" :show-scrollbar="true">
+                <view class="preplan-session-table">
+                  <view class="preplan-session-tr preplan-session-th">
+                    <text>序号</text>
+                    <text>工序</text>
+                    <text>面别</text>
+                    <text>设备</text>
+                    <text>开始</text>
+                    <text>结束</text>
+                    <text>类型</text>
+                    <text>未排原因</text>
+                  </view>
+                  <view v-for="(task, index) in preplanSessionTasks(preplanSessionResult)" :key="preplanSessionTaskKey(task, index)" class="preplan-session-tr">
+                    <text>{{ displayValue(firstText(task.sequence, task.seq, index + 1)) }}</text>
+                    <text>{{ displayValue(firstText(task.operation, task.operation_name, task.process_type, task.processName, task.process_name)) }}</text>
+                    <text>{{ displayValue(firstText(task.face_name, task.faceName, task.face), '-') }}</text>
+                    <text>{{ displayValue(firstText(task.resource_id, task.resourceId, task.resource, task.device, task.deviceName, task.device_name, task.is_outsourced ? '委外' : ''), '-') }}</text>
+                    <text>{{ displayValue(firstText(task.startdate, task.startDate, task.start_time, task.startTime), '-') }}</text>
+                    <text>{{ displayValue(firstText(task.enddate, task.endDate, task.end_time, task.endTime), '-') }}</text>
+                    <text>{{ preplanSessionTaskType(task) }}</text>
+                    <text>{{ displayValue(firstText(task.unscheduled_reason, task.unscheduledReason, task.reason, task.message), '-') }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+              <view v-if="!preplanSessionTasks(preplanSessionResult).length" class="preplan-dialog-empty">该会话暂无工序任务</view>
+              <view class="preplan-session-suggestions">
+                <text>委外建议</text>
+                <view v-if="preplanSessionSuggestions(preplanSessionResult).length">
+                  <text v-for="(suggestion, index) in preplanSessionSuggestions(preplanSessionResult)" :key="`session-suggestion-${index}`">
+                    {{ displayValue(firstText(suggestion.operation_name, suggestion.operationName, suggestion.target_name, suggestion.targetName), '-') }}：{{ displayValue(firstText(suggestion.reason, suggestion.outsourceReason, suggestion.outsource_reason), '-') }}
+                  </text>
+                </view>
+                <view v-else><text>暂无委外建议</text></view>
+              </view>
             </view>
           </view>
           <view v-else-if="activePreplanSection.variant === 'skipped'" class="preplan-dialog-section">
@@ -1807,6 +2156,53 @@
               </view>
             </view>
           </view>
+          <view v-else-if="activePreplanSection.variant === 'preplan'" class="preplan-dialog-section">
+            <view v-for="group in activePreplanReasonGroups" :key="group.reason" class="preplan-skip-group">
+              <view class="preplan-skip-summary" @click="toggleSkippedGroup(group.reason)">
+                <text>{{ group.reason }}</text>
+                <view>
+                  <text>{{ group.rows.length }} 个工单</text>
+                  <uni-icons :type="openedSkippedGroups.includes(group.reason) ? 'up' : 'down'" size="15" color="#64748b" />
+                </view>
+              </view>
+              <view v-if="openedSkippedGroups.includes(group.reason)" class="preplan-skip-list">
+                <view v-for="(row, index) in group.rows" :key="`preplan-${group.reason}-${index}`" class="preplan-detail-card">
+                  <view class="preplan-detail-summary" @click="toggleSkippedGroup(costSheetPreplanDialogRowKey(group.reason, row, index))">
+                    <text>{{ costSheetPreplanDialogOrderLabel(row) }}</text>
+                    <view>
+                      <text>{{ costSheetPreplanDialogPartLabel(row) }}</text>
+                      <uni-icons :type="openedSkippedGroups.includes(costSheetPreplanDialogRowKey(group.reason, row, index)) ? 'up' : 'down'" size="15" color="#64748b" />
+                    </view>
+                  </view>
+                  <view v-if="openedSkippedGroups.includes(costSheetPreplanDialogRowKey(group.reason, row, index))" class="preplan-detail-body">
+                    <text class="preplan-detail-title">{{ costSheetPreplanDialogPrimaryLabel(row) }}</text>
+                    <text v-if="costSheetPreplanDialogStatus(row)" class="preplan-detail-subtitle">{{ costSheetPreplanDialogStatus(row) }}</text>
+                    <text v-if="costSheetPreplanDialogSharedText(row)" class="preplan-detail-subtitle">{{ costSheetPreplanDialogSharedText(row) }}</text>
+                    <view class="preplan-detail-meta">
+                      <text v-if="costSheetPreplanDialogPreplanNo(row)">预排产编号：{{ costSheetPreplanDialogPreplanNo(row) }}</text>
+                      <text>零件号：{{ costSheetPreplanDialogPartLabel(row) }}</text>
+                    </view>
+                    <view class="preplan-operation-fold">
+                      <view class="preplan-operation-fold-summary" @click="toggleSkippedGroup(costSheetPreplanDialogOperationKey(group.reason, row, index))">
+                        <text>工序明细</text>
+                        <view>
+                          <text>{{ costSheetPreplanOperations(row).length }} 道</text>
+                          <uni-icons :type="openedSkippedGroups.includes(costSheetPreplanDialogOperationKey(group.reason, row, index)) ? 'up' : 'down'" size="15" color="#64748b" />
+                        </view>
+                      </view>
+                      <view v-if="openedSkippedGroups.includes(costSheetPreplanDialogOperationKey(group.reason, row, index)) && costSheetPreplanOperations(row).length" class="preplan-operation-list">
+                        <view v-for="(operation, opIndex) in costSheetPreplanOperations(row)" :key="`preplan-operation-${index}-${opIndex}`" class="preplan-operation-row">
+                          <text>工序：{{ costSheetOperationText(operation) }}</text>
+                          <text>设备：{{ costSheetOperationDeviceText(operation) }}</text>
+                        </view>
+                      </view>
+                      <view v-else-if="openedSkippedGroups.includes(costSheetPreplanDialogOperationKey(group.reason, row, index))" class="preplan-operation-empty">暂无工序明细</view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
           <view v-else class="preplan-dialog-section">
             <view v-for="(row, index) in activePreplanRows" :key="`preplan-dialog-${index}`" class="preplan-detail-card">
               <text class="preplan-detail-title">{{ costSheetPreplanRowTitle(row) }}</text>
@@ -1821,6 +2217,86 @@
             </view>
           </view>
         </scroll-view>
+        <view v-if="activePreplanRows.length && activePreplanSection.variant === 'approval'" class="preplan-approval-footer">
+          <button class="preplan-footer-action" :disabled="preplanDueSubmitting" @click="openPreplanMaterialReminderEditor">
+            备料提醒：{{ preplanMaterialReminderTime || '18:00' }}
+          </button>
+          <button class="preplan-footer-action" :disabled="preplanDueSubmitting" @click="openPreplanScheduleTriggerEditor">
+            排产时间：{{ preplanScheduleTriggerText() }}
+          </button>
+          <button
+            :class="canSubmitPreplanDue || preplanDueSubmitting ? 'preplan-due-submit active' : 'preplan-due-submit'"
+            :disabled="!canSubmitPreplanDue || preplanDueSubmitting"
+            @click="submitPreplanDueConfirmation"
+          >
+            {{ preplanDueSubmitting ? preplanDueSubmitText : '确认审批并批量排程' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="preplanMaterialReminderDialog" type="center" background-color="transparent">
+      <view class="preplan-mini-dialog">
+        <view class="preplan-mini-head">
+          <view>
+            <text>物料班次提醒</text>
+            <text>设置每日提前备料时间</text>
+          </view>
+          <button @click="closePreplanMaterialReminderEditor">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <view class="preplan-mini-body">
+          <label class="preplan-mini-field">
+            <text>白班内提醒时间</text>
+            <picker mode="time" :value="preplanMaterialReminderDraft" start="08:00" end="19:59" @change="changePreplanMaterialReminderDraft">
+              <view class="preplan-date-picker">{{ preplanMaterialReminderDraft || '18:00' }}</view>
+            </picker>
+            <text>确认审批并批量排程后立即通知当前所在班次物料；以后每天到达该时间，一次通知当晚夜班和次日白班所需物料。</text>
+          </label>
+        </view>
+        <view class="preplan-mini-footer">
+          <button @click="closePreplanMaterialReminderEditor">取消</button>
+          <button class="active" :disabled="preplanMaterialReminderSaving || !preplanMaterialReminderDraft" @click="savePreplanMaterialReminderTime">
+            {{ preplanMaterialReminderSaving ? '保存中...' : '确认时间' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="preplanScheduleTriggerDialog" type="center" background-color="transparent">
+      <view class="preplan-mini-dialog">
+        <view class="preplan-mini-head">
+          <view>
+            <text>预约排产时间</text>
+            <text>留空则立即执行</text>
+          </view>
+          <button @click="closePreplanScheduleTriggerEditor">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <view class="preplan-mini-body">
+          <label class="preplan-mini-field">
+            <text>排产日期</text>
+            <picker mode="date" :value="preplanScheduleTriggerDraftDate" @change="changePreplanScheduleTriggerDraftDate">
+              <view :class="preplanScheduleTriggerDraftDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                {{ preplanScheduleTriggerDraftDate || '年 / 月 / 日' }}
+              </view>
+            </picker>
+          </label>
+          <label class="preplan-mini-field">
+            <text>排产时间</text>
+            <picker mode="time" :value="preplanScheduleTriggerDraftTime" @change="changePreplanScheduleTriggerDraftTime">
+              <view :class="preplanScheduleTriggerDraftTime ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                {{ preplanScheduleTriggerDraftTime || '--:--' }}
+              </view>
+            </picker>
+          </label>
+        </view>
+        <view class="preplan-mini-footer">
+          <button @click="clearPreplanScheduleTrigger">立即执行</button>
+          <button class="active" @click="savePreplanScheduleTrigger">确认预约</button>
+        </view>
       </view>
     </uni-popup>
 
@@ -1994,7 +2470,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { productionPlannerAiConversationApi } from '../api/production/plannerAiConversation'
 import { orderSchedulingApi } from '../api/scheduling/orderScheduling'
@@ -2004,6 +2480,7 @@ import { schedulingDashboardApi } from '../api/scheduling/dashboard'
 import { routeAdjustmentApi } from '../api/scheduling/routeAdjustment'
 import { capacityReserveApi } from '../api/scheduling/capacityReserve'
 import { urgentOrderApi } from '../api/scheduling/urgentOrder'
+import { schedulingPreplanApi } from '../api/scheduling/preplan'
 import { exceptionApi } from '../api/quality/exception'
 import { equipmentApi } from '../api/system/equipment'
 import { authGuard } from '../router/guard'
@@ -2043,7 +2520,15 @@ const orderError = ref('')
 const orderQueryDraft = ref('')
 const orderQuery = ref('')
 const selectedFile = ref(null)
+const selectedFiles = ref([])
 const uploadType = ref('moldZip')
+const costSheetMoldBusinessType = ref('')
+const MOLD_ZIP_MAX_SELECT_COUNT = 20
+const MOLD_ZIP_UPLOAD_CONCURRENCY = 3
+const COST_SHEET_MOLD_BUSINESS_TYPES = [
+  { value: 'new_mold', label: '新模' },
+  { value: 'repair_modify', label: '修模改模' }
+]
 const UPLOAD_FILE_RULES = {
   moldZip: { label: '模具 ZIP', extensions: ['zip'] },
   costSheet: { label: '核算清单', extensions: ['xls', 'xlsx'] }
@@ -2176,19 +2661,56 @@ const selectedPickerItem = ref(null)
 const selectedPickerItems = ref([])
 const costSheetPreviewDialog = ref(null)
 const activeCostSheetPreview = ref({})
+const COST_SHEET_PREVIEW_PAGE_SIZE = 20
+const costSheetPreviewPage = ref(1)
+const costSheetSelectedPartKeys = ref([])
+const collapsedCostSheetProjectKeys = ref([])
+const collapsedCostSheetMoldKeys = ref([])
+const expandedCostSheetPartKey = ref('')
+const costSheetDueDialog = ref(null)
+const costSheetDueDate = ref(todayDateText())
+const costSheetDueTime = ref(currentTimeText())
+const costSheetPreplanGranularity = ref('face')
+const costSheetLaunching = ref(false)
+const costSheetPreplanGranularityOptions = [
+  { label: '按面别（默认）', value: 'face' },
+  { label: '按工序', value: 'operation' }
+]
+const canConfirmCostSheetDue = computed(() => Boolean(costSheetDueDate.value && costSheetDueTime.value))
 const preplanDialog = ref(null)
+const preplanMaterialReminderDialog = ref(null)
+const preplanScheduleTriggerDialog = ref(null)
 const activePreplanSection = ref({})
+const selectedPreplanSessionId = ref('')
+const preplanSessionResult = ref(null)
+const preplanSessionLoading = ref(false)
+const preplanSessionError = ref('')
+const preplanSessionRequestToken = ref(0)
 const preplanDueOpen = ref(false)
 const preplanDefaultDueDate = ref('')
 const preplanDueDateMap = ref({})
+const preplanOperationSelectionMap = ref({})
+const preplanAddOpen = ref(false)
+const preplanAddScope = ref('operation')
+const preplanAddSelectedRowKey = ref('')
+const preplanAddSelectedOperationKeys = ref([])
 const preplanDueSubmitting = ref(false)
-const preplanDueSubmitText = ref('确认交期')
+const preplanDueSubmitText = ref('确认审批并批量排程')
 const preplanDueTask = ref(null)
+const preplanMaterialReminderTime = ref('18:00')
+const preplanMaterialReminderDraft = ref('18:00')
+const preplanMaterialReminderSaving = ref(false)
+const preplanScheduleTriggerDate = ref('')
+const preplanScheduleTriggerTime = ref('')
+const preplanScheduleTriggerDraftDate = ref('')
+const preplanScheduleTriggerDraftTime = ref('')
 const openedSkippedGroups = ref([])
 const awardDialog = ref(null)
 const activeAwardAction = ref({})
 const awardSubmitting = ref(false)
 const awardForm = ref({ note: '' })
+let costSheetDueResolver = null
+const costSheetProgressTimers = new Map()
 const ganttLoading = ref(false)
 const ganttBarsLoading = ref(false)
 const ganttPlanRows = ref([])
@@ -2328,8 +2850,14 @@ const plannerToolGroups = [
   }
 ]
 
+const selectedUploadFileLabel = computed(() => {
+  const files = selectedFiles.value.length ? selectedFiles.value : (selectedFile.value ? [selectedFile.value] : [])
+  if (!files.length) return ''
+  const firstName = uploadFileName(files[0])
+  return files.length > 1 ? `${firstName} 等 ${files.length} 个文件` : firstName
+})
 const canSend = computed(() => {
-  const hasFile = Boolean(selectedFile.value)
+  const hasFile = Boolean(selectedFile.value || selectedFiles.value.length)
   return Boolean(inputText.value.trim() || hasFile) && (!sending.value || (hasFile && uploadSubmitting.value))
 })
 const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value || composerInputFocused.value)
@@ -2569,16 +3097,69 @@ const selectedPickerRows = computed(() => {
 })
 const activePreplanRows = computed(() => normalizeList(activePreplanSection.value?.rows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
+const activePreplanReasonGroups = computed(() => costSheetPreplanGroupRowsByReason(activePreplanRows.value))
+const activeApprovalBoardGroups = computed(() => costSheetApprovalBoardGroups(activePreplanRows.value))
+const preplanAddRows = computed(() => activePreplanRows.value.filter((row) => costSheetPreplanOperations(row).length > 0))
+const preplanAddSelectedRow = computed(() => {
+  const rows = preplanAddRows.value
+  return rows.find((row) => costSheetPreplanRowKey(row) === preplanAddSelectedRowKey.value) || rows[0] || {}
+})
+const preplanAddOperations = computed(() => costSheetPreplanOperations(preplanAddSelectedRow.value))
+const preplanAddConfirmable = computed(() => {
+  if (!costSheetPreplanRowKey(preplanAddSelectedRow.value)) return false
+  return preplanAddScope.value === 'part' || preplanAddSelectedOperationKeys.value.length > 0
+})
+const activePreplanSessionOptions = computed(() => activePreplanRows.value.map(costSheetPreplanSessionRowId).filter(Boolean))
+const selectedPreplanSessionIndex = computed(() => Math.max(activePreplanSessionOptions.value.indexOf(selectedPreplanSessionId.value), 0))
 const canSubmitPreplanDue = computed(() => {
   if (preplanDueSubmitting.value) return false
   const rows = activePreplanRows.value
   if (!rows.length) return false
-  if (!preplanDefaultDueDate.value) return false
-  return preplanConfirmableDueRows(rows).length > 0
+  const actionableRows = preplanActionableDueRows(rows)
+  if (!actionableRows.length) return false
+  const needsDueDate = actionableRows.some((row) => costSheetSelectedOutsourceItems(row).length > 0)
+  const hasMoldDueOverrides = Object.keys(preplanMoldDueOverridesPayload(actionableRows)).length > 0
+  return !needsDueDate || Boolean(preplanDefaultDueDate.value) || hasMoldDueOverrides
 })
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
 const activePreviewRows = computed(() => normalizeList(activePreviewSheet.value?.rows))
+const activeInspectionItems = computed(() => normalizeList(activeCostSheetPreview.value?.inspectionItems).map(normalizeCostSheetInspectionItem))
+const activeInspectionPageTotal = computed(() => Math.max(Math.ceil(activeInspectionItems.value.length / COST_SHEET_PREVIEW_PAGE_SIZE), 1))
+const activeInspectionPageItems = computed(() => {
+  const page = Math.min(Math.max(numberValue(costSheetPreviewPage.value, 1), 1), activeInspectionPageTotal.value)
+  const start = (page - 1) * COST_SHEET_PREVIEW_PAGE_SIZE
+  return activeInspectionItems.value.slice(start, start + COST_SHEET_PREVIEW_PAGE_SIZE)
+})
+const activeInspectionGroups = computed(() => {
+  const groupMap = new Map()
+  activeInspectionPageItems.value.forEach((item) => {
+    const projectKey = item.projectNo || '-'
+    if (!groupMap.has(projectKey)) {
+      groupMap.set(projectKey, {
+        key: projectKey,
+        projectNo: item.projectNo,
+        items: [],
+        moldMap: new Map()
+      })
+    }
+    const group = groupMap.get(projectKey)
+    const moldKey = `${projectKey}::${item.moldNo || '-'}`
+    if (!group.moldMap.has(moldKey)) {
+      group.moldMap.set(moldKey, {
+        key: moldKey,
+        moldNo: item.moldNo,
+        items: []
+      })
+    }
+    group.items.push(item)
+    group.moldMap.get(moldKey).items.push(item)
+  })
+  return Array.from(groupMap.values()).map((group) => ({
+    ...group,
+    molds: Array.from(group.moldMap.values())
+  }))
+})
 const awardValues = computed(() => buildAwardValues(activeAwardAction.value))
 const machineScheduleRows = computed(() => normalizeList(machineRows.value).map(record).filter(Boolean).map((machine, machineIndex) => {
   const tasks = normalizeList(machine.tasks || machine.items || machine.assignments).map(record).filter(Boolean).map((task, taskIndex) => {
@@ -3173,12 +3754,13 @@ function extractState(response = {}) {
 function normalizeMessage(raw = {}) {
   const role = raw.role || raw.sender || raw.messageRole || 'assistant'
   const sourceWidgets = normalizeList(raw.widgets || raw.messageWidgets || raw.message_widgets || raw.dataWidgets || raw.data_widgets)
+  const moldZipImportProgress = sourceWidgets.map(moldZipImportProgressDataFromWidget).find(Boolean) || null
   const costSheetPreview = sourceWidgets.map(costSheetPreviewDataFromWidget).find(Boolean)
   const costSheetDueConfirmationResult = sourceWidgets.map(costSheetDueConfirmationResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanResult = costSheetDueConfirmationResult ? null : sourceWidgets.map(costSheetPreplanResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanProgress = sourceWidgets.map(costSheetPreplanProgressDataFromWidget).find(Boolean) || null
   let widgets = sourceWidgets
-    .filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
+    .filter((widget) => !moldZipImportProgressDataFromWidget(widget) && !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
     .map(normalizeSchedulingDisplayWidget)
   const uiActions = normalizeMessageUiActions(raw, widgets)
   if (uiActions.some(isSchedulingViewOpenAction)) widgets = []
@@ -3193,16 +3775,23 @@ function normalizeMessage(raw = {}) {
     createdAt: raw.createdAt || raw.created_at || raw.timestamp || new Date().toISOString(),
     widgets,
     uiActions,
+    moldZipImportProgress,
     costSheetPreview,
     costSheetPreplanResult,
     costSheetPreplanProgress
   }
 }
 function messageHasDisplayContent(message) {
-  return Boolean(message.content || message.widgets.length || message.uiActions.length || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
+  return Boolean(message.content || message.widgets.length || message.uiActions.length || message.moldZipImportProgress || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
+}
+function messageHasWideCard(message = {}) {
+  return Boolean(message.moldZipImportProgress || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
 }
 function applySessionState(state = {}, options = {}) {
-  messages.value = normalizeSchedulingViewHistoryMessages(normalizeList(state.messages).map(normalizeMessage)).filter(messageHasDisplayContent)
+  messages.value = mergeMoldZipStateProgressMessages(
+    normalizeSchedulingViewHistoryMessages(normalizeList(state.messages).map(normalizeMessage)).filter(messageHasDisplayContent),
+    state
+  )
   sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
   saveLocalSession({
     sessionId: sessionId.value,
@@ -3232,10 +3821,11 @@ async function createUploadSession(title = '排产人员对话') {
 }
 async function sendMessage() {
   const content = inputText.value.trim()
-  const file = selectedFile.value
-  if ((!content && !file) || (!file && sending.value) || (file && sending.value && !uploadSubmitting.value)) return
-  if (file) {
-    await uploadFileAsNewChat(file, content)
+  const files = selectedFiles.value.length ? [...selectedFiles.value] : (selectedFile.value ? [selectedFile.value] : [])
+  const hasFile = files.length > 0
+  if ((!content && !hasFile) || (!hasFile && sending.value) || (hasFile && sending.value && !uploadSubmitting.value)) return
+  if (hasFile) {
+    await uploadFilesAsNewChats(files, content)
     return
   }
   const schedulingView = schedulingViewIntentFromText(content)
@@ -3262,6 +3852,126 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
+async function uploadFilesAsNewChats(files = [], content = '') {
+  const uploadFiles = files.filter(Boolean)
+  if (!uploadFiles.length) return
+  if (uploadType.value === 'moldZip' && uploadFiles.length > 1) {
+    await uploadMoldZipFilesAsSingleChat(uploadFiles, content)
+    return
+  }
+  clearSelectedUploadFiles()
+  for (let index = 0; index < uploadFiles.length; index += 1) {
+    await uploadFileAsNewChat(uploadFiles[index], index === 0 ? content : '')
+  }
+}
+async function uploadMoldZipFilesAsSingleChat(files = [], content = '') {
+  const uploadFiles = files.filter(Boolean)
+  if (!uploadFiles.length || (sending.value && !uploadSubmitting.value)) return
+  const currentUploadType = 'moldZip'
+  const currentRule = uploadFileRule(currentUploadType)
+  for (const file of uploadFiles) {
+    if (!uploadFilePath(file)) {
+      toast.error('文件路径无效，请重新选择文件')
+      return
+    }
+    if (!validateUploadFile(file, currentUploadType)) return
+  }
+  const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const firstFileName = uploadFileName(uploadFiles[0])
+  const title = uploadFiles.length > 1 ? `上传模具 ZIP：${uploadFiles.length} 套` : firstFileName.slice(0, 30)
+  activeUploadViewToken.value = uploadViewToken
+  inputText.value = ''
+  clearSelectedUploadFiles()
+  currentMode.value = 'chat'
+  sessionId.value = ''
+  messages.value = []
+  activeUploadCount.value += 1
+  sending.value = true
+  scrollToBottom()
+  let uploadSessionId = ''
+  try {
+    uploadSessionId = await createUploadSession(title || currentRule.label)
+    if (activeUploadViewToken.value === uploadViewToken) {
+      sessionId.value = uploadSessionId
+    }
+    const uploadItems = uploadFiles.map((file, index) => {
+      const fileName = uploadFileName(file)
+      return {
+        file,
+        fileName,
+        filePath: uploadFilePath(file),
+        userMessage: normalizeMessage({
+          id: `local-user-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+          role: 'user',
+          content: `${currentRule.label}：${fileName}${index === 0 && content ? `\n${content}` : ''}`,
+          createdAt: new Date().toISOString()
+        })
+      }
+    })
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      messages.value = [...messages.value, ...uploadItems.map((item) => item.userMessage)].filter(messageHasDisplayContent)
+      scrollToBottom()
+    }
+    for (const item of uploadItems) {
+      await persistMessageToSession(uploadSessionId, item.userMessage)
+    }
+    let nextUploadIndex = 0
+    const runUploadWorker = async () => {
+      while (nextUploadIndex < uploadItems.length) {
+        const item = uploadItems[nextUploadIndex]
+        nextUploadIndex += 1
+        const { filePath, fileName } = item
+        try {
+          const moldNo = moldNoFromZipFileName(fileName)
+          if (moldNo) {
+            const checkRes = await productionPlannerAiConversationApi.checkMoldZipImport(uploadSessionId, moldNo)
+            const checkData = record(checkRes.data) || {}
+            if (checkRes.code !== API_CODE_SUCCESS || checkData.allowed === false) {
+              const error = new Error(moldZipCheckErrorMessage(checkRes, moldNo))
+              error.payload = checkData
+              error.moldZipCheckFailed = true
+              throw error
+            }
+          }
+          let uploadRes = await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
+          if (uploadRes.code !== API_CODE_SUCCESS) {
+            const recoveredRes = await recoverMoldZipUploadResult(uploadSessionId, fileName).catch(() => null)
+            if (recoveredRes) uploadRes = recoveredRes
+          }
+          if (uploadRes.code !== API_CODE_SUCCESS) {
+            const error = new Error(uploadRes.message || `${currentRule.label}上传失败`)
+            error.payload = uploadRes.data
+            throw error
+          }
+          const uploadHandled = await finishMoldZipUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
+          const uploadState = extractState(uploadRes)
+          if (isCurrentUploadSession(uploadSessionId, uploadViewToken) && !uploadHandled && normalizeList(uploadState.messages).length) {
+            applySessionState(uploadState)
+          }
+        } catch (error) {
+          if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+            await appendMoldZipUploadFailureMessage(error, fileName, uploadSessionId)
+          }
+        }
+      }
+    }
+    await Promise.all(
+      Array.from(
+        { length: Math.min(MOLD_ZIP_UPLOAD_CONCURRENCY, uploadItems.length) },
+        () => runUploadWorker()
+      )
+    )
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '模具 ZIP 批量导入失败')
+  } finally {
+    activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
+    if (!activeUploadCount.value) sending.value = false
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      scrollToBottom()
+    }
+  }
+}
 function uploadFileRule(type = uploadType.value) {
   return UPLOAD_FILE_RULES[type] || UPLOAD_FILE_RULES.moldZip
 }
@@ -3286,11 +3996,71 @@ function validateUploadFile(file, type = uploadType.value) {
   toast.error(`${rule.label}仅支持 ${rule.extensions.map((ext) => `.${ext}`).join('、')} 文件`)
   return false
 }
+function clearSelectedUploadFiles() {
+  selectedFile.value = null
+  selectedFiles.value = []
+}
 function changeUploadType(type) {
   uploadType.value = type
-  if (selectedFile.value && !isAllowedUploadFile(selectedFile.value, type)) {
-    selectedFile.value = null
+  if (type !== 'costSheet') {
+    costSheetMoldBusinessType.value = ''
   }
+  const files = selectedFiles.value.length ? selectedFiles.value : (selectedFile.value ? [selectedFile.value] : [])
+  if (files.some((file) => !isAllowedUploadFile(file, type))) {
+    clearSelectedUploadFiles()
+  }
+}
+function changeCostSheetMoldBusinessType(type) {
+  costSheetMoldBusinessType.value = type
+}
+function validateCostSheetMoldBusinessType(type = uploadType.value) {
+  if (type !== 'costSheet') return true
+  if (costSheetMoldBusinessType.value) return true
+  toast.error('请先选择新模或修模改模')
+  return false
+}
+function changeCostSheetDueDate(event) {
+  costSheetDueDate.value = event?.detail?.value || ''
+}
+function changeCostSheetDueTime(event) {
+  costSheetDueTime.value = event?.detail?.value || ''
+}
+function costSheetPlannedDueTimeText() {
+  if (!costSheetDueDate.value || !costSheetDueTime.value) return ''
+  return `${costSheetDueDate.value} ${costSheetDueTime.value}:00`
+}
+function closeCostSheetDueDialog() {
+  costSheetDueDialog.value?.close?.()
+}
+function cancelCostSheetPreplanOptions() {
+  const resolve = costSheetDueResolver
+  costSheetDueResolver = null
+  closeCostSheetDueDialog()
+  resolve?.(null)
+}
+function confirmCostSheetPreplanOptions() {
+  if (!canConfirmCostSheetDue.value) {
+    uni.showToast({ title: '请先填写预排产交期', icon: 'none' })
+    return
+  }
+  const resolve = costSheetDueResolver
+  costSheetDueResolver = null
+  closeCostSheetDueDialog()
+  resolve?.({
+    plannedDueTime: costSheetPlannedDueTimeText(),
+    preplanGranularity: costSheetPreplanGranularity.value || 'face'
+  })
+}
+function requestCostSheetPreplanOptions() {
+  costSheetDueResolver?.(null)
+  costSheetDueResolver = null
+  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
+  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
+  costSheetPreplanGranularity.value = costSheetPreplanGranularity.value || 'face'
+  return new Promise((resolve) => {
+    costSheetDueResolver = resolve
+    costSheetDueDialog.value?.open?.()
+  })
 }
 async function uploadFileAsNewChat(file, content = '') {
   if (!file || (sending.value && !uploadSubmitting.value)) return
@@ -3301,6 +4071,7 @@ async function uploadFileAsNewChat(file, content = '') {
   }
   const currentUploadType = uploadType.value
   if (!validateUploadFile(file, currentUploadType)) return
+  if (!validateCostSheetMoldBusinessType(currentUploadType)) return
   const currentRule = uploadFileRule(currentUploadType)
   const fileName = uploadFileName(file)
   const fileLabel = currentRule.label
@@ -3308,7 +4079,7 @@ async function uploadFileAsNewChat(file, content = '') {
   const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   activeUploadViewToken.value = uploadViewToken
   inputText.value = ''
-  selectedFile.value = null
+  clearSelectedUploadFiles()
   currentMode.value = 'chat'
   sessionId.value = ''
   messages.value = [normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })]
@@ -3316,6 +4087,8 @@ async function uploadFileAsNewChat(file, content = '') {
   sending.value = true
   scrollToBottom()
   let uploadSessionId = ''
+  let costSheetPreviewProgressMessageId = ''
+  let costSheetPreviewProgressStartedAt = 0
   try {
     uploadSessionId = await createUploadSession(fileName.slice(0, 30) || fileLabel)
     await persistMessageToSession(uploadSessionId, normalizeMessage({
@@ -3327,10 +4100,49 @@ async function uploadFileAsNewChat(file, content = '') {
     if (activeUploadViewToken.value === uploadViewToken) {
       sessionId.value = uploadSessionId
     }
-    const uploadRes = currentUploadType === 'moldZip'
+    if (currentUploadType === 'costSheet' && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      const progress = appendCostSheetPreviewProgressMessage(fileName)
+      costSheetPreviewProgressMessageId = progress.messageId
+      costSheetPreviewProgressStartedAt = progress.startedAt
+    }
+    if (currentUploadType === 'moldZip') {
+      const moldNo = moldNoFromZipFileName(fileName)
+      if (moldNo) {
+        const checkRes = await productionPlannerAiConversationApi.checkMoldZipImport(uploadSessionId, moldNo)
+        const checkData = record(checkRes.data) || {}
+        if (checkRes.code !== API_CODE_SUCCESS || checkData.allowed === false) {
+          const error = new Error(moldZipCheckErrorMessage(checkRes, moldNo))
+          error.payload = checkData
+          error.moldZipCheckFailed = true
+          throw error
+        }
+      }
+    }
+    let uploadRes = currentUploadType === 'moldZip'
       ? await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
-      : await productionPlannerAiConversationApi.previewCostSheet(uploadSessionId, filePath)
-    if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || `${fileLabel}上传失败`)
+      : await productionPlannerAiConversationApi.inspectCostSheet(uploadSessionId, filePath, {
+          fileName,
+          moldBusinessType: costSheetMoldBusinessType.value
+        })
+    if (uploadRes.code !== API_CODE_SUCCESS) {
+      if (currentUploadType === 'moldZip') {
+        const recoveredRes = await recoverMoldZipUploadResult(uploadSessionId, fileName).catch(() => null)
+        if (recoveredRes) uploadRes = recoveredRes
+      }
+    }
+    if (uploadRes.code !== API_CODE_SUCCESS) {
+      const error = new Error(uploadRes.message || `${fileLabel}上传失败`)
+      error.payload = uploadRes.data
+      throw error
+    }
+    if (costSheetPreviewProgressMessageId && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      const remaining = COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS - (Date.now() - costSheetPreviewProgressStartedAt)
+      if (remaining > 0) await wait(remaining)
+      completeCostSheetProgressMessage(costSheetPreviewProgressMessageId, '提前委外卡片生成完成')
+      await wait(250)
+      removeLocalMessage(costSheetPreviewProgressMessageId)
+      costSheetPreviewProgressMessageId = ''
+    }
     const uploadHandled = currentUploadType === 'moldZip'
       ? await finishMoldZipUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
       : await finishCostSheetUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
@@ -3343,9 +4155,24 @@ async function uploadFileAsNewChat(file, content = '') {
     syncSidebarSummaries()
   } catch (error) {
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-      toast.error(error?.message || '上传失败')
+      if (currentUploadType === 'moldZip') {
+        await appendMoldZipUploadFailureMessage(error, fileName, uploadSessionId)
+      } else {
+        if (costSheetPreviewProgressMessageId) {
+          const remaining = COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS - (Date.now() - costSheetPreviewProgressStartedAt)
+          if (remaining > 0) await wait(remaining)
+          completeCostSheetProgressMessage(costSheetPreviewProgressMessageId, '提前委外卡片生成失败')
+          await wait(250)
+          removeLocalMessage(costSheetPreviewProgressMessageId)
+          costSheetPreviewProgressMessageId = ''
+        }
+        toast.error(error?.message || '上传失败')
+      }
     }
   } finally {
+    if (costSheetPreviewProgressMessageId && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      removeLocalMessage(costSheetPreviewProgressMessageId)
+    }
     activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
     if (!activeUploadCount.value) sending.value = false
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
@@ -3367,6 +4194,120 @@ function uploadTaskId(response = {}) {
 }
 function uploadTaskStatus(task = {}) {
   return firstText(task.status, task.state, task.taskStatus, task.task_status).toLowerCase()
+}
+function uploadTaskNumeric(task = {}, ...keys) {
+  for (const key of keys) {
+    const value = task?.[key]
+    if (value === undefined || value === null || value === '') continue
+    const number = typeof value === 'string' ? parseFloat(value.replace('%', '')) : Number(value)
+    if (Number.isFinite(number)) return number
+  }
+  return NaN
+}
+const COST_SHEET_PREPLAN_PROGRESS_STEPS = [
+  '上传完成',
+  '正在进行预排产',
+  '正在生成委外建议',
+  '正在检测物料齐套和 NC 程序齐套',
+  '正在生成委外审批清单'
+]
+const COST_SHEET_PREVIEW_PROGRESS_STEPS = [
+  '正在读取数据清单',
+  '正在解析零件数据',
+  '正在识别工序与委外项目',
+  '正在整理提前委外选项',
+  '正在生成提前委外卡片'
+]
+const COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS = 3200
+function costSheetProgressStepIndex(value, fallback = 0) {
+  return Math.max(0, Math.min(COST_SHEET_PREPLAN_PROGRESS_STEPS.length - 1, Math.floor(numberValue(value, fallback))))
+}
+function costSheetElapsedProgressPatch(startedAt = Date.now(), options = {}) {
+  const steps = Array.isArray(options.steps) && options.steps.length ? options.steps : COST_SHEET_PREPLAN_PROGRESS_STEPS
+  const elapsedSeconds = Math.max(0, Date.now() - numberValue(startedAt, Date.now())) / 1000
+  const stepIndex = Math.max(0, Math.min(steps.length - 1, Math.floor(elapsedSeconds / 1.4)))
+  const rawPercent = Math.max(8, Math.min(92, 8 + elapsedSeconds * 13))
+  const percent = options.directory ? Math.max(8, Math.min(90, Math.round(rawPercent * 0.92 * 10) / 10)) : Math.round(rawPercent * 10) / 10
+  const statusText = steps[stepIndex]
+  return {
+    percent,
+    status: statusText,
+    statusText,
+    currentStageText: statusText,
+    stepIndex,
+    steps
+  }
+}
+function mergeCostSheetPreplanProgress(current = {}, incoming = {}) {
+  const steps = Array.isArray(incoming.steps) && incoming.steps.length
+    ? incoming.steps
+    : (Array.isArray(current.steps) && current.steps.length ? current.steps : COST_SHEET_PREPLAN_PROGRESS_STEPS)
+  const currentStep = Math.max(0, Math.min(steps.length - 1, Math.floor(numberValue(current.stepIndex, 0))))
+  const incomingStep = Math.max(0, Math.min(steps.length - 1, Math.floor(numberValue(incoming.stepIndex, currentStep))))
+  const currentPercent = Math.max(4, Math.min(100, numberValue(current.percent, 8)))
+  const incomingPercent = Math.max(4, Math.min(100, numberValue(incoming.percent, currentPercent)))
+  const advancesStage = incomingStep > currentStep
+  const advancesWithinStage = incomingStep === currentStep && incomingPercent >= currentPercent
+  const acceptsIncomingText = advancesStage || advancesWithinStage
+  const currentText = firstText(current.statusText, current.currentStageText, current.status, steps[currentStep])
+  const incomingText = firstText(incoming.statusText, incoming.currentStageText, incoming.status, steps[incomingStep])
+  const statusText = acceptsIncomingText ? incomingText : currentText
+  return {
+    stepIndex: Math.max(currentStep, incomingStep),
+    percent: Math.max(currentPercent, incomingPercent),
+    status: statusText,
+    statusText,
+    currentStageText: statusText,
+    steps,
+    subtitle: firstText(incoming.subtitle, current.subtitle)
+  }
+}
+function costSheetTaskProgressPercent(task = {}, fallback = 8) {
+  const direct = uploadTaskNumeric(
+    task,
+    'percent',
+    'progressPercent',
+    'progress_percent',
+    'progressRate',
+    'progress_rate',
+    'percentage',
+    'rate',
+    'progress'
+  )
+  if (Number.isFinite(direct)) {
+    const percent = direct > 0 && direct <= 1 ? direct * 100 : direct
+    return Math.max(4, Math.min(100, Math.round(percent * 10) / 10))
+  }
+  const processed = uploadTaskNumeric(task, 'processedStep', 'processed_step', 'currentStep', 'current_step', 'processedCount', 'processed_count', 'processed')
+  const total = uploadTaskNumeric(task, 'totalStep', 'total_step', 'stepCount', 'step_count', 'totalCount', 'total_count', 'total')
+  if (Number.isFinite(processed) && Number.isFinite(total) && total > 0) {
+    return Math.max(4, Math.min(96, Math.round((processed / total) * 1000) / 10))
+  }
+  return Math.max(4, Math.min(96, fallback))
+}
+function costSheetTaskProgressPatch(task = {}, attempt = 0) {
+  const status = firstText(task.currentStage, task.current_stage, task.status, task.state, 'processing').toLowerCase()
+  const fallbackPercent = Math.min(90, 12 + attempt * 2)
+  const statusText = firstText(
+    task.statusText,
+    task.status_text,
+    task.currentStageText,
+    task.current_stage_text,
+    task.message,
+    task.stepName,
+    task.step_name,
+    COST_SHEET_PREPLAN_STAGE_LABELS[status],
+    '正在进行预排产'
+  )
+  return {
+    taskId: firstText(task.taskId, task.task_id, task.id),
+    progressKind: 'main',
+    percent: costSheetTaskProgressPercent(task, fallbackPercent),
+    status,
+    statusText,
+    currentStageText: statusText,
+    stepIndex: Math.min(4, Math.floor(attempt / 8))
+  }
 }
 function readableErrorText(value, fallback = '') {
   if (value === undefined || value === null || value === '') return fallback
@@ -3483,6 +4424,27 @@ function appendAssistantMessage(content, options = {}) {
   scrollToBottom()
   return message.id
 }
+function appendCostSheetPreviewProgressMessage(fileName = '核算清单') {
+  const startedAt = Date.now()
+  const messageId = appendAssistantMessage('核算清单已上传，正在生成提前委外卡片。', {
+    widgets: [{
+      type: 'production_cost_sheet_preplan_progress',
+      data: {
+        fileName,
+        startedAt,
+        percent: 8,
+        status: COST_SHEET_PREVIEW_PROGRESS_STEPS[0],
+        statusText: COST_SHEET_PREVIEW_PROGRESS_STEPS[0],
+        currentStageText: COST_SHEET_PREVIEW_PROGRESS_STEPS[0],
+        stepIndex: 0,
+        steps: COST_SHEET_PREVIEW_PROGRESS_STEPS,
+        subtitle: '正在生成提前委外卡片'
+      }
+    }]
+  })
+  startCostSheetProgressTimer(messageId, { startedAt, steps: COST_SHEET_PREVIEW_PROGRESS_STEPS })
+  return { messageId, startedAt }
+}
 async function persistAssistantMessage(content, options = {}) {
   const id = options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const widgets = options.widgets || []
@@ -3513,18 +4475,167 @@ async function persistAssistantMessage(content, options = {}) {
 }
 function removeLocalMessage(messageId) {
   if (!messageId) return
+  clearCostSheetProgressTimer(messageId)
   messages.value = messages.value.filter((message) => firstText(message.id, message.messageId) !== messageId)
+}
+function removeCostSheetProgressByTask(taskId = '') {
+  const key = firstText(taskId)
+  if (!key) return
+  messages.value = messages.value.filter((message) => {
+    const progress = record(message.costSheetPreplanProgress)
+    const shouldRemove = progress && firstText(progress.taskId, progress.task_id) === key
+    if (shouldRemove) clearCostSheetProgressTimer(firstText(message.id, message.messageId))
+    return !shouldRemove
+  })
 }
 function updateCostSheetProgressMessage(messageId, patch = {}) {
   if (!messageId) return
   messages.value = messages.value.map((message) => {
     if (firstText(message.id, message.messageId) !== messageId) return message
     const existing = record(message.costSheetPreplanProgress) || {}
+    const merged = mergeCostSheetPreplanProgress(existing, patch)
     return normalizeMessage({
       ...message,
-      widgets: [{ type: 'production_cost_sheet_preplan_progress', data: { ...existing, ...patch } }]
+      widgets: [{ type: 'production_cost_sheet_preplan_progress', data: { ...existing, ...patch, ...merged } }]
     })
   })
+}
+function startCostSheetProgressTimer(messageId, options = {}) {
+  if (!messageId || costSheetProgressTimers.has(messageId)) return
+  const startedAt = numberValue(options.startedAt, Date.now())
+  const timer = setInterval(() => {
+    updateCostSheetProgressMessage(messageId, costSheetElapsedProgressPatch(startedAt, options))
+  }, 300)
+  costSheetProgressTimers.set(messageId, timer)
+}
+function clearCostSheetProgressTimer(messageId) {
+  if (!messageId) return
+  const timer = costSheetProgressTimers.get(messageId)
+  if (timer) {
+    clearInterval(timer)
+    costSheetProgressTimers.delete(messageId)
+  }
+}
+function completeCostSheetProgressMessage(messageId, statusText = '处理完成') {
+  if (!messageId) return
+  clearCostSheetProgressTimer(messageId)
+  updateCostSheetProgressMessage(messageId, {
+    percent: 100,
+    status: statusText,
+    statusText,
+    currentStageText: statusText,
+    stepIndex: COST_SHEET_PREPLAN_PROGRESS_STEPS.length - 1
+  })
+}
+function appendCostSheetPreplanProgressMessage(content, data = {}) {
+  return appendAssistantMessage(content, {
+    widgets: [{
+      type: 'production_cost_sheet_preplan_progress',
+      data
+    }]
+  })
+}
+function appendCostSheetMainPreplanProgressMessage(taskId, fileName, startedAt) {
+  return appendCostSheetPreplanProgressMessage('核算清单已上传，自动预排产处理中。', {
+    taskId,
+    fileName,
+    progressKind: 'main',
+    percent: 8,
+    status: '上传完成',
+    statusText: '上传完成',
+    currentStageText: '上传完成',
+    stepIndex: 0,
+    startedAt
+  })
+}
+function clearAllCostSheetProgressTimers() {
+  Array.from(costSheetProgressTimers.keys()).forEach(clearCostSheetProgressTimer)
+}
+function updateMoldZipProgressMessage(messageId, patch = {}) {
+  if (!messageId) return
+  messages.value = messages.value.map((message) => {
+    if (firstText(message.id, message.messageId) !== messageId) return message
+    const existing = record(message.moldZipImportProgress) || {}
+    return normalizeMessage({
+      ...message,
+      widgets: [{ type: 'production_mold_zip_import_progress', data: normalizeMoldZipProgress({ ...existing, ...patch }, existing) }]
+    })
+  })
+}
+function moldNoFromZipFileName(fileName = '') {
+  const baseName = String(fileName || '').split(/[\\/]/).pop().replace(/\.zip$/i, '')
+  const match = baseName.match(/[A-Z]\d{4,}-P\d+/i)
+  return match ? match[0].toUpperCase() : baseName
+}
+function moldZipCheckErrorMessage(response = {}, moldNo = '') {
+  const data = record(response.data) || {}
+  return readableErrorText(data.errorSummary)
+    || readableErrorText(data.error_summary)
+    || readableErrorText(data.message)
+    || readableErrorText(data.msg)
+    || readableErrorText(data.detail)
+    || readableErrorText(response.message)
+    || (moldNo ? `模具[${moldNo}]已完成导入，请勿重复提交模具资料` : '模具 ZIP 导入检查失败')
+}
+async function recoverMoldZipUploadResult(targetSessionId, fileName = '') {
+  const moldNo = moldNoFromZipFileName(fileName)
+  if (!targetSessionId || !moldNo) return null
+  const checkRes = await productionPlannerAiConversationApi.checkMoldZipImport(targetSessionId, moldNo)
+  const data = record(checkRes.data) || {}
+  const status = firstText(data.status, data.state).toLowerCase()
+  const recoverableStatuses = ['pending', 'importing', 'part_enriching', 'requirement_syncing', 'completed', 'partial_failed']
+  if (checkRes.code === API_CODE_SUCCESS && data.allowed === false && recoverableStatuses.includes(status)) {
+    return { code: API_CODE_SUCCESS, message: 'success', data }
+  }
+  return null
+}
+async function appendMoldZipUploadFailureMessage(error, fileName = '模具 ZIP', targetSessionId = sessionId.value) {
+  const payload = record(error?.payload) || {}
+  const errorSummary = readableErrorText(payload.errorSummary)
+    || readableErrorText(payload.error_summary)
+    || readableErrorText(payload.message)
+    || readableErrorText(payload.msg)
+    || readableErrorText(payload.detail)
+    || readableErrorText(error?.payload)
+    || readableErrorText(error?.message)
+    || '模具 ZIP 导入失败'
+  const progress = normalizeMoldZipProgress({
+    ...payload,
+    taskId: `upload-failed-${Date.now()}`,
+    moldNo: firstText(payload.moldNo, payload.mold_no, moldNoFromZipFileName(fileName)),
+    zipFileName: fileName,
+    fileName,
+    status: 'failed',
+    currentStage: 'failed',
+    statusText: '导入失败',
+    totalJsonFiles: 0,
+    processedPartCount: 0,
+    successPartCount: 0,
+    failedPartCount: 0,
+    errorSummary
+  })
+  const content = `${moldZipProgressTitle(progress)} 导入失败：${errorSummary}`
+  const progressMessage = normalizeMessage({
+    id: `mold-zip-upload-failed-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'assistant',
+    content: '',
+    createdAt: new Date().toISOString(),
+    widgets: [{ type: 'production_mold_zip_import_progress', data: progress }]
+  })
+  const textMessage = normalizeMessage({
+    id: `mold-zip-upload-failed-text-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'assistant',
+    content,
+    createdAt: new Date().toISOString()
+  })
+  if (targetSessionId) {
+    await persistMessageToSession(targetSessionId, progressMessage).catch(() => progressMessage)
+    const persistedText = await persistMessageToSession(targetSessionId, textMessage).catch(() => textMessage)
+    messages.value = [...messages.value, progressMessage, persistedText].filter(messageHasDisplayContent)
+  } else {
+    messages.value = [...messages.value, progressMessage, textMessage].filter(messageHasDisplayContent)
+  }
+  syncSidebarSummaries()
 }
 function isCurrentUploadSession(uploadSessionId, uploadViewToken = '') {
   const sameSession = Boolean(currentMode.value === 'chat' && uploadSessionId && sessionId.value === uploadSessionId)
@@ -3548,22 +4659,38 @@ async function persistMessageToSession(targetSessionId, message) {
 }
 function appendCostSheetPreviewMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
+  const messageRecord = record(data.message)
+  if (messageRecord) {
+    messages.value = [...messages.value, normalizeMessage(messageRecord)].filter(messageHasDisplayContent)
+    return true
+  }
   const preview = record(data.preview) || record(response.preview)
-  if (!preview) return
-  appendAssistantMessage(firstText(data.assistantMessage, data.message, '核算清单已上传，已生成预览并启动自动预排产。'), {
+  if (!preview) return false
+  appendAssistantMessage(firstText(data.assistantMessage, '核算清单已成功上传。请预览查看并处理。'), {
     widgets: [{ type: 'production_cost_sheet_preview', data: normalizeCostSheetPreview(preview, fileName) }]
   })
+  return true
 }
 function buildCostSheetResultMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
   const messageRecord = record(data.message)
-  if (messageRecord) return normalizeMessage(messageRecord)
   const result = record(data.result) || record(uploadTask(response).result)
+  const assistantMessage = firstText(
+    data.assistantMessage,
+    messageRecord?.content,
+    `已完成核算清单《${fileName}》自动预排产。`
+  )
+  if (messageRecord) {
+    return normalizeMessage({
+      ...messageRecord,
+      content: firstText(messageRecord.content, assistantMessage, `已完成核算清单《${fileName}》自动预排产。`)
+    })
+  }
   if (!result) return null
   return normalizeMessage({
     id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     role: 'assistant',
-    content: firstText(data.assistantMessage, `核算清单 ${fileName} 自动预排产已完成。`),
+    content: assistantMessage,
     widgets: [{ type: 'production_cost_sheet_preplan_result', data: result }]
   })
 }
@@ -3578,18 +4705,19 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
   if (!uploadSessionId) return false
   if (!taskId) {
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-      appendCostSheetPreviewMessage(uploadRes, fileName)
+      return appendCostSheetPreviewMessage(uploadRes, fileName)
     }
     return Boolean(record(uploadData(uploadRes).preview))
   }
-  const progressMessageId = isCurrentUploadSession(uploadSessionId, uploadViewToken)
-    ? appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
-        widgets: [{
-          type: 'production_cost_sheet_preplan_progress',
-          data: { fileName, percent: 8, status: '解析核算清单', stepIndex: 0, startedAt: Date.now() }
-        }]
-      })
-    : ''
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    removeCostSheetProgressByTask(taskId)
+  }
+  const progressMessageIds = []
+  const progressStartedAt = Date.now()
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    progressMessageIds.push(appendCostSheetMainPreplanProgressMessage(taskId, fileName, progressStartedAt))
+    startCostSheetProgressTimer(progressMessageIds[0], { startedAt: progressStartedAt })
+  }
   for (let attempt = 0; attempt < 45; attempt += 1) {
     if (attempt > 0) await wait(1200)
     const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(uploadSessionId, taskId)
@@ -3597,44 +4725,82 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-      updateCostSheetProgressMessage(progressMessageId, {
-        percent: Math.min(96, 12 + attempt * 3),
-        status: firstText(task.currentStage, task.current_stage, status, '自动预排产处理中'),
-        stepIndex: Math.min(4, Math.floor(attempt / 8))
-      })
+      updateCostSheetProgressMessage(progressMessageIds[0], costSheetTaskProgressPatch(task, attempt))
     }
-    if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '核算清单自动预排产失败')
+    if (isUploadTaskFailed(status)) {
+      if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+        progressMessageIds.forEach((messageId) => completeCostSheetProgressMessage(messageId, '预排产失败'))
+      }
+      throw new Error(uploadTaskError(task) || '核算清单自动预排产失败')
+    }
     if (isUploadTaskDone(status)) {
       if (!isCurrentUploadSession(uploadSessionId, uploadViewToken)) return true
-      removeLocalMessage(progressMessageId)
+      progressMessageIds.forEach((messageId) => completeCostSheetProgressMessage(messageId, '处理完成'))
+      const visibleElapsed = Date.now() - progressStartedAt
+      await wait(Math.max(700, 2600 - visibleElapsed))
+      progressMessageIds.forEach(removeLocalMessage)
       if (appendCostSheetResultMessage(res, fileName)) return true
       return await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
     }
   }
   if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-    updateCostSheetProgressMessage(progressMessageId, { percent: 96, status: '后台仍在处理中', stepIndex: 4 })
+    progressMessageIds.forEach((messageId) => {
+      clearCostSheetProgressTimer(messageId)
+      updateCostSheetProgressMessage(messageId, { percent: 96, status: 'processing', statusText: '后台仍在处理中', currentStageText: '后台仍在处理中', stepIndex: 4 })
+    })
   }
   return true
 }
 async function finishMoldZipUpload(uploadRes, fileName, uploadSessionId = sessionId.value, uploadViewToken = '') {
   const taskId = uploadTaskId(uploadRes)
   if (!uploadSessionId || !taskId) return false
-  for (let attempt = 0; attempt < 45; attempt += 1) {
-    if (attempt > 0) await wait(1200)
+  let lastProgress = normalizeMoldZipProgress(uploadTask(uploadRes), {
+    taskId,
+    zipFileName: fileName,
+    fileName,
+    status: 'uploading',
+    currentStage: 'uploading'
+  })
+  const progressMessageId = isCurrentUploadSession(uploadSessionId, uploadViewToken)
+    ? appendAssistantMessage('模具 ZIP 已上传，正在导入模具、零件与工序数据。', {
+        widgets: [{
+          type: 'production_mold_zip_import_progress',
+          data: lastProgress
+        }]
+      })
+    : ''
+  for (let attempt = 0; attempt < 360; attempt += 1) {
+    if (attempt > 0) await wait(1500)
     const res = await productionPlannerAiConversationApi.getMoldZipImportTask(uploadSessionId, taskId)
     if (res.code !== API_CODE_SUCCESS) continue
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
+    lastProgress = normalizeMoldZipProgress(task, lastProgress)
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      updateMoldZipProgressMessage(progressMessageId, lastProgress)
+    }
     if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '模具 ZIP 导入失败')
     if (isUploadTaskDone(status)) {
       if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-        await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
+        const doneProgress = normalizeMoldZipProgress(task, {
+          ...lastProgress,
+          status,
+          currentStage: status
+        })
+        updateMoldZipProgressMessage(progressMessageId, doneProgress)
+        upsertMoldZipSummaryMessage(doneProgress)
       }
       return true
     }
   }
   if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-    appendAssistantMessage(`${fileName} 已上传，模具 ZIP 导入任务仍在后台处理中。`)
+    updateMoldZipProgressMessage(progressMessageId, {
+      ...lastProgress,
+      status: firstText(lastProgress.status, 'part_enriching'),
+      currentStage: firstText(lastProgress.currentStage, 'part_enriching'),
+      statusText: '导入中'
+    })
+    refreshCurrentSessionMessages(0, { attempts: 2, delay: 800 })
   }
   return true
 }
@@ -3685,17 +4851,22 @@ function chooseFileErrorMessage(error) {
   if (!message || /cancel|取消/i.test(message)) return ''
   return message
 }
+function uploadFileSelectCount(type = uploadType.value) {
+  return type === 'moldZip' ? MOLD_ZIP_MAX_SELECT_COUNT : 1
+}
 function chooseFileCompat() {
   return new Promise((resolve, reject) => {
+    const allowMultiple = uploadType.value === 'moldZip'
     if (isAndroidApp()) {
-      chooseAndroidFile().then(resolve).catch(reject)
+      chooseAndroidFile(allowMultiple).then(resolve).catch(reject)
       return
     }
     const rule = uploadFileRule()
     const options = {
-      count: 1,
+      count: uploadFileSelectCount(),
       type: 'file',
       extension: rule.extensions,
+      multiple: allowMultiple,
       success: resolve,
       fail: reject
     }
@@ -3710,7 +4881,7 @@ function chooseFileCompat() {
     reject(new Error('当前端不支持选择文件'))
   })
 }
-function chooseAndroidFile() {
+function chooseAndroidFile(allowMultiple = false) {
   return new Promise((resolve, reject) => {
     try {
       const main = plus.android.runtimeMainActivity()
@@ -3719,6 +4890,9 @@ function chooseAndroidFile() {
       intent.addCategory(Intent.CATEGORY_OPENABLE)
       intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       intent.setType('*/*')
+      if (allowMultiple) {
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE || 'android.intent.extra.ALLOW_MULTIPLE', true)
+      }
       const requestCode = 8139
       const previousHandler = main.onActivityResult
       let settled = false
@@ -3739,6 +4913,33 @@ function chooseAndroidFile() {
             return
           }
           plus.android.importClass(data)
+          const clipData = allowMultiple && typeof data.getClipData === 'function' ? data.getClipData() : null
+          if (clipData && typeof clipData.getItemCount === 'function' && clipData.getItemCount() > 0) {
+            plus.android.importClass(clipData)
+            const tasks = []
+            const count = Math.min(clipData.getItemCount(), uploadFileSelectCount())
+            for (let index = 0; index < count; index += 1) {
+              const item = clipData.getItemAt(index)
+              plus.android.importClass(item)
+              const itemUri = item.getUri()
+              if (itemUri) tasks.push(resolveAndroidFileUri(itemUri))
+            }
+            if (!tasks.length) {
+              finish(reject, new Error('未获取到文件路径'))
+              return
+            }
+            Promise.all(tasks)
+              .then((results) => {
+                const tempFiles = []
+                results.forEach((result) => {
+                  const resultFiles = result.tempFiles || []
+                  resultFiles.forEach((file) => tempFiles.push(file))
+                })
+                finish(resolve, { tempFiles })
+              })
+              .catch((error) => finish(reject, error))
+            return
+          }
           const uri = data.getData()
           if (!uri) {
             finish(reject, new Error('未获取到文件路径'))
@@ -3868,16 +5069,37 @@ async function normalizeChosenUploadFile(res = {}) {
     type: file.type
   }
 }
+function chosenUploadRawFiles(res = {}) {
+  const tempFiles = Array.isArray(res.tempFiles) ? res.tempFiles : []
+  if (tempFiles.length) return tempFiles
+  const tempFilePaths = Array.isArray(res.tempFilePaths) ? res.tempFilePaths : []
+  return tempFilePaths.map((path) => ({ path }))
+}
+async function normalizeChosenUploadFiles(res = {}) {
+  const rawFiles = chosenUploadRawFiles(res)
+  const files = []
+  for (const rawFile of rawFiles) {
+    const file = await normalizeChosenUploadFile({ tempFiles: [rawFile] })
+    if (file) files.push(file)
+  }
+  return files
+}
 async function chooseFile() {
   let loadingShown = false
   try {
+    if (!validateCostSheetMoldBusinessType(uploadType.value)) return
     const res = await chooseFileCompat()
     uni.showLoading({ title: '正在处理文件...', mask: true })
     loadingShown = true
-    const file = await normalizeChosenUploadFile(res)
-    if (!file) return
-    if (!validateUploadFile(file, uploadType.value)) return
-    await uploadFileAsNewChat(file, inputText.value.trim())
+    const normalizedFiles = await normalizeChosenUploadFiles(res)
+    const files = uploadType.value === 'moldZip' ? normalizedFiles : normalizedFiles.slice(0, 1)
+    if (!files.length) return
+    if (!files.every((file) => validateUploadFile(file, uploadType.value))) return
+    if (loadingShown) {
+      uni.hideLoading()
+      loadingShown = false
+    }
+    await uploadFilesAsNewChats(files, inputText.value.trim())
   } catch (error) {
     if (loadingShown) {
       uni.hideLoading()
@@ -4515,6 +5737,13 @@ function todayDateText() {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${date.getFullYear()}-${month}-${day}`
+}
+
+function currentTimeText() {
+  const date = new Date()
+  const hour = String(date.getHours()).padStart(2, '0')
+  const minute = String(date.getMinutes()).padStart(2, '0')
+  return `${hour}:${minute}`
 }
 
 function togglePlannerTools() {
@@ -8916,6 +10145,275 @@ function nativeRouteFromErpPath(path = '', action = {}) {
 function record(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null
 }
+const MOLD_ZIP_STAGE_PERCENT = {
+  uploading: 1,
+  pending: 1,
+  importing: 2,
+  processing: 2,
+  in_progress: 2,
+  preparing_workspace: 3,
+  extracting_zip: 4,
+  merging_workspace: 5,
+  resolving_json_root: 5,
+  collecting_json_files: 7,
+  building_sheet_index: 8,
+  building_nc_index: 9,
+  awaiting_first_part: 10
+}
+const MOLD_ZIP_STAGE_LABELS = {
+  uploading: '上传 ZIP',
+  pending: '等待后台任务启动',
+  importing: '后台导入中',
+  processing: '后台处理中',
+  in_progress: '后台处理中',
+  preparing_workspace: '准备导入工作区',
+  extracting_zip: '解压 ZIP 文件',
+  merging_workspace: '整理模具工作区',
+  resolving_json_root: '识别零件 JSON 目录',
+  collecting_json_files: '收集零件 JSON 文件',
+  building_sheet_index: '建立工程表索引',
+  building_nc_index: '建立 NC 程序索引',
+  awaiting_first_part: '等待进入零件补齐',
+  part_enriching: '逐零件补齐工艺与工时',
+  requirement_syncing: '同步共享物料',
+  completed: '全部完成',
+  partial_failed: '部分失败',
+  failed: '任务失败'
+}
+const MOLD_ZIP_STATUS_LABELS = {
+  uploading: '上传中',
+  pending: '导入中',
+  importing: '导入中',
+  processing: '导入中',
+  in_progress: '导入中',
+  preparing_workspace: '导入中',
+  extracting_zip: '导入中',
+  merging_workspace: '导入中',
+  resolving_json_root: '导入中',
+  collecting_json_files: '导入中',
+  building_sheet_index: '导入中',
+  building_nc_index: '导入中',
+  awaiting_first_part: '导入中',
+  part_enriching: '补齐中',
+  requirement_syncing: '同步物料',
+  completed: '导入成功',
+  partial_failed: '部分失败',
+  failed: '导入失败'
+}
+function moldZipImportProgressDataFromWidget(widget) {
+  const source = record(widget)
+  if (!source) return null
+  const type = firstText(source.type, source.widgetType, source.widget_type)
+  if (!['production_mold_zip_import_progress', 'production.mold_zip.import_progress', 'mold_zip_import_progress'].includes(type)) return null
+  return normalizeMoldZipProgress(record(source.data) || source)
+}
+function moldZipStateImports(state = {}) {
+  const source = state.productionMoldZipImports
+    || state.production_mold_zip_imports
+    || state.productionMoldZipImport
+    || state.production_mold_zip_import
+  if (Array.isArray(source)) return source.map((item) => normalizeMoldZipProgress(item)).filter(moldZipProgressKey)
+  const item = record(source)
+  return item ? [normalizeMoldZipProgress(item)].filter(moldZipProgressKey) : []
+}
+function moldZipProgressKey(progress = {}) {
+  return firstText(progress.taskId, progress.task_id, progress.moldNo, progress.mold_no, progress.zipFileName, progress.zip_file_name)
+}
+function mergeMoldZipStateProgressMessages(sourceMessages = [], state = {}) {
+  const imports = moldZipStateImports(state)
+  if (!imports.length) return sourceMessages
+  let merged = [...sourceMessages]
+  imports.forEach((progress) => {
+    const progressKey = moldZipProgressKey(progress)
+    const index = merged.findIndex((message) => {
+      const existing = record(message.moldZipImportProgress)
+      return existing && moldZipProgressKey(existing) === progressKey
+    })
+    const message = normalizeMessage({
+      id: `mold-zip-progress-${progressKey}`,
+      role: 'assistant',
+      content: '',
+      widgets: [{ type: 'production_mold_zip_import_progress', data: progress }]
+    })
+    if (index >= 0) {
+      merged[index] = normalizeMessage({
+        ...merged[index],
+        widgets: [{ type: 'production_mold_zip_import_progress', data: progress }]
+      })
+    } else {
+      merged = [...merged, message]
+    }
+    merged = upsertMoldZipSummaryIntoMessages(merged, progress)
+  })
+  return merged.filter(messageHasDisplayContent)
+}
+function moldZipSummaryMessageId(progress = {}) {
+  const key = moldZipProgressKey(progress)
+  const status = normalizeMoldZipStatus(progress)
+  return key && ['completed', 'partial_failed', 'failed'].includes(status)
+    ? `mold-zip-summary-${key}-${status}`
+    : ''
+}
+function moldZipSummaryContent(progress = {}) {
+  const source = normalizeMoldZipProgress(progress)
+  const status = normalizeMoldZipStatus(source)
+  const name = moldZipProgressTitle(source)
+  const failed = numberValue(source.failedPartCount, 0)
+  if (status === 'completed') return `${name} 导入成功，已补齐 ${numberValue(source.successPartCount, 0)}/${numberValue(source.totalJsonFiles, 0)} 个零件。`
+  if (status === 'partial_failed') return `${name} 部分导入，失败 ${failed} 个，请查看失败摘要后处理。`
+  if (status === 'failed') return `${name} 导入失败，请查看失败摘要后处理。`
+  return ''
+}
+function moldZipSummaryCreatedAt(progress = {}) {
+  return firstText(progress.completedAt, progress.completed_at, progress.updatedAt, progress.updated_at, progress.createdAt, progress.created_at, new Date().toISOString())
+}
+function upsertMoldZipSummaryIntoMessages(sourceMessages = [], progress = {}) {
+  const id = moldZipSummaryMessageId(progress)
+  const content = moldZipSummaryContent(progress)
+  if (!id || !content) return sourceMessages
+  const message = normalizeMessage({
+    id,
+    role: 'assistant',
+    content,
+    createdAt: moldZipSummaryCreatedAt(progress)
+  })
+  const existingIndex = sourceMessages.findIndex((item) => firstText(item.id, item.messageId) === id)
+  if (existingIndex >= 0) {
+    const next = [...sourceMessages]
+    next[existingIndex] = message
+    return next
+  }
+  const name = moldZipProgressTitle(progress)
+  const hasBackendSummary = sourceMessages.some((item) => {
+    const text = firstText(item.content, item.text)
+    return text.includes(name) && /导入成功|部分导入|导入失败/.test(text)
+  })
+  if (hasBackendSummary) return sourceMessages
+  const progressIndex = sourceMessages.findIndex((item) => {
+    const existing = record(item.moldZipImportProgress)
+    return existing && moldZipProgressKey(existing) === moldZipProgressKey(progress)
+  })
+  if (progressIndex < 0) return [...sourceMessages, message]
+  const next = [...sourceMessages]
+  next.splice(progressIndex + 1, 0, message)
+  return next
+}
+function upsertMoldZipSummaryMessage(progress = {}) {
+  messages.value = upsertMoldZipSummaryIntoMessages(messages.value, progress).filter(messageHasDisplayContent)
+  scrollToBottom()
+}
+function moldZipField(source = {}, fallback = {}, ...keys) {
+  for (const key of keys) {
+    const value = source[key]
+    if (value !== undefined && value !== null && value !== '') return value
+  }
+  for (const key of keys) {
+    const value = fallback[key]
+    if (value !== undefined && value !== null && value !== '') return value
+  }
+  return ''
+}
+function normalizeMoldZipStatus(progress = {}) {
+  const status = firstText(progress.status, progress.state, 'pending').toLowerCase()
+  const stage = firstText(progress.currentStage, progress.current_stage)
+  const total = numberValue(progress.totalJsonFiles ?? progress.total_json_files, 0)
+  const success = numberValue(progress.successPartCount ?? progress.success_part_count, 0)
+  const failed = numberValue(progress.failedPartCount ?? progress.failed_part_count, 0)
+  const processed = numberValue(progress.processedPartCount ?? progress.processed_part_count, success + failed)
+  const hasUnfinished = total > 0 && success + failed < total
+  const hasPartSignal = stage === 'part_enriching' || Boolean(firstText(progress.currentPartNo, progress.current_part_no)) || processed > 0
+  const error = firstText(progress.errorSummary, progress.error_summary, progress.error)
+  if (status === 'partial_failed' && !hasUnfinished) return 'partial_failed'
+  if (status === 'completed' && !hasUnfinished) return 'completed'
+  if ((status === 'completed' || status === 'partial_failed') && hasUnfinished && hasPartSignal && !error) return 'part_enriching'
+  if (status === 'failed' && total > 0 && processed < total && failed <= 0 && !error) return 'part_enriching'
+  return status
+}
+function normalizeMoldZipStage(progress = {}) {
+  const status = normalizeMoldZipStatus(progress)
+  const stage = firstText(progress.currentStage, progress.current_stage)
+  if (['completed', 'partial_failed', 'failed'].includes(status)) return status
+  if (status === 'part_enriching' && ['completed', 'partial_failed', 'failed'].includes(stage)) return 'part_enriching'
+  return stage || status
+}
+function normalizeMoldZipProgress(source = {}, fallback = {}) {
+  const success = numberValue(moldZipField(source, fallback, 'successPartCount', 'success_part_count'), 0)
+  const failed = numberValue(moldZipField(source, fallback, 'failedPartCount', 'failed_part_count'), 0)
+  const rawStatus = firstText(moldZipField(source, fallback, 'status', 'state'), 'pending').toLowerCase()
+  const terminalStatus = ['completed', 'partial_failed'].includes(rawStatus)
+  const sourceStatusText = firstText(source.statusText, source.status_text)
+  const fallbackStatusText = rawStatus === firstText(fallback.status, fallback.state).toLowerCase()
+    ? firstText(fallback.statusText, fallback.status_text)
+    : ''
+  const sourceCurrentPartNo = firstText(source.currentPartNo, source.current_part_no)
+  const progress = {
+    taskId: firstText(moldZipField(source, fallback, 'taskId', 'task_id', 'id')),
+    moldId: moldZipField(source, fallback, 'moldId', 'mold_id'),
+    moldNo: firstText(moldZipField(source, fallback, 'moldNo', 'mold_no')),
+    zipFileName: firstText(moldZipField(source, fallback, 'zipFileName', 'zip_file_name', 'fileName', 'file_name', 'name')),
+    status: rawStatus,
+    statusText: firstText(sourceStatusText, fallbackStatusText),
+    currentStage: firstText(moldZipField(source, fallback, 'currentStage', 'current_stage')),
+    currentPartNo: terminalStatus && !sourceCurrentPartNo ? '' : firstText(sourceCurrentPartNo, moldZipField(source, fallback, 'currentPartNo', 'current_part_no')),
+    totalJsonFiles: numberValue(moldZipField(source, fallback, 'totalJsonFiles', 'total_json_files'), 0),
+    skeletonCreatedCount: numberValue(moldZipField(source, fallback, 'skeletonCreatedCount', 'skeleton_created_count'), 0),
+    processedPartCount: numberValue(moldZipField(source, fallback, 'processedPartCount', 'processed_part_count'), success + failed),
+    successPartCount: success,
+    failedPartCount: failed,
+    errorSummary: firstText(moldZipField(source, fallback, 'errorSummary', 'error_summary', 'error', 'reason'))
+  }
+  progress.status = normalizeMoldZipStatus(progress)
+  progress.currentStage = normalizeMoldZipStage(progress)
+  return progress
+}
+function moldZipProgressPercent(progress = {}) {
+  const source = normalizeMoldZipProgress(progress)
+  const status = normalizeMoldZipStatus(source)
+  const stage = normalizeMoldZipStage(source)
+  if (['completed', 'partial_failed', 'failed'].includes(status)) return 100
+  if (stage === 'requirement_syncing' || status === 'requirement_syncing') return 99
+  if (Object.prototype.hasOwnProperty.call(MOLD_ZIP_STAGE_PERCENT, stage)) return MOLD_ZIP_STAGE_PERCENT[stage]
+  const total = numberValue(source.totalJsonFiles, 0)
+  if (stage === 'part_enriching' || status === 'part_enriching') {
+    if (total <= 0) return 10
+    const done = Math.max(numberValue(source.processedPartCount, 0), numberValue(source.successPartCount, 0) + numberValue(source.failedPartCount, 0))
+    return Math.round(Math.min(95, Math.max(10, 10 + (done / total) * 85)) * 10) / 10
+  }
+  if (total <= 0) return 1
+  return Math.round(Math.min(99, Math.max(1, (numberValue(source.processedPartCount, 0) / total) * 100)) * 10) / 10
+}
+function moldZipProgressPercentLabel(progress = {}) {
+  const percent = moldZipProgressPercent(progress)
+  return percent >= 100 || Number.isInteger(percent) ? `${Math.round(percent)}%` : `${percent.toFixed(1)}%`
+}
+function moldZipProgressTitle(progress = {}) {
+  return displayValue(firstText(progress.moldNo, progress.zipFileName, progress.fileName, progress.file_name), '模具 ZIP')
+}
+function moldZipStageLabel(progress = {}) {
+  return MOLD_ZIP_STAGE_LABELS[normalizeMoldZipStage(progress)] || '导入中'
+}
+function moldZipStatusLabel(progress = {}) {
+  return firstText(progress.statusText, progress.status_text, MOLD_ZIP_STATUS_LABELS[normalizeMoldZipStatus(progress)], '导入中')
+}
+function moldZipProgressStatusClass(progress = {}) {
+  const status = normalizeMoldZipStatus(progress)
+  if (status === 'completed') return 'is-success'
+  if (status === 'partial_failed') return 'is-warning'
+  if (status === 'failed') return 'is-error'
+  return 'is-running'
+}
+function moldZipProgressStats(progress = {}) {
+  const source = normalizeMoldZipProgress(progress)
+  return [
+    { label: '当前零件', value: displayValue(source.currentPartNo, '-') },
+    { label: '骨架落库', value: `${numberValue(source.skeletonCreatedCount, 0)}/${numberValue(source.totalJsonFiles, 0)}` },
+    { label: '已补齐', value: `${numberValue(source.successPartCount, 0)}/${numberValue(source.totalJsonFiles, 0)}` },
+    { label: '失败数', value: numberValue(source.failedPartCount, 0) }
+  ]
+}
+function moldZipProgressError(progress = {}) {
+  return firstText(progress.errorSummary, progress.error_summary)
+}
 function costSheetPreviewDataFromWidget(widget) {
   const source = record(widget)
   if (!source || firstText(source.type) !== 'production_cost_sheet_preview') return null
@@ -8941,17 +10439,29 @@ function costSheetDueConfirmationResultDataFromWidget(widget) {
 function costSheetPreplanProgressDataFromWidget(widget) {
   const source = record(widget)
   if (!source || firstText(source.type) !== 'production_cost_sheet_preplan_progress') return null
-  return record(source.data) || source
+  const data = record(source.data) || source
+  const status = firstText(data.status, data.statusText, data.status_text, data.currentStage, data.current_stage).toLowerCase()
+  return {
+    ...data,
+    statusText: firstText(data.statusText, data.status_text, COST_SHEET_PREPLAN_STAGE_LABELS[status]),
+    currentStageText: firstText(data.currentStageText, data.current_stage_text, COST_SHEET_PREPLAN_STAGE_LABELS[status])
+  }
 }
 function normalizeCostSheetPreview(response = {}, fallbackFileName = '核算清单') {
   const source = record(response.data) || record(response.preview) || record(response.workbook) || response
   const fileInfo = record(source.file) || {}
+  const workflow = record(source.workflow) || {}
   const sheetsValue = normalizeList(source.sheets || source.sheetList || source.sheet_list || source.worksheets)
   const fallbackRows = normalizeList(source.rows || source.previewRows || source.preview_rows || source.dataRows || source.data_rows || source.records || source.tableRows || source.table_rows)
   const fallbackSheet = !sheetsValue.length && fallbackRows.length ? [source] : []
   const sheets = (sheetsValue.length ? sheetsValue : fallbackSheet).map(normalizeCostSheetSheet)
   return {
+    id: firstText(source.id, source.previewId, source.preview_id, workflow.uploadId, workflow.upload_id, source.uploadId, source.upload_id, fileInfo.id),
+    uploadId: firstText(workflow.uploadId, workflow.upload_id, source.uploadId, source.upload_id, source.fileId, source.file_id, fileInfo.uploadId, fileInfo.upload_id, fileInfo.id),
     fileName: firstText(source.fileName, source.file_name, source.originalFilename, source.original_filename, source.name, source.title, fileInfo.fileName, fileInfo.file_name, fileInfo.originalFilename, fileInfo.original_filename, fallbackFileName),
+    workflowStatus: firstText(workflow.status, workflow.workflowStatus, workflow.workflow_status, source.workflowStatus, source.workflow_status),
+    fileCount: numberValue(workflow.fileCount ?? workflow.file_count ?? source.fileCount ?? source.file_count, 0),
+    inspectionItems: normalizeList(workflow.inspectionItems || workflow.inspection_items || source.inspectionItems || source.inspection_items),
     summary: record(source.summary) || record(source.totals) || record(sheets[0]?.summary) || {},
     sheets
   }
@@ -9022,12 +10532,242 @@ function normalizeCostSheetRows(rows = [], columns = []) {
     return [source]
   })
 }
+function normalizeCostSheetInspectionItem(item = {}, index = 0) {
+  const source = record(item) || {}
+  const part = record(source.part) || {}
+  const mold = record(source.mold) || {}
+  const project = record(source.project) || {}
+  const operations = normalizeCostSheetInspectionOperations(source).map((operation, opIndex) => {
+    const raw = record(operation) || {}
+    return {
+      sequence: firstText(raw.sequence, raw.seq, raw.no, raw.index, raw.orderNo, raw.order_no, opIndex + 1),
+      name: firstText(raw.operationNameZh, raw.operation_name_zh, raw.operationNameCn, raw.operation_name_cn, raw.nameZh, raw.name_zh, raw.name, raw.operationName, raw.operation_name, raw.processName, raw.process_name, raw.cnName, raw.cn_name, raw.label),
+      code: firstText(raw.code, raw.operationCode, raw.operation_code, raw.processCode, raw.process_code, raw.enCode, raw.en_code),
+      hours: formatCostSheetHour(firstText(raw.accountingHours, raw.accounting_hours, raw.standardHours, raw.standard_hours, raw.workHours, raw.work_hours, raw.hours, raw.duration)),
+      referencePrice: formatCostSheetMoney(firstText(raw.referencePrice, raw.reference_price, raw.referenceAmount, raw.reference_amount, raw.price, raw.amount))
+    }
+  })
+  const projectNo = firstText(source.projectNo, source.project_no, source.projectCode, source.project_code, project.projectNo, project.project_no, project.code, project.name)
+  const moldNo = firstText(source.moldNo, source.mold_no, source.mouldNo, source.mould_no, source.moldCode, source.mold_code, mold.moldNo, mold.mold_no, mold.code, mold.name)
+  const partNo = firstText(source.partNo, source.part_no, source.partCode, source.part_code, source.itemNo, source.item_no, source.code, part.partNo, part.part_no, part.code)
+  const partName = firstText(source.partName, source.part_name, source.itemName, source.item_name, source.name, part.partName, part.part_name, part.name)
+  const sequence = firstText(source.sequence, source.seq, source.rowNo, source.row_no, source.index, index + 1)
+  const key = firstText(source.partOutsourceKey, source.part_outsource_key, source.outsourceKey, source.outsource_key, source.key, source.id, `${projectNo}::${moldNo}::${partNo}::${sequence}`)
+  const operationCount = numberValue(firstText(source.operationCount, source.operation_count, source.processCount, source.process_count), operations.length)
+  return {
+    ...source,
+    key,
+    outsourceKey: key,
+    projectNo,
+    moldNo,
+    partNo,
+    partName,
+    sequence,
+    material: firstText(source.material, source.materialName, source.material_name, part.material),
+    specification: firstText(source.specification, source.spec, source.size, source.model, part.specification, part.spec),
+    quantity: firstText(source.quantity, source.qty, source.count, part.quantity, part.qty),
+    weight: formatCostSheetWeight(firstText(source.weight, source.weightKg, source.weight_kg, source.totalWeight, source.total_weight, part.weight)),
+    processRoute: firstText(source.processRoute, source.process_route, source.route, source.routeText, source.route_text, source.processPath, source.process_path),
+    operationCount,
+    accountingHours: formatCostSheetHour(firstText(source.accountingHours, source.accounting_hours, source.totalHours, source.total_hours, source.workHours, source.work_hours)),
+    operations
+  }
+}
+function normalizeCostSheetInspectionOperations(source = {}) {
+  const explicit = normalizeList(
+    source.operations
+      || source.operationDetails
+      || source.operation_details
+      || source.operationList
+      || source.operation_list
+      || source.processOperations
+      || source.process_operations
+      || source.processDetails
+      || source.process_details
+      || source.procedureDetails
+      || source.procedure_details
+  )
+  if (explicit.length) return explicit
+  const nestedPart = record(source.part) || {}
+  const nested = normalizeList(
+    nestedPart.operations
+      || nestedPart.operationDetails
+      || nestedPart.operation_details
+      || nestedPart.operationList
+      || nestedPart.operation_list
+      || nestedPart.processOperations
+      || nestedPart.process_operations
+  )
+  return nested
+}
+function formatCostSheetWeight(value) {
+  const text = firstText(value)
+  if (!text) return ''
+  return /kg$/i.test(text) ? text : `${text} kg`
+}
+function formatCostSheetHour(value) {
+  const text = firstText(value)
+  if (!text && text !== 0) return ''
+  return /h$/i.test(String(text)) ? String(text) : `${text} h`
+}
+function formatCostSheetMoney(value) {
+  const text = firstText(value)
+  if (!text && text !== 0) return ''
+  return text
+}
 function openCostSheetPreview(preview = {}) {
   activeCostSheetPreview.value = preview
+  costSheetPreviewPage.value = 1
+  costSheetSelectedPartKeys.value = []
+  collapsedCostSheetProjectKeys.value = []
+  collapsedCostSheetMoldKeys.value = []
+  expandedCostSheetPartKey.value = ''
+  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
+  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
   costSheetPreviewDialog.value?.open?.()
 }
 function closeCostSheetPreview() {
   costSheetPreviewDialog.value?.close?.()
+}
+function costSheetPartKey(item = {}) {
+  return firstText(item.outsourceKey, item.partOutsourceKey, item.part_outsource_key, item.key, item.id)
+}
+function costSheetPartSelected(item = {}) {
+  const key = costSheetPartKey(item)
+  return Boolean(key && costSheetSelectedPartKeys.value.includes(key))
+}
+function toggleCostSheetPart(item = {}) {
+  const key = costSheetPartKey(item)
+  if (!key) return
+  const selected = new Set(costSheetSelectedPartKeys.value)
+  if (selected.has(key)) selected.delete(key)
+  else selected.add(key)
+  costSheetSelectedPartKeys.value = Array.from(selected)
+}
+function toggleCostSheetPartOperations(item = {}) {
+  const key = costSheetPartKey(item)
+  expandedCostSheetPartKey.value = expandedCostSheetPartKey.value === key ? '' : key
+}
+function costSheetSelectedCountForItems(items = []) {
+  return normalizeList(items).filter((item) => costSheetPartSelected(item)).length
+}
+function costSheetInspectionGroupCollapsed(key) {
+  return collapsedCostSheetProjectKeys.value.includes(firstText(key))
+}
+function costSheetInspectionMoldCollapsed(key) {
+  return collapsedCostSheetMoldKeys.value.includes(firstText(key))
+}
+function toggleCostSheetCollapsedKey(listRef, key) {
+  const value = firstText(key)
+  if (!value) return
+  const next = new Set(listRef.value)
+  if (next.has(value)) next.delete(value)
+  else next.add(value)
+  listRef.value = Array.from(next)
+}
+function toggleCostSheetInspectionGroup(key) {
+  toggleCostSheetCollapsedKey(collapsedCostSheetProjectKeys, key)
+  expandedCostSheetPartKey.value = ''
+}
+function toggleCostSheetInspectionMold(key) {
+  toggleCostSheetCollapsedKey(collapsedCostSheetMoldKeys, key)
+  expandedCostSheetPartKey.value = ''
+}
+function changeCostSheetPreviewPage(delta = 0) {
+  const next = Math.min(Math.max(costSheetPreviewPage.value + delta, 1), activeInspectionPageTotal.value)
+  costSheetPreviewPage.value = next
+  collapsedCostSheetProjectKeys.value = []
+  collapsedCostSheetMoldKeys.value = []
+  expandedCostSheetPartKey.value = ''
+}
+function selectCurrentCostSheetPage() {
+  const selected = new Set(costSheetSelectedPartKeys.value)
+  activeInspectionPageItems.value.forEach((item) => {
+    const key = costSheetPartKey(item)
+    if (key) selected.add(key)
+  })
+  costSheetSelectedPartKeys.value = Array.from(selected)
+}
+async function launchSelectedCostSheetOutsource() {
+  const uploadId = firstText(activeCostSheetPreview.value.uploadId, activeCostSheetPreview.value.upload_id, activeCostSheetPreview.value.id)
+  if (!uploadId) {
+    toast.error('当前核算清单缺少上传标识，请重新上传')
+    return
+  }
+  if (!sessionId.value) {
+    toast.error('当前会话不存在，请重新进入会话')
+    return
+  }
+  if (!costSheetSelectedPartKeys.value.length) {
+    toast.error('请先选择需要委外的零件')
+    return
+  }
+  if (!canConfirmCostSheetDue.value) {
+    toast.error('请先填写委外交期')
+    return
+  }
+  if (costSheetLaunching.value) return
+  costSheetLaunching.value = true
+  const fileName = firstText(activeCostSheetPreview.value.fileName, activeCostSheetPreview.value.file_name, '核算清单')
+  try {
+    const res = await productionPlannerAiConversationApi.launchCostSheetPreplan(sessionId.value, uploadId, {
+      partOutsourceKeys: costSheetSelectedPartKeys.value,
+      plannedDueTime: costSheetPlannedDueTimeText(),
+      preplanGranularity: costSheetPreplanGranularity.value || 'face'
+    })
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '提交委外预排产失败')
+    closeCostSheetPreview()
+    await finishCostSheetUpload(res, fileName, sessionId.value)
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '提交委外预排产失败')
+  } finally {
+    costSheetLaunching.value = false
+  }
+}
+function costSheetVisibleColumns(columns = []) {
+  return normalizeList(columns).filter((column) => {
+    const label = `${firstText(column.label)} ${firstText(column.key)}`.trim()
+    return label && !label.includes('异常')
+  })
+}
+function costSheetCardSheet(preview = {}) {
+  return normalizeList(preview.sheets)[0] || {}
+}
+function costSheetCardColumns(preview = {}) {
+  return costSheetVisibleColumns(costSheetCardSheet(preview).columns).slice(0, 5)
+}
+function costSheetCardRows(preview = {}) {
+  return normalizeList(costSheetCardSheet(preview).rows).slice(0, 5)
+}
+function costSheetCanLaunchPreplan(preview = {}) {
+  return Boolean(firstText(preview.uploadId, preview.upload_id, preview.id))
+}
+async function launchCostSheetAutoPreplan(preview = {}) {
+  const uploadId = firstText(preview.uploadId, preview.upload_id, preview.id)
+  if (!uploadId) {
+    toast.error('当前核算清单缺少上传标识，请重新上传')
+    return
+  }
+  if (!sessionId.value) {
+    toast.error('当前会话不存在，请重新进入会话')
+    return
+  }
+  if (costSheetLaunching.value) return
+  const options = await requestCostSheetPreplanOptions()
+  if (!options) return
+  costSheetLaunching.value = true
+  const fileName = firstText(preview.fileName, preview.file_name, '核算清单')
+  try {
+    const res = await productionPlannerAiConversationApi.launchCostSheetPreplan(sessionId.value, uploadId, options)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '启动核算清单自动预排产失败')
+    await finishCostSheetUpload(res, fileName, sessionId.value)
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '启动核算清单自动预排产失败')
+  } finally {
+    costSheetLaunching.value = false
+  }
 }
 function costSheetPreviewSummary(preview = {}) {
   const sheets = normalizeList(preview.sheets)
@@ -9085,11 +10825,47 @@ function costSheetCellRawValue(value) {
   if (!source) return value
   return source.value ?? source.text ?? source.display ?? source.rawValue ?? source.raw_value ?? source.label ?? source.name ?? source.content ?? value
 }
+const COST_SHEET_PREPLAN_STAGE_LABELS = {
+  auto_preplanning: '正在进行预排产',
+  auto_preplan: '正在进行预排产',
+  preplanning: '正在进行预排产',
+  processing: '正在进行预排产',
+  running: '正在进行预排产',
+  pending: '等待开始',
+  queued: '等待开始',
+  completed: '预排产完成',
+  success: '预排产完成',
+  failed: '预排产失败',
+  error: '预排产失败',
+  partial_failed: '部分完成',
+  partial_success: '部分完成'
+}
 function costSheetProgressPercent(progress = {}) {
   return Math.max(4, Math.min(100, numberValue(progress.percent || progress.progress || progress.rate, 8)))
 }
+function costSheetProgressSubtitle(progress = {}) {
+  return firstText(progress.subtitle, progress.subTitle, progress.sub_title, '核算清单自动预排产处理中')
+}
+function costSheetProgressMeta(progress = {}) {
+  const percent = costSheetProgressPercent(progress)
+  const steps = Array.isArray(progress.steps) && progress.steps.length ? progress.steps : []
+  if (!steps.length) return `${percent}%`
+  const stepIndex = Math.max(0, Math.min(steps.length - 1, Math.floor(numberValue(progress.stepIndex, 0))))
+  return `${stepIndex + 1}/${steps.length} · ${percent}%`
+}
 function costSheetProgressStatus(progress = {}) {
-  return firstText(progress.status, progress.message, progress.stepName, progress.step_name, '正在进行预排产')
+  const status = firstText(progress.status, progress.currentStage, progress.current_stage).toLowerCase()
+  return firstText(
+    progress.statusText,
+    progress.status_text,
+    progress.currentStageText,
+    progress.current_stage_text,
+    COST_SHEET_PREPLAN_STAGE_LABELS[status],
+    progress.message,
+    progress.stepName,
+    progress.step_name,
+    '正在进行预排产'
+  )
 }
 function costSheetPreplanSummary(result = {}) {
   return record(result.summary) || {}
@@ -9124,49 +10900,260 @@ function costSheetFormalRows(result = {}) {
   if (rows.length) return rows
   return normalizeList(formalResult.generatedOrderNos || formalResult.generated_order_nos).map((orderNo) => ({ orderNo }))
 }
+function costSheetPreplanSessionCount(result = {}) {
+  const summary = costSheetPreplanSummary(result)
+  return costSheetOptionalCount(
+    summary,
+    'preplanSessionCount',
+    'preplan_session_count',
+    'sessionCount',
+    'session_count',
+    'generatedSessionCount',
+    'generated_session_count'
+  ) ?? costSheetPreplanSessionRows(result).length
+}
 function costSheetPreplanStats(result = {}) {
   const summary = costSheetPreplanSummary(result)
-  const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
+  const generated = costSheetPreplanDetailRows(result)
   const formalRows = costSheetFormalRows(result)
   const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count')
   const approvalRows = costSheetApprovalRows(result)
-  const suggestedApprovalRows = approvalRows.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0)
+  const fileRows = costSheetPreplanFileRows(result)
+  const summaryFileCount = costSheetOptionalCount(summary, 'fileCount', 'file_count', 'totalFiles', 'total_files')
+  const fileCount = Math.max(summaryFileCount ?? 0, fileRows.length)
+  const failedFileCount = costSheetOptionalCount(summary, 'failedFileCount', 'failed_file_count', 'fileFailedCount', 'file_failed_count') ?? costSheetFailedFileRows(result).length
+  const preplanGranularity = firstText(result.preplanGranularity, result.preplan_granularity, summary.preplanGranularity, summary.preplan_granularity) === 'operation' ? '按工序' : '按面别'
+  const solverLabel = costSheetPreplanSolverLabel(result, summary)
   return [
+    { label: '预排方式', value: preplanGranularity },
+    { label: '求解器', value: solverLabel },
+    { label: '预排会话', value: costSheetPreplanSessionCount(result) },
+    { label: '文件', value: fileCount },
+    { label: '文件失败', value: failedFileCount },
     { label: '识别', value: costSheetCount(summary, 'totalRows', 'total_rows') },
     { label: '命中', value: costSheetCount(summary, 'matchedPartCount', 'matched_part_count') },
-    { label: '预排产', value: costSheetCount(summary, 'generatedPreplanCount', 'generated_preplan_count') || generated.length },
-    { label: '正式排产', value: formalCount ?? formalRows.length },
-    { label: '待确认', value: costSheetCount(summary, 'outsourceApprovalCount', 'outsource_approval_count') || approvalRows.length },
-    { label: '委外建议', value: suggestedApprovalRows.length },
+    { label: '预排产生成', value: costSheetCount(summary, 'generatedPreplanCount', 'generated_preplan_count') || generated.length },
+    { label: '正式工单', value: formalCount ?? formalRows.length },
+    { label: '委外工序', value: costSheetCount(summary, 'outsourceApprovalCount', 'outsource_approval_count') || approvalRows.length },
     { label: '跳过', value: costSheetCount(summary, 'skippedCount', 'skipped_count') || normalizeList(result.skippedDetails || result.skipped_details).length }
+  ].filter((item) => item.value !== '-' && item.value !== '')
+}
+function costSheetPreplanSolverLabel(result = {}, summary = {}) {
+  const solverExecution = record(summary.solverExecution || summary.solver_execution || result.solverExecution || result.solver_execution) || {}
+  const explicitLabel = firstText(
+    result.solverLabel,
+    result.solver_label,
+    result.actualSolverLabel,
+    result.actual_solver_label,
+    summary.solverLabel,
+    summary.solver_label,
+    summary.actualSolverLabel,
+    summary.actual_solver_label,
+    solverExecution.label,
+    solverExecution.actualLabel,
+    solverExecution.actual_label
+  )
+  if (explicitLabel) return explicitLabel.replace(/求解器$/, '')
+  const solverMode = firstText(
+    result.actualSolverMode,
+    result.actual_solver_mode,
+    result.solverMode,
+    result.solver_mode,
+    result.actualSolver,
+    result.actual_solver,
+    result.solver,
+    summary.actualSolverMode,
+    summary.actual_solver_mode,
+    summary.solverMode,
+    summary.solver_mode,
+    summary.actualSolver,
+    summary.actual_solver,
+    summary.solver,
+    solverExecution.actualMode,
+    solverExecution.actual_mode,
+    solverExecution.mode
+  ).toLowerCase()
+  if (solverMode === 'enhanced' || solverMode.includes('enhanced') || solverMode.includes('增强')) return '增强'
+  if (solverMode === 'basic' || solverMode === 'fallback' || solverMode.includes('base') || solverMode.includes('基础')) return '基础'
+  return solverMode ? displayValue(solverMode, '-') : '增强'
+}
+function costSheetPreplanFileRows(result = {}) {
+  const rows = [
+    ...normalizeList(result.files || result.fileList || result.file_list),
+    ...normalizeList(result.fileResults || result.file_results),
+    ...normalizeList(result.processedFiles || result.processed_files)
+  ].filter(Boolean)
+  if (rows.length) return rows
+  const fileName = firstText(result.fileName, result.file_name, result.name)
+  return fileName ? [{ fileName, status: firstText(result.status, result.state) }] : []
+}
+function costSheetFailedFileRows(result = {}) {
+  const rows = [
+    ...normalizeList(result.failedFiles || result.failed_files),
+    ...normalizeList(result.fileErrors || result.file_errors)
+  ]
+  if (rows.length) return rows
+  return costSheetPreplanFileRows(result).filter((row) => {
+    const status = firstText(row.status, row.state, row.result, row.stage).toLowerCase()
+    return /fail|error|失败|异常/.test(status)
+  })
+}
+function costSheetPreplanSessionRows(result = {}) {
+  const rows = normalizeList(result.preplanSessions || result.preplan_sessions || result.sessions)
+  if (rows.length) return rows
+  return normalizeList(result.preplanSessionIds || result.preplan_session_ids || result.sessionCodes || result.session_codes).map((session, index) => ({
+    session,
+    sessionCode: session,
+    name: session,
+    sequence: index + 1
+  }))
+}
+function costSheetPreplanSessionRowId(row = {}) {
+  return firstText(row.sessionId, row.session_id, row.sessionCode, row.session_code, row.session, row.id, row.name)
+}
+async function loadPreplanSessionResult(sessionId = '') {
+  const targetSessionId = firstText(sessionId)
+  if (!targetSessionId) return
+  const token = preplanSessionRequestToken.value + 1
+  preplanSessionRequestToken.value = token
+  preplanSessionLoading.value = true
+  preplanSessionError.value = ''
+  preplanSessionResult.value = null
+  try {
+    const response = await schedulingPreplanApi.result(targetSessionId)
+    if (preplanSessionRequestToken.value !== token) return
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) {
+      throw new Error(response.msg || '完整预排结果加载失败')
+    }
+    preplanSessionResult.value = response.data || null
+    if (!preplanSessionResult.value) preplanSessionError.value = '没有读取到该预排会话，请确认排产服务已登录且会话仍然存在。'
+  } catch (error) {
+    if (preplanSessionRequestToken.value !== token) return
+    preplanSessionError.value = error?.message || '完整预排结果加载失败'
+  } finally {
+    if (preplanSessionRequestToken.value === token) preplanSessionLoading.value = false
+  }
+}
+function changePreplanSession(event = {}) {
+  const index = numberValue(event?.detail?.value, 0)
+  const sessionIdValue = activePreplanSessionOptions.value[index] || ''
+  selectedPreplanSessionId.value = sessionIdValue
+  if (sessionIdValue) loadPreplanSessionResult(sessionIdValue)
+}
+function openSelectedPreplanWorkbench() {
+  if (!selectedPreplanSessionId.value) return
+  uni.navigateTo({
+    url: `/pages/scheduling/planning/preplan/index?preplan_session=${encodeURIComponent(selectedPreplanSessionId.value)}`
+  })
+}
+function preplanSessionSession(result = {}) {
+  return record(result.session) || {}
+}
+function preplanSessionSummary(result = {}) {
+  const session = preplanSessionSession(result)
+  return record(session.summary) || {}
+}
+function preplanSessionTasks(result = {}) {
+  return normalizeList(result.tasks || result.taskList || result.task_list)
+}
+function preplanSessionSuggestions(result = {}) {
+  return normalizeList(result.outsource_suggestions || result.outsourceSuggestions || result.suggestions)
+}
+function preplanSessionStats(result = {}) {
+  const session = preplanSessionSession(result)
+  const summary = preplanSessionSummary(result)
+  const solverExecution = record(summary.solver_execution || summary.solverExecution) || {}
+  const actualMode = firstText(solverExecution.actual_mode, solverExecution.actualMode, session.solver_mode, session.solverMode, 'unknown')
+  return [
+    { label: '工序任务', value: preplanSessionTasks(result).length },
+    { label: '委外建议', value: preplanSessionSuggestions(result).length },
+    { label: '实际求解', value: actualMode === 'enhanced' ? '增强' : actualMode },
+    { label: '预排方式', value: firstText(session.preplan_granularity, session.preplanGranularity) === 'operation' ? '按工序' : '按面别' }
   ]
 }
-function costSheetApprovalRows(result = {}) {
+function preplanSessionTaskKey(task = {}, index = 0) {
+  return firstText(task.task_id, task.taskId, task.operation_key, task.operationKey, task.id, `${selectedPreplanSessionId.value}-${index}`)
+}
+function preplanSessionTaskType(task = {}) {
+  if (task.is_outsourced) return '必定委外'
+  if (task.suggest_outsource || task.suggestOutsource) return '建议委外'
+  return '内制'
+}
+function costSheetPreplanDetailRows(result = {}) {
+  const formalResult = record(result.formalResult || result.formal_result) || {}
+  const topLevel = normalizeList(result.preplanDetails || result.preplan_details)
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
+  const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
+    ? normalizeList(result.retainedPreplans || result.retained_preplans)
+    : normalizeList(formalResult.retainedDetails || formalResult.retained_details)
+  const primary = topLevel.length ? topLevel : generated
+  return costSheetMergePreplanRows(primary, retained)
+}
+function costSheetMergePreplanRows(...groups) {
+  const rows = new Map()
+  let fallbackIndex = 0
+  groups.forEach((group) => {
+    normalizeList(group).forEach((row) => {
+      const preplanNo = firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no)
+      const preplanId = firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id)
+      const partId = firstText(row.partId, row.part_id)
+      const key = preplanNo
+        ? `preplan:${preplanNo}`
+        : preplanId
+          ? `preplan-id:${preplanId}`
+          : partId
+            ? `part:${partId}`
+            : `row:${fallbackIndex++}`
+      rows.set(key, { ...(rows.get(key) || {}), ...row })
+    })
+  })
+  return Array.from(rows.values())
+}
+function costSheetApprovalRows(result = {}) {
+  const generated = costSheetPreplanDetailRows(result)
   const formalResult = record(result.formalResult || result.formal_result) || {}
   const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
     ? normalizeList(result.retainedPreplans || result.retained_preplans)
     : normalizeList(formalResult.retainedDetails || formalResult.retained_details)
   const approvals = normalizeList(result.outsourceApprovals || result.outsource_approvals)
-  if (approvals.length) return approvals
-  if (retained.length) return retained
+  const approvalSource = approvals.length ? approvals : retained
+  if (approvalSource.length) return costSheetMergePreplanRows(generated, approvalSource)
   return generated
 }
 function costSheetPreplanSections(result = {}) {
   const summary = costSheetPreplanSummary(result)
-  const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
+  const generated = costSheetPreplanDetailRows(result)
+  const sessions = costSheetPreplanSessionRows(result)
+  const sessionCount = costSheetPreplanSessionCount(result)
+  const fileRows = costSheetPreplanFileRows(result)
   const formalRows = costSheetFormalRows(result)
   const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count') ?? formalRows.length
   const approvals = costSheetApprovalRows(result)
   const skipped = normalizeList(result.skippedDetails || result.skipped_details)
   const suggested = approvals.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0).length
   const approvalItemCount = approvals.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0) || approvals.length
-  return [
-    { title: '预排产明细', rows: generated, count: generated.length, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
+  const generatedCount = costSheetOptionalCount(summary, 'generatedPreplanCount', 'generated_preplan_count') ?? generated.length
+  const defaultApprovalDueDate = costSheetDefaultApprovalDueDate(result, approvals)
+  const sections = [
+    { title: '预排产明细', rows: generated, count: generated.length || generatedCount, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
+    { title: '完整预排结果', rows: sessions, count: sessionCount, actionText: '读取权威会话', emptyText: '暂无完整预排结果', variant: 'session' },
+    { title: '批次文件处理结果', rows: fileRows, count: fileRows.length, actionText: '打开弹窗', emptyText: '暂无批次文件处理结果', variant: 'file' },
     { title: '正式排产', rows: formalRows, count: formalCount, actionText: '打开弹窗', emptyText: '暂无正式排产明细', variant: 'formal' },
-    { title: '委外交期确认', rows: approvals, count: approvalItemCount, actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗', extra: suggested ? `${approvals.length} 个关联工单` : '', emptyText: '暂无委外交期确认明细', variant: 'approval' },
+    {
+      title: '批次审批与正式排程',
+      rows: approvals,
+      count: approvalItemCount,
+      actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗',
+      extra: suggested ? `${approvals.length} 个关联工单` : '',
+      emptyText: '暂无可审批转正式排产的工单',
+      variant: 'approval',
+      batchId: firstText(result.batchId, result.batch_id),
+      generatedPreplanCount: generatedCount,
+      defaultDueDate: defaultApprovalDueDate
+    },
     { title: '跳过原因', rows: skipped, count: skipped.length, actionText: '打开弹窗', emptyText: '暂无跳过原因', variant: 'skipped' }
   ]
+  return sections.filter((section) => section.variant !== 'file' || fileRows.length > 1)
 }
 function openPreplanDialog(section = {}) {
   activePreplanSection.value = {
@@ -9174,18 +11161,36 @@ function openPreplanDialog(section = {}) {
     rows: normalizeList(section.rows)
   }
   preplanDueOpen.value = section.variant === 'approval'
-  preplanDefaultDueDate.value = ''
+  preplanDefaultDueDate.value = normalizeDateText(firstText(section.defaultDueDate, section.default_due_date))
   preplanDueDateMap.value = {}
+  preplanOperationSelectionMap.value = {}
+  preplanAddOpen.value = false
+  preplanAddScope.value = 'operation'
+  preplanAddSelectedRowKey.value = ''
+  preplanAddSelectedOperationKeys.value = []
   preplanDueTask.value = null
+  preplanScheduleTriggerDate.value = ''
+  preplanScheduleTriggerTime.value = ''
+  selectedPreplanSessionId.value = ''
+  preplanSessionResult.value = null
+  preplanSessionError.value = ''
   if (section.variant === 'approval') {
+    const approvalRows = normalizeList(section.rows)
+    loadPreplanMaterialReminderTime()
+    setPreplanScheduleTrigger(costSheetSuggestedFormalScheduleTrigger(approvalRows))
     const nextDueMap = {}
-    normalizeList(section.rows).forEach((row) => {
+    approvalRows.forEach((row) => {
       const key = costSheetPreplanRowKey(row)
       if (!key) return
       const dueDate = costSheetApprovalDueDate(row)
       if (dueDate) nextDueMap[key] = dueDate
     })
     preplanDueDateMap.value = nextDueMap
+    preplanOperationSelectionMap.value = buildPreplanOperationSelectionMap(approvalRows)
+  }
+  if (section.variant === 'session') {
+    selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
+    if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
   openedSkippedGroups.value = []
   preplanDialog.value?.open?.()
@@ -9200,10 +11205,190 @@ function preplanDialogToolbarText(section = {}) {
     const outsourceItemCount = rows.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0)
     return `${outsourceItemCount || rows.length} 个委外工序，${rows.length} 个关联工单`
   }
+  if (section.variant === 'session') return `${numberValue(section.count, 0)} 个会话`
   return `${numberValue(section.count, 0)} 条明细`
 }
 function costSheetPreplanRowKey(row = {}) {
   return firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id, row.preplanNo, row.preplan_no)
+}
+function costSheetApprovalGroupKey(row = {}) {
+  const projectNo = firstText(row.projectNo, row.project_no, row.projectCode, row.project_code)
+  const moldNo = firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no)
+  return [projectNo, moldNo].filter(Boolean).join('::') || moldNo || projectNo || '未关联模具'
+}
+function costSheetApprovalGroupMoldNo(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no, '未关联模具')
+}
+function costSheetApprovalGroups(rows = []) {
+  const groups = new Map()
+  normalizeList(rows).forEach((row) => {
+    const key = costSheetApprovalGroupKey(row)
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key: `approval-group-${key}`,
+        rawKey: key,
+        moldNo: costSheetApprovalGroupMoldNo(row),
+        rows: [],
+        itemCount: 0,
+        dueDate: ''
+      })
+    }
+    const group = groups.get(key)
+    group.rows.push(row)
+    group.itemCount += costSheetSelectedOutsourceItems(row).length
+    if (!group.dueDate) group.dueDate = costSheetApprovalDueDate(row)
+  })
+  return Array.from(groups.values())
+}
+function costSheetApprovalPositiveFlag(value) {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value > 0
+  const text = String(value ?? '').trim().toLowerCase()
+  if (!text) return false
+  return ['1', 'true', 'yes', 'y', '是', '共料板', '共料', 'shared', 'shared_group', 'shared_board'].includes(text)
+}
+function costSheetApprovalBoardType(row = {}) {
+  const sharedMembers = normalizeList(row.sharedMembers || row.shared_members)
+  const sharedCount = Math.max(numberValue(firstText(row.sharedMemberCount, row.shared_member_count), 0), sharedMembers.length)
+  const explicitShared = [
+    row.isSharedBoard,
+    row.is_shared_board,
+    row.isSharedMaterialOrder,
+    row.is_shared_material_order,
+    row.isSharedBoardChild,
+    row.is_shared_board_child,
+    row.sharedMaterial,
+    row.shared_material
+  ].some(costSheetApprovalPositiveFlag)
+  const structuredType = firstText(
+    row.boardType,
+    row.board_type,
+    row.materialBoardType,
+    row.material_board_type,
+    row.materialScopeType,
+    row.material_scope_type,
+    row.scopeType,
+    row.scope_type
+  ).trim().toLowerCase()
+  const sharedGroupCode = firstText(row.sharedGroupCode, row.shared_group_code, row.sharedBoardPartCode, row.shared_board_part_code)
+  return explicitShared || sharedCount > 0 || Boolean(sharedGroupCode) || ['shared', 'shared_group', 'shared_board', '共料', '共料板'].includes(structuredType)
+    ? 'shared'
+    : 'independent'
+}
+function costSheetApprovalBoardGroups(rows = []) {
+  const groups = new Map([
+    ['independent', { key: 'approval-board-independent', rawKey: 'independent', label: '独料板', rows: [], moldGroups: [] }],
+    ['shared', { key: 'approval-board-shared', rawKey: 'shared', label: '共料板', rows: [], moldGroups: [] }]
+  ])
+  normalizeList(rows).forEach((row) => {
+    const type = costSheetApprovalBoardType(row)
+    groups.get(type).rows.push(row)
+  })
+  return Array.from(groups.values())
+    .filter((group) => group.rows.length > 0)
+    .map((group) => ({
+      ...group,
+      moldGroups: costSheetApprovalGroups(group.rows).map((moldGroup) => ({
+        ...moldGroup,
+        key: `${group.key}::${moldGroup.rawKey}`
+      }))
+    }))
+}
+function costSheetApprovalRowToggleKey(groupKey = '', row = {}, index = 0) {
+  return `${groupKey}::${costSheetPreplanRowKey(row) || index}`
+}
+function costSheetApprovalOrderTitle(row = {}) {
+  return costSheetPreplanRowTitle(row)
+}
+function costSheetApprovalPartText(row = {}) {
+  const project = firstText(row.projectNo, row.project_no, row.projectCode, row.project_code)
+  const part = firstText(row.partNo, row.part_no, row.partName, row.part_name, row.partCode, row.part_code)
+  const mold = costSheetApprovalGroupMoldNo(row)
+  return [project, part].filter(Boolean).join(' / ') || mold
+}
+function costSheetApprovalScopeSummary(row = {}) {
+  const selectedItems = costSheetSelectedOutsourceItems(row)
+  const operations = costSheetPreplanOperations(row)
+  if (!selectedItems.length) return '转内部正式排产'
+  if (operations.length && selectedItems.length >= operations.length) return '整体委外'
+  const names = selectedItems
+    .map((item) => {
+      const code = firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code)
+      const name = firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation, item.processName, item.process_name, item.name, item.process)
+      return [code, name].filter(Boolean).join(' / ')
+    })
+    .filter(Boolean)
+  return names.length ? `部分工序委外：${names.join('；')}` : `委外 ${selectedItems.length} 项`
+}
+function costSheetIsSyntheticApprovalReason(reason = '') {
+  const text = String(reason || '').trim()
+  if (!text || text === '-') return true
+  return [
+    '整体委外',
+    '部分工序委外',
+    '转内部正式排产',
+    '已识别委外工序',
+    '等待委外交期确认',
+    '随整批预排产转正式排产',
+    '暂不能转正式工单',
+    '暂不能转正式排产',
+    '生管审批选择了委外',
+    '生管审批选择委外',
+    '生管审批选择工序委外',
+    '生产审批选择委外',
+    '生产审批选择工序委外'
+  ].some((keyword) => text.includes(keyword))
+}
+function costSheetSplitApprovalReasons(reason = '') {
+  return String(reason || '')
+    .split(/[；;。]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+function costSheetApprovalReasonCandidates(row = {}) {
+  const collectItemReason = (item = {}) => firstText(
+    item.reason,
+    item.outsourceReason,
+    item.outsource_reason,
+    item.blockReason,
+    item.block_reason,
+    item.formalBlockReason,
+    item.formal_block_reason,
+    item.message,
+    item.remark,
+    item.note
+  )
+  return [
+    firstText(
+      row.outsourceReason,
+      row.outsource_reason,
+      row.formalBlockReason,
+      row.formal_block_reason,
+      row.blockReason,
+      row.block_reason,
+      row.skipReason,
+      row.skip_reason,
+      row.reason,
+      row.message,
+      row.remark,
+      row.note
+    ),
+    ...costSheetOutsourceItems(row).map(collectItemReason),
+    ...costSheetSelectedOutsourceItems(row).map(collectItemReason)
+  ]
+}
+function costSheetApprovalDecisionReasonCandidates(row = {}) {
+  const collectItemReason = (item = {}) => firstText(
+    item.reason,
+    item.outsourceReason,
+    item.outsource_reason,
+    item.message
+  )
+  return [
+    ...costSheetSelectedOutsourceItems(row).map(collectItemReason),
+    ...costSheetOutsourceItems(row).map(collectItemReason),
+    firstText(row.reason, row.outsourceReason, row.outsource_reason, row.message)
+  ]
 }
 function costSheetPreplanOrderId(row = {}) {
   return numberValue(firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id), NaN)
@@ -9229,6 +11414,53 @@ function costSheetApprovalDueDate(row = {}) {
   if (direct) return normalizeDateText(direct)
   const item = costSheetOutsourceItems(row).find((entry) => firstText(entry.plannedDueDate, entry.planned_due_date, entry.plannedDueTime, entry.planned_due_time, entry.requiredReceiveDate, entry.required_receive_date, entry.dueDate, entry.due_date))
   return normalizeDateText(firstText(item?.plannedDueDate, item?.planned_due_date, item?.plannedDueTime, item?.planned_due_time, item?.requiredReceiveDate, item?.required_receive_date, item?.dueDate, item?.due_date))
+}
+function costSheetDefaultApprovalDueDate(result = {}, rows = []) {
+  const dueKeys = [
+    'plannedDueTime',
+    'planned_due_time',
+    'plannedDueDate',
+    'planned_due_date',
+    'requiredReceiveDate',
+    'required_receive_date',
+    'dueDate',
+    'due_date'
+  ]
+  const sources = [
+    record(result),
+    record(result.summary),
+    record(result.preplanSummary),
+    record(result.preplan_summary),
+    record(result.data)
+  ]
+  for (const source of sources) {
+    const dueDate = normalizeDateText(firstText(...dueKeys.map((key) => source?.[key])))
+    if (dueDate) return dueDate
+  }
+  const rowDueDates = Array.from(new Set(normalizeList(rows).map((row) => costSheetApprovalDueDate(row)).filter(Boolean)))
+  return rowDueDates.length === 1 ? rowDueDates[0] : ''
+}
+function costSheetSuggestedFormalScheduleTrigger(rows = []) {
+  const candidates = normalizeList(rows)
+    .filter((row) => firstText(row.materialStatus, row.material_status).toLowerCase() !== 'arrived')
+    .map((row) => firstText(
+      row.suggestedFormalScheduleTriggerAt,
+      row.suggested_formal_schedule_trigger_at,
+      row.latestMaterialTime,
+      row.latest_material_time
+    ))
+    .map((value) => firstText(value).replace(' ', 'T').slice(0, 16))
+    .filter((value) => Number.isFinite(new Date(value).getTime()) && new Date(value).getTime() > Date.now())
+    .sort()
+  return candidates[candidates.length - 1] || ''
+}
+function setPreplanScheduleTrigger(value = '') {
+  const trigger = firstText(value).replace(' ', 'T').slice(0, 16)
+  if (!trigger || !Number.isFinite(new Date(trigger).getTime()) || new Date(trigger).getTime() <= Date.now()) return
+  const [date, time] = trigger.split('T')
+  if (!date || !time) return
+  preplanScheduleTriggerDate.value = normalizeDateText(date)
+  preplanScheduleTriggerTime.value = time
 }
 function preplanDueDateForRow(row = {}) {
   const key = costSheetPreplanRowKey(row)
@@ -9261,6 +11493,93 @@ function setPreplanDueDate(row = {}, value = '') {
 function changePreplanDueDate(row = {}, event) {
   setPreplanDueDate(row, datePickerValue(event))
 }
+function preplanAddOperationKeys(row = {}) {
+  return costSheetPreplanOperations(row)
+    .map((operation, index) => costSheetOperationKey(operation, index))
+    .filter(Boolean)
+}
+function ensurePreplanAddSelection() {
+  const rows = preplanAddRows.value
+  if (!rows.length) {
+    preplanAddSelectedRowKey.value = ''
+    preplanAddSelectedOperationKeys.value = []
+    return false
+  }
+  if (!rows.some((row) => costSheetPreplanRowKey(row) === preplanAddSelectedRowKey.value)) {
+    preplanAddSelectedRowKey.value = costSheetPreplanRowKey(rows[0])
+  }
+  const validKeys = new Set(preplanAddOperationKeys(preplanAddSelectedRow.value))
+  preplanAddSelectedOperationKeys.value = preplanAddSelectedOperationKeys.value.filter((key) => validKeys.has(key))
+  if (preplanAddScope.value === 'operation' && !preplanAddSelectedOperationKeys.value.length) {
+    preplanAddSelectedOperationKeys.value = Array.from(validKeys)
+  }
+  return true
+}
+function togglePreplanAddPanel() {
+  if (preplanAddOpen.value) {
+    preplanAddOpen.value = false
+    return
+  }
+  if (!ensurePreplanAddSelection()) {
+    uni.showToast({ title: '暂无可添加委外的工单', icon: 'none' })
+    return
+  }
+  preplanAddOpen.value = true
+}
+function changePreplanAddScope(scope = 'operation') {
+  preplanAddScope.value = scope === 'part' ? 'part' : 'operation'
+  ensurePreplanAddSelection()
+}
+function selectPreplanAddRow(row = {}) {
+  preplanAddSelectedRowKey.value = costSheetPreplanRowKey(row)
+  preplanAddSelectedOperationKeys.value = preplanAddOperationKeys(row)
+}
+function preplanAddOperationSelected(operation = {}, index = 0) {
+  return preplanAddSelectedOperationKeys.value.includes(costSheetOperationKey(operation, index))
+}
+function togglePreplanAddOperation(operation = {}, index = 0) {
+  if (preplanAddScope.value === 'part') return
+  const key = costSheetOperationKey(operation, index)
+  preplanAddSelectedOperationKeys.value = preplanAddSelectedOperationKeys.value.includes(key)
+    ? preplanAddSelectedOperationKeys.value.filter((item) => item !== key)
+    : [...preplanAddSelectedOperationKeys.value, key]
+}
+function cancelPreplanAddOutsource() {
+  preplanAddOpen.value = false
+}
+function openApprovalGroupForRow(row = {}) {
+  const rowKey = costSheetPreplanRowKey(row)
+  const boardGroup = activeApprovalBoardGroups.value.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
+  const moldGroup = boardGroup?.moldGroups?.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
+  const nextKeys = new Set(openedSkippedGroups.value)
+  if (boardGroup) nextKeys.add(boardGroup.key)
+  if (moldGroup) nextKeys.add(moldGroup.key)
+  if (nextKeys.size !== openedSkippedGroups.value.length) {
+    openedSkippedGroups.value = Array.from(nextKeys)
+  }
+}
+function confirmPreplanAddOutsource() {
+  const row = preplanAddSelectedRow.value
+  const rowKey = costSheetPreplanRowKey(row)
+  if (!rowKey) {
+    uni.showToast({ title: '请选择工单', icon: 'none' })
+    return
+  }
+  const operationKeys = preplanAddScope.value === 'part'
+    ? preplanAddOperationKeys(row)
+    : preplanAddSelectedOperationKeys.value
+  if (!operationKeys.length) {
+    uni.showToast({ title: '请选择委外工序', icon: 'none' })
+    return
+  }
+  const currentKeys = costSheetSelectedOperationKeys(row)
+  const mergedKeys = Array.from(new Set([...currentKeys, ...operationKeys]))
+  const addedCount = mergedKeys.length - currentKeys.length
+  setPreplanOperationSelection(row, mergedKeys)
+  openApprovalGroupForRow(row)
+  preplanAddOpen.value = false
+  uni.showToast({ title: addedCount > 0 ? `已添加 ${addedCount} 个委外工序` : '所选工序已在委外列表中', icon: 'none' })
+}
 function preplanDueTimeText(value) {
   const date = normalizeDateText(value)
   return date ? `${date}T00:00:00` : ''
@@ -9268,42 +11587,189 @@ function preplanDueTimeText(value) {
 function preplanConfirmableDueRows(rows = []) {
   return normalizeList(rows).filter((row) => {
     const preplanOrderId = costSheetPreplanOrderId(row)
-    return Number.isFinite(preplanOrderId) && costSheetOutsourceItems(row).length > 0
+    return Number.isFinite(preplanOrderId) && costSheetSelectedOutsourceItems(row).length > 0
   })
+}
+function preplanActionableDueRows(rows = []) {
+  return normalizeList(rows).filter((row) => {
+    const preplanOrderId = costSheetPreplanOrderId(row)
+    return Number.isFinite(preplanOrderId) && !costSheetPreplanApprovalDone(row)
+  })
+}
+function preplanMoldDueOverridesPayload(rows = []) {
+  const entries = normalizeList(rows)
+    .map((row) => {
+      const moldNo = firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no)
+      const dueDate = preplanDueDateForRow(row)
+      return moldNo && dueDate ? [moldNo, preplanDueTimeText(dueDate)] : null
+    })
+    .filter(Boolean)
+  return Object.fromEntries(entries)
 }
 function buildPreplanDueItems(rows = []) {
   return normalizeList(rows).flatMap((row) => {
-    const dueDate = effectivePreplanDueDate(row)
-    if (!dueDate) return []
     const preplanOrderId = costSheetPreplanOrderId(row)
     if (!Number.isFinite(preplanOrderId)) return []
+    const reason = costSheetApprovalReason(row)
+    const selectedItems = costSheetSelectedOutsourceItems(row)
+    if (!selectedItems.length) {
+      return [{
+        preplanOrderId,
+        preplan_order_id: preplanOrderId,
+        targetType: 'none',
+        target_type: 'none',
+        removeOutsource: true,
+        remove_outsource: true,
+        reason,
+        outsourceReason: reason,
+        outsource_reason: reason
+      }]
+    }
+    const dueDate = effectivePreplanDueDate(row)
     const plannedDueTime = preplanDueTimeText(dueDate)
     const plannedDueDate = normalizeDateText(dueDate)
-    const reason = costSheetApprovalReason(row)
-    return costSheetOutsourceItems(row).map((item) => ({
+    return selectedItems.map((item) => ({
       ...item,
       preplanOrderId,
       preplan_order_id: preplanOrderId,
       reason,
       outsourceReason: reason,
       outsource_reason: reason,
-      plannedDueTime,
-      planned_due_time: plannedDueTime,
-      plannedDueDate,
-      planned_due_date: plannedDueDate,
-      requiredReceiveDate: plannedDueDate,
-      required_receive_date: plannedDueDate,
-      dueDate: plannedDueDate,
-      due_date: plannedDueDate
+      ...(plannedDueTime ? {
+        plannedDueTime,
+        planned_due_time: plannedDueTime,
+        plannedDueDate,
+        planned_due_date: plannedDueDate,
+        requiredReceiveDate: plannedDueDate,
+        required_receive_date: plannedDueDate,
+        dueDate: plannedDueDate,
+        due_date: plannedDueDate
+      } : {})
     }))
-  }).filter((item) => item.plannedDueTime)
+  })
+}
+const PREPLAN_DUE_TASK_STAGE_RANK = {
+  submitting: 0,
+  pending: 1,
+  scheduled: 1,
+  running: 2,
+  confirming_due: 3,
+  approving: 4,
+  converting: 5,
+  syncing: 6,
+  scheduling: 7,
+  completed: 8,
+  partial_failed: 8,
+  failed: 8
+}
+const PREPLAN_DUE_TASK_STAGE_MIN_PERCENT = {
+  submitting: 4,
+  pending: 8,
+  scheduled: 8,
+  running: 12,
+  confirming_due: 16,
+  approving: 32,
+  converting: 48,
+  syncing: 72,
+  scheduling: 80,
+  completed: 100,
+  partial_failed: 100,
+  failed: 100
+}
+const PREPLAN_DUE_TASK_TERMINAL_STATUSES = new Set(['completed', 'partial_failed', 'failed'])
+const PREPLAN_DUE_TASK_COUNT_KEYS = [
+  ['totalPreplanCount', 'total_preplan_count'],
+  ['processedPreplanCount', 'processed_preplan_count'],
+  ['approvedCount', 'approved_count'],
+  ['convertedCount', 'converted_count'],
+  ['scheduledCount', 'scheduled_count'],
+  ['partialScheduledCount', 'partial_scheduled_count'],
+  ['failedCount', 'failed_count']
+]
+function preplanDueTaskId(task = {}) {
+  return firstText(task.taskId, task.task_id, task.id)
+}
+function preplanDueTaskStatus(task = {}) {
+  return uploadTaskStatus(task)
+}
+function preplanDueTaskStage(task = {}) {
+  return firstText(task.currentStage, task.current_stage, task.status, task.state).toLowerCase()
+}
+function preplanDueTaskDirectPercent(task = {}) {
+  const value = numberValue(firstText(task.progressPercent, task.progress_percent, task.percent, task.progress), NaN)
+  if (!Number.isFinite(value)) return NaN
+  const normalized = value > 0 && value <= 1 ? value * 100 : value
+  return Math.max(0, Math.min(100, Math.round(normalized)))
+}
+function preplanDueTaskStageFloor(task = {}) {
+  return PREPLAN_DUE_TASK_STAGE_MIN_PERCENT[preplanDueTaskStage(task)] ?? 4
+}
+function preplanDueTaskHasRealProgress(task = {}) {
+  const count = Math.max(
+    preplanDueTaskNumber(task, 'processedPreplanCount', 'processed_preplan_count'),
+    preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
+    preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
+    preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'partialScheduledCount', 'partial_scheduled_count'),
+    preplanDueTaskNumber(task, 'failedCount', 'failed_count')
+  )
+  const direct = preplanDueTaskDirectPercent(task)
+  return count > 0 || (Number.isFinite(direct) && direct > 0 && preplanDueTaskStatus(task) !== 'failed')
+}
+function mergePreplanDueTask(current = {}, incoming = {}) {
+  const currentRecord = record(current) || {}
+  const incomingRecord = record(incoming) || {}
+  if (!Object.keys(currentRecord).length) return incomingRecord
+  if (!Object.keys(incomingRecord).length) return currentRecord
+  const currentId = preplanDueTaskId(currentRecord)
+  const incomingId = preplanDueTaskId(incomingRecord)
+  if (currentId && incomingId && currentId !== incomingId) return incomingRecord
+  const currentStatus = preplanDueTaskStatus(currentRecord)
+  const incomingStatus = preplanDueTaskStatus(incomingRecord)
+  if (PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(currentStatus) && !PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(incomingStatus)) {
+    return currentRecord
+  }
+  const currentStage = preplanDueTaskStage(currentRecord)
+  const incomingStage = preplanDueTaskStage(incomingRecord)
+  const selectedStage = (PREPLAN_DUE_TASK_STAGE_RANK[incomingStage] ?? -1) >= (PREPLAN_DUE_TASK_STAGE_RANK[currentStage] ?? -1)
+    ? incomingStage
+    : currentStage
+  const selectedStatus = PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(incomingStatus) || !PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(currentStatus)
+    ? incomingStatus || currentStatus
+    : currentStatus
+  const merged = {
+    ...currentRecord,
+    ...incomingRecord,
+    status: selectedStatus,
+    currentStage: selectedStage,
+    current_stage: selectedStage
+  }
+  PREPLAN_DUE_TASK_COUNT_KEYS.forEach(([camelKey, snakeKey]) => {
+    const count = Math.max(
+      preplanDueTaskNumber(currentRecord, camelKey, snakeKey),
+      preplanDueTaskNumber(incomingRecord, camelKey, snakeKey)
+    )
+    merged[camelKey] = count
+    merged[snakeKey] = count
+  })
+  const progressPercent = Math.max(
+    Number.isFinite(preplanDueTaskDirectPercent(currentRecord)) ? preplanDueTaskDirectPercent(currentRecord) : 0,
+    Number.isFinite(preplanDueTaskDirectPercent(incomingRecord)) ? preplanDueTaskDirectPercent(incomingRecord) : 0,
+    preplanDueTaskPercent(currentRecord),
+    preplanDueTaskPercent(incomingRecord),
+    preplanDueTaskPercent(merged)
+  )
+  merged.progressPercent = progressPercent
+  merged.progress_percent = progressPercent
+  return merged
 }
 function preplanDueTaskText(task = {}) {
   const stage = firstText(task.currentStage, task.current_stage, task.status)
   const stageText = {
     pending: '等待确认...',
-    running: '确认交期中...',
-    confirming_due: '确认交期中...',
+    scheduled: '等待预约排程时间...',
+    running: '审批排程中...',
+    confirming_due: '审批排程中...',
     approving: '转正式中...',
     converting: '转正式中...',
     syncing: '同步工单中...',
@@ -9311,7 +11777,7 @@ function preplanDueTaskText(task = {}) {
     completed: '确认完成',
     partial_failed: '部分完成',
     failed: '确认失败'
-  }[stage] || '确认交期中...'
+  }[stage] || '审批排程中...'
   const total = numberValue(firstText(task.totalPreplanCount, task.total_preplan_count), 0)
   const processed = numberValue(firstText(task.processedPreplanCount, task.processed_preplan_count), 0)
   return total ? `${stageText} ${Math.min(processed, total)}/${total}` : stageText
@@ -9321,22 +11787,23 @@ function preplanDueTaskStageText(task = {}) {
   return {
     submitting: '正在提交后台任务',
     pending: '等待后台审批任务启动',
+    scheduled: '等待预约排程时间',
     running: '后台审批处理中',
-    confirming_due: '正在批量确认委外交期',
+    confirming_due: '正在执行审批排程',
     approving: '正在写入审批并转正式排产',
     converting: '正在生成正式工单',
     syncing: '正在同步正式工单',
     scheduling: '正在执行 APS 排程',
-    completed: '委外交期确认完成',
-    partial_failed: '委外交期部分完成',
-    failed: '委外交期确认失败'
-  }[stage] || '委外交期确认处理中'
+    completed: '审批排程完成',
+    partial_failed: '审批排程部分完成',
+    failed: '审批排程失败'
+  }[stage] || '审批排程处理中'
 }
 function preplanDueTaskNumber(task = {}, camelKey, snakeKey) {
   return numberValue(firstText(task?.[camelKey], task?.[snakeKey]), 0)
 }
 function preplanDueTaskTotal(task = {}) {
-  return preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count') || preplanConfirmableDueRows(activePreplanRows.value).length || 1
+  return preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count') || preplanActionableDueRows(activePreplanRows.value).length || 1
 }
 function preplanDueTaskProcessed(task = {}) {
   return Math.max(
@@ -9344,20 +11811,25 @@ function preplanDueTaskProcessed(task = {}) {
     preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
     preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
     preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'partialScheduledCount', 'partial_scheduled_count'),
     preplanDueTaskNumber(task, 'failedCount', 'failed_count')
   )
 }
 function preplanDueTaskPercent(task = {}) {
-  const total = Math.max(preplanDueTaskTotal(task), 1)
   const status = uploadTaskStatus(task)
   if (status === 'completed') return 100
   if (status === 'partial_failed') return 100
   if (status === 'failed') return 100
-  const processed = preplanDueTaskProcessed(task)
+  const direct = preplanDueTaskDirectPercent(task)
+  const stageFloor = preplanDueTaskStageFloor(task)
+  if (Number.isFinite(direct)) return Math.max(stageFloor, Math.min(99, direct))
+  const total = Math.max(preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count'), 1)
+  const approved = preplanDueTaskNumber(task, 'approvedCount', 'approved_count')
   const converted = preplanDueTaskNumber(task, 'convertedCount', 'converted_count')
   const scheduled = preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count')
-  const base = Math.max(processed, converted, scheduled)
-  return Math.max(4, Math.min(96, Math.round((base / total) * 100)))
+  const unitsDone = Math.min(approved, total) + Math.min(converted, total) + Math.min(scheduled, total)
+  const countPercent = Math.floor((unitsDone / (total * 3)) * 100)
+  return Math.min(99, Math.max(stageFloor, countPercent))
 }
 function preplanDueTaskBarPercent(task = {}) {
   return Math.max(preplanDueTaskPercent(task), preplanDueSubmitting.value ? 4 : 0)
@@ -9369,9 +11841,96 @@ function preplanDueReadCount(...values) {
   }
   return 0
 }
+function preplanScheduleTriggerPayload() {
+  if (!preplanScheduleTriggerDate.value || !preplanScheduleTriggerTime.value) return ''
+  return `${preplanScheduleTriggerDate.value}T${preplanScheduleTriggerTime.value}:00`
+}
+function preplanScheduleTriggerText() {
+  return preplanScheduleTriggerPayload()
+    ? `${preplanScheduleTriggerDate.value} ${preplanScheduleTriggerTime.value}`
+    : '立即执行'
+}
+function openPreplanMaterialReminderEditor() {
+  preplanMaterialReminderDraft.value = preplanMaterialReminderTime.value || '18:00'
+  preplanMaterialReminderDialog.value?.open?.()
+}
+function closePreplanMaterialReminderEditor() {
+  preplanMaterialReminderDialog.value?.close?.()
+}
+function changePreplanMaterialReminderDraft(event) {
+  preplanMaterialReminderDraft.value = firstText(event?.detail?.value, event?.target?.value, event, preplanMaterialReminderDraft.value, '18:00')
+}
+async function loadPreplanMaterialReminderTime() {
+  const res = await productionPlannerAiConversationApi.getMaterialHandoffReminderConfig()
+  if (res.code !== API_CODE_SUCCESS && res.code !== 200) return
+  const data = record(res.data) || {}
+  const nestedData = record(data.data) || {}
+  const value = firstText(data.reminderTime, data.reminder_time, nestedData.reminderTime, nestedData.reminder_time, '18:00')
+  preplanMaterialReminderTime.value = value
+  preplanMaterialReminderDraft.value = value
+}
+async function savePreplanMaterialReminderTime() {
+  const reminderTime = firstText(preplanMaterialReminderDraft.value)
+  if (!reminderTime) {
+    uni.showToast({ title: '请选择备料提醒时间', icon: 'none' })
+    return
+  }
+  preplanMaterialReminderSaving.value = true
+  try {
+    const res = await productionPlannerAiConversationApi.updateMaterialHandoffReminderConfig(reminderTime)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '保存失败')
+    const data = record(res.data) || {}
+    const nestedData = record(data.data) || {}
+    const value = firstText(data.reminderTime, data.reminder_time, nestedData.reminderTime, nestedData.reminder_time, reminderTime)
+    preplanMaterialReminderTime.value = value
+    preplanMaterialReminderDraft.value = value
+    closePreplanMaterialReminderEditor()
+  } catch (error) {
+    toast.error(error?.message || '保存备料提醒时间失败')
+  } finally {
+    preplanMaterialReminderSaving.value = false
+  }
+}
+function openPreplanScheduleTriggerEditor() {
+  preplanScheduleTriggerDraftDate.value = preplanScheduleTriggerDate.value
+  preplanScheduleTriggerDraftTime.value = preplanScheduleTriggerTime.value
+  preplanScheduleTriggerDialog.value?.open?.()
+}
+function closePreplanScheduleTriggerEditor() {
+  preplanScheduleTriggerDialog.value?.close?.()
+}
+function changePreplanScheduleTriggerDraftDate(event) {
+  preplanScheduleTriggerDraftDate.value = datePickerValue(event)
+}
+function changePreplanScheduleTriggerDraftTime(event) {
+  preplanScheduleTriggerDraftTime.value = firstText(event?.detail?.value, event?.target?.value, event)
+}
+function clearPreplanScheduleTrigger() {
+  preplanScheduleTriggerDate.value = ''
+  preplanScheduleTriggerTime.value = ''
+  preplanScheduleTriggerDraftDate.value = ''
+  preplanScheduleTriggerDraftTime.value = ''
+  closePreplanScheduleTriggerEditor()
+}
+function savePreplanScheduleTrigger() {
+  if (!preplanScheduleTriggerDraftDate.value || !preplanScheduleTriggerDraftTime.value) {
+    uni.showToast({ title: '请选择完整排产日期和时间', icon: 'none' })
+    return
+  }
+  const value = `${preplanScheduleTriggerDraftDate.value}T${preplanScheduleTriggerDraftTime.value}:00`
+  if (new Date(value).getTime() <= Date.now()) {
+    uni.showToast({ title: '预约排产时间必须晚于当前时间', icon: 'none' })
+    return
+  }
+  preplanScheduleTriggerDate.value = preplanScheduleTriggerDraftDate.value
+  preplanScheduleTriggerTime.value = preplanScheduleTriggerDraftTime.value
+  closePreplanScheduleTriggerEditor()
+}
 function preplanDueApprovalCompleteMessage(response = {}) {
   const convertResult = record(response.convertResult || response.convert_result) || {}
   const formalResult = record(response.formalResult || response.formal_result) || record(convertResult.formalResult || convertResult.formal_result) || {}
+  const backendMessage = firstText(response.message, response.msg, convertResult.message, convertResult.msg)
+  if (backendMessage) return backendMessage
   const confirmedDetails = normalizeList(response.confirmedDetails || response.confirmed_details)
   const deferredDetails = normalizeList(response.deferredOutsourceDetails || response.deferred_outsource_details)
   const missingDetails = normalizeList(response.missingDetails || response.missing_details)
@@ -9401,7 +11960,7 @@ function preplanDueApprovalCompleteMessage(response = {}) {
   const dueDates = normalizeList(response.outsourceDueDates || response.outsource_due_dates).map((item) => firstText(item)).filter(Boolean)
   const reasonSummary = Array.from(new Set(deferredDetails.map((item) => firstText(item.reason)).filter(Boolean))).slice(0, 2).join('、')
   return [
-    `委外交期确认完成：本批预排产 ${batchTotal} 个，已确认委外工序 ${confirmedCount} 个`,
+    `确认审批并批量排程完成：本批预排产 ${batchTotal} 个，已确认委外工序 ${confirmedCount} 个`,
     dueDates.length === 1 ? `交期 ${dueDates[0]}` : dueDates.length > 1 ? `设置 ${dueDates.length} 个交期` : '',
     generatedWorkOrderCount !== generatedWorkOrderNoCount || mergedWorkOrderRecordCount > 0
       ? `生成正式工单记录 ${generatedWorkOrderCount} 条（${generatedWorkOrderNoCount} 张工单${mergedWorkOrderRecordCount > 0 ? `，其中 ${mergedWorkOrderRecordCount} 条为共料合并记录` : ''}）`
@@ -9422,91 +11981,120 @@ async function waitPreplanDueTask(taskId) {
     if (attempt > 0) await wait(1200)
     const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) continue
-    const task = uploadTask(res)
+    const task = mergePreplanDueTask(preplanDueTask.value, uploadTask(res))
     preplanDueTask.value = task
     const status = uploadTaskStatus(task)
     preplanDueSubmitText.value = preplanDueTaskText(task)
     if (isUploadTaskFailed(status)) {
-      throw new Error(uploadTaskError(task) || '委外交期确认失败')
+      throw new Error(uploadTaskError(task) || '确认审批并批量排程失败')
     }
     if (isUploadTaskDone(status)) {
       return task
     }
   }
-  throw new Error('委外交期确认仍在后台处理中，请稍后刷新会话查看结果')
+  throw new Error('确认审批并批量排程仍在后台处理中，请稍后刷新会话查看结果')
 }
 async function appendPreplanDueResultMessage(task = {}) {
   const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
   const message = preplanDueApprovalCompleteMessage(result)
   if (!message) return false
   await persistAssistantMessage(message, {
-    id: `cost-sheet-due-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
+    id: `cost-sheet-approval-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
   })
   return true
 }
 async function submitPreplanDueConfirmation() {
   if (preplanDueSubmitting.value) return
-  const rows = preplanConfirmableDueRows(activePreplanRows.value)
+  const rows = preplanActionableDueRows(activePreplanRows.value)
   const ids = rows.map(costSheetPreplanOrderId).filter(Number.isFinite)
   if (!ids.length) {
-    uni.showToast({ title: '没有可确认交期的委外工序', icon: 'none' })
+    uni.showToast({ title: '没有可审批转正式的预排产工单', icon: 'none' })
     return
   }
-  if (!preplanDefaultDueDate.value) {
+  const needsDueDate = rows.some((row) => costSheetSelectedOutsourceItems(row).length > 0)
+  const dueItems = buildPreplanDueItems(rows)
+  if (!dueItems.length) {
+    uni.showToast({ title: '缺少审批排程明细，无法确认', icon: 'none' })
+    return
+  }
+  const moldDueOverrides = preplanMoldDueOverridesPayload(rows)
+  if (needsDueDate && !preplanDefaultDueDate.value && !Object.keys(moldDueOverrides).length) {
     uni.showToast({ title: '请先设置默认委外交期', icon: 'none' })
     preplanDueOpen.value = true
     return
   }
-  const dueItems = buildPreplanDueItems(rows)
-  if (!dueItems.length) {
-    uni.showToast({ title: '缺少委外工序明细，无法确认', icon: 'none' })
+  const formalScheduleTriggerAt = preplanScheduleTriggerPayload()
+  if (formalScheduleTriggerAt && new Date(formalScheduleTriggerAt).getTime() <= Date.now()) {
+    uni.showToast({ title: '预约排产时间必须晚于当前时间', icon: 'none' })
+    openPreplanScheduleTriggerEditor()
     return
   }
   preplanDueSubmitting.value = true
+  const waitsForSchedule = Boolean(formalScheduleTriggerAt)
   preplanDueTask.value = {
-    status: 'pending',
-    currentStage: 'submitting',
+    status: waitsForSchedule ? 'scheduled' : 'pending',
+    currentStage: waitsForSchedule ? 'scheduled' : 'submitting',
+    scheduledFor: formalScheduleTriggerAt || '',
+    scheduled_for: formalScheduleTriggerAt || '',
     totalPreplanCount: rows.length,
     processedPreplanCount: 0,
     approvedCount: 0,
     convertedCount: 0,
     scheduledCount: 0,
+    partialScheduledCount: 0,
     failedCount: 0
   }
-  preplanDueSubmitText.value = '确认交期中...'
+  preplanDueSubmitText.value = '批量排程中...'
   try {
     const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
+    const batchId = firstText(activePreplanSection.value?.batchId, activePreplanSection.value?.batch_id) || undefined
+    const generatedPreplanCount = numberValue(firstText(activePreplanSection.value?.generatedPreplanCount, activePreplanSection.value?.generated_preplan_count), rows.length)
     const payload = {
       ids: Array.from(new Set(ids)),
+      batchId,
+      batch_id: batchId,
+      generatedPreplanCount,
+      generated_preplan_count: generatedPreplanCount,
       outsourceItems: dueItems,
       outsource_items: dueItems,
       plannedDueTime: defaultDueTime,
       planned_due_time: defaultDueTime,
-      comment: '移动端排产人员确认委外交期'
+      moldDueOverrides,
+      mold_due_overrides: moldDueOverrides,
+      formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
+      formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
+      comment: '移动端排产人员确认审批并批量排程'
     }
-    const res = await productionPlannerAiConversationApi.confirmCostSheetOutsourceDue(payload)
-    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认交期失败')
-    preplanDueTask.value = uploadTask(res)
+    const res = await productionPlannerAiConversationApi.approveCostSheetOutsourceAndSchedule(payload)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认审批并批量排程失败')
+    const responseTask = uploadTask(res)
+    if (isUploadTaskFailed(uploadTaskStatus(responseTask)) && !preplanDueTaskHasRealProgress(responseTask)) {
+      throw new Error(uploadTaskError(responseTask) || res.message || '确认审批并批量排程失败')
+    }
+    preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, responseTask)
     const taskId = uploadTaskId(res)
     const task = await waitPreplanDueTask(taskId)
-    preplanDueTask.value = task
+    preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, task)
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
-    uni.showToast({ title: status === 'partial_failed' ? '交期部分确认完成' : '交期确认完成', icon: status === 'partial_failed' ? 'none' : 'success' })
+    uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
     const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
     await appendPreplanDueResultMessage(task)
     await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
   } catch (error) {
-    preplanDueTask.value = {
-      ...(record(preplanDueTask.value) || {}),
-      status: 'failed',
-      currentStage: 'failed',
-      errorSummary: error?.message || '确认交期失败'
-    }
-    toast.error(error?.message || '确认交期失败')
+    const currentTask = record(preplanDueTask.value) || {}
+    preplanDueTask.value = preplanDueTaskHasRealProgress(currentTask)
+      ? {
+          ...currentTask,
+          status: 'failed',
+          currentStage: 'failed',
+          errorSummary: error?.message || '确认审批并批量排程失败'
+        }
+      : null
+    toast.error(error?.message || '确认审批并批量排程失败')
   } finally {
     preplanDueSubmitting.value = false
-    preplanDueSubmitText.value = '确认交期'
+    preplanDueSubmitText.value = '确认审批并批量排程'
   }
 }
 function toggleSkippedGroup(reason) {
@@ -9525,20 +12113,189 @@ function costSheetPreplanGroupSkippedRows(rows = []) {
   })
   return Array.from(map.values()).sort((left, right) => right.rows.length - left.rows.length)
 }
+function costSheetPreplanReasonCategory(row = {}) {
+  const reason = firstText(
+    row.reasonCategory,
+    row.reason_category,
+    row.formalBlockReason,
+    row.formal_block_reason,
+    row.blockReason,
+    row.block_reason,
+    row.reason,
+    row.message,
+    row.status,
+    '未说明原因'
+  )
+  const normalized = reason.replace(/\s+/g, '')
+  const materialStatus = firstText(row.materialStatus, row.material_status).toLowerCase()
+  if (materialStatus.includes('shortage') || materialStatus.includes('not_ready') || /物料.*(未齐套|非齐套|缺口|不足)|缺料/.test(normalized)) {
+    return { key: 'material_shortage', label: '物料未齐套' }
+  }
+  if (/等待委外.*交期|委外交期.*(待确认|未确认)/.test(normalized)) {
+    return { key: 'outsource_due_pending', label: '等待委外交期确认' }
+  }
+  if (/NC.*(缺少|未上传|不存在)|缺少.*NC/.test(normalized)) {
+    return { key: 'nc_missing', label: '缺少 NC 数据' }
+  }
+  if (/工艺.*(缺少|未配置|不存在)|缺少.*工艺/.test(normalized)) {
+    return { key: 'process_missing', label: '缺少工艺路线' }
+  }
+  if (/已转正式|转正式.*(成功|完成)|正式工单/.test(normalized)) {
+    return { key: 'formalized', label: '已转正式工单' }
+  }
+  return { key: `reason:${reason}`, label: reason }
+}
+function costSheetPreplanGroupRowsByReason(rows = []) {
+  const map = new Map()
+  normalizeList(rows).forEach((row) => {
+    const category = costSheetPreplanReasonCategory(row)
+    const group = map.get(category.key) || { key: category.key, reason: category.label, rows: [] }
+    group.rows.push(row)
+    map.set(category.key, group)
+  })
+  return Array.from(map.values()).sort((left, right) => right.rows.length - left.rows.length)
+}
 function costSheetPreplanOperations(row = {}) {
   return normalizeList(row.operationItems || row.operation_items || row.operations || row.operationDetails || row.operation_details || row.operationList || row.operation_list || row.processes || row.process_list || row.routeOperations || row.route_operations)
 }
 function costSheetOutsourceItems(row = {}) {
   return normalizeList(row.outsourceItems || row.outsource_items || row.outsourceOperations || row.outsource_operations || row.suggestions || row.suggestionItems)
 }
+function costSheetOperationKey(operation = {}, index = 0) {
+  return firstText(
+    operation.operationKey,
+    operation.operation_key,
+    operation.operationId,
+    operation.operation_id,
+    operation.operationNo,
+    operation.operation_no,
+    operation.targetCode,
+    operation.target_code,
+    operation.processCode,
+    operation.process_code,
+    costSheetOperationText(operation),
+    `operation-${index}`
+  )
+}
+function costSheetMatchingOutsourceItem(row = {}, operation = {}) {
+  const operationCode = normalizeMatchText(firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code))
+  const operationName = normalizeMatchText(firstText(operation.operationName, operation.operation_name, operation.operation))
+  const operationText = normalizeMatchText(costSheetOperationText(operation))
+  return costSheetOutsourceItems(row).find((item) => {
+    const suggestionCode = normalizeMatchText(firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code))
+    const suggestionName = normalizeMatchText(firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation))
+    const suggestionText = normalizeMatchText(costSheetOutsourceItemText(item))
+    return Boolean(
+      (operationCode && suggestionCode && operationCode === suggestionCode) ||
+      (operationName && suggestionName && operationName === suggestionName) ||
+      (operationText && suggestionText && suggestionText.includes(operationText)) ||
+      (operationCode && suggestionText && suggestionText.includes(operationCode))
+    )
+  })
+}
+function buildPreplanOperationSelectionMap(rows = []) {
+  const selection = {}
+  normalizeList(rows).forEach((row) => {
+    const rowKey = costSheetPreplanRowKey(row)
+    if (!rowKey) return
+    const operations = costSheetPreplanOperations(row)
+    if (!operations.length) return
+    selection[rowKey] = operations
+      .map((operation, index) => costSheetOperationSuggested(row, operation) ? costSheetOperationKey(operation, index) : '')
+      .filter(Boolean)
+  })
+  return selection
+}
+function costSheetSelectedOperationKeys(row = {}) {
+  const rowKey = costSheetPreplanRowKey(row)
+  if (!rowKey) return []
+  if (Object.prototype.hasOwnProperty.call(preplanOperationSelectionMap.value, rowKey)) {
+    return normalizeList(preplanOperationSelectionMap.value[rowKey]).map((item) => String(item))
+  }
+  return buildPreplanOperationSelectionMap([row])[rowKey] || []
+}
+function costSheetOperationSelected(row = {}, operation = {}, index = 0) {
+  return costSheetSelectedOperationKeys(row).includes(costSheetOperationKey(operation, index))
+}
+function costSheetOperationToOutsourceItem(row = {}, operation = {}, index = 0) {
+  const matched = costSheetMatchingOutsourceItem(row, operation)
+  if (matched) return matched
+  const operationName = firstText(operation.operationName, operation.operation_name, operation.operation, operation.processName, operation.process_name, operation.name, operation.process)
+  const operationNo = firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code, operation.processCode, operation.process_code)
+  return {
+    ...operation,
+    operationName,
+    operation_name: operationName,
+    operationNo,
+    operation_no: operationNo,
+    targetName: operationName,
+    target_name: operationName,
+    reason: '生管审批选择工序委外',
+    outsourceReason: '生管审批选择工序委外',
+    outsource_reason: '生管审批选择工序委外',
+    sequence: firstText(operation.sequence, operation.seq, index + 1)
+  }
+}
+function costSheetSelectedOutsourceItems(row = {}) {
+  const operations = costSheetPreplanOperations(row)
+  if (!operations.length) return costSheetOutsourceItems(row)
+  const selectedKeys = new Set(costSheetSelectedOperationKeys(row))
+  return operations
+    .map((operation, index) => selectedKeys.has(costSheetOperationKey(operation, index)) ? costSheetOperationToOutsourceItem(row, operation, index) : null)
+    .filter(Boolean)
+}
+function setPreplanOperationSelection(row = {}, keys = []) {
+  const rowKey = costSheetPreplanRowKey(row)
+  if (!rowKey) return
+  preplanOperationSelectionMap.value = {
+    ...preplanOperationSelectionMap.value,
+    [rowKey]: Array.from(new Set(normalizeList(keys).map((item) => String(item)).filter(Boolean)))
+  }
+}
+function togglePreplanOperationSelection(row = {}, operation = {}, index = 0) {
+  const key = costSheetOperationKey(operation, index)
+  const keys = costSheetSelectedOperationKeys(row)
+  setPreplanOperationSelection(row, keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key])
+}
+function selectAllPreplanOperations(row = {}) {
+  setPreplanOperationSelection(row, costSheetPreplanOperations(row).map(costSheetOperationKey).filter(Boolean))
+}
+function clearPreplanOperationSelection(row = {}) {
+  setPreplanOperationSelection(row, [])
+}
+function costSheetApprovalWholeSelected(row = {}) {
+  const operations = costSheetPreplanOperations(row)
+  return operations.length > 0 && costSheetSelectedOutsourceItems(row).length >= operations.length
+}
+function togglePreplanWholeOutsource(row = {}) {
+  if (costSheetApprovalWholeSelected(row)) {
+    clearPreplanOperationSelection(row)
+    return
+  }
+  selectAllPreplanOperations(row)
+}
 function costSheetIsOutsourceApprovalDone(row = {}) {
   const status = firstText(row.approvalStatus, row.approval_status, row.status, row.preplanStatus, row.preplan_status).toLowerCase()
   return ['approved', 'done', 'completed', 'converted', '已审批', '已完成', '已转正式'].some((keyword) => status.includes(keyword)) ||
     Boolean(row.convertedWorkOrderId || row.converted_work_order_id || firstText(row.convertedWorkOrderNo, row.converted_work_order_no, row.workOrderNo, row.work_order_no))
 }
+function costSheetPreplanApprovalDone(row = {}) {
+  const status = firstText(
+    row.approvalStatus,
+    row.approval_status,
+    row.outsourceApprovalStatus,
+    row.outsource_approval_status,
+    row.convertStatus,
+    row.convert_status,
+    row.formalStatus,
+    row.formal_status
+  ).toLowerCase()
+  return ['approved', 'done', 'completed', 'converted', 'formal', '已审批', '已完成', '已转正式'].some((keyword) => status.includes(keyword)) ||
+    Boolean(row.convertedWorkOrderId || row.converted_work_order_id || firstText(row.convertedWorkOrderNo, row.converted_work_order_no))
+}
 function costSheetApprovalStatusText(row = {}) {
   if (costSheetIsOutsourceApprovalDone(row)) return '已审批'
-  const selected = costSheetOutsourceItems(row).length
+  const selected = costSheetSelectedOutsourceItems(row).length
   return selected > 0 ? `委外 ${selected} 项` : '不委外'
 }
 function costSheetOutsourceItemText(item = {}) {
@@ -9547,14 +12304,25 @@ function costSheetOutsourceItemText(item = {}) {
   return [target, reason].filter(Boolean).join('：') || '-'
 }
 function costSheetApprovalProcessText(row = {}) {
-  const items = costSheetOutsourceItems(row)
-  if (items.length) return items.map(costSheetOutsourceItemText).join('；')
-  const firstOperation = costSheetPreplanOperations(row)[0]
-  return firstOperation ? costSheetOperationText(firstOperation) : '未识别默认委外，确认后转内部正式排产'
+  return costSheetApprovalScopeSummary(row)
 }
 function costSheetApprovalReason(row = {}) {
-  const firstItem = costSheetOutsourceItems(row)[0] || {}
-  return firstText(row.reason, row.outsourceReason, row.outsource_reason, firstItem.reason, firstItem.outsourceReason, firstItem.outsource_reason, '生管审批选择了委外')
+  if (costSheetApprovalWholeSelected(row)) return '生管审批选择委外'
+  if (costSheetSelectedOutsourceItems(row).length > 0) {
+    const selectedOperationReasons = costSheetPreplanOperations(row)
+      .filter((operation, index) => costSheetOperationSelected(row, operation, index))
+      .flatMap((operation) => costSheetSplitApprovalReasons(firstText(operation.reason, operation.outsourceReason, operation.outsource_reason)))
+      .filter((item) => !costSheetIsSyntheticApprovalReason(item))
+    const uniqueOperationReasons = Array.from(new Set(selectedOperationReasons))
+    if (uniqueOperationReasons.length) return uniqueOperationReasons.join('；')
+    return '生管审批选择工序委外'
+  }
+  const suggestionReasons = costSheetApprovalDecisionReasonCandidates(row)
+    .flatMap((item) => costSheetSplitApprovalReasons(firstText(item)))
+    .filter((item) => !costSheetIsSyntheticApprovalReason(item))
+  const uniqueSuggestionReasons = Array.from(new Set(suggestionReasons))
+  if (uniqueSuggestionReasons.length) return uniqueSuggestionReasons.join('；')
+  return '保留为内部正式排产'
 }
 function costSheetOperationText(operation = {}) {
   const code = firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code)
@@ -9590,30 +12358,88 @@ function normalizeMatchText(value) {
   return String(value || '').replace(/\s+/g, '').toLowerCase()
 }
 function costSheetOperationSuggested(row = {}, operation = {}) {
-  const operationCode = normalizeMatchText(firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code))
-  const operationName = normalizeMatchText(firstText(operation.operationName, operation.operation_name, operation.operation))
-  const operationText = normalizeMatchText(costSheetOperationText(operation))
-  return costSheetOutsourceItems(row).some((item) => {
-    const suggestionCode = normalizeMatchText(firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code))
-    const suggestionName = normalizeMatchText(firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation))
-    const suggestionText = normalizeMatchText(costSheetOutsourceItemText(item))
-    return Boolean(
-      (operationCode && suggestionCode && operationCode === suggestionCode) ||
-      (operationName && suggestionName && operationName === suggestionName) ||
-      (operationText && suggestionText && suggestionText.includes(operationText)) ||
-      (operationCode && suggestionText && suggestionText.includes(operationCode))
-    )
-  })
+  return Boolean(costSheetMatchingOutsourceItem(row, operation))
 }
 function costSheetPreplanRowTitle(row = {}) {
-  return [firstText(row.moldNo, row.mold_no), firstText(row.partNo, row.part_no), firstText(row.partName, row.part_name), firstText(row.preplanNo, row.preplan_no, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no)]
+  return [
+    firstText(row.fileName, row.file_name, row.filename),
+    firstText(row.sessionCode, row.session_code, row.session),
+    firstText(row.moldNo, row.mold_no),
+    firstText(row.partNo, row.part_no),
+    firstText(row.partName, row.part_name),
+    firstText(row.preplanNo, row.preplan_no, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no)
+  ]
     .filter(Boolean)
     .join(' / ') || displayValue(firstText(row.title, row.name), '-')
+}
+function costSheetPreplanDialogOrderLabel(row = {}) {
+  const workOrderNo = firstText(row.workOrderNo, row.work_order_no, row.convertedWorkOrderNo, row.converted_work_order_no, row.orderNo, row.order_no)
+  const preplanNo = firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no)
+  if (workOrderNo) return `正式工单 ${workOrderNo}`
+  if (preplanNo) return `预排产工单 ${preplanNo}`
+  return costSheetPreplanRowTitle(row)
+}
+function costSheetPreplanDialogPartLabel(row = {}) {
+  return firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.itemNo, row.item_no, row.itemCode, row.item_code, '-')
+}
+function costSheetPreplanDialogPreplanNo(row = {}) {
+  return firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no)
+}
+function costSheetPreplanDialogPrimaryLabel(row = {}) {
+  return [
+    firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code),
+    costSheetPreplanDialogPartLabel(row),
+    firstText(row.partName, row.part_name, row.itemName, row.item_name),
+    costSheetPreplanDialogPreplanNo(row)
+  ].filter((item) => item && item !== '-').join(' / ') || costSheetPreplanDialogOrderLabel(row)
+}
+function costSheetPreplanDialogStatus(row = {}) {
+  const raw = firstText(
+    row.reason,
+    row.formalBlockReason,
+    row.formal_block_reason,
+    row.blockReason,
+    row.block_reason,
+    row.message,
+    row.status
+  )
+  if (!raw) return ''
+  const text = /等待委外.*转正式排产/.test(raw)
+    ? '等待委外交期确认后随整批预排产转正式排产'
+    : raw
+  return firstText(row.workOrderNo, row.work_order_no, row.convertedWorkOrderNo, row.converted_work_order_no)
+    ? `转正式结果：${text}`
+    : `暂不能转正式工单：${text}`
+}
+function costSheetPreplanDialogSharedText(row = {}) {
+  const members = normalizeList(row.sharedMembers || row.shared_members)
+  const count = Math.max(numberValue(firstText(row.sharedMemberCount, row.shared_member_count), 0), members.length)
+  if (!count) return ''
+  const codes = members
+    .map((item) => firstText(item.partNo, item.part_no, item.partCode, item.part_code))
+    .filter(Boolean)
+  const suffix = codes.length ? `（${codes.slice(0, 6).join('、')}${codes.length > 6 ? '...' : ''}）` : ''
+  return `拼料成员：已随共料主板纳入 ${count} 个${suffix}`
+}
+function costSheetPreplanDialogRowKey(groupReason = '', row = {}, index = 0) {
+  return [
+    'preplan-row',
+    groupReason,
+    firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no),
+    firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id),
+    firstText(row.partNo, row.part_no, row.partId, row.part_id),
+    index
+  ].filter((item) => item !== '').join(':')
+}
+function costSheetPreplanDialogOperationKey(groupReason = '', row = {}, index = 0) {
+  return `operation:${costSheetPreplanDialogRowKey(groupReason, row, index)}`
 }
 function costSheetPreplanPartLabel(row = {}) {
   const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.itemNo, row.item_no, row.itemCode, row.item_code)
   if (partNo) return `零件号：${partNo}`
-  return displayValue(firstText(row.description, row.summary, row.note), '暂无明细')
+  const status = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  if (status) return `状态：${status}`
+  return displayValue(firstText(row.description, row.summary, row.note, row.message, row.error), '暂无明细')
 }
 function costSheetPreplanRowDesc(row = {}, variant = '') {
   if (variant === 'skipped') return displayValue(firstText(row.reason, row.skipReason, row.skip_reason, row.message), '暂无原因')
@@ -9679,6 +12505,9 @@ onShow(() => {
   setPageNavigationTitle()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
   if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
+})
+onUnload(() => {
+  clearAllCostSheetProgressTimers()
 })
 </script>
 
@@ -9798,6 +12627,8 @@ onShow(() => {
 .sheet-toggle { flex:0 0 auto; min-width:0; height:58rpx; padding:5rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#eef3f9; display:flex; gap:4rpx; box-sizing:border-box; }
 .sheet-toggle button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 18rpx; border:0; border-radius:999rpx; background:transparent; color:#64748b; font-size:21rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
 .sheet-toggle button.active { background:#fff; color:#1d4ed8; box-shadow:0 5rpx 12rpx rgba(15,23,42,.08); }
+.cost-sheet-business-toggle { background:#f8fafc; }
+.cost-sheet-business-toggle button { padding:0 14rpx; font-size:20rpx; }
 .attach-btn,.round-send { flex:0 0 auto; width:60rpx; height:60rpx; min-height:60rpx; margin:0; padding:0; border:0; border-radius:50%; display:flex; align-items:center; justify-content:center; }
 .attach-btn { margin-left:auto; background:#eff6ff; }
 .round-send { background:#111827; }
@@ -9828,7 +12659,8 @@ onShow(() => {
 .chat-head { top:0; }
 .mode-tabs { top:108rpx; }
 .content-scroll { top:220rpx; }
-.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+.chat-page.is-empty-chat { padding-bottom:calc(360rpx + env(safe-area-inset-bottom)); }
+.new-chat-home { min-height:calc(100vh - 220rpx - 360rpx - env(safe-area-inset-bottom)); }
 /* #endif */
 
 .message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
@@ -9837,9 +12669,11 @@ onShow(() => {
 .is-user .avatar { background:#2563eb; }
 .avatar text { color:#fff; font-size:22rpx; font-weight:900; }
 .bubble-wrap { max-width:86%; min-width:0; }
+.bubble-wrap.has-wide-card { flex:1; max-width:calc(100% - 86rpx); }
 .is-user .bubble-wrap { display:flex; flex-direction:column; align-items:flex-end; }
 .message-meta { display:flex; gap:10rpx; margin-bottom:8rpx; color:#64748b; font-size:20rpx; }
 .bubble { display:inline-block; max-width:100%; padding:18rpx 22rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; }
+.bubble.has-wide-card { display:block; width:100%; }
 .is-user .bubble { background:#2563eb; }
 .message-content { display:block; color:#334155; font-size:26rpx; line-height:1.55; white-space:pre-wrap; word-break:break-word; }
 .is-user .message-content { color:#fff; }
@@ -10030,14 +12864,31 @@ onShow(() => {
 .gantt-time-bar.outsourced { background:#ff4d4f; }
 .cost-sheet-preplan-card { margin-top:14rpx; padding:16rpx; border:1rpx solid #d8e2ee; border-radius:14rpx; background:#f0f5fa; box-sizing:border-box; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
 .cost-sheet-preplan-head { display:flex; align-items:center; gap:12rpx; min-width:0; }
-.cost-sheet-preplan-icon { flex:0 0 auto; width:52rpx; height:52rpx; border-radius:13rpx; background:#dcefe8; display:flex; align-items:center; justify-content:center; }
+.cost-sheet-preplan-icon { flex:0 0 auto; width:52rpx; height:52rpx; margin-right:12rpx; border-radius:13rpx; background:#dcefe8; display:flex; align-items:center; justify-content:center; }
 .cost-sheet-preplan-head > view:nth-child(2) { flex:1; min-width:0; display:grid; gap:4rpx; }
+.cost-sheet-preplan-head > view:nth-child(2):not(:last-child) { margin-right:12rpx; }
 .cost-sheet-preplan-head text:first-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-preplan-head > view:nth-child(2) text:first-child { margin-bottom:4rpx; }
 .cost-sheet-preplan-head text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; }
-.cost-sheet-open-btn { flex:0 0 auto; width:auto; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#dbeafe; color:#1d4ed8; font-size:20rpx; font-weight:900; line-height:52rpx; }
+.cost-sheet-open-btn { flex:0 0 auto; width:auto; height:52rpx; min-height:52rpx; margin:0 0 0 12rpx; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#dbeafe; color:#1d4ed8; font-size:20rpx; font-weight:900; line-height:52rpx; }
 .cost-sheet-preview-summary { min-height:58rpx; margin-top:14rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:10rpx; box-sizing:border-box; }
 .cost-sheet-preview-summary text:first-child { flex:0 0 auto; color:#0f172a; font-size:21rpx; font-weight:900; }
 .cost-sheet-preview-summary text:nth-child(2) { flex:1; min-width:0; color:#64748b; font-size:20rpx; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-preview-stat-row { margin-top:12rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
+.cost-sheet-preview-stat-row text { padding:5rpx 10rpx; border:1rpx solid #dbeafe; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:19rpx; line-height:1.3; font-weight:800; }
+.cost-sheet-card-table-scroll { width:100%; margin-top:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; box-sizing:border-box; overflow:hidden; }
+.cost-sheet-card-table { display:grid; min-width:620rpx; }
+.cost-sheet-card-table-row { min-height:54rpx; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(120rpx, 1fr); border-top:1rpx solid #e2e8f0; }
+.cost-sheet-card-table-row:first-child { border-top:0; }
+.cost-sheet-card-table-row.head { background:#f8fafc; }
+.cost-sheet-card-table-row text { min-width:0; padding:0 12rpx; color:#0f172a; font-size:20rpx; line-height:54rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.cost-sheet-card-table-row.head text { color:#64748b; font-weight:900; }
+.cost-sheet-preview-empty { margin-top:12rpx; padding:18rpx 12rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; line-height:1.4; text-align:center; }
+.cost-sheet-preview-foot { display:block; margin-top:8rpx; color:#64748b; font-size:19rpx; line-height:1.35; }
+.cost-sheet-card-actions { margin-top:14rpx; padding-top:14rpx; border-top:1rpx solid #dbe4ef; display:flex; justify-content:flex-end; gap:12rpx; }
+.cost-sheet-card-actions button { width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; color:#0f172a; font-size:20rpx; line-height:54rpx; font-weight:900; }
+.cost-sheet-card-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.cost-sheet-card-actions button[disabled] { opacity:.55; }
 .cost-sheet-stat-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; }
 .cost-sheet-stat-grid view { min-width:0; padding:10rpx 8rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; box-sizing:border-box; }
 .cost-sheet-stat-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -10057,26 +12908,119 @@ onShow(() => {
 .cost-sheet-progress-track view { height:100%; border-radius:999rpx; background:#2563eb; }
 .cost-sheet-progress-meta { margin-top:10rpx; display:flex; justify-content:space-between; gap:16rpx; }
 .cost-sheet-progress-meta text { color:#64748b; font-size:20rpx; font-weight:800; }
+.mold-zip-progress-card { margin-top:14rpx; padding:16rpx; border:1rpx solid #bfdbfe; border-radius:14rpx; background:#eff6ff; box-sizing:border-box; }
+.mold-zip-progress-card.is-success { border-color:#bbf7d0; background:#f0fdf4; }
+.mold-zip-progress-card.is-warning { border-color:#fde68a; background:#fffbeb; }
+.mold-zip-progress-card.is-error { border-color:#fecaca; background:#fef2f2; }
+.mold-zip-progress-head { display:flex; align-items:center; gap:12rpx; }
+.mold-zip-progress-head > view:nth-child(2) { flex:1; min-width:0; display:grid; gap:4rpx; }
+.mold-zip-progress-head > view:nth-child(2) text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mold-zip-progress-head > view:nth-child(2) text:first-child { margin-bottom:4rpx; }
+.mold-zip-progress-head > view:nth-child(2) text:last-child { color:#64748b; font-size:19rpx; font-weight:800; }
+.mold-zip-status { flex:0 0 auto; max-width:150rpx; height:40rpx; margin-left:12rpx; padding:0 12rpx; border:1rpx solid rgba(37,99,235,.22); border-radius:999rpx; background:#fff; color:#2563eb; font-size:19rpx; font-weight:900; line-height:38rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.mold-zip-progress-card.is-success .mold-zip-status { border-color:#bbf7d0; color:#16a34a; }
+.mold-zip-progress-card.is-warning .mold-zip-status { border-color:#fde68a; color:#d97706; }
+.mold-zip-progress-card.is-error .mold-zip-status { border-color:#fecaca; color:#dc2626; }
+.mold-zip-progress-track view { background:#2563eb; }
+.mold-zip-progress-card.is-success .mold-zip-progress-track view { background:#16a34a; }
+.mold-zip-progress-card.is-warning .mold-zip-progress-track view { background:#f59e0b; }
+.mold-zip-progress-card.is-error .mold-zip-progress-track view { background:#dc2626; }
+.mold-zip-progress-grid { margin-top:14rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
+.mold-zip-progress-grid > view { min-width:0; padding:10rpx 12rpx; border:1rpx solid rgba(148,163,184,.25); border-radius:10rpx; background:rgba(255,255,255,.72); display:grid; gap:4rpx; box-sizing:border-box; }
+.mold-zip-progress-grid text:first-child { color:#64748b; font-size:18rpx; font-weight:800; }
+.mold-zip-progress-grid text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mold-zip-progress-error { margin-top:12rpx; padding:10rpx 12rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff7f7; color:#b91c1c; font-size:20rpx; line-height:1.45; word-break:break-word; box-sizing:border-box; }
 .cost-sheet-preview-dialog { width:calc(100vw - 64rpx); max-width:1500rpx; height:82vh; max-height:82vh; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 90rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .preview-dialog-head { flex:0 0 auto; padding:24rpx 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
 .preview-dialog-head > view { flex:1; min-width:0; display:grid; gap:6rpx; }
 .preview-dialog-head text:first-child { color:#15803d; font-size:21rpx; font-weight:900; }
 .preview-dialog-head text:last-child { color:#0f172a; font-size:32rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preview-dialog-head button { width:58rpx; height:58rpx; min-height:58rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.preview-dialog-tip { flex:0 0 auto; padding:18rpx 28rpx; border-bottom:1rpx solid #dbe4ef; background:#f8fbff; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
+.preview-dialog-tip text:first-child { flex:0 0 auto; color:#0f2d52; font-size:21rpx; font-weight:900; }
+.preview-dialog-tip text:last-child { min-width:0; color:#31506f; font-size:19rpx; line-height:1.45; }
 .preview-dialog-stats { flex:0 0 auto; padding:16rpx 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; flex-wrap:wrap; gap:12rpx; }
 .preview-dialog-stats text { padding:8rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#334155; font-size:21rpx; font-weight:800; }
-.preview-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 28rpx; box-sizing:border-box; }
+.preview-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 28rpx; box-sizing:border-box; background:#f8fbff; }
+.cost-sheet-inspection-panel { min-height:100%; border:1rpx solid #d6e5f3; border-radius:16rpx; background:#fff; overflow:hidden; box-sizing:border-box; }
+.cost-sheet-inspection-head { min-height:82rpx; padding:18rpx 24rpx; border-bottom:1rpx solid #dbe8f5; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.cost-sheet-inspection-head > view { min-width:0; display:grid; gap:5rpx; }
+.cost-sheet-inspection-head > view text:first-child { color:#0f2d52; font-size:24rpx; font-weight:900; }
+.cost-sheet-inspection-head > view text:last-child { color:#64748b; font-size:19rpx; }
+.cost-sheet-inspection-head > text { flex:0 0 auto; height:48rpx; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#fff; color:#1d4ed8; font-size:19rpx; line-height:46rpx; font-weight:800; }
+.cost-sheet-inspection-tree { padding:0 18rpx 18rpx; }
+.cost-sheet-inspection-group { margin-top:16rpx; border:1rpx solid #cfe0f1; border-radius:14rpx; background:#f8fbff; overflow:hidden; }
+.cost-sheet-inspection-group-head,.cost-sheet-inspection-mold-head { min-height:66rpx; padding:0 18rpx; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
+.cost-sheet-inspection-group-head { background:#eaf4ff; }
+.cost-sheet-inspection-mold-head { border-top:1rpx solid #dbe8f5; background:#f8fbff; }
+.cost-sheet-inspection-group-head:active,.cost-sheet-inspection-mold-head:active { background:#dbeafe; }
+.cost-sheet-inspection-group-head > text:nth-child(2),.cost-sheet-inspection-mold-head > text:nth-child(2) { flex:0 0 auto; color:#45627f; font-size:20rpx; font-weight:900; }
+.cost-sheet-inspection-group-head > text:nth-child(3),.cost-sheet-inspection-mold-head > text:nth-child(3) { flex:1; min-width:0; color:#0f2d52; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-inspection-group-head > view,.cost-sheet-inspection-mold-head > view { flex:0 0 auto; display:flex; align-items:center; gap:18rpx; color:#4b6f91; }
+.cost-sheet-inspection-group-head > view text,.cost-sheet-inspection-mold-head > view text { color:#4b6f91; font-size:19rpx; }
+.cost-sheet-inspection-table-scroll { width:100%; background:#fff; }
+.cost-sheet-inspection-table { min-width:1720rpx; }
+.cost-sheet-inspection-row { min-height:64rpx; display:grid; grid-template-columns:78rpx 86rpx 190rpx 220rpx 140rpx 160rpx 110rpx 150rpx 250rpx 120rpx 150rpx; border-top:1rpx solid #e2e8f0; }
+.cost-sheet-inspection-row.head { min-height:58rpx; background:#f1f7fd; border-top:0; }
+.cost-sheet-inspection-row > text,.cost-sheet-inspection-row > button,.cost-sheet-check-cell { min-width:0; padding:0 14rpx; border-right:1rpx solid #e2e8f0; color:#0f2d52; font-size:20rpx; line-height:64rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.cost-sheet-inspection-row.head > text { color:#345371; font-size:19rpx; font-weight:900; line-height:58rpx; }
+.cost-sheet-inspection-row > button { width:auto; height:42rpx; min-height:42rpx; margin:11rpx auto 0; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; line-height:40rpx; font-weight:900; }
+.cost-sheet-check-cell { display:flex; align-items:center; justify-content:center; padding:0; }
+.cost-sheet-check { width:28rpx; height:28rpx; border:2rpx solid #94a3b8; border-radius:5rpx; background:#fff; box-sizing:border-box; }
+.cost-sheet-check.active { border-color:#2563eb; background:#2563eb; box-shadow:inset 0 0 0 6rpx #fff; }
+.cost-sheet-operation-detail { margin:18rpx 18rpx 18rpx 210rpx; border:1rpx solid #cfe0f1; border-radius:12rpx; background:#eef6ff; overflow:hidden; }
+.cost-sheet-operation-title { height:56rpx; padding:0 18rpx; color:#0f2d52; font-size:22rpx; font-weight:900; line-height:56rpx; }
+.cost-sheet-operation-row { min-height:54rpx; display:grid; grid-template-columns:150rpx 1fr 1fr 170rpx 170rpx; border-top:1rpx solid #d6e5f3; background:#fff; }
+.cost-sheet-operation-row.head { background:#f1f7fd; }
+.cost-sheet-operation-row text { min-width:0; padding:0 18rpx; border-right:1rpx solid #d6e5f3; color:#0f2d52; font-size:20rpx; line-height:54rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.cost-sheet-operation-row.head text { color:#345371; font-weight:900; }
+.cost-sheet-operation-empty { padding:26rpx 18rpx; border-top:1rpx solid #d6e5f3; background:#fff; color:#64748b; font-size:20rpx; text-align:center; }
 .preview-sheet { display:grid; gap:12rpx; }
 .preview-sheet-head { min-height:54rpx; display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
 .preview-sheet-head text:first-child { flex:0 0 auto; color:#0f172a; font-size:25rpx; font-weight:900; }
 .preview-sheet-head text:last-child { flex:1; min-width:0; color:#64748b; font-size:21rpx; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preview-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-sizing:border-box; overflow:hidden; }
 .preview-table { border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; }
 .preview-row { min-height:56rpx; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(150rpx, 1fr); border-bottom:1rpx solid #e2e8f0; }
 .preview-row text { min-width:0; padding:12rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preview-head { background:#f8fafc; }
 .preview-head text { color:#64748b; font-weight:900; }
-.preview-dialog-foot { flex:0 0 auto; padding:12rpx 28rpx; border-top:1rpx solid #e2e8f0; }
+.preview-dialog-foot { flex:0 0 auto; padding:14rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
 .preview-dialog-foot text { color:#64748b; font-size:20rpx; }
+.preview-dialog-pages,.preview-dialog-actions,.preview-dialog-due { display:flex; align-items:center; gap:12rpx; }
+.preview-dialog-pages button,.preview-dialog-actions button { width:auto; height:52rpx; min-height:52rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; line-height:50rpx; font-weight:900; }
+.preview-dialog-pages button[disabled],.preview-dialog-actions button[disabled] { opacity:.5; }
+.preview-dialog-pages text { min-width:116rpx; color:#475569; font-weight:800; text-align:center; }
+.preview-dialog-actions { margin-left:auto; }
+.preview-dialog-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.preview-dialog-due { min-width:0; }
+.preview-dialog-due > text { flex:0 0 auto; color:#334155; font-weight:900; }
+.preview-dialog-due picker { min-width:0; }
+.preview-dialog-due picker view { min-width:130rpx; height:52rpx; padding:0 16rpx; border:1rpx solid #d6e0eb; border-radius:9rpx; background:#fff; color:#0f172a; font-size:20rpx; line-height:50rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-due-dialog { width:calc(100vw - 64rpx); max-width:760rpx; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 90rpx rgba(15,23,42,.28); overflow:hidden; }
+.cost-sheet-due-head { padding:24rpx 28rpx 18rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.cost-sheet-due-head > view { flex:1; min-width:0; display:grid; gap:6rpx; }
+.cost-sheet-due-kicker { color:#64748b; font-size:21rpx; line-height:1.25; font-weight:800; }
+.cost-sheet-due-title { color:#0f172a; font-size:32rpx; line-height:1.25; font-weight:900; }
+.cost-sheet-due-head > button { flex:0 0 auto; width:58rpx; height:58rpx; min-height:58rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.cost-sheet-due-body { padding:22rpx 28rpx 24rpx; display:grid; gap:18rpx; box-sizing:border-box; }
+.cost-sheet-due-field { display:grid; gap:10rpx; }
+.cost-sheet-due-field > text { color:#334155; font-size:22rpx; line-height:1.3; font-weight:900; }
+.cost-sheet-due-picker-row { display:grid; grid-template-columns:1.2fr .8fr; gap:14rpx; }
+.cost-sheet-due-picker-row picker { min-width:0; }
+.cost-sheet-due-picker { width:100%; height:62rpx; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; line-height:62rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-due-picker.placeholder { color:#94a3b8; }
+.cost-sheet-mode-options { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
+.cost-sheet-mode-options button { height:64rpx; min-height:64rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:flex-start; gap:12rpx; color:#475569; font-size:22rpx; line-height:64rpx; font-weight:800; box-sizing:border-box; }
+.cost-sheet-mode-options button view { flex:0 0 auto; width:22rpx; height:22rpx; border:2rpx solid #cbd5e1; border-radius:50%; box-sizing:border-box; }
+.cost-sheet-mode-options button text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-mode-options button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
+.cost-sheet-mode-options button.active view { border:7rpx solid #1d4ed8; background:#fff; }
+.cost-sheet-due-tip { color:#64748b; font-size:21rpx; line-height:1.55; }
+.cost-sheet-due-foot { padding:16rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#f8fafc; display:flex; justify-content:flex-end; gap:12rpx; box-sizing:border-box; }
+.cost-sheet-due-foot button { height:58rpx; min-height:58rpx; margin:0; padding:0 24rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; line-height:58rpx; font-weight:900; }
+.cost-sheet-due-foot button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.cost-sheet-due-foot button[disabled] { opacity:.55; }
 .preplan-dialog { width:calc(100vw - 64rpx); max-width:980rpx; height:70vh; max-height:70vh; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 90rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .preplan-dialog-head { flex:0 0 auto; padding:22rpx 26rpx 20rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
 .preplan-dialog-kicker { display:block; color:#64748b; font-size:21rpx; line-height:1.3; }
@@ -10089,10 +13033,46 @@ onShow(() => {
 .preplan-dialog-actions button { height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:20rpx; font-weight:800; line-height:44rpx; }
 .preplan-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 26rpx 24rpx; box-sizing:border-box; background:#fff; }
 .preplan-dialog-empty { padding:40rpx 24rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#f8fafc; color:#64748b; font-size:24rpx; text-align:center; }
+.preplan-session-section { display:grid; gap:16rpx; }
+.preplan-session-toolbar { padding:16rpx; border-radius:14rpx; background:#f8fafc; display:flex; align-items:flex-end; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.preplan-session-toolbar > view { flex:1; min-width:0; display:grid; gap:8rpx; }
+.preplan-session-toolbar > view > text { color:#334155; font-size:21rpx; font-weight:900; }
+.preplan-session-picker { height:58rpx; padding:0 16rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
+.preplan-session-picker text { min-width:0; color:#0f172a; font-size:22rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-session-toolbar button { flex:0 0 auto; height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; color:#1d4ed8; font-size:21rpx; line-height:58rpx; font-weight:900; }
+.preplan-session-toolbar button[disabled] { opacity:.55; }
+.preplan-session-result { display:grid; gap:16rpx; }
+.preplan-session-stat-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12rpx; }
+.preplan-session-stat-grid view { min-height:78rpx; padding:12rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; align-content:center; gap:4rpx; box-sizing:border-box; }
+.preplan-session-stat-grid text:first-child { color:#0f172a; font-size:26rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-session-stat-grid text:last-child { color:#64748b; font-size:20rpx; }
+.preplan-session-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-sizing:border-box; }
+.preplan-session-table { min-width:1380rpx; }
+.preplan-session-tr { display:grid; grid-template-columns:80rpx 180rpx 120rpx 170rpx 260rpx 260rpx 150rpx 160rpx; border-bottom:1rpx solid #e2e8f0; }
+.preplan-session-tr:last-child { border-bottom:0; }
+.preplan-session-tr text { min-height:64rpx; padding:0 14rpx; color:#0f172a; font-size:22rpx; line-height:64rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.preplan-session-th { background:#f1f5f9; }
+.preplan-session-th text { color:#334155; font-size:21rpx; font-weight:900; }
+.preplan-session-suggestions { padding:16rpx; border-radius:12rpx; background:#fff; display:grid; gap:12rpx; }
+.preplan-session-suggestions > text { color:#0f172a; font-size:24rpx; font-weight:900; }
+.preplan-session-suggestions view { display:grid; gap:10rpx; }
+.preplan-session-suggestions view text { color:#334155; font-size:22rpx; line-height:1.45; }
 .preplan-detail-card { padding:18rpx; margin-bottom:14rpx; border-radius:14rpx; background:#f1f5f9; box-sizing:border-box; }
+.preplan-detail-summary { min-height:58rpx; padding:0 14rpx; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.preplan-detail-summary > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-detail-summary > view { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.preplan-detail-summary > view text { max-width:150rpx; color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-detail-body { margin-top:10rpx; padding:14rpx; border-radius:12rpx; background:#eef3f8; box-sizing:border-box; }
 .preplan-detail-title { display:block; color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; word-break:break-word; }
 .preplan-detail-subtitle { display:block; margin-top:8rpx; color:#334155; font-size:21rpx; line-height:1.35; word-break:break-word; }
 .preplan-detail-part { display:block; margin-top:10rpx; color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:800; word-break:break-word; }
+.preplan-detail-meta { margin-top:12rpx; display:flex; flex-wrap:wrap; gap:8rpx 18rpx; }
+.preplan-detail-meta text { color:#0f172a; font-size:21rpx; font-weight:800; line-height:1.35; }
+.preplan-operation-fold { margin-top:14rpx; border:1rpx solid #d6e4f3; border-radius:10rpx; background:#fff; overflow:hidden; }
+.preplan-operation-fold-summary { min-height:58rpx; padding:0 14rpx; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.preplan-operation-fold-summary > text { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-operation-fold-summary > view { display:flex; align-items:center; gap:8rpx; }
+.preplan-operation-fold-summary > view text { color:#64748b; font-size:21rpx; }
 .preplan-operation-list { margin-top:14rpx; padding-left:12rpx; border-left:2rpx solid #d6e4f3; display:grid; gap:8rpx; }
 .preplan-operation-row { min-height:56rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; align-items:center; box-sizing:border-box; }
 .preplan-operation-row + .preplan-operation-row { margin-top:8rpx; }
@@ -10122,15 +13102,65 @@ onShow(() => {
 .preplan-add-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
 .preplan-add-panel button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
+.preplan-add-selector { margin-bottom:14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; display:grid; gap:14rpx; box-sizing:border-box; }
+.preplan-add-type-row { display:flex; align-items:center; gap:12rpx; }
+.preplan-add-type-row > text { flex:0 0 auto; color:#64748b; font-size:20rpx; font-weight:900; }
+.preplan-add-type-tabs { display:flex; align-items:center; gap:8rpx; }
+.preplan-add-type-tabs button { height:42rpx; min-height:42rpx; margin:0; padding:0 16rpx; border:1rpx solid #cbd5e1; border-radius:999rpx; background:#fff; color:#334155; font-size:20rpx; font-weight:800; line-height:42rpx; }
+.preplan-add-type-tabs button.active { border-color:#2563eb; background:#eff6ff; color:#1d4ed8; }
+.preplan-add-picker-grid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:14rpx; }
+.preplan-add-column { min-width:0; display:grid; gap:8rpx; }
+.preplan-add-column-title { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-add-list { height:220rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; box-sizing:border-box; overflow:hidden; }
+.preplan-add-list button { width:100%; min-height:52rpx; margin:0; padding:0 14rpx; border:0; border-radius:0; background:#fff; color:#0f172a; font-size:20rpx; font-weight:800; line-height:52rpx; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.preplan-add-list button + button { border-top:1rpx solid #edf2f7; }
+.preplan-add-list button.active { background:#eff6ff; color:#1d4ed8; box-shadow:inset 0 0 0 1rpx #60a5fa; }
+.preplan-add-selector-actions { display:flex; justify-content:flex-end; align-items:center; gap:10rpx; }
+.preplan-add-selector-actions button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; font-weight:800; line-height:44rpx; }
+.preplan-add-selector-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.preplan-add-selector-actions button[disabled] { opacity:.45; }
+.preplan-approval-group-list { display:grid; gap:12rpx; }
+.preplan-approval-group { border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; overflow:hidden; }
+.preplan-approval-group.independent { border-color:#99f6e4; background:#eefdf9; }
+.preplan-approval-group.shared { border-color:#fed7aa; background:#fff8ed; }
+.preplan-approval-group-head { min-height:66rpx; padding:12rpx 14rpx; border-bottom:1rpx solid #e2e8f0; background:#eaf2ff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.preplan-approval-group.independent .preplan-approval-group-head { border-bottom-color:#99f6e4; background:#dff7f5; }
+.preplan-approval-group.shared .preplan-approval-group-head { border-bottom-color:#fed7aa; background:#fff3df; }
+.preplan-approval-group-head > view:first-child { min-width:0; display:grid; gap:4rpx; }
+.preplan-approval-group-head > view:first-child text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-approval-group-head > view:first-child text:last-child { color:#64748b; font-size:19rpx; line-height:1.3; }
+.preplan-approval-group-head > view:last-child { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.preplan-approval-group-head > view:last-child text { color:#64748b; font-size:19rpx; font-weight:800; }
+.preplan-approval-order-list { padding:10rpx; display:grid; gap:10rpx; }
+.preplan-approval-mold-group { border:1rpx solid #bfdbfe; border-radius:12rpx; background:#edf5ff; overflow:hidden; }
+.preplan-approval-mold-head { min-height:58rpx; padding:10rpx 12rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
+.preplan-approval-mold-head > view:first-child { flex:1; min-width:0; display:grid; gap:3rpx; }
+.preplan-approval-mold-head > view:first-child text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-approval-mold-head > view:first-child text:last-child { color:#94a3b8; font-size:18rpx; line-height:1.3; }
+.preplan-approval-mold-head > view:last-child { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.preplan-approval-mold-head > view:last-child text { color:#64748b; font-size:18rpx; font-weight:800; }
+.preplan-approval-row-list { padding:8rpx; display:grid; gap:8rpx; }
+.preplan-approval-row { min-height:56rpx; padding:10rpx 12rpx; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.preplan-approval-row > view { flex:1; min-width:0; display:grid; gap:3rpx; }
+.preplan-approval-row > view text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-approval-row > view text:last-child { color:#64748b; font-size:18rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-approval-row > text { flex:0 0 auto; color:#1d4ed8; font-size:19rpx; font-weight:900; white-space:nowrap; }
 .preplan-approval-card { position:relative; padding:16rpx; margin-bottom:10rpx; border-radius:12rpx; background:#eef3f8; box-sizing:border-box; }
 .preplan-approval-card + .preplan-approval-card { margin-top:10rpx; }
 .preplan-approval-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .preplan-approval-head text:first-child { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.35; word-break:break-word; }
 .preplan-approval-head text:last-child { flex:0 0 auto; color:#1d4ed8; font-size:20rpx; font-weight:900; }
+.preplan-approval-head > view:first-child { flex:1; min-width:0; display:grid; gap:4rpx; }
+.preplan-approval-head > view:first-child text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.35; word-break:break-word; }
+.preplan-approval-head > view:first-child text:last-child { color:#64748b; font-size:19rpx; line-height:1.35; white-space:normal; word-break:break-word; }
+.preplan-approval-head > view:last-child { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.preplan-approval-head > view:last-child text { color:#1d4ed8; font-size:20rpx; font-weight:900; white-space:nowrap; }
+.preplan-approval-detail { margin-top:12rpx; padding-top:12rpx; border-top:1rpx dashed #cbd5e1; }
 .preplan-approval-process { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.35; word-break:break-word; }
 .preplan-reason-field { margin-top:12rpx; display:grid; gap:8rpx; }
 .preplan-reason-field text { color:#64748b; font-size:20rpx; font-weight:800; }
 .preplan-reason-field input { height:46rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; box-sizing:border-box; }
+.preplan-reason-value { min-height:46rpx; padding:10rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:21rpx; line-height:1.35; word-break:break-word; box-sizing:border-box; }
 .preplan-reason-field picker { width:100%; }
 .preplan-due-status { display:block; margin-top:6rpx; color:#64748b; font-size:19rpx; line-height:1.3; }
 .preplan-operation-choice-list { margin-top:10rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
@@ -10138,10 +13168,24 @@ onShow(() => {
 .preplan-operation-choice.active { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
 .preplan-approval-actions { margin-top:12rpx; display:flex; gap:10rpx; }
 .preplan-approval-actions button { height:40rpx; min-height:40rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; }
-.preplan-approval-footer { position:sticky; right:0; bottom:0; padding:14rpx 0 0; display:flex; justify-content:flex-end; background:linear-gradient(180deg, rgba(255,255,255,0), #fff 30%); }
+.preplan-approval-footer { flex:0 0 auto; min-height:72rpx; padding:12rpx 26rpx; border-top:1rpx solid #e2e8f0; display:flex; justify-content:flex-end; align-items:center; gap:10rpx; background:#fff; box-shadow:0 -12rpx 28rpx rgba(15,23,42,.08); box-sizing:border-box; }
+.preplan-footer-action { height:48rpx; min-height:48rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:20rpx; font-weight:800; line-height:48rpx; }
 .preplan-due-submit { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:0; border-radius:10rpx; background:#cbd5e1; color:#fff; font-size:22rpx; font-weight:900; line-height:48rpx; opacity:1; }
 .preplan-due-submit.active { background:#2563eb; box-shadow:0 8rpx 18rpx rgba(37,99,235,.22); }
 .preplan-due-submit[disabled] { opacity:1; }
+.preplan-mini-dialog { width:calc(100vw - 80rpx); max-width:640rpx; border-radius:18rpx; background:#fff; overflow:hidden; box-shadow:0 28rpx 80rpx rgba(15,23,42,.28); }
+.preplan-mini-head { padding:22rpx 24rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
+.preplan-mini-head view { display:grid; gap:6rpx; }
+.preplan-mini-head text:first-child { color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.25; }
+.preplan-mini-head text:last-child { color:#64748b; font-size:22rpx; line-height:1.3; }
+.preplan-mini-head button { width:58rpx; height:58rpx; min-height:58rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.preplan-mini-body { padding:22rpx 24rpx; display:grid; gap:16rpx; }
+.preplan-mini-field { display:grid; gap:10rpx; }
+.preplan-mini-field text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-mini-field text:last-child { color:#64748b; font-size:20rpx; line-height:1.45; }
+.preplan-mini-footer { padding:16rpx 24rpx; border-top:1rpx solid #e2e8f0; display:flex; justify-content:flex-end; gap:12rpx; }
+.preplan-mini-footer button { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; font-weight:900; line-height:48rpx; }
+.preplan-mini-footer button.active { border-color:#2563eb; background:#2563eb; color:#fff; }
 .preplan-skip-group { margin-bottom:12rpx; }
 .preplan-skip-group + .preplan-skip-group { margin-top:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
@@ -10787,29 +13831,78 @@ button::after { border:0; }
   .cost-sheet-preview-dialog { width:calc(100vw - 36rpx); height:78vh; max-height:78vh; border-radius:16rpx; }
   .preview-dialog-head { padding:20rpx 22rpx; }
   .preview-dialog-head text:last-child { font-size:28rpx; }
+  .preview-dialog-tip { padding:14rpx 22rpx; align-items:flex-start; display:grid; gap:6rpx; }
+  .preview-dialog-tip text:last-child { font-size:18rpx; }
   .preview-dialog-stats { padding:14rpx 22rpx; gap:8rpx; }
   .preview-dialog-stats text { font-size:19rpx; padding:7rpx 12rpx; }
   .preview-dialog-body { padding:14rpx 22rpx; }
+  .cost-sheet-inspection-head { padding:14rpx 16rpx; align-items:flex-start; display:grid; gap:10rpx; }
+  .cost-sheet-inspection-head > text { justify-self:start; }
+  .cost-sheet-inspection-tree { padding:0 12rpx 12rpx; }
+  .cost-sheet-inspection-group-head,.cost-sheet-inspection-mold-head { min-height:60rpx; padding:0 12rpx; gap:8rpx; }
+  .cost-sheet-inspection-group-head > view,.cost-sheet-inspection-mold-head > view { display:none; }
+  .cost-sheet-inspection-table { min-width:1600rpx; }
+  .cost-sheet-operation-detail { margin:12rpx; }
+  .preview-dialog-foot { align-items:stretch; display:grid; gap:12rpx; padding:12rpx 22rpx calc(16rpx + env(safe-area-inset-bottom)); }
+  .preview-dialog-pages,.preview-dialog-actions { width:100%; justify-content:space-between; }
+  .preview-dialog-actions { flex-wrap:wrap; margin-left:0; }
+  .preview-dialog-due { width:100%; display:grid; grid-template-columns:auto 1fr 1fr; }
+  .preview-dialog-due picker view { min-width:0; }
   .preview-sheet-head { min-height:48rpx; align-items:flex-start; display:grid; gap:4rpx; }
+  .preplan-approval-footer { min-height:auto; padding:10rpx 22rpx calc(12rpx + env(safe-area-inset-bottom)); flex-wrap:wrap; justify-content:flex-end; }
+  .preplan-footer-action { flex:1 1 calc(50% - 6rpx); min-width:0; padding:0 10rpx; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .preplan-due-submit { flex:1 1 100%; min-width:0; }
+  .preplan-mini-dialog { width:calc(100vw - 56rpx); max-width:none; }
   .preview-sheet-head text:first-child { font-size:23rpx; }
   .preview-sheet-head text:last-child { text-align:left; white-space:normal; font-size:19rpx; }
   .preview-row { grid-auto-columns:minmax(140rpx, 1fr); }
   .cost-sheet-section-head { align-items:flex-start; padding:14rpx 16rpx; }
   .cost-sheet-section-head > view { display:grid; justify-items:end; gap:4rpx; }
   .bubble-wrap { max-width:88%; }
-  .preplan-dialog { width:calc(100vw - 56rpx); height:70vh; max-height:70vh; border-radius:18rpx; }
+  .preplan-dialog { width:calc(100vw - 56rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .preplan-dialog-toolbar { min-height:72rpx; padding:0 22rpx; }
   .preplan-dialog-actions { gap:8rpx; }
   .preplan-dialog-actions button { padding:0 12rpx; font-size:19rpx; }
+  .preplan-session-section,.preplan-session-result { width:100%; min-width:0; overflow:hidden; }
+  .preplan-session-toolbar { width:100%; min-width:0; align-items:stretch; flex-direction:column; gap:12rpx; padding:14rpx; overflow:hidden; }
+  .preplan-session-toolbar button { width:100%; height:56rpx; min-height:56rpx; padding:0 12rpx; line-height:56rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .preplan-session-stat-grid { width:100%; min-width:0; display:flex; flex-wrap:wrap; gap:10rpx; }
+  .preplan-session-stat-grid view { flex:0 0 calc(50% - 5rpx); width:calc(50% - 5rpx); min-width:0; min-height:72rpx; padding:10rpx 12rpx; }
+  .preplan-session-stat-grid text:first-child { font-size:24rpx; }
+  .preplan-session-table-scroll { max-width:100%; border:0; background:transparent; }
+  .preplan-session-table { min-width:0; display:grid; gap:10rpx; }
+  .preplan-session-tr.preplan-session-th { display:none; }
+  .preplan-session-tr { position:relative; padding:18rpx 14rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; box-shadow:0 4rpx 12rpx rgba(15,23,42,.04); }
+  .preplan-session-tr text { min-height:auto; padding:0; color:#0f172a; font-size:21rpx; line-height:1.35; white-space:normal; word-break:break-word; }
+  .preplan-session-tr text::before { display:block; margin-bottom:3rpx; color:#64748b; font-size:18rpx; font-weight:700; line-height:1.2; }
+  .preplan-session-tr text:first-child { position:absolute; top:14rpx; right:14rpx; padding:3rpx 10rpx; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:18rpx; font-weight:900; line-height:1.3; }
+  .preplan-session-tr text:first-child::before { content:'#'; display:inline; margin:0 2rpx 0 0; color:#1d4ed8; font-size:18rpx; }
+  .preplan-session-tr text:nth-child(2) { grid-column:1 / -1; padding-right:72rpx; font-size:24rpx; font-weight:900; }
+  .preplan-session-tr text:nth-child(2)::before { content:'工序'; }
+  .preplan-session-tr text:nth-child(3)::before { content:'面别'; }
+  .preplan-session-tr text:nth-child(4)::before { content:'设备'; }
+  .preplan-session-tr text:nth-child(5),.preplan-session-tr text:nth-child(6),.preplan-session-tr text:nth-child(8) { grid-column:1 / -1; padding-top:10rpx; border-top:1rpx dashed #dbe4ef; }
+  .preplan-session-tr text:nth-child(5)::before { content:'开始'; }
+  .preplan-session-tr text:nth-child(6)::before { content:'结束'; }
+  .preplan-session-tr text:nth-child(7)::before { content:'类型'; }
+  .preplan-session-tr text:nth-child(8)::before { content:'未排原因'; }
+  .preplan-session-suggestions { padding:14rpx; }
   .preplan-due-panel input { width:100%; min-width:0; }
   .preplan-due-panel picker { width:100%; min-width:0; }
   .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .preplan-add-panel { align-items:flex-start; flex-wrap:wrap; }
+  .preplan-add-selector { padding:12rpx; gap:12rpx; }
+  .preplan-add-type-row { align-items:flex-start; flex-direction:column; }
+  .preplan-add-picker-grid { grid-template-columns:1fr; gap:12rpx; }
+  .preplan-add-list { height:190rpx; }
+  .preplan-add-selector-actions { justify-content:stretch; }
+  .preplan-add-selector-actions button { flex:1; }
   .preplan-approval-card { padding:14rpx; }
   .preplan-approval-head { gap:10rpx; }
   .preplan-operation-choice-list { gap:7rpx; }
   .preplan-operation-choice { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .preplan-detail-card { padding:16rpx; }
+  .bubble-wrap.has-wide-card { max-width:calc(100% - 86rpx); }
   .preplan-detail-part { margin-top:8rpx; font-size:21rpx; }
   .preplan-operation-list { margin-top:12rpx; gap:6rpx; }
   .preplan-operation-row { min-height:auto; padding:9rpx 12rpx; grid-template-columns:1fr; gap:4rpx; border-radius:8rpx; }

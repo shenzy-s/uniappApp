@@ -194,12 +194,20 @@
       </scroll-view>
 
       <view v-if="readonly" class="sheet-actions readonly-actions">
+        <button class="download-button" :disabled="submitting || downloading" @click="requestDownload">
+          <uni-icons type="download" size="18" color="#334155" />
+          <text>{{ downloading ? '下载中...' : '下载明细' }}</text>
+        </button>
         <button class="accept-button" :disabled="submitting" @click="requestShipment">
           <uni-icons type="paperplane" size="18" color="#ffffff" />
           <text>登记发货</text>
         </button>
       </view>
       <view v-else class="sheet-actions">
+        <button class="download-button" :disabled="submitting || downloading" @click="requestDownload">
+          <uni-icons type="download" size="18" color="#334155" />
+          <text>{{ downloading ? '下载中...' : '下载明细' }}</text>
+        </button>
         <button class="reject-button" :disabled="submitting" @click="requestReject">
           <uni-icons type="closeempty" size="18" color="#dc2626" />
           <text>拒绝</text>
@@ -232,10 +240,14 @@ const props = defineProps({
   readonly: {
     type: Boolean,
     default: false
+  },
+  downloading: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['accept', 'reject', 'ship'])
+const emit = defineEmits(['accept', 'reject', 'ship', 'download'])
 
 const DEFAULT_BUYER_COMPANY_NAME = '青岛瑞利杰金属有限公司'
 const DEFAULT_RECEIVE_ADDRESS = '青岛城阳区政府'
@@ -493,6 +505,10 @@ function requestShipment() {
   emit('ship', props.order)
 }
 
+function requestDownload() {
+  emit('download', props.order)
+}
+
 function submitAccept() {
   if (props.readonly) return
   if (!promisedDeliveryDate.value) {
@@ -565,9 +581,10 @@ defineExpose({ open, close })
 .detail-fields text:last-child { display:block; margin-top:4rpx; color:#334155; font-size:24rpx; font-weight:700; overflow-wrap:anywhere; }
 .detail-empty { margin:0 24rpx; padding:36rpx 20rpx; border:1rpx solid #dbe4ef; background:#fff; color:#94a3b8; font-size:24rpx; text-align:center; }
 .body-bottom-space { height:24rpx; }
-.sheet-actions { flex:0 0 auto; padding:18rpx 24rpx; border-top:1rpx solid #dbe4ef; background:#fff; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.5fr); gap:14rpx; }
-.readonly-actions { grid-template-columns:1fr; }
+.sheet-actions { flex:0 0 auto; padding:18rpx 24rpx; border-top:1rpx solid #dbe4ef; background:#fff; display:grid; grid-template-columns:minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1.25fr); gap:14rpx; }
+.readonly-actions { grid-template-columns:minmax(0, 1fr) minmax(0, 1.2fr); }
 .sheet-actions button { height:78rpx; min-height:78rpx; margin:0; padding:0 18rpx; border-radius:12rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:27rpx; font-weight:900; }
+.download-button { border:1rpx solid #cbd5e1; background:#fff; color:#334155; }
 .reject-button { border:1rpx solid #fecaca; background:#fff; color:#dc2626; }
 .accept-button { border:0; background:#16a34a; color:#fff; }
 .sheet-actions button[disabled] { opacity:.55; }

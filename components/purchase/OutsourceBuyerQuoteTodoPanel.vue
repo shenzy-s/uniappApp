@@ -21,44 +21,21 @@
     </template>
     </template>
 
-    <uni-popup ref="quotePopup" type="bottom" background-color="transparent" :is-mask-click="false">
-      <OutsourceBuyerQuoteSheet
-        v-if="activeRow && activeRow.mode !== 'final_price'"
-        :inquiry-id="activeRow.inquiryId"
-        :project-id="activeRow.projectId"
-        :initial-mode="activeRow.mode"
-        @close="closeQuote"
-        @completed="handleQuoteCompleted"
-      />
-    </uni-popup>
-    <uni-popup ref="finalPopup" type="bottom" background-color="transparent" :is-mask-click="false">
-      <OutsourceFinalPriceSheet
-        v-if="activeRow && activeRow.mode === 'final_price'"
-        :inquiry-id="activeRow.inquiryId"
-        @close="closeFinal"
-        @completed="handleFinalCompleted"
-      />
-    </uni-popup>
   </view>
 </template>
 
 <script setup>
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { API_CODE_SUCCESS } from '@/constants/app'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import { normalizeBuyerQuotePendingRows } from '@/utils/entrustBuyerQuote'
-import OutsourceBuyerQuoteSheet from '@/components/entrust/OutsourceBuyerQuoteSheet.vue'
-import OutsourceFinalPriceSheet from '@/components/entrust/OutsourceFinalPriceSheet.vue'
 
 const props = defineProps({
   enabled: { type: Boolean, default: true },
   collector: { type: Boolean, default: false },
 })
-const emit = defineEmits(['completed', 'rows-change'])
+const emit = defineEmits(['completed', 'rows-change', 'open-row'])
 const loading = ref(false)
-const quotePopup = ref(null)
-const finalPopup = ref(null)
-const activeRow = ref(null)
 const state = reactive({
   buyer_quote: { rows: [], loading: false, error: '' },
   inquiry_send: { rows: [], loading: false, error: '' },
@@ -97,11 +74,7 @@ async function loadAll() {
   loading.value = false
   emit('rows-change', Object.values(state).flatMap((item) => item.rows))
 }
-function openRow(row) {
-  activeRow.value = row
-  if (row.mode === 'final_price') finalPopup.value?.open?.('bottom')
-  else quotePopup.value?.open?.('bottom')
-}
+function openRow(row) { emit('open-row', row) }
 function firstText(...values) {
   for (const value of values) {
     if (value !== undefined && value !== null && String(value).trim()) return String(value).trim()
@@ -138,7 +111,6 @@ async function openAction(actionType, action = {}) {
     const knownRow = Object.values(state).flatMap((item) => item.rows).find((row) => rowInquiryId(row) === target.inquiryId)
     const resolvedMode = type === 'outsource.buyer_quote.open' && knownRow?.mode ? knownRow.mode : mode
     openRow({ ...(knownRow || {}), inquiryId: target.inquiryId, mode: resolvedMode })
-    await nextTick()
     return true
   }
   if (mode === 'final_price') {
@@ -155,17 +127,8 @@ async function openAction(actionType, action = {}) {
     return false
   }
   openRow({ ...matches[0], mode: matches[0].mode || mode })
-  await nextTick()
   return true
 }
-function closeQuote() { quotePopup.value?.close?.(); activeRow.value = null }
-function closeFinal() { finalPopup.value?.close?.(); activeRow.value = null }
-async function handleQuoteCompleted(event = {}) {
-  await loadAll()
-  emit('completed', event)
-  if (event.action === 'inquiry_sent') closeQuote()
-}
-async function handleFinalCompleted(event = {}) { await loadAll(); emit('completed', event); closeFinal() }
 
 watch(() => props.enabled, (enabled) => { if (enabled) loadAll() }, { immediate: true })
 
