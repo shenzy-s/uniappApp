@@ -11,27 +11,32 @@
       <view><text>{{ isLumpSum ? '整单最终成交价' : '最终成交价' }}</text><text>{{ money(total('finalDealAmount')) }}</text></view>
       <view class="wide"><text>直接接单区间</text><text>{{ money(total('autoAcceptMinAmount')) }} ~ {{ money(total('autoAcceptMaxAmount')) }}</text></view>
     </view>
-    <view class="section-head"><text>委外价格明细</text><text>{{ detail.rows.length }} 项</text></view>
-    <view v-if="!detail.rows.length" class="empty">暂无委外价格明细</view>
-    <view v-for="(row, index) in detail.rows" :key="`${row.partNo}-${index}`" class="row-card">
-      <view class="line-detail-grid">
-        <view><text>模具号</text><text>{{ display(row.moldCode) }}</text></view>
-        <view><text>零件编号</text><text>{{ display(row.partNo) }}</text></view>
-        <view><text>零件名称</text><text>{{ display(row.partName) }}</text></view>
-        <view><text>材料</text><text>{{ display(row.material) }}</text></view>
-        <view><text>规格</text><text>{{ display(row.spec) }}</text></view>
-        <view><text>数量</text><text>{{ display(row.qty) }}</text></view>
-        <view class="wide"><text>所需工艺</text><text>{{ display(row.processes) }}</text></view>
-        <view class="wide"><text>核算价</text><text>{{ money(row.schedulingReferenceAmount) }}</text></view>
+    <template v-if="props.showRows">
+      <view class="section-head"><text>委外价格明细</text><text>{{ detail.rows.length }} 项</text></view>
+      <view v-if="!detail.rows.length" class="empty">暂无委外价格明细</view>
+      <view v-for="(row, index) in detail.rows" :key="`${row.partNo}-${index}`" class="row-card">
+        <view class="line-detail-grid">
+          <view><text>模具号</text><text>{{ display(row.moldCode) }}</text></view>
+          <view><text>零件编号</text><text>{{ display(row.partNo) }}</text></view>
+          <view><text>零件名称</text><text>{{ display(row.partName) }}</text></view>
+          <view><text>材料</text><text>{{ display(row.material) }}</text></view>
+          <view><text>规格</text><text>{{ display(row.spec) }}</text></view>
+          <view><text>数量</text><text>{{ display(row.qty) }}</text></view>
+          <view class="wide"><text>所需工艺</text><text>{{ display(row.processes) }}</text></view>
+          <view class="wide"><text>核算价</text><text>{{ money(row.schedulingReferenceAmount) }}</text></view>
+        </view>
       </view>
-    </view>
+    </template>
   </view>
 </template>
 
 <script setup>
 import { computed } from 'vue'
 import { normalizeOutsourceApprovalDetail } from '@/utils/entrustBuyerQuote'
-const props = defineProps({ data: { type: Object, default: () => ({}) } })
+const props = defineProps({
+  data: { type: Object, default: () => ({}) },
+  showRows: { type: Boolean, default: true }
+})
 const detail = computed(() => normalizeOutsourceApprovalDetail(props.data))
 const isLumpSum = computed(() => detail.value.meta.isLumpSum || detail.value.meta.pricingMode === 'lump_sum' || detail.value.header.pricingMode === 'lump_sum')
 const orderSummary = computed(() => {

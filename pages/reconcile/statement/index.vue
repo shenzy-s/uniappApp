@@ -281,6 +281,25 @@
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detailStatement.remark, '暂无备注') }}</text></view>
           </view>
 
+          <view v-if="!isInternalReviewScopedDetail && detailConfigSnapshotVisible" class="detail-section detail-config-snapshot">
+            <view class="detail-section-head">
+              <text>生成时配置快照</text>
+              <text>{{ displayText(detailPeriodValue(detailStatement, 'periodPolicyVersion', 'period_policy_version'), '后台未返回') }}</text>
+            </view>
+            <view class="config-snapshot-grid">
+              <view><text>期间策略</text><text>{{ periodPolicyLabel(detailStatement) }}</text></view>
+              <view><text>策略版本</text><text>{{ displayText(detailPeriodValue(detailStatement, 'periodPolicyVersion', 'period_policy_version'), '后台未返回') }}</text></view>
+              <view><text>回溯月数</text><text>{{ lookbackMonthsText(detailPeriodValue(detailStatement, 'lookbackMonths', 'lookback_months'), '后台未返回') }}</text></view>
+              <view><text>配置生效月份</text><text>{{ displayText(detailConfigValue(detailStatement, 'configEffectiveMonth', 'config_effective_month'), '后台未返回') }}</text></view>
+              <view><text>业务时区</text><text>{{ displayText(detailConfigValue(detailStatement, 'timezone', 'time_zone'), '后台未返回') }}</text></view>
+              <view><text>入库截止</text><text>{{ cutoffText(detailStatement) }}</text></view>
+              <view><text>账期键</text><text>{{ periodScopeKeyText(detailStatement) }}</text></view>
+              <view><text>含税口径</text><text>{{ taxIncludedText(detailConfigValue(detailStatement, 'taxIncluded', 'tax_included')) }}</text></view>
+              <view><text>抹零规则</text><text>{{ enabledText(detailConfigValue(detailStatement, 'roundingEnabled', 'rounding_enabled')) }}</text></view>
+              <view v-if="hasExclusionFacts(detailStatement)" class="wide"><text>排除原因</text><text>{{ exclusionReasonsText(detailStatement) }}</text></view>
+            </view>
+          </view>
+
           <view v-if="statementContinuation.readOnly || statementContinuation.staleTask" class="continuation-alert">
             <text>{{ statementContinuation.readOnly ? '当前仅可只读查看 ERP 最新版本' : '原任务已失效，已切换至 ERP 当前任务' }}</text>
             <text v-if="statementContinuation.requestedTaskId">原任务：{{ statementContinuation.requestedTaskId }}</text>
@@ -716,6 +735,10 @@
             <view><text>税率</text><text>{{ previewTaxRateText }}</text></view>
             <view><text>{{ previewAllowsCarryover ? '对账范围规则' : '发起口径' }}</text><text>{{ previewAllowsCarryover ? periodPolicyLabel(previewSummary) : monthlyScopeLabel }}</text></view>
             <view v-if="previewAllowsCarryover"><text>回溯月数</text><text>{{ lookbackMonthsText(previewSummary.lookbackMonths ?? previewSummary.lookback_months) }}</text></view>
+            <view v-if="hasPeriodBoundaryFacts(previewSummary)"><text>业务时区</text><text>{{ displayText(detailConfigValue(previewSummary, 'timezone', 'time_zone'), '后台未返回') }}</text></view>
+            <view v-if="hasPeriodBoundaryFacts(previewSummary)"><text>入库截止</text><text>{{ cutoffText(previewSummary) }}</text></view>
+            <view v-if="hasPeriodBoundaryFacts(previewSummary)"><text>账期键</text><text>{{ periodScopeKeyText(previewSummary) }}</text></view>
+            <view v-if="hasExclusionFacts(previewSummary)" class="wide"><text>排除原因</text><text>{{ exclusionReasonsText(previewSummary) }}</text></view>
             <view><text>模板编码</text><text>{{ displayText(previewSummary.statementTemplateCode || generateForm.statementTemplateCode) }}</text></view>
             <view class="wide"><text>备注</text><text>{{ displayText(generateForm.remark, '暂无备注') }}</text></view>
             <view v-if="showCandidateAssemblyStatus && (previewSummary.assemblyStatusAtGeneration !== undefined || previewSummary.assembly_status_at_generation !== undefined)"><text>生成时组装状态</text><text>{{ assemblyStatusText(previewSummary.assemblyStatusAtGeneration ?? previewSummary.assembly_status_at_generation) }}</text></view>
@@ -1084,6 +1107,30 @@ const pageSubtitle = computed(() => isProcessorEntry.value
     : '同步网页端 ERP 对账管理，查看候选、金额、流程、异议与归档')
 const showEmpty = computed(() => loaded.value && !rows.value.length)
 const detailStatement = computed(() => detail.value?.statement || {})
+const detailConfigSnapshot = computed(() => {
+  const source = detailStatement.value || {}
+  const businessSnapshot = source.businessSnapshot || source.business_snapshot || {}
+  return source.configSnapshot
+    || source.config_snapshot
+    || source.reconcileConfigAtGeneration
+    || source.reconcile_config_at_generation
+    || businessSnapshot.reconcileConfigAtGeneration
+    || businessSnapshot.reconcile_config_at_generation
+    || {}
+})
+const detailConfigSnapshotVisible = computed(() => {
+  const source = detailStatement.value || {}
+  return snapshotContainers(source).length > 0 || [
+    source.periodPolicy,
+    source.period_policy,
+    source.periodPolicyVersion,
+    source.period_policy_version,
+    source.lookbackMonths,
+    source.lookback_months,
+    source.scopeKey,
+    source.scope_key,
+  ].some((value) => value !== undefined && value !== null && value !== '')
+})
 const allDetailRows = computed(() => detail.value?.details || [])
 const detailRows = computed(() => {
   if (!isInternalReviewScopedDetail.value) return allDetailRows.value
@@ -1566,7 +1613,7 @@ function buildLaunchCandidateGroups(candidates = []) {
     const partnerName = trimText(row.partnerFullName || row.partner_full_name || row.companyName || row.company_name || row.partnerName || row.partner_name) || '未命名对账单位'
     const statementMonth = trimText(row.targetStatementMonth || row.target_statement_month || row.statementMonth || row.statement_month || launchBootstrap.value.initialMonth || launchBootstrap.value.initial_month)
     const key = `${partnerId}:${statementMonth}`
-    if (!groups.has(key)) groups.set(key, { key, partnerId, partnerName, statementMonth, totalCount: 0, eligibleCount: 0, amountWithTax: 0, currency: row.currency || row.currencyCode || row.currency_code || '', typeMap: new Map() })
+    if (!groups.has(key)) groups.set(key, { key, partnerId, partnerName, statementMonth, totalCount: 0, eligibleCount: 0, amountWithTax: 0, invoiceAmount: 0, currency: row.currency || row.currencyCode || row.currency_code || '', typeMap: new Map() })
     const group = groups.get(key)
     const bizType = trimText(row.bizType || row.biz_type)
     group.totalCount += 1
@@ -1768,7 +1815,10 @@ async function selectAllCandidatePages() {
   }
 }
 function candidateSelectionKey(row = {}) {
-  return candidateLedgerIds(row)[0] || 0
+  const ledgerIds = uniqueSortedLedgerIds(candidateLedgerIds(row))
+  if (ledgerIds.length) return `ledger:${ledgerIds.join(',')}`
+  const fallback = row.id ?? row.ledgerId ?? row.ledger_id
+  return fallback == null || String(fallback).trim() === '' ? '' : `row:${String(fallback).trim()}`
 }
 
 function candidateIsReturn(row = {}) {
@@ -1797,7 +1847,9 @@ function mergeCandidateRows(rows = []) {
     const returnRows = sourceRows.filter(candidateIsReturn)
     const preferred = normalRows[0] || sourceRows[0] || {}
     const backendMerged = sourceRows.length === 1 && ledgerIds.length > 1
-    const readFieldValue = (row, camelField, snakeField) => row?.[camelField] ?? row?.[snakeField] ?? 0
+    const readFieldValue = (row, camelField, snakeField) => {
+      return row?.[camelField] ?? row?.[snakeField] ?? 0
+    }
     const signedAmount = (camelField, snakeField) => {
       if (backendMerged) return Number(readFieldValue(preferred, camelField, snakeField) || 0)
       const inboundAmount = normalRows.reduce((sum, row) => sum + Math.abs(Number(readFieldValue(row, camelField, snakeField)) || 0), 0)
@@ -1811,6 +1863,15 @@ function mergeCandidateRows(rows = []) {
       const values = normalRows.filter((row) => row[field] !== undefined && row[field] !== null).map((row) => Math.abs(Number(row[field]) || 0))
       return values.length ? values.reduce((sum, value) => sum + value, 0) : null
     }
+    const inboundQuantity = normalRows.reduce((sum, row) => sum + Math.abs(Number(row.quantity ?? row.quantity_amount ?? row.inboundQuantity ?? row.inbound_quantity ?? 0) || 0), 0)
+    const returnQuantity = returnRows.reduce((sum, row) => sum + Math.abs(Number(row.quantity ?? row.quantity_amount ?? row.returnQuantity ?? row.return_quantity ?? row.returnedQuantity ?? row.returned_quantity ?? 0) || 0), 0)
+    const directInboundQuantity = Number(preferred.inboundQuantity ?? preferred.inbound_quantity ?? 0)
+    const directReturnQuantity = Number(preferred.returnQuantity ?? preferred.return_quantity ?? preferred.returnedQuantity ?? preferred.returned_quantity ?? 0)
+    const effectiveInboundQuantity = inboundQuantity > 0 ? inboundQuantity : (Number.isFinite(directInboundQuantity) ? Math.max(directInboundQuantity, 0) : 0)
+    const effectiveReturnQuantity = returnQuantity > 0 ? returnQuantity : (Number.isFinite(directReturnQuantity) ? Math.max(directReturnQuantity, 0) : 0)
+    const returnQuantityOverflow = effectiveInboundQuantity > 0 && effectiveReturnQuantity > effectiveInboundQuantity + 0.000001
+    const blockedReasons = [...new Set(sourceRows.flatMap((row) => row.blockedReasons || row.blocked_reasons || []))]
+    if (returnQuantityOverflow && !blockedReasons.includes('return_quantity_exceeds_inbound')) blockedReasons.push('return_quantity_exceeds_inbound')
     const merged = {
       ...preferred,
       ledgerId: ledgerIds[0] || Number(preferred.ledgerId || preferred.ledger_id || 0),
@@ -1822,8 +1883,11 @@ function mergeCandidateRows(rows = []) {
       taxAmount: signedAmount('taxAmount', 'tax_amount'),
       exceptionCount: Math.max(...sourceRows.map((row) => Number(row.exceptionCount ?? row.exception_count ?? 0)), 0),
       unresolvedSettlementExceptionCount: Math.max(...sourceRows.map((row) => Number(row.unresolvedSettlementExceptionCount ?? row.unresolved_settlement_exception_count ?? 0)), 0),
-      eligible: sourceRows.every((row) => row.eligible === true),
-      blockedReasons: [...new Set(sourceRows.flatMap((row) => row.blockedReasons || row.blocked_reasons || []))],
+      inboundQuantity: effectiveInboundQuantity || preferred.inboundQuantity || preferred.inbound_quantity,
+      returnQuantity: effectiveReturnQuantity || preferred.returnQuantity || preferred.return_quantity || preferred.returnedQuantity || preferred.returned_quantity,
+      returnedQuantity: effectiveReturnQuantity || preferred.returnedQuantity || preferred.returned_quantity,
+      eligible: sourceRows.every((row) => row.eligible === true) && !returnQuantityOverflow,
+      blockedReasons,
       inboundNo: preferred.inboundNo || preferred.inbound_no || sourceRows.find((row) => row.inboundNo || row.inbound_no)?.inboundNo || sourceRows.find((row) => row.inbound_no)?.inbound_no,
       returnNo: sourceRows.find((row) => row.returnNo || row.return_no)?.returnNo || sourceRows.find((row) => row.return_no)?.return_no,
     }
@@ -1972,9 +2036,20 @@ function candidateBlockedReason(row = {}) {
     currency_unsupported: '币种暂不支持',
     settlement_exception_unresolved: '关联异常尚未完成品质结算确认',
     quality_reconcile_confirmation_required: '尚未经过品质对账确认',
+    return_quantity_exceeds_inbound: '累计退货量超过入库量',
+    return_qty_exceeds_inbound: '累计退货量超过入库量',
+    returned_quantity_exceeds_inbound: '累计退货量超过入库量',
+    returned_qty_exceeds_inbound: '累计退货量超过入库量',
+    supplier_return_over_inbound: '累计退货量超过入库量',
   }
   if (reasons.length) return reasons.map((reason) => labels[reason] || reason).join('；')
   return trimText(row.ineligibleReason || row.ineligible_reason || row.blockReason || row.block_reason || row.reason) || 'ERP 判定该流水当前不可发起'
+}
+function selectedCandidateEligibilityError() {
+  const blocked = selectedCandidateRows.value.find((row) => row?.eligible !== true
+    || (Array.isArray(row?.blockedReasons) && row.blockedReasons.length)
+    || (Array.isArray(row?.blocked_reasons) && row.blocked_reasons.length))
+  return blocked ? candidateBlockedReason(blocked) : ''
 }
 function candidateQualityStatusText(row = {}) {
   return trimText(row.qualityReconcileStatus || row.quality_reconcile_status || 'pending').toLowerCase() === 'approved' ? '已放行' : '待品质放行'
@@ -2168,6 +2243,11 @@ async function previewStatement() {
     toast.showToast('请先勾选 ERP 标记为可发起的明细')
     return
   }
+  const selectedBlockedReason = selectedCandidateEligibilityError()
+  if (selectedBlockedReason) {
+    toast.showToast(`所选流水不可发起：${selectedBlockedReason}`)
+    return
+  }
   if (!validateCandidateSelectionLimit()) return
   if (!validateSelectedGenerationAuthority()) return
   if (previewLoading.value) return
@@ -2188,6 +2268,11 @@ async function previewStatement() {
   }
 }
 function generateStatement() {
+  const selectedBlockedReason = selectedCandidateEligibilityError()
+  if (selectedBlockedReason) {
+    toast.showToast(`所选流水不可生成：${selectedBlockedReason}`)
+    return
+  }
   if (!validateCandidateSelectionLimit()) return
   if (!previewRows.value.length || generateLoading.value) return
   uni.showModal({ title: '确认生成', content: '生成后将进入对账流程，是否继续？', confirmColor: '#2563eb', success: async (res) => {
@@ -2302,8 +2387,9 @@ async function openDetailDocumentChain(row = {}) {
   }
 }
 async function openCandidateDocumentChain(row = {}) {
+  const ledgerIds = uniqueSortedLedgerIds(candidateLedgerIds(row))
   const primaryLedgerId = uniqueSortedLedgerIds(candidateLedgerIds(row))[0]
-  if (!primaryLedgerId) {
+  if (!ledgerIds.length) {
     toast.showToast('缺少 ERP 流水信息，无法查看单据链')
     return
   }
@@ -2311,35 +2397,45 @@ async function openCandidateDocumentChain(row = {}) {
   chainPopup.value?.open('bottom')
   sourceChainLoading.value = true
   try {
+    // 合并候选的主流水会返回完整 document_chain_key 链；重复请求其余流水
+    // 可能命中已被合并或淘汰的历史流水并触发无意义的错误提示。
     const response = await reconcileStatementApi.ledgerDocumentChain(primaryLedgerId)
-    const payload = dataOf(response) || {}
-    const sourceChain = payload.chain || payload
+    const payloads = [dataOf(response) || {}]
+    const sourceChains = payloads.map((payload) => payload.chain || payload)
     const fallbackNodes = candidateDocumentChainFallbackNodes(row)
     const nodeMap = new Map()
-    ;(Array.isArray(sourceChain.nodes) ? sourceChain.nodes : []).forEach((node) => {
-      const key = `${node?.type || 'node'}-${node?.no || node?.id || JSON.stringify(node)}`
-      if (!nodeMap.has(key)) nodeMap.set(key, node)
+    sourceChains.forEach((sourceChain) => {
+      ;(Array.isArray(sourceChain.nodes) ? sourceChain.nodes : []).forEach((node) => {
+        const key = `${node?.type || 'node'}-${node?.no || node?.id || JSON.stringify(node)}`
+        if (!nodeMap.has(key)) nodeMap.set(key, node)
+      })
     })
     fallbackNodes.forEach((node) => {
       const key = `${node?.type || 'node'}-${node?.no || node?.id || JSON.stringify(node)}`
       if (!nodeMap.has(key)) nodeMap.set(key, node)
     })
     const ledgerMap = new Map()
-    ;[sourceChain.ledger, ...(Array.isArray(sourceChain.ledgers) ? sourceChain.ledgers : [])].filter(Boolean).forEach((item) => {
-      const key = item?.id || item?.ledgerId || item?.ledger_id || item?.ledgerNo || item?.ledger_no || JSON.stringify(item)
-      if (!ledgerMap.has(String(key))) ledgerMap.set(String(key), item)
+    sourceChains.forEach((sourceChain) => {
+      ;[sourceChain.ledger, ...(Array.isArray(sourceChain.ledgers) ? sourceChain.ledgers : [])].filter(Boolean).forEach((item) => {
+        const key = item?.id || item?.ledgerId || item?.ledger_id || item?.ledgerNo || item?.ledger_no || JSON.stringify(item)
+        if (!ledgerMap.has(String(key))) ledgerMap.set(String(key), item)
+      })
     })
     const exceptionMap = new Map()
-    ;(Array.isArray(sourceChain.exceptionHits || sourceChain.exception_hits) ? (sourceChain.exceptionHits || sourceChain.exception_hits) : []).forEach((item) => {
-      const key = item?.id || item?.exceptionNo || item?.exception_no || JSON.stringify(item)
-      if (!exceptionMap.has(String(key))) exceptionMap.set(String(key), item)
+    sourceChains.forEach((sourceChain) => {
+      ;(Array.isArray(sourceChain.exceptionHits || sourceChain.exception_hits) ? (sourceChain.exceptionHits || sourceChain.exception_hits) : []).forEach((item) => {
+        const key = item?.id || item?.exceptionNo || item?.exception_no || JSON.stringify(item)
+        if (!exceptionMap.has(String(key))) exceptionMap.set(String(key), item)
+      })
     })
     const chain = {
       nodes: [...nodeMap.values()],
       ledgers: [...ledgerMap.values()],
       exceptionHits: [...exceptionMap.values()],
+      ledgerIds,
     }
-    sourceChainData.value = { statement: null, detail: row, chain, visibleScope: payload.visibleScope || payload.visible_scope || sourceChain.visibleScope || sourceChain.visible_scope || 'internal' }
+    const scopeSource = payloads.find((payload) => payload.visibleScope || payload.visible_scope) || {}
+    sourceChainData.value = { statement: null, detail: row, chain, visibleScope: scopeSource.visibleScope || scopeSource.visible_scope || 'internal' }
   } catch (error) {
     toast.showErrorToast(error.message || '读取单据链失败')
   } finally {
@@ -2985,11 +3081,32 @@ function normalizeRow(row = {}) {
     statementMonth: row.statementMonth ?? row.statement_month,
     bizType: row.bizType ?? row.biz_type,
     bizTypeLabel: row.bizTypeLabel ?? row.biz_type_label,
+    scopeType: row.scopeType ?? row.scope_type,
+    scopeKey: row.scopeKey ?? row.scope_key,
+    periodKey: row.periodKey ?? row.period_key,
+    accountPeriodKey: row.accountPeriodKey ?? row.account_period_key,
+    businessSnapshot: row.businessSnapshot ?? row.business_snapshot,
+    reconcilePeriod: row.reconcilePeriod ?? row.reconcile_period,
+    reconcileConfigAtGeneration: row.reconcileConfigAtGeneration ?? row.reconcile_config_at_generation,
+    assemblyAtGeneration: row.assemblyAtGeneration ?? row.assembly_at_generation,
     partnerName: row.partnerName ?? row.partner_name,
     companyName: row.companyName ?? row.company_name,
     moldNo: row.moldNo ?? row.mold_no,
     status: row.status,
     statusLabel: row.statusLabel ?? row.status_label,
+    targetStatementMonth: row.targetStatementMonth ?? row.target_statement_month,
+    periodPolicy: row.periodPolicy ?? row.period_policy,
+    periodPolicyVersion: row.periodPolicyVersion ?? row.period_policy_version,
+    lookbackMonths: row.lookbackMonths ?? row.lookback_months,
+    configEffectiveMonth: row.configEffectiveMonth ?? row.config_effective_month,
+    timezone: row.timezone ?? row.time_zone,
+    cutoff: row.cutoff ?? row.cutoff_at ?? row.cutoff_date,
+    cutoffAt: row.cutoffAt ?? row.cutoff_at,
+    cutoffDate: row.cutoffDate ?? row.cutoff_date,
+    inboundCutoff: row.inboundCutoff ?? row.inbound_cutoff,
+    inboundCutoffAt: row.inboundCutoffAt ?? row.inbound_cutoff_at,
+    exclusionReasons: row.exclusionReasons ?? row.exclusion_reasons,
+    blockedReasons: row.blockedReasons ?? row.blocked_reasons,
     ledgerCount: row.ledgerCount ?? row.ledger_count,
     exceptionCount: row.exceptionCount ?? row.exception_count,
     detailExceptionCount: row.detailExceptionCount ?? row.detail_exception_count ?? row.exceptionCount ?? row.exception_count,
@@ -3033,6 +3150,7 @@ function normalizeDetailRow(row = {}) {
     businessAction: row.businessAction ?? row.business_action,
     businessActionLabel: row.businessActionLabel ?? row.business_action_label,
     amountWithTax: row.amountWithTax ?? row.amount_with_tax,
+    invoiceAmount: row.invoiceAmount ?? row.invoice_amount,
     amountWithoutTax: row.amountWithoutTax ?? row.amount_without_tax,
     taxAmount: row.taxAmount ?? row.tax_amount,
     taxRate: row.taxRate ?? row.tax_rate,
@@ -3062,6 +3180,17 @@ function normalizeDetailRow(row = {}) {
     moldNo: row.moldNo ?? row.mold_no,
     assemblyNo: row.assemblyNo ?? row.assembly_no,
     sourceMonth: row.sourceMonth ?? row.source_month,
+    targetStatementMonth: row.targetStatementMonth ?? row.target_statement_month,
+    periodPolicyVersion: row.periodPolicyVersion ?? row.period_policy_version,
+    lookbackMonths: row.lookbackMonths ?? row.lookback_months,
+    scopeKey: row.scopeKey ?? row.scope_key,
+    businessSnapshot: row.businessSnapshot ?? row.business_snapshot,
+    reconcilePeriod: row.reconcilePeriod ?? row.reconcile_period,
+    reconcileConfigAtGeneration: row.reconcileConfigAtGeneration ?? row.reconcile_config_at_generation,
+    assemblyAtGeneration: row.assemblyAtGeneration ?? row.assembly_at_generation,
+    businessSnapshotVersion: row.businessSnapshotVersion ?? row.business_snapshot_version,
+    exclusionReasons: row.exclusionReasons ?? row.exclusion_reasons,
+    blockedReasons: row.blockedReasons ?? row.blocked_reasons,
     isCarryover: row.isCarryover ?? row.is_carryover,
     carryoverReason: row.carryoverReason ?? row.carryover_reason,
     taxIncluded: row.taxIncluded ?? row.tax_included,
@@ -3109,6 +3238,10 @@ function taxIncludedText(value) {
   if (value === false || Number(value) === 0) return '未税'
   return '未返回'
 }
+function enabledText(value, fallback = '后台未返回') {
+  if (value === undefined || value === null || value === '') return fallback
+  return value === true || Number(value) === 1 || String(value).toLowerCase() === 'true' ? '已启用' : '未启用'
+}
 function archiveStatusText(row = {}) {
   if (row.archiveStatusLabel) return row.archiveStatusLabel
   if (row.archiveStatus === 'archived' || row.archivedAt) return '已归档'
@@ -3119,11 +3252,181 @@ function isStatementArchived(row = {}) {
   return row?.archiveStatus === 'archived' || !!row?.archivedAt || archiveFacts.archived === true
 }
 function frozenConfigValue(source = {}, field, snakeField) {
-  const snapshot = source.configSnapshot || source.config_snapshot || {}
-  return source[field] ?? source[snakeField] ?? snapshot[field] ?? snapshot[snakeField]
+  return readSnapshotValue(source || {}, field, snakeField)
+}
+
+function objectValue(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
+function snapshotContainers(source = {}) {
+  const value = source || {}
+  const containers = []
+  const seen = new Set()
+  const add = (candidate) => {
+    const object = objectValue(candidate)
+    if (!object || seen.has(object)) return
+    seen.add(object)
+    containers.push(object)
+  }
+
+  ;[
+    value.businessSnapshot,
+    value.business_snapshot,
+    value.configSnapshot,
+    value.config_snapshot,
+    value.reconcileConfigAtGeneration,
+    value.reconcile_config_at_generation,
+    value.reconcilePeriod,
+    value.reconcile_period,
+    value.period,
+    value.policy,
+    value.config,
+  ].forEach(add)
+
+  // Backend snapshots can be wrapped in businessSnapshot and carry the
+  // period/config objects one level deeper. Walk those known containers so
+  // both camelCase and snake_case DTOs resolve identically.
+  for (let index = 0; index < containers.length; index += 1) {
+    const container = containers[index]
+    ;[
+      container.businessSnapshot,
+      container.business_snapshot,
+      container.reconcilePeriod,
+      container.reconcile_period,
+      container.reconcileConfigAtGeneration,
+      container.reconcile_config_at_generation,
+      container.assemblyAtGeneration,
+      container.assembly_at_generation,
+      container.policy,
+      container.config,
+      container.period,
+    ].forEach(add)
+  }
+  return containers
+}
+
+function readSnapshotValue(source = {}, field, snakeField, containers = snapshotContainers(source)) {
+  const value = source || {}
+  const direct = value[field] ?? value[snakeField]
+  if (direct !== undefined && direct !== null && direct !== '') return direct
+  for (const container of containers) {
+    const nested = container[field] ?? container[snakeField]
+    if (nested !== undefined && nested !== null && nested !== '') return nested
+  }
+  return undefined
+}
+
+function detailPeriodValue(source = {}, field, snakeField) {
+  const value = source || {}
+  const containers = snapshotContainers(value)
+  const periods = containers.flatMap((container) => [
+    objectValue(container.reconcilePeriod),
+    objectValue(container.reconcile_period),
+    objectValue(container.period),
+  ].filter(Boolean))
+  return readSnapshotValue(value, field, snakeField, [...periods, ...containers])
+}
+function detailConfigValue(source = {}, field, snakeField) {
+  return readSnapshotValue(source || {}, field, snakeField)
+}
+function cutoffText(source = {}) {
+  const value = detailPeriodValue(source, 'cutoff', 'cutoff')
+    ?? detailPeriodValue(source, 'cutoffAt', 'cutoff_at')
+    ?? detailPeriodValue(source, 'cutoffDate', 'cutoff_date')
+    ?? detailPeriodValue(source, 'inboundCutoff', 'inbound_cutoff')
+    ?? detailPeriodValue(source, 'inboundCutoffAt', 'inbound_cutoff_at')
+    ?? detailConfigValue(source, 'cutoff', 'cutoff')
+  if (value && typeof value === 'object') {
+    return displayText(value.label ?? value.text ?? value.value ?? value.at ?? value.timestamp, '后台未返回')
+  }
+  return displayText(value, '后台未返回')
+}
+
+function periodScopeKeyText(source = {}) {
+  const value = detailPeriodValue(source, 'scopeKey', 'scope_key')
+    ?? detailPeriodValue(source, 'periodKey', 'period_key')
+    ?? detailPeriodValue(source, 'accountPeriodKey', 'account_period_key')
+    ?? detailConfigValue(source, 'scopeKey', 'scope_key')
+    ?? detailConfigValue(source, 'periodKey', 'period_key')
+  if (value && typeof value === 'object') {
+    return displayText(value.label ?? value.text ?? value.value ?? value.key, '后台未返回')
+  }
+  return displayText(value, '后台未返回')
+}
+
+function exclusionReasonsValue(source = {}) {
+  const fields = [
+    'exclusionReasons',
+    'exclusion_reasons',
+    'excludedReasons',
+    'excluded_reasons',
+    'exclusionReason',
+    'exclusion_reason',
+    'excludedReason',
+    'excluded_reason',
+    'excludeReasons',
+    'exclude_reasons',
+    'excludedCandidates',
+    'excluded_candidates',
+    'exclusions',
+  ]
+  const containers = [source || {}, ...snapshotContainers(source)]
+  for (const container of containers) {
+    for (const field of fields) {
+      if (container[field] !== undefined && container[field] !== null && container[field] !== '') return container[field]
+    }
+  }
+  return undefined
+}
+
+function exclusionReasonItemText(value) {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
+  if (Array.isArray(value)) return value.map(exclusionReasonItemText).filter(Boolean).join('；')
+  if (typeof value === 'object') {
+    const direct = value.label ?? value.reason ?? value.code ?? value.message ?? value.name ?? value.value
+    if (direct !== undefined && direct !== null && direct !== '') return String(direct).trim()
+    const nested = value.reasons ?? value.items ?? value.rows ?? value.candidates
+    if (nested !== undefined) return exclusionReasonItemText(nested)
+    return Object.entries(value)
+      .map(([key, item]) => {
+        const text = exclusionReasonItemText(item)
+        return text ? `${key}: ${text}` : ''
+      })
+      .filter(Boolean)
+      .join('；')
+  }
+  return String(value).trim()
+}
+
+function hasExclusionFacts(source = {}) {
+  return Boolean(exclusionReasonItemText(exclusionReasonsValue(source)))
+}
+
+function exclusionReasonsText(source = {}) {
+  return displayText(exclusionReasonItemText(exclusionReasonsValue(source)), '后台未返回')
+}
+
+function hasPeriodBoundaryFacts(source = {}) {
+  return [
+    detailConfigValue(source, 'timezone', 'time_zone'),
+    detailPeriodValue(source, 'cutoff', 'cutoff'),
+    detailPeriodValue(source, 'cutoffAt', 'cutoff_at'),
+    detailPeriodValue(source, 'cutoffDate', 'cutoff_date'),
+    detailPeriodValue(source, 'scopeKey', 'scope_key'),
+    detailPeriodValue(source, 'periodKey', 'period_key'),
+  ].some((value) => value !== undefined && value !== null && value !== '')
 }
 function amountText(value, source = null) {
   return currencyMoney(value, source || detailStatement.value)
+}
+function authoritativeBaseAmount(source = {}, fallback = 0) {
+  const amountWithTax = source?.amountWithTax ?? source?.amount_with_tax
+  if (amountWithTax !== undefined && amountWithTax !== null && String(amountWithTax).trim() !== '') {
+    return toNumber(amountWithTax, fallback)
+  }
+  return toNumber(source?.invoiceAmount ?? source?.invoice_amount, fallback)
 }
 function currencySymbol(source = {}) {
   const currencySource = frozenConfigValue(source, 'currency', 'currency')
@@ -3155,16 +3458,13 @@ function plainMoney(value) {
   return toNumber(value, 0).toFixed(2)
 }
 function roundingEnabled(statement = {}) {
+  const configSnapshot = statement.configSnapshot || statement.config_snapshot || {}
   const configured = statement.roundingEnabled
     ?? statement.rounding_enabled
-    ?? statement.configSnapshot?.roundingEnabled
-    ?? statement.configSnapshot?.rounding_enabled
-    ?? statement.config_snapshot?.roundingEnabled
-    ?? statement.config_snapshot?.rounding_enabled
-    ?? statement.configSnapshot?.policy?.roundingEnabled
-    ?? statement.configSnapshot?.policy?.rounding_enabled
-    ?? statement.config_snapshot?.policy?.roundingEnabled
-    ?? statement.config_snapshot?.policy?.rounding_enabled
+    ?? configSnapshot.roundingEnabled
+    ?? configSnapshot.rounding_enabled
+    ?? configSnapshot?.policy?.roundingEnabled
+    ?? configSnapshot?.policy?.rounding_enabled
   if (configured !== undefined && configured !== null && configured !== '') {
     return configured === true || Number(configured) === 1 || String(configured).toLowerCase() === 'true'
   }
@@ -3172,7 +3472,7 @@ function roundingEnabled(statement = {}) {
 }
 function statementRoundingAmount(statement = {}) {
   if (!roundingEnabled(statement)) return 0
-  const baseAmount = toNumber(statement.amountWithTax ?? statement.amount_with_tax, 0)
+  const baseAmount = authoritativeBaseAmount(statement)
     - toNumber(statement.adjustmentAmount ?? statement.adjustment_amount, 0)
   if (baseAmount <= 0) return 0
   return Number((baseAmount % 10).toFixed(2))
@@ -3197,7 +3497,11 @@ function statementSettlementAmount(statement = {}) {
   return templateStatementSettlementAmount(statement)
 }
 function templateStatementSettlementAmount(statement = {}) {
-  return Number((toNumber(statement.amountWithTax ?? statement.amount_with_tax, 0)
+  const invoiceAmount = statement.invoiceAmount ?? statement.invoice_amount
+  if (invoiceAmount !== undefined && invoiceAmount !== null && String(invoiceAmount).trim() !== '') {
+    return toNumber(invoiceAmount, 0)
+  }
+  return Number((authoritativeBaseAmount(statement)
     - statementAdjustmentAmount(statement)
     - statementRoundingAmount(statement)).toFixed(2))
 }
@@ -3226,8 +3530,8 @@ function detailHasAdjustment(row = {}) {
   if (comparison?.hasAmount) return true
   const adjustmentAmount = row.adjustmentAmount ?? row.adjustment_amount
   const finalAmount = row.finalAmount ?? row.final_amount
-  const amountWithTax = row.amountWithTax ?? row.amount_with_tax
-  return toNumber(adjustmentAmount, 0) !== 0 || (finalAmount !== undefined && finalAmount !== null && finalAmount !== '' && toNumber(finalAmount, 0) !== toNumber(amountWithTax, 0))
+  const baseAmount = authoritativeBaseAmount(row)
+  return toNumber(adjustmentAmount, 0) !== 0 || (finalAmount !== undefined && finalAmount !== null && finalAmount !== '' && toNumber(finalAmount, 0) !== baseAmount)
 }
 function detailAdjustmentAmount(row = {}) {
   return Number((toNumber(detailOriginalAmount(row), 0) - toNumber(detailFinalAmount(row), 0)).toFixed(2))
@@ -3248,14 +3552,14 @@ function detailDisputeComparison(row = {}) {
 }
 function detailOriginalAmount(row = {}) {
   const comparison = detailDisputeComparison(row)
-  return comparison?.sourceOriginalAmount ?? row.amountWithTax ?? row.amount_with_tax
+  return comparison?.sourceOriginalAmount ?? authoritativeBaseAmount(row)
 }
 function detailFinalAmount(row = {}) {
   const comparison = detailDisputeComparison(row)
   if (comparison?.hasAmount) return comparison.effectiveAmount
   const finalAmount = row.finalAmount ?? row.final_amount
   if (finalAmount !== undefined && finalAmount !== null && finalAmount !== '') return finalAmount
-  return toNumber(row.amountWithTax ?? row.amount_with_tax, 0) - toNumber(row.adjustmentAmount ?? row.adjustment_amount, 0)
+  return authoritativeBaseAmount(row) - toNumber(row.adjustmentAmount ?? row.adjustment_amount, 0)
 }
 function warehouseActionText(row = {}) {
   if (isQualityScopedDetail.value) return qualityInspectionText(row)
@@ -3317,17 +3621,28 @@ function previewLedgerCountText(list = [], total) {
   return `${Number(total ?? list.length) || 0} 条（入库 ${counts.inbound} 条，退货 ${counts.return} 条）`
 }
 function periodPolicyLabel(source = {}) {
-  const version = trimText(source.periodPolicyVersion || source.period_policy_version)
-  const lookback = Number(source.lookbackMonths ?? source.lookback_months ?? 0)
-  if (generateForm.bizType === 'part_outsource') return `零件委外跨月归入；回溯 ${lookback || 1} 个月`
-  if (version || lookback) return `目标月份发生制；回溯 ${lookback} 个月`
+  const bizType = trimText(source.bizType ?? source.biz_type ?? detailStatement.value?.bizType ?? generateForm.bizType)
+  const policy = trimText(detailPeriodValue(source, 'periodPolicy', 'period_policy') ?? detailConfigValue(source, 'periodPolicy', 'period_policy'))
+  const version = trimText(detailPeriodValue(source, 'periodPolicyVersion', 'period_policy_version') ?? detailConfigValue(source, 'periodPolicyVersion', 'period_policy_version'))
+  const rawLookback = detailPeriodValue(source, 'lookbackMonths', 'lookback_months') ?? detailConfigValue(source, 'lookbackMonths', 'lookback_months')
+  const lookback = Number(rawLookback)
+  if (policy === 'current_month_only' || version === 'current-month-v1') return '仅本月未对账流水'
+  if (policy === 'current_month_plus_previous_unreconciled' || version === 'part-outsource-carryover-v1') {
+    if (Number.isFinite(lookback) && lookback > 0) return lookback === 1 ? '本月及上月未对账流水' : `本月及前${lookback}个月未对账流水`
+    return '仅本月未对账流水'
+  }
+  if (policy || version) return '按生成时冻结的对账范围规则'
+  if (bizType === 'part_outsource') return `零件委外跨月归入；回溯 ${Number.isFinite(lookback) && lookback > 0 ? lookback : 1} 个月`
+  if (Number.isFinite(lookback) && lookback > 0) return `目标月份发生制；回溯 ${lookback} 个月`
   return '目标月份发生制'
 }
 function statementPeriodSummary(source = {}, period = 'currentMonth') {
   const current = period === 'currentMonth'
   const count = current ? source.currentMonthCount ?? source.current_month_count : source.carryoverCount ?? source.carryover_count
   const quantity = current ? source.currentMonthQuantity ?? source.current_month_quantity : source.carryoverQuantity ?? source.carryover_quantity
-  const amount = current ? source.currentMonthAmountWithTax ?? source.current_month_amount_with_tax : source.carryoverAmountWithTax ?? source.carryover_amount_with_tax
+  const amount = current
+    ? source.currentMonthAmountWithTax ?? source.current_month_amount_with_tax
+    : source.carryoverAmountWithTax ?? source.carryover_amount_with_tax
   const countText = count === undefined || count === null || count === '' ? '-' : count
   const quantityText = quantity === undefined || quantity === null || quantity === '' ? '-' : quantity
   const amountValue = amount === undefined || amount === null || amount === '' ? '-' : currencyMoney(amount, source)
@@ -3350,10 +3665,10 @@ function outsourceCounterpartyName(statement = {}) {
 function outsourceAmount(list = [], purchaseType) {
   return list
     .filter((item) => String(item.purchaseType || item.bizType || '') === purchaseType)
-    .reduce((sum, item) => sum + toNumber(item.amountWithTax, 0), 0)
+    .reduce((sum, item) => sum + authoritativeBaseAmount(item), 0)
 }
 function outsourceFooterRows(rows = [], summary = {}) {
-  const totalAmount = summary.amountWithTax ?? summary.amount_with_tax ?? rows.reduce((total, row) => total + toNumber(row.amountWithTax ?? row.amount_with_tax, 0), 0)
+  const totalAmount = authoritativeBaseAmount(summary, rows.reduce((total, row) => total + authoritativeBaseAmount(row), 0))
   const adjustmentAmount = summary.adjustmentAmount ?? summary.adjustment_amount ?? 0
   const invoiceAmount = summary.invoiceAmount ?? summary.invoice_amount ?? (toNumber(totalAmount, 0) - toNumber(adjustmentAmount, 0))
   return [
@@ -3469,9 +3784,9 @@ function evidenceAttachmentCount(value) {
   } catch (error) {}
   return text.split(',').filter(Boolean).length
 }
-function lookbackMonthsText(value) {
+function lookbackMonthsText(value, fallback = '-') {
   const months = Number(value)
-  return Number.isInteger(months) && months >= 0 ? `${months} 个月` : '-'
+  return Number.isInteger(months) && months >= 0 ? `${months} 个月` : fallback
 }
 function externalBizTypeScopeLabel(value) {
   return { material: '原材', hardware: '五金', part_outsource: '零件委外', process_outsource: '工序委外', outsource: '历史委外' }[trimText(value)] || displayText(value)
@@ -3702,6 +4017,12 @@ button::after { border:0; }
 .detail-item.wide { grid-column:1 / span 2; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
+.detail-config-snapshot { margin-top:18rpx; }
+.config-snapshot-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.config-snapshot-grid > view { min-width:0; padding:13rpx; border:2rpx solid #e2e8f0; border-radius:12rpx; background:#f8fafc; box-sizing:border-box; }
+.config-snapshot-grid text { display:block; word-break:break-all; }
+.config-snapshot-grid text:first-child { color:#64748b; font-size:20rpx; }
+.config-snapshot-grid text:last-child { margin-top:6rpx; color:#0f172a; font-size:22rpx; font-weight:800; line-height:1.35; }
 .detail-section { margin-top:18rpx; }
 .outsource-summary-card { margin-top:18rpx; padding:18rpx; border-radius:18rpx; background:#f5f3ff; border:2rpx solid #ddd6fe; box-sizing:border-box; }
 .outsource-summary-grid { margin-top:12rpx; }

@@ -553,7 +553,7 @@ import {
   filePickerErrorMessage,
   isFilePickerCancel,
   normalizeChosenFiles
-} from '../../utils/filePickerCompat'
+} from './utils/filePickerCompat'
 
 const toast = useToast()
 const userStore = useUserStore()

@@ -12,7 +12,7 @@ test('供料详情展示进度、任务和记录，单工序使用备料取货�
 })
 
 test('供料任务和发货记录归一化兼容 Web 字段', async () => {
-  const source = read('utils/entrustSupply.js')
+  const source = read('pages/entrust/utils/entrustSupply.js')
   const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
   const tasks = adapter.normalizeSupplyTasks([{ part_no: 'A', source_type: 'factory', qty: 2 }])
   const shipments = adapter.normalizeShipments([{ shipment_no: 'S1', delivery_status: 'shipped', lines: [{ part_no: 'A', received_qty: 2 }] }])

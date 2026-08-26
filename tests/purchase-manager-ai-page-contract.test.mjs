@@ -469,7 +469,7 @@ test('审批流程和历史使用中文结构化展示', () => {
 test('审批详情通过独立弹框查看采购明细', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
 
-  assert.match(page, />采购明细</)
+  assert.match(page, /'委外采购明细' : '采购明细'/)
   assert.match(page, /@click="openPurchaseDetails"/)
   assert.match(page, /ref="approvalMaterialPopup"/)
   assert.match(page, /approvalMaterialSections/)

@@ -339,7 +339,7 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { entrustMyOrderApi } from '@/api/entrust/myOrder'
 import OperationDispatchTimeline from '@/components/entrust/OperationDispatchTimeline.vue'
-import { normalizeShipments, normalizeSupplyTasks } from '@/utils/entrustSupply'
+import { normalizeShipments, normalizeSupplyTasks } from '../utils/entrustSupply'
 import { useToast } from '../hooks/useToast'
 import { displayText, formatNumberText, trimText } from '../utils/processorShared'
 

@@ -147,7 +147,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { attachedOrderCostingApi } from '../../../api/purchase/attachedOrderCosting'
+import { attachedOrderCostingApi } from '../api/purchase/attachedOrderCosting'
 import { useToast } from '../hooks/useToast'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 

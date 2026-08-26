@@ -54,7 +54,7 @@ test('supplier collaboration accepts snake_case and prefers the uniquely reporte
 })
 
 test('quality model normalizes camelCase and snake_case without inventing state', () => {
-  const { normalizeQualityFlow, normalizeQualityContext } = loadRepairModule({})
+  const { normalizeQualityFlow, normalizeQualityContext, normalizeQualityOrder } = loadRepairModule({})
   const flow = normalizeQualityFlow({
     repair_order: {
       repair_order_id: '17', repair_no: 'Q-17', current_node: 'future_server_node',
@@ -76,6 +76,21 @@ test('quality model normalizes camelCase and snake_case without inventing state'
 
   const context = normalizeQualityContext({ attachments: JSON.stringify([{ name: '图纸', url: '/drawing/a.pdf' }]) })
   assert.deepEqual(context.attachments, [{ name: '图纸', url: '/drawing/a.pdf' }])
+
+  const pending = normalizeQualityOrder({
+    repair_order_id: 18,
+    stage: 'pending_parallel_processing',
+    pending_source: 'exception',
+    workflow_type: 'combined',
+    dispatch_plan: JSON.stringify({ execution_mode: 'parallel', supplier_required: true }),
+    workflow_events: JSON.stringify([{ event_name: '供应商回复', event_time: '2026-08-26T10:00:00' }]),
+  })
+  assert.equal(pending.currentNode, 'pending_parallel_processing')
+  assert.equal(pending.pendingSource, 'exception')
+  assert.equal(pending.workflowType, 'combined')
+  assert.equal(pending.dispatchPlan.executionMode, 'parallel')
+  assert.equal(pending.dispatchPlan.supplierRequired, true)
+  assert.equal(pending.workflowEvents[0].eventName, '供应商回复')
 })
 
 test('quality API calls the same Web URLs and unwraps ResponseUtil data', async () => {
@@ -177,10 +192,26 @@ test('exception association, route, entries and action safety match the plan', (
   assert.match(standardPage, /if \(isQualityDetail\.value\)[\s\S]*uni\.redirectTo/)
 })
 
+test('quality pending list keeps the server limit and normalizes embedded rows', async () => {
+  const calls = []
+  const http = {
+    get: async (url, data) => {
+      calls.push([url, data])
+      return { code: 200, data: { rows: [{ stage: 'pending_quality_dispatch', exception_id: 9 }], total: 1 } }
+    },
+  }
+  const { qualityRepairApi } = loadRepairModule(http)
+  const result = await qualityRepairApi.listPending({ limit: 100, includeArchived: false })
+  assert.deepEqual(calls, [['/system/repair/quality/pending', { limit: 100, includeArchived: false }]])
+  assert.equal(result.total, 1)
+  assert.equal(result.rows[0].currentNode, 'pending_quality_dispatch')
+  assert.equal(result.rows[0].exceptionId, 9)
+})
+
 test('quality actions expose server execution modes and stage attachments on App and mini-program', () => {
   const detailPage = read('pages/exception/quality-repair/index.vue')
   const reportPage = read('pages/exception/index.vue')
-  const filePicker = read('utils/filePickerCompat.js')
+  const filePicker = read('pages/exception/utils/filePickerCompat.js')
   const rootExceptionApi = read('api/quality/exception.js')
   const packageExceptionApi = read('pages/exception/api/quality/exception.js')
   const backendModels = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/entity/vo/repair_order_flow_vo.py')
@@ -200,7 +231,7 @@ test('quality actions expose server execution modes and stage attachments on App
     assert.match(backendModels, new RegExp(`class ${model}[\\s\\S]*?attachments:`))
   }
   for (const page of [detailPage, reportPage]) {
-    assert.match(page, /from ['"](?:\.\.\/)+utils\/filePickerCompat['"]/)
+    assert.match(page, /from ['"](?:\.\/|\.\.\/)utils\/filePickerCompat['"]/)
     assert.match(page, /chooseFilesCompat\(/)
     assert.match(page, /normalizeChosenFiles\(/)
   }

@@ -29,11 +29,22 @@ function successResponse(response, defaults = {}) {
   }
 }
 
+function responseErrorMessage(error, fallback) {
+  const payload = error?.response || {}
+  const detail = Array.isArray(payload?.detail)
+    ? payload.detail.map((item) => item?.msg || item?.message || item?.detail || item).join('; ')
+    : payload?.detail
+  return messageText(payload?.msg || payload?.message || detail || error?.message, fallback)
+}
+
 function failureResponse(error, fallback, defaults = {}) {
+  const statusCode = Number(error?.statusCode)
+  const code = Number.isFinite(statusCode) && statusCode > 0 ? statusCode : 500
   return {
-    code: 500,
-    message: messageText(error?.message, fallback),
     ...defaults,
+    code,
+    statusCode: code,
+    message: responseErrorMessage(error, fallback),
   }
 }
 

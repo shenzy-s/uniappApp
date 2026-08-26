@@ -560,6 +560,30 @@ function displayText(value, fallback = '-') {
   return text || fallback
 }
 
+const DESIGN_ORDER_ACCESS_DENIED_MESSAGE = '设计订单不存在或无权访问'
+
+function responseCode(response) {
+  const code = Number(response?.code ?? response?.statusCode)
+  return Number.isFinite(code) ? code : 0
+}
+
+function isAccessDeniedResponse(response) {
+  const code = responseCode(response)
+  const message = trimText(response?.message || response?.msg)
+  return [401, 403, 404].includes(code) || message.includes(DESIGN_ORDER_ACCESS_DENIED_MESSAGE)
+}
+
+function orderFailureMessage(response, fallback) {
+  return isAccessDeniedResponse(response)
+    ? DESIGN_ORDER_ACCESS_DENIED_MESSAGE
+    : displayText(response?.message || response?.msg, fallback)
+}
+
+function showOrderFailure(response, fallback, closeSheet = false) {
+  toast.showErrorToast(orderFailureMessage(response, fallback))
+  if (closeSheet && isAccessDeniedResponse(response)) closeDetail()
+}
+
 function orderStatusLabel(value, fallback = '-') { return designStatusLabel(value, fallback) }
 function orderTypeLabel(value, fallback = '-') { return designBusinessTypeLabel(value, fallback) }
 function orderSourceLabel(value, fallback = '-') { return designCodeLabel(value, fallback) }
@@ -1197,7 +1221,10 @@ async function releaseIdleDecision(item = {}) {
 async function refreshCurrentDetail() {
   if (!detail.requestId) return
   const response = await designOrderApi.detail(detail.requestId)
-  if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '加载设计订单详情失败')
+  if (response.code !== API_CODE_SUCCESS) {
+    if (isAccessDeniedResponse(response)) closeDetail()
+    throw new Error(orderFailureMessage(response, '加载设计订单详情失败'))
+  }
   resetDetail(response.data || {})
   refreshList()
 }
@@ -1317,8 +1344,7 @@ async function openDetail(row = {}) {
   try {
     const response = await designOrderApi.detail(requestId)
     if (response.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(response.message || '加载设计订单详情失败')
-      closeDetail()
+      showOrderFailure(response, '加载设计订单详情失败', true)
       return
     }
     resetDetail(response.data || {})
@@ -1330,11 +1356,14 @@ async function openDetail(row = {}) {
 function closeDetail() {
   if (!itemEditSubmitting.value) itemEditPopup.value?.close?.()
   detailPopup.value?.close?.()
+  activeRow.value = null
+  resetDetail()
 }
 
 function onDetailPopupChange(event) {
   if (!event?.show) {
     activeRow.value = null
+    resetDetail()
   }
 }
 
@@ -1396,7 +1425,10 @@ async function saveItemEdit() {
       specification,
       modifyReason,
     })
-    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '修改设计订单明细失败')
+    if (response.code !== API_CODE_SUCCESS) {
+      if (isAccessDeniedResponse(response)) closeDetail()
+      throw new Error(orderFailureMessage(response, '修改设计订单明细失败'))
+    }
     saved = true
     toast.showSuccessToast('修改成功')
     itemEditPopup.value?.close?.()
@@ -1406,7 +1438,7 @@ async function saveItemEdit() {
       toast.showErrorToast(error?.message || '修改已保存，但详情刷新失败')
     }
   } catch (error) {
-    toast.showErrorToast(error?.message || '修改设计订单明细失败')
+    toast.showErrorToast(isAccessDeniedResponse(error) ? DESIGN_ORDER_ACCESS_DENIED_MESSAGE : (error?.message || '修改设计订单明细失败'))
   } finally {
     itemEditSubmitting.value = false
     if (saved) resetItemEdit()
@@ -1436,7 +1468,7 @@ async function approveCurrentOrder() {
     }
     const response = await designOrderApi.approve(detail.requestId, { approvalVersion: detail.approvalVersion })
     if (response.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(response.message || '设计订单审批通过失败')
+      showOrderFailure(response, '设计订单审批通过失败', true)
       return
     }
     toast.showSuccessToast('审批通过')
@@ -1466,7 +1498,7 @@ async function resubmitCurrentOrder() {
   try {
     const response = await designOrderApi.resubmit(detail.requestId)
     if (response.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(response.message || '设计订单重新提交失败')
+      showOrderFailure(response, '设计订单重新提交失败', true)
       return
     }
     toast.showSuccessToast('重新提交成功')
@@ -1501,7 +1533,7 @@ async function removeOrder(requestId) {
   try {
     const response = await designOrderApi.remove(requestId)
     if (response.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(response.message || '删除设计订单失败')
+      showOrderFailure(response, '删除设计订单失败', String(detail.requestId || '') === String(requestId))
       return
     }
     toast.showSuccessToast('删除成功')

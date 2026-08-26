@@ -40,7 +40,6 @@
         <text class="bottom-nav__label">我的</text>
       </view>
     </view>
-    <view class="bottom-nav__safe"></view>
   </view>
 </template>
 
@@ -290,13 +289,6 @@ export default {
   border-bottom-style: solid;
   border-bottom-right-radius: 6rpx;
 }
-
-.bottom-nav__safe {
-  height: env(safe-area-inset-bottom);
-  background: rgba(255, 255, 255, 0.98);
-  pointer-events: none;
-}
-
 
 /* #ifdef APP-PLUS */
 .bottom-nav__icon--grid {

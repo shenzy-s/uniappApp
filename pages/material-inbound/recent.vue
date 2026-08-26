@@ -256,6 +256,41 @@
           <view class="info-item"><text class="info-label">仓库</text><text class="info-value">{{ textOf(detail.warehouse) }}</text></view>
           <view class="info-item"><text class="info-label">入库日期</text><text class="info-value">{{ dateText(detail.inboundDate) }}</text></view>
         </view>
+        <view v-if="canSupplierReturn && detailReturnLines.length" class="supplier-return-panel">
+          <view class="supplier-return-head">
+            <view>
+              <text class="supplier-return-title">供应商退货</text>
+              <text class="supplier-return-tip">可退数量以服务端库存、领用和历史退货为准</text>
+            </view>
+            <button class="return-submit-btn" :disabled="returnSubmitting" @click="createSupplierReturns">
+              {{ returnSubmitting ? '提交中...' : `提交退货${selectedReturnLineCount ? `（${selectedReturnLineCount}）` : ''}` }}
+            </button>
+          </view>
+          <uni-easyinput
+            v-model="returnReasonText"
+            class="return-reason-input"
+            placeholder="退货原因（可选）"
+            :input-border="false"
+          />
+          <view v-for="line in detailReturnLines" :key="line.inboundDetailId" :class="isReturnLineSelected(line) ? 'return-line selected' : 'return-line'" @click="toggleReturnLine(line)">
+            <view :class="isReturnLineSelected(line) ? 'return-check checked' : 'return-check'">
+              <uni-icons v-if="isReturnLineSelected(line)" type="checkmarkempty" size="16" color="#ffffff" />
+            </view>
+            <view class="return-line-main">
+              <text class="return-line-title">{{ textOf(line.materialName || line.materialNo, '入库明细') }}</text>
+              <text class="return-line-meta">入库 {{ numText(line.inboundQty, 3) }} · 已退 {{ numText(line.returnedQty, 3) }} · 可退 {{ numText(line.returnableQty, 3) }}</text>
+              <input
+                :value="returnRemarkDraft(line)"
+                class="return-remark-input"
+                maxlength="500"
+                placeholder="逐行备注（可选）"
+                @input="handleReturnRemarkInput(line, $event)"
+                @click.stop
+              />
+            </view>
+            <input :value="returnQtyDraft(line)" class="return-qty-input" type="digit" @input="handleReturnQtyInput(line, $event)" @click.stop />
+          </view>
+        </view>
         <scroll-view scroll-y class="detail-scroll">
           <view v-for="(line, index) in detail.detailList" :key="line.id || index" class="detail-line">
             <view class="detail-line-head"><text>{{ textOf(line.materialName || line.partName, '入库明细') }}</text><text>{{ numText(line.inboundQuantity ?? line.quantity, 3) }} {{ textOf(line.unit, '') }}</text></view>
@@ -291,6 +326,12 @@ const totalCount = ref(0)
 const confirmingId = ref(null)
 const selectedIds = ref([])
 const detail = reactive({ detailList: [] })
+const supplierReturnSummary = ref(null)
+const returnSubmitting = ref(false)
+const returnReasonText = ref('')
+const selectedReturnLineIds = ref([])
+const returnQtyDrafts = reactive({})
+const returnRemarkDrafts = reactive({})
 const canAdd = computed(() => hasAnyPermission(['material:inbound:add']))
 const canList = computed(() => hasAnyPermission(['material:inbound:list']))
 const canEdit = computed(() => hasAnyPermission(['material:inbound:edit']))
@@ -304,6 +345,56 @@ const selectedRows = computed(() => {
   return rows.value.filter((item) => ids.has(String(item.id)))
 })
 const selectedRow = computed(() => selectedRows.value[0] || null)
+const canSupplierReturn = computed(() => Boolean(
+  canEdit.value
+  && Number(detail.status) === 1
+  && Number(detail.inboundType) === 1
+  && detail.id
+))
+const detailReturnLines = computed(() => {
+  const source = supplierReturnSummary.value?.lines ?? supplierReturnSummary.value?.data?.lines ?? []
+  return (Array.isArray(source) ? source : [])
+    .map((line) => {
+      const returnableQty = Number(line.returnableQty ?? line.returnable_qty ?? 0)
+      return {
+        ...line,
+        inboundDetailId: line.inboundDetailId ?? line.inbound_detail_id,
+        inboundQty: Number(line.inboundQty ?? line.inbound_qty ?? 0),
+        returnedQty: Number(line.returnedQty ?? line.returned_qty ?? 0),
+        returnableQty: Number.isFinite(returnableQty) ? Math.max(returnableQty, 0) : 0,
+      }
+    })
+    .filter((line) => line.inboundDetailId != null && line.returnableQty > 0)
+})
+const selectedReturnLineCount = computed(() => selectedReturnLineIds.value.length)
+
+function returnLineKey(line = {}) {
+  return line.inboundDetailId == null ? '' : String(line.inboundDetailId)
+}
+
+function returnQtyDraft(line = {}) {
+  const key = returnLineKey(line)
+  if (key && Object.prototype.hasOwnProperty.call(returnQtyDrafts, key)) return returnQtyDrafts[key]
+  return Number(line.returnableQty) > 0 ? numText(line.returnableQty, 3) : ''
+}
+
+function handleReturnQtyInput(line, event) {
+  const key = returnLineKey(line)
+  if (!key) return
+  returnQtyDrafts[key] = event?.detail?.value ?? event?.target?.value ?? ''
+}
+
+function returnRemarkDraft(line = {}) {
+  const key = returnLineKey(line)
+  if (key && Object.prototype.hasOwnProperty.call(returnRemarkDrafts, key)) return returnRemarkDrafts[key]
+  return line.remark ?? line.returnRemark ?? line.return_remark ?? ''
+}
+
+function handleReturnRemarkInput(line, event) {
+  const key = returnLineKey(line)
+  if (!key) return
+  returnRemarkDrafts[key] = event?.detail?.value ?? event?.target?.value ?? ''
+}
 
 const queryForm = reactive({
   inboundNo: '',
@@ -410,6 +501,92 @@ function normalizeRow(source = {}) {
     inspectResult: source.inspectResult ?? source.inspect_result,
     remark: source.remark,
     detailSummary: source.detailSummary ?? source.detail_summary
+  }
+}
+
+function isReturnLineSelected(line = {}) {
+  return selectedReturnLineIds.value.some((id) => String(id) === String(line.inboundDetailId))
+}
+
+function toggleReturnLine(line = {}) {
+  const id = line.inboundDetailId
+  if (id == null || Number(line.returnableQty) <= 0) return
+  selectedReturnLineIds.value = isReturnLineSelected(line)
+    ? selectedReturnLineIds.value.filter((value) => String(value) !== String(id))
+    : [...selectedReturnLineIds.value, id]
+}
+
+async function loadSupplierReturnSummary(inboundId) {
+  supplierReturnSummary.value = null
+  selectedReturnLineIds.value = []
+  returnReasonText.value = ''
+  Object.keys(returnQtyDrafts).forEach((key) => delete returnQtyDrafts[key])
+  Object.keys(returnRemarkDrafts).forEach((key) => delete returnRemarkDrafts[key])
+  if (!inboundId || Number(detail.status) !== 1 || Number(detail.inboundType) !== 1) return
+  const response = await materialIOApi.getSupplierReturnSummary(inboundId)
+  if (response.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(response.message || '加载供应商退货摘要失败')
+    return
+  }
+  supplierReturnSummary.value = response.data || response || {}
+  const source = supplierReturnSummary.value?.lines ?? supplierReturnSummary.value?.data?.lines ?? []
+  if (Array.isArray(source)) {
+    source.forEach((line) => {
+      const key = returnLineKey({ inboundDetailId: line.inboundDetailId ?? line.inbound_detail_id })
+      if (key) returnQtyDrafts[key] = line.returnQtyDraft ?? line.return_qty_draft ?? (Number(line.returnableQty ?? line.returnable_qty) > 0 ? numText(line.returnableQty ?? line.returnable_qty, 3) : '')
+      if (key) returnRemarkDrafts[key] = line.remark ?? line.returnRemark ?? line.return_remark ?? ''
+    })
+  }
+}
+
+async function createSupplierReturns() {
+  const selected = detailReturnLines.value.filter((line) => isReturnLineSelected(line))
+  if (!selected.length) {
+    toast.showToast('请先选择需要退货的明细')
+    return
+  }
+  const details = []
+  for (const line of selected) {
+    const quantity = Number(returnQtyDraft(line))
+    const returnable = Number(line.returnableQty)
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      toast.showErrorToast(`${textOf(line.materialName || line.materialNo, '明细')}退货数量必须大于 0`)
+      return
+    }
+    if (quantity > returnable) {
+      toast.showErrorToast(`${textOf(line.materialName || line.materialNo, '明细')}退货数量不能超过可退数量 ${numText(returnable, 3)}`)
+      return
+    }
+    details.push({
+      inboundDetailId: line.inboundDetailId,
+      returnQty: Number(quantity.toFixed(3)),
+      reason: trim(returnReasonText.value) || '移动端确认供应商退货',
+      remark: trim(returnRemarkDraft(line)) || undefined,
+    })
+  }
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: '确认供应商退货',
+      content: `将提交 ${details.length} 条明细退货，合计 ${numText(details.reduce((sum, item) => sum + item.returnQty, 0), 3)}，提交后库存会扣减。`,
+      confirmText: '确认退货',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result?.confirm)),
+      fail: () => resolve(false),
+    })
+  })
+  if (!confirmed || returnSubmitting.value) return
+  returnSubmitting.value = true
+  try {
+    const response = await materialIOApi.createSupplierReturn(detail.id, { details, remark: trim(returnReasonText.value) || undefined })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '提交供应商退货失败')
+      return
+    }
+    toast.showSuccessToast(response.message || '供应商退货已提交')
+    await loadSupplierReturnSummary(detail.id)
+    refreshList()
+  } finally {
+    returnSubmitting.value = false
   }
 }
 
@@ -599,6 +776,7 @@ async function openDetail(row) {
   const res = await materialIOApi.getInboundConfirmation(row.id)
   if (res.code !== API_CODE_SUCCESS) return toast.showErrorToast(res.message || '加载入库详情失败')
   Object.assign(detail, normalizeRow(res.data), res.data, { detailList: res.data?.detailList ?? res.data?.detail_list ?? [] })
+  await loadSupplierReturnSummary(detail.id)
   detailPopup.value?.open?.('bottom')
 }
 
@@ -1071,6 +1249,23 @@ onShow(() => {
 .detail-panel { max-height: 82vh; }
 .detail-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; margin-top: 22rpx; }
 .detail-scroll { max-height: 48vh; margin-top: 18rpx; }
+.supplier-return-panel { margin-top: 18rpx; padding: 16rpx; border: 2rpx solid #fecaca; border-radius: 16rpx; background: #fff7f7; }
+.supplier-return-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.supplier-return-title, .supplier-return-tip { display: block; }
+.supplier-return-title { color: #991b1b; font-size: 25rpx; font-weight: 800; }
+.supplier-return-tip { margin-top: 5rpx; color: #b45309; font-size: 20rpx; line-height: 1.35; }
+.return-submit-btn { flex: 0 0 auto; min-height: 60rpx; margin: 0; padding: 0 16rpx; border: 2rpx solid #dc2626; border-radius: 12rpx; background: #dc2626; color: #fff; font-size: 22rpx; line-height: 60rpx; }
+.return-reason-input { margin-top: 12rpx; }
+.return-line { display: flex; align-items: flex-start; gap: 10rpx; margin-top: 10rpx; padding: 12rpx; border: 2rpx solid #fee2e2; border-radius: 12rpx; background: #fff; }
+.return-line.selected { border-color: #fca5a5; background: #fff1f2; }
+.return-check { flex: 0 0 32rpx; width: 32rpx; height: 32rpx; border: 2rpx solid #cbd5e1; border-radius: 8rpx; display: flex; align-items: center; justify-content: center; }
+.return-check.checked { border-color: #dc2626; background: #dc2626; }
+.return-line-main { flex: 1; min-width: 0; }
+.return-line-title, .return-line-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.return-line-title { color: #0f172a; font-size: 23rpx; font-weight: 700; }
+.return-line-meta { margin-top: 4rpx; color: #64748b; font-size: 20rpx; }
+.return-remark-input { width: 100%; height: 54rpx; margin-top: 8rpx; padding: 0 10rpx; box-sizing: border-box; border: 2rpx solid #fee2e2; border-radius: 10rpx; background: #fff; color: #334155; font-size: 21rpx; }
+.return-qty-input { flex: 0 0 118rpx; width: 118rpx; height: 56rpx; padding: 0 8rpx; box-sizing: border-box; border: 2rpx solid #fecaca; border-radius: 10rpx; background: #fff; color: #991b1b; font-size: 23rpx; text-align: center; }
 .detail-line { padding: 18rpx 4rpx; border-bottom: 2rpx solid #edf2f7; }
 .detail-line-head { display: flex; justify-content: space-between; gap: 16rpx; font-size: 25rpx; font-weight: 700; color: #0f172a; }
 .detail-line-sub { display: block; margin-top: 8rpx; font-size: 22rpx; color: #64748b; }
@@ -1091,6 +1286,22 @@ onShow(() => {
 .page-bottom-space {
   height: 40rpx;
 }
+
+/* #ifdef APP-PLUS */
+.supplier-return-head,
+.return-line {
+  gap: 0;
+}
+
+.supplier-return-head > * + * {
+  margin-left: 12rpx;
+}
+
+.return-line > * + * {
+  margin-left: 10rpx;
+}
+/* #endif */
+
 .popup-panel {
   padding: 28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom));
   border-radius: 28rpx 28rpx 0 0;

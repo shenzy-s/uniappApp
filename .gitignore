@@ -10,3 +10,4 @@ AGENTS.local.md
 scripts/dev-cors-proxy.log
 tmp/
 output/
+.test-output-current.txt

@@ -524,18 +524,18 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><view v-if="outsourceApprovalPricing" class="outsource-pricing-wrap"><text class="detail-section-title">委外价格审批依据（内部可见）</text><OutsourcePricingDetail :data="outsourceApprovalPricing" /></view><view v-else-if="isOutsourceApprovalRow(selectedApproval || {}) && outsourceApprovalPricingError" class="state-card error">{{ outsourceApprovalPricingError }}</view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>采购明细</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
+    <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>{{ isOutsourceApprovalRow(selectedApproval || {}) ? '委外采购明细' : '采购明细' }}</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
 
     <uni-popup ref="approvalMaterialPopup" type="bottom">
       <view class="material-detail-popup">
         <view class="popup-head">
-          <view><text>采购明细</text><text>{{ approvalMaterialSubtitle }}</text></view>
+          <view><text>{{ isOutsourceApprovalRow(selectedApproval || {}) ? '委外采购明细' : '采购明细' }}</text><text>{{ approvalMaterialSubtitle }}</text></view>
           <button @click="approvalMaterialPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
         </view>
         <scroll-view scroll-y class="material-detail-scroll">
           <view v-if="outsourceApprovalPricing" class="outsource-pricing-wrap">
-            <text class="detail-section-title">委外价格审批依据（内部可见）</text>
-            <OutsourcePricingDetail :data="outsourceApprovalPricing" />
+            <text class="detail-section-title">委外价格汇总（内部可见）</text>
+            <OutsourcePricingDetail :data="outsourceApprovalPricing" :show-rows="false" />
           </view>
           <view v-else-if="outsourceApprovalPricingError" class="state-card error">{{ outsourceApprovalPricingError }}</view>
           <view v-if="!approvalMaterialCount" class="state-card empty">当前审批单暂未返回采购明细。</view>
@@ -544,7 +544,7 @@
               <view v-for="entry in approvalPurchaseSummaryEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view>
             </view>
             <view v-for="(section, sectionIndex) in approvalMaterialSections" :key="`material-section-${sectionIndex}`" class="material-section">
-              <view class="material-section-head"><text>采购明细</text><text>共 {{ materialSectionRows(section).length }} 条</text></view>
+              <view class="material-section-head"><text>{{ isOutsourceApprovalRow(selectedApproval || {}) ? '委外采购明细' : '采购明细' }}</text><text>共 {{ materialSectionRows(section).length }} 条</text></view>
               <view v-for="(row, rowIndex) in materialSectionRows(section)" :key="materialRowKey(row, rowIndex)" class="material-row-card">
                 <view class="material-row-head">
                   <view><text class="material-row-name">{{ materialRowName(row, rowIndex) }}</text><text class="material-row-code">{{ materialRowCode(row) }}</text></view>
@@ -1053,6 +1053,11 @@ function pauseReconcileConversationPolling() {
   clearReconcileConversationPollTimer()
   reconcileConversationLoadToken += 1
   reconcileConversationLoading.value = false
+}
+function pausePurchaseManagerReconcileConversationPolling() {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
 }
 function scheduleReconcileConversationPoll(detail = reconcileConversationDetail.value) {
   clearReconcileConversationPollTimer()
@@ -3821,16 +3826,8 @@ onShow(async () => {
     void loadActiveReconcileConversation(true, { background: Boolean(reconcileConversationDetail.value) })
   }
 })
-onHide(() => {
-  managerExceptionPageVisible = false
-  stopManagerExceptionPolling()
-  pauseReconcileConversationPolling()
-})
-onUnload(() => {
-  managerExceptionPageVisible = false
-  stopManagerExceptionPolling()
-  pauseReconcileConversationPolling()
-})
+onHide(() => pausePurchaseManagerReconcileConversationPolling())
+onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 </script>
 
 <style scoped>

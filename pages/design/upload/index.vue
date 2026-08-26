@@ -157,6 +157,11 @@
                 <text>{{ item.text }}</text>
               </view>
             </view>
+            <view v-if="drawingAnomalyWarnings.length" class="notice-box drawing-anomaly-notice">
+              <text class="drawing-anomaly-title">图纸异常 {{ drawingAnomalyWarnings.length }} 条</text>
+              <text>异常项已跳过，其余图纸继续处理</text>
+              <text v-for="message in drawingAnomalyWarnings" :key="message">{{ message }}</text>
+            </view>
             <view v-if="drawingCorrectionWarnings.length" class="drawing-correction-list">
               <view v-for="message in drawingCorrectionWarnings" :key="message" class="drawing-correction-item">
                 <text>{{ message }}</text>
@@ -930,6 +935,57 @@ const currentCard = reactive(createEmptyCard())
 const repairCard = reactive(createEmptyRepairCard())
 const quantityConfirmingId = ref('')
 
+function processingRuleValue(rule, camelName, snakeName) {
+  return rule?.[camelName] ?? rule?.[snakeName] ?? null
+}
+
+function processingRuleNumber(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '-'
+  return Number.isInteger(number) ? String(number) : String(Number(number.toFixed(4)))
+}
+
+function processingRuleRange(rule) {
+  const lower = processingRuleValue(rule, 'dimensionMin', 'dimension_min')
+  const upper = processingRuleValue(rule, 'dimensionMax', 'dimension_max')
+  if (lower == null || upper == null) return ''
+  const lowerInclusive = Boolean(processingRuleValue(rule, 'dimensionMinInclusive', 'dimension_min_inclusive'))
+  const upperInclusive = Boolean(processingRuleValue(rule, 'dimensionMaxInclusive', 'dimension_max_inclusive'))
+  return `${processingRuleNumber(lower)}${lowerInclusive ? '≤' : '＜'}高度${upperInclusive ? '≤' : '＜'}${processingRuleNumber(upper)}`
+}
+
+const hardwareExtraProcessingFees = computed(() => {
+  const rules = Array.isArray(currentCard.additionalProcessingFeeRules)
+    ? currentCard.additionalProcessingFeeRules
+    : []
+  return rules.map((rule) => {
+    const keyword = trimText(processingRuleValue(rule, 'processKeyword', 'process_keyword')) || '-'
+    const chargeMode = trimText(processingRuleValue(rule, 'chargeMode', 'charge_mode'))
+    const heightRule = chargeMode === 'height_interval_per_piece'
+    const range = heightRule ? processingRuleRange(rule) : ''
+    const unitPrice = processingRuleNumber(processingRuleValue(rule, 'unitPrice', 'unit_price'))
+    const supplierName = trimText(processingRuleValue(rule, 'supplierName', 'supplier_name'))
+    const supplierCode = trimText(processingRuleValue(rule, 'supplierCode', 'supplier_code'))
+    const supplierText = supplierName
+      ? `${supplierName}${supplierCode ? `（${supplierCode}）` : ''}`
+      : supplierCode
+    const notes = [
+      processingRuleValue(rule, 'pricingNote', 'pricing_note'),
+      heightRule ? '' : processingRuleValue(rule, 'remark', 'remark'),
+      supplierText ? `强制供应商：${supplierText}` : '',
+      processingRuleValue(rule, 'sourceReference', 'source_reference')
+        ? `协议来源：${processingRuleValue(rule, 'sourceReference', 'source_reference')}`
+        : '',
+    ].map((item) => trimText(item)).filter(Boolean)
+    return {
+      id: processingRuleValue(rule, 'id', 'id'),
+      name: range ? `${keyword}（${range}）` : keyword,
+      unitPrice: `${unitPrice}元/${heightRule ? '件' : '个'}`,
+      remark: [...new Set(notes)].join('；'),
+    }
+  })
+})
+
 const sheetTypeOptions = [
   { text: '五金清单', tabText: '五金', value: 'hardware', short: '五', desc: '标准件、外购件清单', accept: 'Excel/CSV' },
   { text: '钢料清单', tabText: '钢料', value: 'steel', short: '钢', desc: '钢料明细与重量预览', accept: 'Excel/CSV' },
@@ -962,7 +1018,6 @@ const heatTreatmentOptions = [
   { text: '深冷', value: '深冷' },
 ]
 const brandOptions = [
-  { text: '未选择', value: '' },
   { text: '国产', value: '国产' },
   { text: '进口', value: '进口' },
 ]
@@ -991,13 +1046,6 @@ const hardwareRoundMaterialRules = [
   'A3、SECC 等板料或钣金件优先判断为方料。',
   '文字不足时才使用端视图几何关系辅助判断，证据不足显示未识别。',
 ]
-const hardwareExtraProcessingFees = [
-  { name: '沉头', unitPrice: 2, remark: '包含 1 个' },
-  { name: '槽', unitPrice: 2, remark: '' },
-  { name: '侧面孔', unitPrice: 2, remark: '' },
-  { name: '攻牙', unitPrice: 2, remark: '' },
-]
-
 const DRAWING_PHASE_PERCENT = {
   queued: 15,
   claimed: 20,
@@ -1107,11 +1155,16 @@ const resultStatusClass = computed(() => {
 })
 const noticeList = computed(() => {
   const source = sheetType.value === 'mold_repair' ? repairCard : currentCard
-  const drawingMessages = drawingCorrectionWarnings.value
+  const drawingMessages = new Set([
+    ...drawingCorrectionWarnings.value,
+    ...drawingAnomalyWarnings.value
+  ])
   return [
-    ...source.errors.map((text) => ({ type: 'error', text })),
+    ...source.errors
+      .filter((text) => !drawingMessages.has(text))
+      .map((text) => ({ type: 'error', text })),
     ...source.warnings
-      .filter((text) => !drawingMessages.includes(text))
+      .filter((text) => !drawingMessages.has(text))
       .map((text) => ({ type: 'warning', text })),
   ].filter((item) => trimText(item.text))
 })
@@ -1122,6 +1175,14 @@ const drawingCorrectionWarnings = computed(() => {
     ...collectDrawingCorrectionMessages(currentCard.previewRows)
   ])
   return messages.filter((message) => isDrawingCorrectionMessage(message, currentCard.previewRows, currentCard.sheetType || sheetType.value))
+})
+const drawingAnomalyWarnings = computed(() => {
+  if (sheetType.value === 'mold_repair') return []
+  return uniqueMessages([
+    ...currentCard.warnings,
+    ...currentCard.errors,
+    ...collectDrawingCorrectionMessages(currentCard.previewRows),
+  ]).filter((message) => isDrawingAnomalyWarning(message))
 })
 const noDrawingRows = computed(() => sheetType.value === 'hardware'
   ? previewRows.value.filter((item) => !rowHasDrawing(item))
@@ -1185,6 +1246,7 @@ function createEmptyCard() {
     remark: '',
     techRequirements: null,
     technicalRequirements: [],
+    additionalProcessingFeeRules: [],
     urgencyLevel: 'normal',
     requestNo: '',
     statusText: '',
@@ -1237,6 +1299,12 @@ function normalizeList(value) {
 
 function uniqueMessages(values = []) {
   return Array.from(new Set(values.map((item) => trimText(item)).filter(Boolean)))
+}
+
+function isDrawingAnomalyWarning(message) {
+  const text = trimText(message)
+  if (!text) return false
+  return /dxf|dwg|cad|编码|子图|拆图|图纸.*(?:失败|异常|不可用)|(?:失败|异常).*图纸/i.test(text)
 }
 
 function isEffectivelyEmptyPreviewRow(row = {}) {
@@ -1308,6 +1376,82 @@ function resolvePreviewRows(source = {}) {
   return []
 }
 
+function normalizeProcessingFeeRules(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({
+      ...item,
+      id: item.id ?? item.ruleId ?? item.rule_id,
+      processKeyword: item.processKeyword ?? item.process_keyword ?? '',
+      unitPrice: item.unitPrice ?? item.unit_price,
+      pricingNote: item.pricingNote ?? item.pricing_note ?? '',
+      ruleScope: item.ruleScope ?? item.rule_scope ?? '',
+      chargeMode: item.chargeMode ?? item.charge_mode ?? '',
+      dimensionField: item.dimensionField ?? item.dimension_field ?? '',
+      dimensionMin: item.dimensionMin ?? item.dimension_min,
+      dimensionMax: item.dimensionMax ?? item.dimension_max,
+      dimensionMinInclusive: item.dimensionMinInclusive ?? item.dimension_min_inclusive,
+      dimensionMaxInclusive: item.dimensionMaxInclusive ?? item.dimension_max_inclusive,
+      supplierId: item.supplierId ?? item.supplier_id,
+      supplierCode: item.supplierCode ?? item.supplier_code ?? '',
+      supplierName: item.supplierName ?? item.supplier_name ?? '',
+      sourceReference: item.sourceReference ?? item.source_reference ?? '',
+      remark: item.remark ?? '',
+    }))
+}
+
+function normalizeBrand(value) {
+  const text = trimText(value)
+  if (!text) return '国产'
+  if (/MISUMI\s*原厂/i.test(text)) return '进口'
+  if (/米思米\s*原厂/.test(text)) return '国产'
+  if (text.includes('进口')) return '进口'
+  if (text.includes('国产')) return '国产'
+  return text
+}
+
+function parseLwtDimensions(value) {
+  const text = trimText(value)
+  if (!text) return { length: null, width: null, height: null }
+  const result = { length: null, width: null, height: null }
+  const pattern = /([+-]?\d+(?:\.\d+)?)\s*([LWT])/gi
+  let match
+  while ((match = pattern.exec(text))) {
+    const number = Number(match[1])
+    if (!Number.isFinite(number)) continue
+    const label = match[2].toUpperCase()
+    if (label === 'L') result.length = number
+    if (label === 'W') result.width = number
+    if (label === 'T') result.height = number
+  }
+  return result
+}
+
+function isPositiveInteger(value) {
+  const text = trimText(value)
+  return /^\d+$/.test(text) && Number(text) > 0
+}
+
+function quantityValidationMessages(rows = []) {
+  return rows
+    .map((row, index) => {
+      const quantity = rowValue(row, 'qty', 'quantity')
+      return isPositiveInteger(quantity) ? '' : `第 ${Number(row?.rowIndex ?? index + 1)} 行请购数量必须为正整数。`
+    })
+    .filter(Boolean)
+}
+
+function isQuantityValidationError(message) {
+  return /(?:请购数量|purchase\s*quantity|quantity).*(?:正整数|大于\s*0|positive|integer)|(?:正整数|positive\s*integer).*(?:请购数量|purchase\s*quantity|quantity)/i.test(trimText(message))
+}
+
+function normalizeQuantityValidationErrors(messages = [], rows = []) {
+  const source = normalizeList(messages)
+  const normalized = source.map((message) => isQuantityValidationError(message) ? '请购数量必须为正整数。' : message)
+  return uniqueMessages([...normalized, ...quantityValidationMessages(rows)])
+}
+
 function normalizeSteelPreviewRow(row = {}) {
   const fieldAliases = {
     qty: ['quantity'],
@@ -1332,8 +1476,37 @@ function normalizeSteelPreviewRow(row = {}) {
     const value = rowValue(row, ...aliases)
     if (value !== '') row[field] = value
   })
+  const dimensions = parseLwtDimensions(rowValue(row, 'spec_raw', 'specRaw', 'specification', 'spec'))
+  Object.entries(dimensions).forEach(([field, value]) => {
+    if (value == null || optionalNumber(row[field]) != null) return
+    row[field] = value
+    const camelField = field.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())
+    row[camelField] = value
+  })
+  row.brand = normalizeBrand(rowValue(row, 'brand', 'brandOrigin', 'brand_origin', 'originalFactory', 'original_factory'))
   if (row.material_shape === '圆环') row.material_shape = '圆环料'
   if (!row.material_type && row.material_shape) row.material_type = row.material_shape
+  const shape = row.material_shape || row.material_type
+  const density = optionalNumber(row.density)
+  if (optionalNumber(row.unit_weight) == null && density != null) {
+    const height = optionalNumber(row.height)
+    const outer = optionalNumber(row.outer_diameter)
+    const inner = optionalNumber(row.inner_diameter)
+    const length = optionalNumber(row.length)
+    const width = optionalNumber(row.width)
+    let volume = 0
+    if (shape === '方料' && length != null && width != null && height != null) {
+      volume = length * width * height
+    } else if (shape === '圆料' && outer != null && height != null) {
+      volume = Math.PI * (outer / 2) ** 2 * height
+    } else if (shape === '圆环料' && outer != null && inner != null && height != null) {
+      volume = Math.PI * ((outer / 2) ** 2 - (inner / 2) ** 2) * height
+    }
+    if (volume > 0) {
+      row.unit_weight = Number((volume * density / 1_000_000).toFixed(4))
+      row.unitWeight = row.unit_weight
+    }
+  }
   // Steel rows must carry a 是/否 时效处理; default it and flag the row so the
   // price gets recalculated against that default.
   if (!['是', '否'].includes(trimText(row.post_treatment))) {
@@ -1380,9 +1553,15 @@ function normalizeCard(rawSource = {}) {
   const sourceRows = resolvePreviewRows(rawSource)
   const importableRows = filterImportablePreviewRows(sourceRows)
   const normalizedSheetType = source.sheetType ?? source.sheet_type ?? sheetType.value
+  importableRows.forEach((row) => {
+    row.brand = normalizeBrand(rowValue(row, 'brand', 'brandOrigin', 'brand_origin', 'originalFactory', 'original_factory'))
+  })
   if (normalizedSheetType === 'steel') importableRows.forEach(normalizeSteelPreviewRow)
   const technicalRequirements = normalizeList(
     source.technicalRequirements ?? source.technical_requirements
+  )
+  const additionalProcessingFeeRules = normalizeProcessingFeeRules(
+    payloadValue(rawSource, 'additionalProcessingFeeRules', 'additional_processing_fee_rules')
   )
   const resolvedTechRequirements = resolveSteelTechRequirements(
     source,
@@ -1398,6 +1577,7 @@ function normalizeCard(rawSource = {}) {
     })
   }
   const drawingProcessing = designUploadDrawingProcessing(rawSource)
+  const quantityErrors = quantityValidationMessages(importableRows)
   const card = {
     ...createEmptyCard(),
     sessionId: Number(source.sessionId ?? source.session_id ?? 0),
@@ -1413,7 +1593,9 @@ function normalizeCard(rawSource = {}) {
     validationWarnings: normalizeList(source.validationWarnings || source.validation_warnings),
     validationErrors: normalizeList(source.validationErrors || source.validation_errors),
     previewRows: importableRows,
-    canImport: Boolean(source.canImport ?? source.can_import) && !drawingProcessing,
+    canImport: Boolean(source.canImport ?? source.can_import)
+      && !drawingProcessing
+      && !quantityErrors.length,
     parseCanImport: Boolean(source.parseCanImport ?? source.parse_can_import ?? source.canImport ?? source.can_import),
     duplicateUpload: Boolean(source.duplicateUpload ?? source.duplicate_upload),
     duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
@@ -1433,6 +1615,7 @@ function normalizeCard(rawSource = {}) {
     remark: source.remark ?? '',
     techRequirements,
     technicalRequirements: techRequirements?.requirements || technicalRequirements,
+    additionalProcessingFeeRules,
     urgencyLevel: source.urgencyLevel ?? source.urgency_level ?? 'normal',
     requestNo: source.requestNo ?? source.request_no ?? '',
     statusText: source.statusText ?? source.status_text ?? '',
@@ -1476,6 +1659,8 @@ function normalizeRepairApprovalBatches(value) {
 }
 
 function normalizeRepairCard(source = {}, fileName = '') {
+  const exceptions = normalizeRepairExceptions(source.exceptions)
+  const quantityErrors = quantityValidationMessages(exceptions)
   return {
     ...createEmptyRepairCard(),
     fileName: source.fileName ?? source.file_name ?? fileName,
@@ -1487,7 +1672,7 @@ function normalizeRepairCard(source = {}, fileName = '') {
     totalExceptions: Number(source.totalExceptions ?? source.total_exceptions ?? 0),
     exceptions: normalizeRepairExceptions(source.exceptions),
     warnings: normalizeList(source.warnings),
-    errors: normalizeList(source.errors),
+    errors: uniqueMessages([...normalizeList(source.errors), ...quantityErrors]),
     statusText: source.message ?? source.statusText ?? source.status_text ?? '已处理',
     approvalBatchId: Number(source.approvalBatchId ?? source.approval_batch_id ?? 0) || null,
     approvalGroupToken: source.approvalGroupToken ?? source.approval_group_token ?? '',
@@ -1643,7 +1828,7 @@ onBeforeUnmount(() => {
 })
 
 function mergeValidationResult(card = currentCard, validation = {}) {
-  const validationErrors = uniqueMessages(validation.errors || [])
+  const validationErrors = normalizeQuantityValidationErrors(validation.errors || [], card.previewRows)
   const validationWarnings = uniqueMessages(validation.warnings || []).filter((item) => !validationErrors.includes(item))
   const baseErrors = uniqueMessages(card.errors || []).filter((item) => !normalizeList(card.validationErrors).includes(item))
   const baseWarnings = uniqueMessages(card.warnings || []).filter((item) => !normalizeList(card.validationWarnings).includes(item))
@@ -2029,6 +2214,12 @@ async function uploadSelectedFile(file) {
 }
 
 async function confirmImport() {
+  const quantityErrors = quantityValidationMessages(currentCard.previewRows)
+  if (quantityErrors.length) {
+    currentCard.errors = uniqueMessages([...(currentCard.errors || []), ...quantityErrors])
+    toast.showErrorToast(quantityErrors[0])
+    return
+  }
   if (!canConfirmImport.value || submitting.value) return
   allowDuplicateImport.value = false
   if (currentCard.drawingProcessing) {
@@ -2104,6 +2295,12 @@ async function submitApprovalPicker() {
 }
 
 async function submitImport({ allowDuplicate = false } = {}) {
+  const quantityErrors = quantityValidationMessages(currentCard.previewRows)
+  if (quantityErrors.length) {
+    currentCard.errors = uniqueMessages([...(currentCard.errors || []), ...quantityErrors])
+    toast.showErrorToast(quantityErrors[0])
+    return false
+  }
   submitting.value = true
   try {
     const response = await designUploadApi.confirmImport({
@@ -2800,18 +2997,18 @@ function handleHeatTreatmentChange(item, event) {
 }
 
 function brandIndex(item = {}) {
-  const value = rowValue(item, 'brand')
+  const value = normalizeBrand(rowValue(item, 'brand', 'brandOrigin', 'brand_origin', 'originalFactory', 'original_factory'))
   const index = brandOptions.findIndex((option) => option.value === value)
   return index >= 0 ? index : 0
 }
 
 function brandLabel(item = {}) {
-  return displayText(rowValue(item, 'brand'), '未选择')
+  return normalizeBrand(rowValue(item, 'brand', 'brandOrigin', 'brand_origin', 'originalFactory', 'original_factory'))
 }
 
 function handleBrandChange(item, event) {
   const index = Number(event?.detail?.value ?? 0)
-  item.brand = brandOptions[index]?.value || ''
+  item.brand = brandOptions[index]?.value || '国产'
 }
 
 function handleSteelDimensionChange(item, field) {
@@ -2826,9 +3023,20 @@ function handleSteelDimensionChange(item, field) {
 }
 
 function handleSteelQuantityChange(item) {
-  const quantity = Math.max(0, numberValue(item.qty))
+  const rawQuantity = item.qty ?? item.quantity
+  if (!isPositiveInteger(rawQuantity)) {
+    const rowNo = Number(item.rowIndex)
+    item._quantityError = rowNo > 0 ? `第 ${rowNo} 行请购数量必须为正整数。` : '请购数量必须为正整数。'
+    currentCard.errors = uniqueMessages([...(currentCard.errors || []).filter((message) => !String(message).includes('请购数量必须为正整数')), item._quantityError])
+    currentCard.canImport = false
+    toast.showErrorToast(item._quantityError)
+    return
+  }
+  delete item._quantityError
+  const quantity = Number(rawQuantity)
   item.qty = quantity
   item.quantity = quantity
+  currentCard.errors = (currentCard.errors || []).filter((message) => !String(message).includes('请购数量必须为正整数'))
   const decisionStatus = rowValue(item, '_scrap_decision_status', 'scrapDecisionStatus', 'scrap_decision_status')
   if (decisionStatus === 'active') {
     const reservedQuantity = Math.min(idleQuantity(item), quantity)
@@ -2839,6 +3047,11 @@ function handleSteelQuantityChange(item) {
   }
   currentCard.totalQuantity = currentCard.previewRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0)
   recalculateSteelRow(item)
+  currentCard.canImport = Boolean(
+    (currentCard.parseCanImport ?? currentCard.parse_can_import)
+    && !currentCard.drawingProcessing
+    && !(currentCard.errors || []).length
+  )
 }
 
 function recalculateSteelRow(item) {
@@ -3373,6 +3586,9 @@ onLoad(initPage)
 .notice-box.info { background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .notice-box.danger { background:#fef2f2; color:#b91c1c; }
 .notice-box.success { background:#ecfdf5; color:#15803d; }
+.drawing-anomaly-notice { display:grid; gap:6rpx; border:2rpx solid #fecaca; background:#fff1f2; color:#991b1b; }
+.drawing-anomaly-notice .drawing-anomaly-title { font-weight:900; }
+.drawing-anomaly-notice > text:not(.drawing-anomaly-title) { line-height:1.45; word-break:break-word; }
 .repair-approval-summary { margin-top:14rpx; padding:16rpx; border:2rpx solid #dbeafe; border-radius:14rpx; background:#f8fbff; }
 .repair-approval-head,.repair-approval-batch-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .repair-approval-title { color:#1e3a8a; font-size:24rpx; font-weight:900; }

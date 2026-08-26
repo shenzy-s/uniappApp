@@ -16,7 +16,7 @@ function parsePayload(value) {
 }
 
 function responseMessage(payload, statusCode) {
-  if (!payload || typeof payload !== 'object') return `文件上传失败 (${statusCode || '-'})`
+  if (!payload || typeof payload !== 'object') return `File upload failed (${statusCode || '-'})`
   if (Array.isArray(payload.detail)) {
     const details = payload.detail
       .map((item) => {
@@ -29,7 +29,7 @@ function responseMessage(payload, statusCode) {
       .join('; ')
     if (details) return details
   }
-  return text(payload.msg || payload.message || payload.detail).trim() || `文件上传失败 (${statusCode || '-'})`
+  return text(payload.msg || payload.message || payload.detail).trim() || `File upload failed (${statusCode || '-'})`
 }
 
 function normalizedPath(filePath) {
@@ -66,14 +66,14 @@ export function uploadMultipartFile({
       callback(value)
     }
     const fail = (message, extra = {}) => {
-      const error = new Error(message || '文件上传失败')
+      const error = new Error(message || 'File upload failed')
       Object.assign(error, extra)
       finish(reject, error)
     }
 
     const path = normalizedPath(filePath)
     if (!path) {
-      fail('文件路径为空')
+      fail('File path is empty')
       return
     }
 
@@ -96,7 +96,7 @@ export function uploadMultipartFile({
         }
       )
       if (!task) {
-        fail('无法创建文件上传任务')
+        fail('Unable to create file upload task')
         return
       }
 
@@ -105,7 +105,7 @@ export function uploadMultipartFile({
         name: fileName || fileNameFromPath(path),
       })
       if (!added) {
-        fail('无法读取所选文件')
+        fail('Unable to read selected file')
         return
       }
       Object.keys(formData || {}).forEach((key) => {
@@ -116,7 +116,7 @@ export function uploadMultipartFile({
       })
       task.start()
     } catch (error) {
-      fail(error?.message || '文件上传失败', { cause: error })
+      fail(error?.message || 'File upload failed', { cause: error })
     }
   })
 }
