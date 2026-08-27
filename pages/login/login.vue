@@ -305,7 +305,7 @@ export default {
 
         const handleLogin = async () => {
             if (!agreementAccepted.value) {
-                toast.showErrorToast("请先阅读并同意用户服务协议和隐私政策");
+                toast.showToast("请先阅读并同意用户服务协议和隐私政策");
                 return;
             }
 
