@@ -258,7 +258,7 @@
         </scroll-view>
         <view class="material-detail-footer">
           <text>{{ materialDetailFooterText }}</text>
-          <button :class="['task-action', 'primary', 'material-detail-confirm', { readonly: activeMaterialDetailReadonly }]" :disabled="!activeMaterialDetailReadonly && !selectedMaterialDetailKeys.length" @click="activeMaterialDetailReadonly ? closeMaterialDetail() : confirmMaterialDetail()">{{ activeMaterialDetailReadonly ? '关闭' : '确认' }}</button>
+          <button :class="['task-action', 'primary', 'material-detail-confirm', { readonly: activeMaterialDetailReadonly }]" :disabled="submitting || (!activeMaterialDetailReadonly && !selectedMaterialDetailKeys.length)" @click="activeMaterialDetailReadonly ? closeMaterialDetail() : confirmMaterialDetail()">{{ activeMaterialDetailReadonly ? '关闭' : (submitting ? '确认中...' : '确认') }}</button>
         </view>
       </view>
     </uni-popup>
@@ -605,7 +605,20 @@ const activeMaterialLineCount = computed(() => activeMaterialRows.value.length)
 const activeMaterialDetailReadonly = computed(() => Boolean(activeMaterialDetail.value?.materialDetailReadonly))
 const activeMaterialDetailFromCostSheet = computed(() => activeMaterialDetail.value?.materialDetailSource === 'uploaded_cost_sheet')
 const materialMoldCode = (item, row) => firstValue(row?.moldCode, row?.mold_code, row?.moldNo, row?.mold_no, itemField(item, 'moldCode', 'mold_code'), itemField(item, 'moldNo', 'mold_no'), itemField(item, 'moldName', 'mold_name'), activeMaterialDetail.value?.mold)
-const materialLineSelectionKey = (item, row, index) => String(row?.id ?? row?.materialId ?? row?.material_id ?? row?.lineId ?? row?.line_id ?? `${itemId(item) || activeMaterialDetail.value?.id || 'material'}-${index}`)
+const materialLineApiKey = (row, index) => {
+  const lineKey = String(row?.lineKey ?? row?.line_key ?? '').trim()
+  if (lineKey) return lineKey
+  const sourceType = row?.sourceType ?? row?.source_type ?? 'material'
+  const sourceId = row?.sourceId ?? row?.source_id ?? ''
+  const part = row?.partNo ?? row?.part_no ?? row?.partName ?? row?.part_name ?? 'part'
+  const material = row?.materialNo ?? row?.material_no ?? row?.materialName ?? row?.material_name ?? 'material'
+  const scheduleWindow = row?.scheduleWindowKey ?? row?.schedule_window_key ?? 'window'
+  const key = [sourceType, sourceId, part, material, scheduleWindow]
+    .map(value => String(value ?? '').replaceAll('|', '/'))
+    .join('|')
+  return key.replaceAll('|', '') ? key : `material-line-${index}`
+}
+const materialLineSelectionKey = (item, row, index) => `${itemId(item) || activeMaterialDetail.value?.id || 'material'}::${materialLineApiKey(row, index)}`
 const activeMaterialMoldGroups = computed(() => {
   const groups = new Map()
   const sourceItems = activeMaterialItems.value.length ? activeMaterialItems.value : [activeMaterialDetail.value].filter(Boolean)
@@ -764,8 +777,47 @@ function openMaterialDetail(item = {}) {
 function closeMaterialDetail() {
   materialDetailPopup.value?.close()
 }
-function confirmMaterialDetail() {
-  closeMaterialDetail()
+async function confirmMaterialDetail() {
+  if (submitting.value || !activeMaterialItems.value.length) return
+  if (!selectedMaterialDetailKeys.value.length) {
+    uni.showToast({ title: '请至少勾选一项需要确认的物料明细', icon: 'none' })
+    return
+  }
+  const selectedKeys = new Set(selectedMaterialDetailKeys.value)
+  const materialSelections = activeMaterialItems.value
+    .map(item => ({
+      taskId: itemId(item),
+      materialKeys: materialLines(item)
+        .map((line, index) => ({
+          apiKey: materialLineApiKey(line, index),
+          selectionKey: materialLineSelectionKey(item, line, index)
+        }))
+        .filter(({ selectionKey }) => selectedKeys.has(selectionKey))
+        .map(({ apiKey }) => apiKey)
+    }))
+    .filter(selection => selection.taskId > 0 && selection.materialKeys.length > 0)
+  const taskIds = materialSelections.map(selection => selection.taskId)
+  if (!taskIds.length) {
+    uni.showToast({ title: '未找到可确认的物料待办', icon: 'none' })
+    return
+  }
+  submitting.value = true
+  try {
+    const response = await materialAiConversationApi.confirmHandoffTasks('material', taskIds, materialSelections)
+    if (response.code !== 200) {
+      uni.showToast({ title: response.message || '物料明细确认失败', icon: 'none' })
+      return
+    }
+    const confirmedCount = selectedMaterialDetailKeys.value.length
+    selectedMaterialDetailKeys.value = []
+    selectedHandoffItemIds.value = selectedHandoffItemIds.value.filter(id => !taskIds.includes(id))
+    removeLocalHandoffItems(taskIds)
+    closeMaterialDetail()
+    uni.showToast({ title: `已确认 ${confirmedCount} 项物料`, icon: 'success' })
+    await loadTodo(true)
+  } finally {
+    submitting.value = false
+  }
 }
 const taskMaterialRows = task => {
   if (isFinishedInboundTask(task)) {
