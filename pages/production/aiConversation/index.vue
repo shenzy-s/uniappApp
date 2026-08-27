@@ -2038,7 +2038,8 @@
                         <text>{{ group.rows.length }} 个预排产工单</text>
                       </view>
                       <view>
-                        <text v-if="group.dueDate">交期：{{ group.dueDate }}</text>
+                        <text>交期：{{ preplanMoldDueDate(group) || '未设置' }}</text>
+                        <button class="preplan-mold-due-button" :disabled="preplanMoldDueRefreshing" @click.stop="openPreplanMoldDueEditor(group)">更改交期</button>
                         <uni-icons :type="openedSkippedGroups.includes(group.key) ? 'up' : 'down'" size="15" color="#2563eb" />
                       </view>
                     </view>
@@ -2230,6 +2231,37 @@
             @click="submitPreplanDueConfirmation"
           >
             {{ preplanDueSubmitting ? preplanDueSubmitText : '确认审批并批量排程' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="preplanMoldDueDialog" type="center" background-color="transparent" :is-mask-click="false">
+      <view class="preplan-mini-dialog">
+        <view class="preplan-mini-head">
+          <view>
+            <text>模具交期</text>
+            <text>更改模具交期</text>
+          </view>
+          <button :disabled="preplanMoldDueRefreshing" @click="closePreplanMoldDueEditor">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <view class="preplan-mini-body">
+          <label class="preplan-mini-field">
+            <text>模具号：{{ preplanMoldDueEditor.moldNo || '-' }}</text>
+            <picker mode="date" :value="preplanMoldDueEditor.dueDate" :disabled="preplanMoldDueRefreshing" @change="changePreplanMoldDueDate">
+              <view :class="preplanMoldDueEditor.dueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                {{ preplanMoldDueEditor.dueDate || '年 / 月 / 日' }}
+              </view>
+            </picker>
+            <text>确认后覆盖该模具号的预排产交期，并按新交期刷新委外建议。</text>
+          </label>
+        </view>
+        <view class="preplan-mini-footer">
+          <button :disabled="preplanMoldDueRefreshing" @click="closePreplanMoldDueEditor">取消</button>
+          <button class="active" :disabled="preplanMoldDueRefreshing || !preplanMoldDueEditor.dueDate" @click="refreshPreplanMoldDueSuggestions">
+            {{ preplanMoldDueRefreshing ? '按新交期正排中...' : '确认并刷新建议' }}
           </button>
         </view>
       </view>
@@ -2678,6 +2710,7 @@ const costSheetPreplanGranularityOptions = [
 ]
 const canConfirmCostSheetDue = computed(() => Boolean(costSheetDueDate.value && costSheetDueTime.value))
 const preplanDialog = ref(null)
+const preplanMoldDueDialog = ref(null)
 const preplanMaterialReminderDialog = ref(null)
 const preplanScheduleTriggerDialog = ref(null)
 const activePreplanSection = ref({})
@@ -2689,6 +2722,8 @@ const preplanSessionRequestToken = ref(0)
 const preplanDueOpen = ref(false)
 const preplanDefaultDueDate = ref('')
 const preplanDueDateMap = ref({})
+const preplanMoldDueEditor = ref({ moldNo: '', dueDate: '' })
+const preplanMoldDueRefreshing = ref(false)
 const preplanOperationSelectionMap = ref({})
 const preplanAddOpen = ref(false)
 const preplanAddScope = ref('operation')
@@ -11163,6 +11198,7 @@ async function openPreplanDialog(section = {}) {
   preplanDueOpen.value = section.variant === 'approval'
   preplanDefaultDueDate.value = normalizeDateText(firstText(section.defaultDueDate, section.default_due_date))
   preplanDueDateMap.value = {}
+  preplanMoldDueEditor.value = { moldNo: '', dueDate: '' }
   preplanOperationSelectionMap.value = {}
   preplanAddOpen.value = false
   preplanAddScope.value = 'operation'
@@ -11466,6 +11502,11 @@ function preplanDueDateForRow(row = {}) {
   const key = costSheetPreplanRowKey(row)
   return key ? firstText(preplanDueDateMap.value[key]) : ''
 }
+function preplanMoldDueDate(group = {}) {
+  return normalizeList(group.rows)
+    .map((row) => preplanDueDateForRow(row) || costSheetApprovalDueDate(row) || preplanDefaultDueDate.value)
+    .find(Boolean) || ''
+}
 function effectivePreplanDueDate(row = {}) {
   return preplanDueDateForRow(row) || preplanDefaultDueDate.value
 }
@@ -11492,6 +11533,100 @@ function setPreplanDueDate(row = {}, value = '') {
 }
 function changePreplanDueDate(row = {}, event) {
   setPreplanDueDate(row, datePickerValue(event))
+}
+function openPreplanMoldDueEditor(group = {}) {
+  const moldNo = firstText(group.moldNo)
+  if (!moldNo || moldNo === '未关联模具') {
+    uni.showToast({ title: '当前分组没有有效模具号', icon: 'none' })
+    return
+  }
+  preplanMoldDueEditor.value = {
+    moldNo,
+    dueDate: preplanMoldDueDate(group)
+  }
+  preplanMoldDueDialog.value?.open?.()
+}
+function closePreplanMoldDueEditor(force = false) {
+  if (preplanMoldDueRefreshing.value && !force) return
+  preplanMoldDueDialog.value?.close?.()
+  preplanMoldDueEditor.value = { moldNo: '', dueDate: '' }
+}
+function changePreplanMoldDueDate(event) {
+  preplanMoldDueEditor.value = {
+    ...preplanMoldDueEditor.value,
+    dueDate: datePickerValue(event)
+  }
+}
+function mergePreplanSuggestionRows(rows = [], details = []) {
+  const detailMap = new Map(
+    normalizeList(details)
+      .map((detail) => [costSheetPreplanOrderId(detail), detail])
+      .filter(([id]) => Number.isFinite(id))
+  )
+  return normalizeList(rows).map((row) => {
+    const detail = detailMap.get(costSheetPreplanOrderId(row))
+    return detail ? { ...row, ...detail } : row
+  })
+}
+async function refreshPreplanMoldDueSuggestions() {
+  if (preplanMoldDueRefreshing.value) return
+  const moldNo = firstText(preplanMoldDueEditor.value?.moldNo)
+  const dueDate = normalizeDateText(preplanMoldDueEditor.value?.dueDate)
+  if (!moldNo || !dueDate) {
+    uni.showToast({ title: '请选择模具交期', icon: 'none' })
+    return
+  }
+  const targetRows = activePreplanRows.value.filter((row) => (
+    normalizeMatchText(costSheetApprovalGroupMoldNo(row)) === normalizeMatchText(moldNo) &&
+    Number.isFinite(costSheetPreplanOrderId(row)) &&
+    !costSheetPreplanApprovalDone(row)
+  ))
+  const ids = Array.from(new Set(targetRows.map(costSheetPreplanOrderId)))
+  if (!ids.length) {
+    uni.showToast({ title: `模具 ${moldNo} 没有可重新排产的预排产工单`, icon: 'none' })
+    return
+  }
+  const moldDueOverrides = {
+    ...preplanMoldDueOverridesPayload(activePreplanRows.value),
+    [moldNo]: preplanDueTimeText(dueDate)
+  }
+  preplanMoldDueRefreshing.value = true
+  try {
+    const res = await productionPlannerAiConversationApi.previewCostSheetOutsourceSuggestions({
+      ids,
+      plannedDueTime: preplanDueTimeText(preplanDefaultDueDate.value),
+      moldDueOverrides,
+      formalScheduleTriggerAt: preplanScheduleTriggerPayload()
+    })
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '按新交期重新计算委外建议失败')
+    const preview = record(res.data) || {}
+    const details = normalizeList(preview.details || preview.preplanDetails || preview.preplan_details)
+    const refreshedIds = new Set(details.map(costSheetPreplanOrderId).filter(Number.isFinite))
+    const failedCount = numberValue(firstText(preview.failedCount, preview.failed_count), 0)
+    if (details.length === 0 || ids.some((id) => !refreshedIds.has(id)) || failedCount > 0) {
+      const failure = normalizeList(preview.failedPreplans || preview.failed_preplans || preview.blockedDetails || preview.blocked_details)[0] || {}
+      throw new Error(firstText(failure.reason, failure.error, failure.message) || '按新交期重新计算委外建议失败')
+    }
+    const nextRows = mergePreplanSuggestionRows(activePreplanRows.value, details)
+    const nextDueDateMap = { ...preplanDueDateMap.value }
+    targetRows.forEach((row) => {
+      const key = costSheetPreplanRowKey(row)
+      if (key) nextDueDateMap[key] = dueDate
+    })
+    const targetKeys = new Set(targetRows.map(costSheetPreplanRowKey).filter(Boolean))
+    const refreshedSelections = buildPreplanOperationSelectionMap(nextRows.filter((row) => targetKeys.has(costSheetPreplanRowKey(row))))
+    const nextSelectionMap = { ...preplanOperationSelectionMap.value }
+    targetKeys.forEach((key) => delete nextSelectionMap[key])
+    preplanDueDateMap.value = nextDueDateMap
+    preplanOperationSelectionMap.value = { ...nextSelectionMap, ...refreshedSelections }
+    activePreplanSection.value = { ...activePreplanSection.value, rows: nextRows }
+    closePreplanMoldDueEditor(true)
+    uni.showToast({ title: '模具交期已更新，建议已刷新', icon: 'success' })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '按新交期重新计算委外建议失败', icon: 'none' })
+  } finally {
+    preplanMoldDueRefreshing.value = false
+  }
 }
 function preplanAddOperationKeys(row = {}) {
   return costSheetPreplanOperations(row)
@@ -11926,17 +12061,13 @@ function savePreplanScheduleTrigger() {
   preplanScheduleTriggerTime.value = preplanScheduleTriggerDraftTime.value
   closePreplanScheduleTriggerEditor()
 }
-function preplanDueApprovalCompleteMessage(response = {}) {
+function preplanDueApprovalCompleteMessage(response = {}, task = {}) {
   const convertResult = record(response.convertResult || response.convert_result) || {}
   const formalResult = record(response.formalResult || response.formal_result) || record(convertResult.formalResult || convertResult.formal_result) || {}
   const backendMessage = firstText(response.message, response.msg, convertResult.message, convertResult.msg)
-  if (backendMessage) return backendMessage
   const confirmedDetails = normalizeList(response.confirmedDetails || response.confirmed_details)
   const deferredDetails = normalizeList(response.deferredOutsourceDetails || response.deferred_outsource_details)
-  const missingDetails = normalizeList(response.missingDetails || response.missing_details)
-  const generatedOrderNos = normalizeList(response.generatedOrderNos || response.generated_order_nos || convertResult.generatedOrderNos || convertResult.generated_order_nos)
   const confirmedCount = preplanDueReadCount(response.confirmedCount, response.confirmed_count, confirmedDetails.length)
-  const batchTotal = preplanDueReadCount(response.expandedPreplanCount, response.expanded_preplan_count, response.totalPreplanCount, response.total_preplan_count, confirmedCount)
   const formalScheduleCount = preplanDueReadCount(response.formalScheduleCount, response.formal_schedule_count, convertResult.formalScheduleCount, convertResult.formal_schedule_count)
   const generatedWorkOrderCount = preplanDueReadCount(
     response.generatedWorkOrderCount,
@@ -11947,32 +12078,26 @@ function preplanDueApprovalCompleteMessage(response = {}) {
     formalResult.generated_work_order_count,
     formalScheduleCount
   )
-  const generatedWorkOrderNoCount = preplanDueReadCount(response.generatedWorkOrderNoCount, response.generated_work_order_no_count, convertResult.generatedWorkOrderNoCount, convertResult.generated_work_order_no_count, generatedOrderNos.length)
-  const mergedWorkOrderRecordCount = preplanDueReadCount(response.mergedWorkOrderRecordCount, response.merged_work_order_record_count, convertResult.mergedWorkOrderRecordCount, convertResult.merged_work_order_record_count, Math.max(generatedWorkOrderCount - generatedWorkOrderNoCount, 0))
   const scheduledCount = preplanDueReadCount(response.batchScheduleCount, response.batch_schedule_count, convertResult.batchScheduleCount, convertResult.batch_schedule_count)
-  const scheduledCoveredWorkOrderCount = preplanDueReadCount(response.batchScheduleCoveredWorkOrderCount, response.batch_schedule_covered_work_order_count, convertResult.batchScheduleCoveredWorkOrderCount, convertResult.batch_schedule_covered_work_order_count, scheduledCount)
-  const unscheduledOrderNos = normalizeList(response.batchScheduleUnscheduledOrderNos || response.batch_schedule_unscheduled_order_nos || convertResult.batchScheduleUnscheduledOrderNos || convertResult.batch_schedule_unscheduled_order_nos)
-  const outsourceIntentCount = preplanDueReadCount(response.outsourceIntentCount, response.outsource_intent_count, convertResult.outsourceIntentCount, convertResult.outsource_intent_count)
-  const formalOutsourceCount = preplanDueReadCount(response.formalOutsourceCount, response.formal_outsource_count, convertResult.formalOutsourceCount, convertResult.formal_outsource_count)
-  const formalOperationOutsourceCount = preplanDueReadCount(response.formalOperationOutsourceCount, response.formal_operation_outsource_count, convertResult.formalOperationOutsourceCount, convertResult.formal_operation_outsource_count)
-  const retainedPreplanCount = preplanDueReadCount(response.retainedPreplanCount, response.retained_preplan_count, convertResult.retainedPreplanCount, convertResult.retained_preplan_count)
   const materialShortageCount = preplanDueReadCount(response.materialShortageCount, response.material_shortage_count, deferredDetails.filter((item) => firstText(item.reasonCategory, item.reason_category) === 'material_shortage').length)
-  const dueDates = normalizeList(response.outsourceDueDates || response.outsource_due_dates).map((item) => firstText(item)).filter(Boolean)
-  const reasonSummary = Array.from(new Set(deferredDetails.map((item) => firstText(item.reason)).filter(Boolean))).slice(0, 2).join('、')
+  const processedPreplanCount = Math.max(
+    confirmedCount,
+    preplanDueReadCount(response.processedPreplanCount, response.processed_preplan_count, response.expandedPreplanCount, response.expanded_preplan_count)
+  )
+  const totalPreplanCount = Math.max(
+    processedPreplanCount,
+    preplanDueReadCount(response.totalPreplanCount, response.total_preplan_count, response.generatedPreplanCount, response.generated_preplan_count)
+  )
+  const taskId = firstText(response.taskId, response.task_id, task.taskId, task.task_id, task.id)
+  const hasStructuredResult = processedPreplanCount > 0 || totalPreplanCount > 0 || confirmedCount > 0 || generatedWorkOrderCount > 0 || scheduledCount > 0
+  if (!hasStructuredResult) return backendMessage
   return [
-    `确认审批并批量排程完成：本批预排产 ${batchTotal} 个，已确认委外工序 ${confirmedCount} 个`,
-    dueDates.length === 1 ? `交期 ${dueDates[0]}` : dueDates.length > 1 ? `设置 ${dueDates.length} 个交期` : '',
-    generatedWorkOrderCount !== generatedWorkOrderNoCount || mergedWorkOrderRecordCount > 0
-      ? `生成正式工单记录 ${generatedWorkOrderCount} 条（${generatedWorkOrderNoCount} 张工单${mergedWorkOrderRecordCount > 0 ? `，其中 ${mergedWorkOrderRecordCount} 条为共料合并记录` : ''}）`
-      : `生成正式工单 ${generatedWorkOrderNoCount} 张`,
-    `APS 已排程 ${scheduledCount} 张（覆盖 ${scheduledCoveredWorkOrderCount} 条正式工单记录）`,
-    unscheduledOrderNos.length > 0 ? `未排程工单 ${unscheduledOrderNos.length} 张，请查看失败明细` : '',
-    outsourceIntentCount > 0 ? `建立自动委外意图 ${outsourceIntentCount} 条` : '',
-    formalOutsourceCount > 0 ? `整单委外 ${formalOutsourceCount} 个` : '',
-    formalOperationOutsourceCount > 0 ? `包含委外工序的工单 ${formalOperationOutsourceCount} 个` : '',
-    materialShortageCount > 0 ? `${materialShortageCount} 个预排产因物料未齐套未能转正式工单，详情请看预排产明细` : '',
-    retainedPreplanCount + deferredDetails.length > 0 ? `保留预排产 ${Math.max(retainedPreplanCount, deferredDetails.length)} 个${reasonSummary ? `（${reasonSummary}）` : ''}` : '无保留预排产',
-    missingDetails.length > 0 ? `失败或缺少交期 ${missingDetails.length} 条` : '无失败项'
+    `委外交期确认完成：本次处理预排产 ${processedPreplanCount || totalPreplanCount}/${totalPreplanCount || processedPreplanCount} 个`,
+    `确认委外 ${confirmedCount} 个`,
+    `生成正式工单记录 ${generatedWorkOrderCount} 条`,
+    `APS 已排程 ${scheduledCount} 张`,
+    materialShortageCount > 0 ? `未到料但可生成正式工单 ${materialShortageCount} 个，本次已生成，等待到料后可开工` : '',
+    taskId ? `任务编号 ${taskId}` : ''
   ].filter(Boolean).join('；') + '。'
 }
 async function waitPreplanDueTask(taskId) {
@@ -11996,7 +12121,7 @@ async function waitPreplanDueTask(taskId) {
 }
 async function appendPreplanDueResultMessage(task = {}) {
   const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
-  const message = preplanDueApprovalCompleteMessage(result)
+  const message = preplanDueApprovalCompleteMessage(result, task)
   if (!message) return false
   await persistAssistantMessage(message, {
     id: `cost-sheet-approval-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
@@ -13139,6 +13264,8 @@ onUnload(() => {
 .preplan-approval-mold-head > view:first-child text:last-child { color:#94a3b8; font-size:18rpx; line-height:1.3; }
 .preplan-approval-mold-head > view:last-child { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
 .preplan-approval-mold-head > view:last-child text { color:#64748b; font-size:18rpx; font-weight:800; }
+.preplan-mold-due-button { width:auto; height:38rpx; min-height:38rpx; margin:0; padding:0 12rpx; border:1rpx solid #93c5fd; border-radius:8rpx; background:#fff; color:#2563eb; font-size:18rpx; font-weight:900; line-height:38rpx; }
+.preplan-mold-due-button[disabled] { opacity:.55; }
 .preplan-approval-row-list { padding:8rpx; display:grid; gap:8rpx; }
 .preplan-approval-row { min-height:56rpx; padding:10rpx 12rpx; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
 .preplan-approval-row > view { flex:1; min-width:0; display:grid; gap:3rpx; }

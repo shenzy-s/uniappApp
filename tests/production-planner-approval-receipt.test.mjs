@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const page = readFileSync(new URL('../pages/production/aiConversation/index.vue', import.meta.url), 'utf8')
+
+test('planner approval response prefers the structured receipt over a verbose backend message', () => {
+  const receipt = page.slice(page.indexOf('function preplanDueApprovalCompleteMessage'), page.indexOf('async function waitPreplanDueTask'))
+  assert.match(receipt, /function preplanDueApprovalCompleteMessage\(response = \{\}, task = \{\}\)/)
+  assert.doesNotMatch(receipt, /if \(backendMessage\) return backendMessage/)
+  assert.match(receipt, /委外交期确认完成：本次处理预排产 \$\{processedPreplanCount \|\| totalPreplanCount\}\/\$\{totalPreplanCount \|\| processedPreplanCount\} 个/)
+  assert.match(receipt, /确认委外 \$\{confirmedCount\} 个[\s\S]*生成正式工单记录 \$\{generatedWorkOrderCount\} 条[\s\S]*APS 已排程 \$\{scheduledCount\} 张/)
+  assert.match(receipt, /未到料但可生成正式工单 \$\{materialShortageCount\} 个，本次已生成，等待到料后可开工/)
+  assert.match(receipt, /taskId \? `任务编号 \$\{taskId\}`/)
+})

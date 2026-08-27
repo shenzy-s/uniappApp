@@ -44,3 +44,11 @@ test("machine transfer todos use the web project and mold grouping with transfer
   assert.match(pageSource, /const machineTransferItemView = item => \{[\s\S]*?previousDevice[\s\S]*?nextDevice[\s\S]*?transferDetail: `\$\{previousDevice\} → \$\{nextDevice\}`/);
   assert.match(pageSource, /machineTransferProjects\.length} 个项目，[\s\S]*?machineTransferMolds\.size} 个模具/);
 });
+
+test("temporary-to-semi-finished transfer todos use the web process progress view", () => {
+  assert.match(pageSource, /v-else-if="category\.key === 'semi_finished_transfer'"/);
+  assert.match(pageSource, /const outsourceTransferProcessGroups = task => \{[\s\S]*?outsource_temp_to_semi[\s\S]*?taskHistoryItems\(task\)/);
+  assert.match(pageSource, /未完成记录（\{\{ group\.pending\.length \}\}）[\s\S]*?已完成记录（\{\{ group\.completed\.length \}\}）/);
+  assert.match(pageSource, /临时库转入半成品库/);
+  assert.match(pageSource, /委外半成品周转/);
+});
