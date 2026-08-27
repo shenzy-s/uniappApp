@@ -377,7 +377,7 @@
             </view>
           </view>
 
-          <view class="panel purchase-todo-lite-panel">
+          <view v-if="false" class="panel purchase-todo-lite-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -458,7 +458,7 @@
             <view v-else class="state-card dashed">没有符合当前筛选条件的采购待办。</view>
           </view>
 
-          <view v-if="false" class="panel compact-panel">
+          <view class="panel compact-panel">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -1883,6 +1883,13 @@ import {
   splitGroupDisplayName as splitGroupDisplayLabel,
   splitGroupPriceStatus as splitGroupPricePresentation
 } from '../api/purchase/splitGroupDisplayAdapter'
+import {
+  buildQuoteCompareButtonState,
+  formalQuoteDispatchForCandidate,
+  formalQuoteDispatches,
+  hasCompleteFormalQuoteCandidate,
+  quoteReplySummaryCount
+} from '../utils/purchaseQuoteCompare'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
@@ -3650,7 +3657,7 @@ function quoteCompareTargetScore(row = {}, owner = {}) {
   if (!compareState.visible || !compareState.enabled) return -1
   const documentNo = workbenchExecutionDocumentNo(row)
   const hasGroupId = Boolean(todoGroupId(row) || todoGroupId(owner))
-  const hasQuoteEvidence = todoHasQuotedCandidate(row) || todoHasQuoteReplySummary(row)
+  const hasQuoteEvidence = todoHasQuotedCandidate(row) || todoHasFormalQuoteEvidence(row) || todoHasQuoteReplySummary(row)
   if (!hasGroupId && !hasQuoteEvidence) return -1
   let score = 0
   if (hasGroupId) score += 20
@@ -7666,44 +7673,41 @@ function isQuoteWorkbenchRow(todo = {}) {
   return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
 }
 
+function todoFormalQuoteSourceRecords(todo = {}) {
+  const owner = record(todo.__owner)
+  return uniqueRecordRows([
+    ...webWorkbenchSourceOrderRecords(todo),
+    ...(recordHasValues(owner) ? webWorkbenchSourceOrderRecords(owner) : [])
+  ])
+}
+
+function todoFormalQuoteDispatches(todo = {}) {
+  const dispatches = todoFormalQuoteSourceRecords(todo).flatMap((source) => {
+    const payload = record(source.payload)
+    return normalizeList(payload.dispatches)
+  })
+  return uniqueRecordRows(dispatches)
+}
+
 function todoHasQuotedCandidate(todo = {}) {
-  return todoQuoteCandidates(todo).some((candidate) => candidate.hasQuote)
+  return hasCompleteFormalQuoteCandidate(todoFormalQuoteDispatches(todo), workbenchDetailRows(todo))
+}
+
+function todoHasFormalQuoteEvidence(todo = {}) {
+  return formalQuoteDispatches(todoFormalQuoteDispatches(todo)).length > 0
+}
+
+function todoQuoteReplySummaryCount(todo = {}) {
+  const records = todoFormalQuoteSourceRecords(todo).flatMap((source) => {
+    const payload = record(source.payload)
+    const erpExecutionItem = record(payload.erpExecutionItem)
+    return [source, payload, erpExecutionItem]
+  })
+  return quoteReplySummaryCount(records)
 }
 
 function todoHasQuoteReplySummary(todo = {}) {
-  const records = workbenchSourceRecords(todo)
-  if (firstPositiveNumber(records, [
-    'quotedCount',
-    'quoted_count',
-    'replyCount',
-    'reply_count',
-    'submittedQuoteCount',
-    'submitted_quote_count',
-    'supplierQuotedCount',
-    'supplier_quoted_count'
-  ])) {
-    return true
-  }
-  if (firstRecordText(records, [
-    'replySummary',
-    'reply_summary',
-    'quoteReplySummary',
-    'quote_reply_summary',
-    'supplierReplySummary',
-    'supplier_reply_summary',
-    'quoteSummary',
-    'quote_summary'
-  ])) {
-    return true
-  }
-  return recordArrayByKeys(records, [
-    'quoteReplies',
-    'quote_replies',
-    'replySummaries',
-    'reply_summaries',
-    'quoteSummaryRows',
-    'quote_summary_rows'
-  ]).length > 0
+  return todoQuoteReplySummaryCount(todo) > 0
 }
 
 function todoInQuoteCompareStage(todo = {}) {
@@ -7715,16 +7719,11 @@ function todoInQuoteCompareStage(todo = {}) {
       'quote_collecting',
       'awaiting_backend_order',
       'quote_expired',
-      'quote_replied',
-      'quote_submitted',
-      'quoted',
-      'submitted_to_erp',
-      'quote_submitted_to_erp'
+      'quote_replied'
     ].includes(value) ||
     value.includes('待报价') ||
     value.includes('已报价') ||
-    value.includes('询价') ||
-    value.includes('报价')
+    value.includes('询价')
   ))
 }
 
@@ -7737,34 +7736,15 @@ function todoCompareButtonState(todo = {}) {
   if (!recordHasValues(record(todo))) {
     return { visible: false, enabled: false, label: '比价', title: '', requiresDetail: false }
   }
-  if (todoNeedsPriceApprovalSubmission(todo)) {
-    const groupId = todoGroupId(todo)
-    return {
-      visible: true,
-      enabled: Boolean(groupId),
-      label: '提交审批',
-      title: '读取 ERP 正式报价并选择价格审批人',
-      requiresDetail: false
-    }
-  }
-  if (todoAwaitingPriceApproval(todo)) {
-    return { visible: false, enabled: false, label: '比价', title: '', requiresDetail: false }
-  }
-  const inCompareStage = todoInQuoteCompareStage(todo)
-  const hasCandidate = todoHasQuotedCandidate(todo)
-  const hasReplySummary = todoHasQuoteReplySummary(todo)
-  const visible = inCompareStage && (hasCandidate || hasReplySummary)
-  return {
-    visible,
-    enabled: visible,
-    label: '比价',
-    title: hasCandidate
-      ? '按最低总价供应商比价'
-      : hasReplySummary
-        ? '读取 ERP 完整报价明细并比价'
-        : 'ERP 未返回完整报价明细',
-    requiresDetail: !hasCandidate && hasReplySummary
-  }
+  return buildQuoteCompareButtonState({
+    approvalPending: todoAwaitingPriceApproval(todo),
+    approvalRequired: todoNeedsPriceApprovalSubmission(todo),
+    groupId: todoGroupId(todo),
+    hasCandidate: todoHasQuotedCandidate(todo),
+    hasEvidence: todoHasFormalQuoteEvidence(todo),
+    inCompareStage: todoInQuoteCompareStage(todo),
+    replySummaryCount: todoQuoteReplySummaryCount(todo)
+  })
 }
 
 function todoNeedsPriceApprovalSubmission(todo = {}) {
@@ -8231,6 +8211,7 @@ function todoQuoteCandidateSources(todo = {}) {
     ...normalizeList(order.quoteResults || order.quote_results || order.supplierQuotes || order.supplier_quotes || order.quotes),
     ...normalizeList(orderPayload.quoteResults || orderPayload.quote_results || orderPayload.supplierQuotes || orderPayload.supplier_quotes || orderPayload.quotes),
     ...normalizeList(erpPayload.quoteResults || erpPayload.quote_results || erpPayload.supplierQuotes || erpPayload.supplier_quotes || erpPayload.quotes),
+    ...todoFormalQuoteDispatches(todo),
     ...quoteApprovalPreviewCandidates(todo),
     ...splitWorkbenchSupplierTaskSources(todo),
     ...webPurchaseWorkbenchSupplierTaskSources(todo),
@@ -8327,22 +8308,28 @@ function todoQuoteCandidates(todo = {}) {
   const source = record(todo)
   if (!Object.keys(source).length) return []
   const seen = new Set()
+  const formalDispatchRows = todoFormalQuoteDispatches(source)
   return todoQuoteCandidateSources(source).map((candidate, index) => {
-    const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
-    const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
-    const supplierCode = firstText(candidate.supplierCode, candidate.supplier_code, candidate.partnerCode, candidate.partner_code, candidate.vendorCode, candidate.vendor_code)
-    const price = quoteCandidatePrice(candidate)
-    const deliveryDate = firstText(candidate.deliveryDate, candidate.delivery_date, candidate.promisedDeliveryDate, candidate.promised_delivery_date, candidate.quoteDeliveryDate, candidate.quote_delivery_date)
-    const lines = quoteCandidateLines(candidate)
-    const status = firstText(candidate.status, candidate.statusCode, candidate.status_code).toLowerCase()
-    const quotedAt = firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at, candidate.replyAt, candidate.reply_at)
+    const formalDispatch = formalQuoteDispatchForCandidate(formalDispatchRows, candidate)
+    const formalReply = record(formalDispatch?.reply)
+    const quoteSource = formalDispatch
+      ? { ...candidate, ...record(formalDispatch.payload), ...formalReply, ...formalDispatch }
+      : candidate
+    const supplierId = firstText(quoteSource.supplierId, quoteSource.supplier_id, quoteSource.partnerId, quoteSource.partner_id, quoteSource.vendorId, quoteSource.vendor_id)
+    const supplierName = displayValue(firstText(quoteSource.supplierName, quoteSource.supplier_name, quoteSource.partnerName, quoteSource.partner_name, quoteSource.vendorName, quoteSource.vendor_name), '未命名供应商')
+    const supplierCode = firstText(quoteSource.supplierCode, quoteSource.supplier_code, quoteSource.partnerCode, quoteSource.partner_code, quoteSource.vendorCode, quoteSource.vendor_code)
+    const price = formalDispatch ? quoteCandidatePrice(quoteSource) : null
+    const deliveryDate = firstText(quoteSource.deliveryDate, quoteSource.delivery_date, quoteSource.promisedDeliveryDate, quoteSource.promised_delivery_date, quoteSource.quoteDeliveryDate, quoteSource.quote_delivery_date)
+    const lines = formalDispatch ? quoteCandidateLines(quoteSource) : []
+    const status = firstText(quoteSource.status, quoteSource.statusCode, quoteSource.status_code).toLowerCase()
+    const quotedAt = formalDispatch
+      ? firstText(formalReply.quotedAt, formalReply.quoted_at, formalReply.submittedAt, formalReply.submitted_at, formalDispatch.quotedAt, formalDispatch.quoted_at, formalDispatch.repliedAt, formalDispatch.replied_at)
+      : ''
     const submittedAt = firstText(candidate.submittedAt, candidate.submitted_at, candidate.dispatchAt, candidate.dispatch_at, candidate.sentAt, candidate.sent_at)
     const deadlineAt = firstText(candidate.deadlineAt, candidate.deadline_at, candidate.replyDeadlineAt, candidate.reply_deadline_at, candidate.quoteExpiresAt, candidate.quote_expires_at)
-    const taxInfo = quoteCandidateTaxInfo(candidate)
-    const remark = firstText(candidate.remark, candidate.note, candidate.memo, candidate.quoteRemark, candidate.quote_remark)
-    const hasQuotedState = ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(status)
-    const hasLinePrice = lines.some((line) => Number(quoteLinePriceValue(line) || 0) > 0)
-    const hasQuote = hasQuotedState || Number(price || 0) > 0 || hasLinePrice || Boolean(quotedAt)
+    const taxInfo = quoteCandidateTaxInfo(quoteSource)
+    const remark = firstText(quoteSource.remark, quoteSource.note, quoteSource.memo, quoteSource.quoteRemark, quoteSource.quote_remark)
+    const hasQuote = Boolean(formalDispatch)
     const inquiryDispatched = Boolean(
       firstText(candidate.dispatchId, candidate.dispatch_id, candidate.erpDispatchId, candidate.erp_dispatch_id, submittedAt) ||
       ['published', 'quote_pending', 'quote_collecting', 'pending_quote', 'inquiry_sent'].includes(status)
@@ -10923,7 +10910,7 @@ async function refreshPurchaseWorkbench() {
       loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
+    erpTodoRows.value = rows
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
     todoError.value = ''
   } catch (error) {

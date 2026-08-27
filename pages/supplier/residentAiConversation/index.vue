@@ -181,7 +181,7 @@
                       </view>
                       <button class="supplier-todo-action" :disabled="busy" @click.stop="openTask(task)">
                         <uni-icons type="list" size="15" color="#fff" />
-                        <text>{{ taskRequiresPrice(task) ? '提交报价' : '确认接单' }}</text>
+                        <text>{{ supplierTodoActionLabel(task) }}</text>
                       </button>
                     </view>
                   </view>
@@ -1702,7 +1702,13 @@ const supplierTodoSections = computed(() => [
     key: 'acceptance',
     title: '接单确认',
     hint: '确认是否承接订单',
-    tasks: supplierOrderTodoTasks.value.filter((task) => !taskRequiresPrice(task))
+    tasks: supplierOrderTodoTasks.value.filter((task) => !taskRequiresPrice(task) && !taskRequiresShipment(task))
+  },
+  {
+    key: 'shipment',
+    title: '待发货',
+    hint: '登记本次发货信息',
+    tasks: supplierOrderTodoTasks.value.filter(taskRequiresShipment)
   }
 ].filter((section) => section.tasks.length))
 const orderStatusShipmentLabels = computed(() => shipmentFilters.map((item) => item.label))
@@ -3039,6 +3045,11 @@ function taskRequiresPrice(task) {
   if (type.includes('quote')) return true
   const status = firstText(task.status, payload.status, task.stage, payload.stage).toLowerCase()
   return status.includes('quote')
+}
+
+function taskRequiresShipment(task) {
+  const type = taskTypeRawText(task)
+  return type.includes('delivery') || type.includes('shipment')
 }
 
 function taskTypeRawText(task) {
@@ -4725,7 +4736,10 @@ async function loadRoleQueue() {
     const [orderQueueRes, agentQueueRes, quoteRes] = await Promise.all([
       supplierResidentAiConversationApi.listSupplierTodoOrders(),
       supplierResidentAiConversationApi.getRoleQueueSummary({ itemLimit: 200 }),
-      supplierQuoteApi.listAllTasks({ status: 'quote_pending' })
+      supplierQuoteApi.listAllTasks({ status: 'quote_pending' }).catch((error) => ({
+        code: 500,
+        message: error?.message || '加载待报价任务失败'
+      }))
     ])
     const orderQueueLoaded = success(orderQueueRes)
     const agentQueueLoaded = success(agentQueueRes)
@@ -4739,9 +4753,9 @@ async function loadRoleQueue() {
         : null
       const orderTasks = orderQueueLoaded
         ? normalizeList(orderQueueRes.data || orderQueueRes)
-          .filter(isSupplierTodoOrder)
-          .map(supplierTodoOrderToTask)
-          .filter((task) => pendingQuoteRows === null || matchesPendingErpQuoteTask(task, pendingQuoteRows))
+          .filter((order) => isSupplierTodoOrder(order) || supplierOrderNeedsTodo(order))
+          .map(supplierErpOrderToTask)
+          .filter((task) => !taskRequiresPrice(task) || pendingQuoteRows === null || matchesPendingErpQuoteTask(task, pendingQuoteRows))
         : []
       const supplyTasks = agentQueueLoaded
         ? normalizeList(agentQueueRes.data || agentQueueRes).filter(isSupplierSupplyTask)
@@ -6565,10 +6579,18 @@ async function openSupplierAcceptanceTodo(task) {
 }
 
 function openTask(task) {
+  if (taskRequiresShipment(task)) {
+    return openShipmentRegistration(task)
+  }
   if (taskRequiresPrice(task)) {
     return openSupplierQuoteTask(task)
   }
   return openSupplierAcceptanceTodo(task)
+}
+
+function supplierTodoActionLabel(task) {
+  if (taskRequiresShipment(task)) return '发货登记'
+  return taskRequiresPrice(task) ? '提交报价' : '确认接单'
 }
 
 function supplierTodoMeta(task = {}) {

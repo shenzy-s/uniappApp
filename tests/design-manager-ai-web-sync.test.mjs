@@ -84,8 +84,12 @@ test("mold manager mobile approval inbox reads the same profile state as web", (
   assert.match(apiSource, /profile === 'mold_manager_approval'.*?'mold_manager_approval'/s, "mold manager approval responses should keep the web state key");
   assert.match(pageSource, /managerRoleKey\.value === 'mold_manager' \? 'mold_manager_approval' : 'design_order_transfer'/, "the approval tool should select state by the active manager role");
   assert.match(pageSource, /nonEmptyRecord\(state\[activeApprovalStateKey\(\)\]\)/, "an empty design-manager state must not hide the current mold-manager inbox");
-  assert.match(pageSource, /const baseTasks = roleQueueItems\.value\.filter\(\(task\) => !isApprovalLikeTask\(task\)\)/, "current tasks should exclude approval cards already shown in the approval tool");
-  assert.match(pageSource, /return mergeAttachedOrderCostingTasks\(baseTasks,\s*erpTodoRows\.value,\s*approvalRows\.value\)/, "attached order costing tasks should remain visible in current tasks even when returned by ERP todo sources");
+  assert.match(pageSource, /const visibleRoleTasks = computed\(\(\) => \{[\s\S]*?return roleQueueItems\.value\.filter\(\(task\) => !isApprovalLikeTask\(task\)\)[\s\S]*?\}\)/, "current tasks should match the web role queue instead of appending ERP workflow rows");
+  assert.doesNotMatch(sourceSlice(pageSource, "const visibleRoleTasks", "const activeApprovalConfig"), /mergeAttachedOrderCostingTasks\(baseTasks,\s*erpTodoRows\.value,\s*approvalRows\.value\)/, "raw ERP todo rows must not inflate the mold-manager current-task count");
+  assert.match(pageSource, /<button v-if="managerRoleKey !== 'mold_manager'" class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">/, "mold manager current tasks should expose the same single role-queue refresh as web");
+  assert.match(pageSource, /if \(isMoldManager\) \{[\s\S]*?erpTodoRows\.value = \[\][\s\S]*?await loadApprovalInbox\(\)[\s\S]*?\} else \{[\s\S]*?loadQualityDispatchTodos\(\), loadErpRoleTodos\(\), loadApprovalInbox\(\)/, "mold manager todo home should not load mobile-only ERP workflow rows before the role queue");
+  assert.match(pageSource, /if \(managerRoleKey\.value === 'mold_manager'\) \{[\s\S]*?Promise\.all\(\[loadApprovalInbox\(\), loadRoleQueue\(\)\]\)[\s\S]*?\} else \{[\s\S]*?Promise\.all\(\[loadErpRoleTodos\(\), loadApprovalInbox\(\), loadRoleQueue\(\)\]\)/, "mold manager refresh after approval should keep the web role-queue source authoritative");
+  assert.match(pageSource, /function isDesignApprovalTodoRow\(row = \{\}\) \{[\s\S]*?if \(isAttachedOrderCostingTask\(row\)\) return false[\s\S]*?managerRoleKey\.value === 'design_manager' \|\| managerRoleKey\.value === 'mold_manager'[\s\S]*?return \['design_pending', 'pending_design'\]\.includes\(status\)/, "the approval tool should not treat attached costing todos as mold-manager approval inbox rows");
   assert.match(apiSource, /role-queue\/.*itemLimit:\s*100,\s*forceRefresh:\s*true/s, "mold manager current tasks should bypass stale role-queue cache");
   assert.match(pageSource, /currentMode\.value === 'todo'[\s\S]*?loadTodoPage\(\)/, "returning to the todo page should refresh the current task queue");
   assert.match(pageSource, /v-if="managerRoleKey !== 'mold_manager'" class="drawing-anomaly-panel"/, "mold manager should not show mobile-only drawing anomaly data");
@@ -93,12 +97,12 @@ test("mold manager mobile approval inbox reads the same profile state as web", (
 });
 
 test("mold manager mobile attached order costing uses the authoritative ERP workflow", () => {
-  assert.match(apiSource, /http\.get\('\/workflow\/roleTodo',\s*\{[\s\S]*?roleKey:\s*'mold_manager'[\s\S]*?\.\.\.query[\s\S]*?\}\)/, "mold manager mobile should read attached order costing todos from the ERP role workflow first");
-  assert.match(apiSource, /catch \(roleTodoError\) \{[\s\S]*?http\.get\('\/workflow\/myTodo', query\)/, "mold manager mobile should fall back to personal ERP todos when role todos are unavailable");
+  assert.match(apiSource, /http\.get\('\/workflow\/myTodo', query\)/, "mold manager mobile should read attached order costing todos from the same personal ERP workflow as web first");
+  assert.match(apiSource, /catch \(myTodoError\) \{[\s\S]*?http\.get\('\/workflow\/roleTodo',\s*\{[\s\S]*?roleKey:\s*'mold_manager'[\s\S]*?\.\.\.query[\s\S]*?\}\)/, "mold manager mobile should only fall back to role todos when personal todos are unavailable");
   assert.doesNotMatch(apiSource, /attached-order-costing\/todos/, "mobile should not call the unavailable dedicated costing todo list");
   assert.match(apiSource, /const ATTACHED_ORDER_COSTING_BUSINESS_TYPE = 'purchase_attached_order_costing'/);
   assert.match(apiSource, /function normalizeAttachedOrderCostingTodoRows\(response = \{\}\)[\s\S]*?taskType:\s*'attached_order_costing_todo'[\s\S]*?businessType:\s*ATTACHED_ORDER_COSTING_BUSINESS_TYPE/);
-  assert.match(apiSource, /if \(normalizeRoleKey\(roleKey\) !== 'mold_manager'\) return success\(\[\]\)[\s\S]*?http\.get\('\/workflow\/roleTodo'/, "only non-mold-manager roles should keep the empty compatibility result");
+  assert.match(apiSource, /if \(normalizeRoleKey\(roleKey\) !== 'mold_manager'\) return success\(\[\]\)[\s\S]*?http\.get\('\/workflow\/myTodo'/, "only non-mold-manager roles should keep the empty compatibility result");
   for (const route of [
     "/purchase/attached-order-costing/todo/",
     "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/parse",

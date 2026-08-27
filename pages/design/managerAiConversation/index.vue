@@ -225,7 +225,7 @@
                   <text class="panel-subtitle">{{ visibleRoleTasks.length ? `${visibleRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
                 </view>
                 <view class="panel-actions">
-                  <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
+                  <button v-if="managerRoleKey !== 'mold_manager'" class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
                     <uni-icons type="refreshempty" size="15" color="#334155" />
                     <text>ERP刷新</text>
                   </button>
@@ -1527,8 +1527,7 @@ const approvalItemEditSubtitle = computed(() => {
 })
 const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeIdleRow.value), `有${activeIdleCandidates.value.length}条闲置料可匹配，请确认是否使用闲置料后再下单`))
 const visibleRoleTasks = computed(() => {
-  const baseTasks = roleQueueItems.value.filter((task) => !isApprovalLikeTask(task))
-  return mergeAttachedOrderCostingTasks(baseTasks, erpTodoRows.value, approvalRows.value)
+  return roleQueueItems.value.filter((task) => !isApprovalLikeTask(task))
 })
 const activeApprovalConfig = computed(() => record(approvalConfigs.value[designApprovalErpType(activeDesignApprovalType.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
@@ -1916,11 +1915,14 @@ function approvalKey(row = {}) {
   return firstText(source.taskId, source.task_id, source.requestId, source.request_id, source.businessId, source.business_id, source.id, approvalRequestNo(source), JSON.stringify(source))
 }
 function isDesignApprovalTodoRow(row = {}) {
+  if (isAttachedOrderCostingTask(row)) return false
   const canApprove = booleanLike(row.canDesignApprove ?? row.can_design_approve)
   if (canApprove !== null) return canApprove
   const status = firstText(row.approvalStatus, row.approval_status).toLowerCase()
-  if (status) return ['design_pending', 'pending_design'].includes(status)
-  return true
+  if (managerRoleKey.value === 'design_manager' || managerRoleKey.value === 'mold_manager') {
+    return ['design_pending', 'pending_design'].includes(status)
+  }
+  return status ? ['design_pending', 'pending_design'].includes(status) : true
 }
 function hasApprovalNo(value) { return Boolean(approvalRequestNo(record(value))) }
 function collectApprovalRows(value, rows = [], depth = 0) {
@@ -3533,7 +3535,9 @@ function loadTodoPage() {
   todoLoadPromise = (async () => {
     const isMoldManager = managerRoleKey.value === 'mold_manager'
     if (isMoldManager) {
-      await Promise.all([loadErpRoleTodos(), loadApprovalInbox()])
+      erpTodoRows.value = []
+      erpTodoError.value = ''
+      await loadApprovalInbox()
     } else {
       await Promise.all([loadQualityDispatchTodos(), loadErpRoleTodos(), loadApprovalInbox()])
     }
@@ -5846,7 +5850,11 @@ async function submitApproval(action) {
     }
     toast.showSuccessToast(action === 'reject' ? '已驳回，待办已刷新' : '已通过，待办已刷新')
     approvalPopup.value?.close()
-    await Promise.all([loadErpRoleTodos(), loadApprovalInbox(), loadRoleQueue()])
+    if (managerRoleKey.value === 'mold_manager') {
+      await Promise.all([loadApprovalInbox(), loadRoleQueue()])
+    } else {
+      await Promise.all([loadErpRoleTodos(), loadApprovalInbox(), loadRoleQueue()])
+    }
   } catch (error) {
     toast.showErrorToast(error?.message || '审批提交失败')
   } finally {

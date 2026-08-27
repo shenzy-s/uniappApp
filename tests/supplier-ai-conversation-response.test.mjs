@@ -40,20 +40,24 @@ test('供应商待办卡片显示模具号、订单号、物料数和状态', ()
   assert.match(page, /采购订单号：\{\{ taskOrderNumber\(task\) \}\}/)
   assert.match(page, /\{\{ taskOrderNumber\(task\) \}\}/)
   assert.match(page, /\{\{ taskCompactStatus\(task\) \}\}/)
-  assert.match(page, /\{\{ taskRequiresPrice\(task\) \? '提交报价' : '确认接单' \}\}/)
+  assert.match(page, /\{\{ supplierTodoActionLabel\(task\) \}\}/)
   assert.match(page, /function supplierTodoMeta\(task = \{\}\)/)
 })
 
-test('供应商订单待办只保留待报价和待接单，已接单由订单中心承接', () => {
+test('供应商订单待办保留 ERP 返回的待报价、待接单和待发货动作', () => {
   const queueLoader = page.slice(
     page.indexOf('async function loadRoleQueue'),
     page.indexOf('async function loadSupplierOrders')
   )
 
   assert.match(queueLoader, /listSupplierTodoOrders\(\)/)
-  assert.match(queueLoader, /\.filter\(isSupplierTodoOrder\)/)
+  assert.match(queueLoader, /\.filter\(\(order\) => isSupplierTodoOrder\(order\) \|\| supplierOrderNeedsTodo\(order\)\)/)
+  assert.match(queueLoader, /\.map\(supplierErpOrderToTask\)/)
+  assert.match(queueLoader, /supplierQuoteApi\.listAllTasks\(\{ status: 'quote_pending' \}\)\.catch/)
   assert.match(page, /'quote_pending',[\s\S]*?'pending_acceptance'/)
   assert.match(page, /if \(isSupplierTodoOrder\(row\)\) return false/)
+  assert.match(page, /key: 'shipment',[\s\S]*?title: '待发货'/)
+  assert.match(page, /function supplierTodoActionLabel\(task\) \{[\s\S]*?'发货登记'/)
 })
 
 test('供应商委外直发待办从角色队列读取并在当前页面确认发货', () => {
@@ -104,6 +108,6 @@ test('供应商报价只按物料明细填单价，总价自动计算且输入�
 test('供应商 Agent 待报价状态以 ERP 报价任务为准，提交后不会被旧队列重新带回', () => {
   assert.match(page, /supplierQuoteApi\.listAllTasks\(\{ status: 'quote_pending' \}\)/)
   assert.match(page, /function matchesPendingErpQuoteTask\(task, quoteRows = \[\]\)/)
-  assert.match(page, /\.filter\(\(task\) => pendingQuoteRows === null \|\| matchesPendingErpQuoteTask\(task, pendingQuoteRows\)\)/)
+  assert.match(page, /\.filter\(\(task\) => !taskRequiresPrice\(task\) \|\| pendingQuoteRows === null \|\| matchesPendingErpQuoteTask\(task, pendingQuoteRows\)\)/)
   assert.match(page, /roleQueueItems\.value = roleQueueItems\.value\.filter/)
 })

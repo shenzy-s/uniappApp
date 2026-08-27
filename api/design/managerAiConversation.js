@@ -519,12 +519,12 @@ export const designManagerAiConversationApi = {
       }
       let data
       try {
+        data = await http.get('/workflow/myTodo', query)
+      } catch (myTodoError) {
         data = await http.get('/workflow/roleTodo', {
           roleKey: 'mold_manager',
           ...query
         })
-      } catch (roleTodoError) {
-        data = await http.get('/workflow/myTodo', query)
       }
       const rows = normalizeAttachedOrderCostingTodoRows(data)
       return success(rows)
