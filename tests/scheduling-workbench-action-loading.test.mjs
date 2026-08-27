@@ -36,6 +36,11 @@ test('scheduling workbench finish action unblocks the next operation start butto
   assert.match(page, /if \(action === 'finish'\) unblockNextOrderStartAfterFinish\(updated \|\| record\)/)
 })
 
+test('scheduling workbench child status labels match the web workbench contract', () => {
+  assert.match(page, /function statusText\(record\) \{[\s\S]*?approved: '已排未开工',[\s\S]*?scheduled: '已排未开工',[\s\S]*?material_not_arrived: '未到料',[\s\S]*?material_not_picked: '未领料'/)
+  assert.match(page, /function statusClass\(record\) \{[\s\S]*?\['scheduled', 'approved', 'confirmed', 'running'\]\.includes\(status\)\) return 'primary'/)
+})
+
 test('scheduling workbench shows the blocked-start reason when the disabled start button is tapped', () => {
   assert.match(page, /function startActionTip\(record = \{\}\) \{[\s\S]*?\['start_block_reason', 'startBlockReason'\][\s\S]*?请先进行 APS 排产[\s\S]*?previous_operation_name[\s\S]*?当前工序已委外，不能开始/)
   assert.match(page, /:disabled="shouldDisableOrderAction\(item\.raw, action\.value\)"/)

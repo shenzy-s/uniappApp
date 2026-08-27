@@ -33,6 +33,14 @@ test("material AI keeps handoff and finished-inbound todo data separate", () => 
 test("material detail confirmation submits selected line keys instead of only closing the dialog", () => {
   assert.match(pageSource, /const materialLineApiKey = \(row, index\) => \{[\s\S]*?row\?\.lineKey[\s\S]*?scheduleWindowKey/);
   assert.match(pageSource, /const materialLineSelectionKey = \(item, row, index\) => `\$\{itemId\(item\)[\s\S]*?materialLineApiKey\(row, index\)\}`/);
-  assert.match(pageSource, /async function confirmMaterialDetail\(\) \{[\s\S]*?const materialSelections = activeMaterialItems\.value[\s\S]*?taskId: itemId\(item\)[\s\S]*?apiKey: materialLineApiKey\(line, index\)[\s\S]*?confirmHandoffTasks\('material', taskIds, materialSelections\)[\s\S]*?removeLocalHandoffItems\(taskIds\)[\s\S]*?await loadTodo\(true\)/);
+  assert.match(pageSource, /async function confirmMaterialDetail\(\) \{[\s\S]*?const materialSelections = activeMaterialItems\.value[\s\S]*?taskId: itemId\(item\)[\s\S]*?apiKey: materialLineApiKey\(line, index\)[\s\S]*?const claimTaskIds = activeMaterialItems\.value[\s\S]*?selectHandoffTasks\(claimTaskIds, true\)[\s\S]*?confirmHandoffTasks\('material', taskIds, materialSelections\)[\s\S]*?removeLocalHandoffItems\(taskIds\)[\s\S]*?await loadTodo\(true\)/);
   assert.match(pageSource, /:disabled="submitting \|\| \(!activeMaterialDetailReadonly && !selectedMaterialDetailKeys\.length\)"/);
+});
+
+test("machine transfer todos use the web project and mold grouping with transfer detail", () => {
+  assert.match(pageSource, /v-else-if="category\.key === 'machine_transfer'"/);
+  assert.match(pageSource, /machineTransferProjectGroups\(task\)/);
+  assert.match(pageSource, /优先级[\s\S]*?APS 加工时间[\s\S]*?周转明细/);
+  assert.match(pageSource, /const machineTransferItemView = item => \{[\s\S]*?previousDevice[\s\S]*?nextDevice[\s\S]*?transferDetail: `\$\{previousDevice\} → \$\{nextDevice\}`/);
+  assert.match(pageSource, /machineTransferProjects\.length} 个项目，[\s\S]*?machineTransferMolds\.size} 个模具/);
 });

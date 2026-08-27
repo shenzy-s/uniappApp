@@ -679,32 +679,36 @@ function startActionTip(record = {}) {
 function statusText(record) {
   const status = getOrderStatusState(record).displayStatus
   const map = {
-    proposed: '待排',
-    approved: '已审核',
-    confirmed: '已确认',
-    scheduled: '待开始',
+    proposed: '待排产',
+    approved: '已排未开工',
+    confirmed: '执行中',
+    scheduled: '已排未开工',
     running: '执行中',
-    paused: '暂停',
-    sendback: '派回',
-    canceled: '取消',
-    completed: '完成',
-    closed: '关闭',
+    paused: '暂停中',
+    sendback: '已派回',
+    canceled: '已取消',
+    completed: '已完成',
+    closed: '已关闭',
     outsourced: '委外',
     outsource_pending: '待委外',
+    outsource_pending_approval: '待委外',
+    outsource_ready: '待委外',
     outsource_in_progress: '委外中',
     outsource_completed: '委外完成',
     outsource_failed: '委外失败',
-    pending: '待处理',
+    material_not_arrived: '未到料',
+    material_not_picked: '未领料',
+    pending: '待排产',
   }
-  return map[status] || formatText(status)
+  return map[status] || formatText(status, '未开始')
 }
 
 function statusClass(record) {
   const status = getOrderStatusState(record).displayStatus
-  if (['completed', 'closed'].includes(status)) return 'success'
-  if (['running'].includes(status)) return 'primary'
-  if (['outsourced', 'outsource_pending', 'outsource_in_progress', 'paused', 'sendback'].includes(status)) return 'warning'
-  if (['canceled'].includes(status)) return 'danger'
+  if (['completed', 'outsource_completed'].includes(status)) return 'success'
+  if (['scheduled', 'approved', 'confirmed', 'running'].includes(status)) return 'primary'
+  if (['outsourced', 'outsource_pending', 'outsource_pending_approval', 'outsource_ready', 'outsource_in_progress', 'paused', 'sendback', 'material_not_picked'].includes(status)) return 'warning'
+  if (['canceled', 'closed', 'outsource_failed', 'material_not_arrived'].includes(status)) return 'danger'
   return 'default'
 }
 
