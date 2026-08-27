@@ -93,16 +93,18 @@
                     </view>
                 </uni-forms-item>
 
-                <view class="form-options">
-                    <uni-data-checkbox
-                        v-model="rememberSelection"
-                        class="remember-checkbox"
-                        mode="default"
-                        multiple
-                        selected-color="#2f7df6"
-                        selected-text-color="#5b6778"
-                        :localdata="rememberOptions"
+                <view class="agreement-row" @click="toggleAgreement">
+                    <checkbox
+                        class="agreement-checkbox"
+                        :checked="agreementAccepted"
+                        color="#2f7df6"
                     />
+                    <view class="agreement-copy">
+                        <text>我已阅读并同意</text>
+                        <text class="agreement-link" @click.stop="openLegalPage('/pages/legal/user-agreement')">《用户服务协议》</text>
+                        <text>和</text>
+                        <text class="agreement-link" @click.stop="openLegalPage('/pages/legal/privacy-policy')">《隐私政策》</text>
+                    </view>
                 </view>
 
                 <button
@@ -119,7 +121,7 @@
 </template>
 
 <script>
-import { computed, ref, onMounted } from "vue";
+import { ref, onMounted } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { userApi } from "../../api/system/user";
 import { useUserStore } from "../../store/user";
@@ -133,7 +135,8 @@ import {
 } from "../../utils/aiLandingPage";
 import { isPressCollectionUser, resolvePostLoginUrl } from "../../utils/roleHome";
 
-const REMEMBER_LOGIN_KEY = "remember_login_credentials";
+const PRIVACY_CONSENT_KEY = "privacy_consent";
+const PRIVACY_POLICY_VERSION = "2026-08-27";
 
 function isTransientRequestError(error) {
     const message = String(error?.message || error?.errMsg || error || "");
@@ -197,34 +200,21 @@ export default {
                 ],
             },
         };
-        const rememberOptions = [{ text: "记住密码", value: "remember" }];
-        const rememberSelection = ref([]);
-        const rememberMe = computed(() =>
-            rememberSelection.value.includes("remember"),
-        );
+        const agreementAccepted = ref(false);
 
-        const restoreRememberedLogin = () => {
-            const savedLogin = uni.getStorageSync(REMEMBER_LOGIN_KEY);
-            if (!savedLogin || typeof savedLogin !== "object") {
-                return;
-            }
-
-            form.value.username = savedLogin.username || "";
-            form.value.password = savedLogin.password || "";
-            rememberSelection.value = savedLogin.remember ? ["remember"] : [];
+        const toggleAgreement = () => {
+            agreementAccepted.value = !agreementAccepted.value;
         };
 
-        const syncRememberedLogin = () => {
-            if (rememberMe.value) {
-                uni.setStorageSync(REMEMBER_LOGIN_KEY, {
-                    username: form.value.username,
-                    password: form.value.password,
-                    remember: true,
-                });
-                return;
-            }
+        const openLegalPage = (url) => {
+            uni.navigateTo({ url });
+        };
 
-            uni.removeStorageSync(REMEMBER_LOGIN_KEY);
+        const recordPrivacyConsent = () => {
+            uni.setStorageSync(PRIVACY_CONSENT_KEY, {
+                version: PRIVACY_POLICY_VERSION,
+                agreedAt: new Date().toISOString(),
+            });
         };
 
         const updateCaptchaState = (res) => {
@@ -314,6 +304,11 @@ export default {
         };
 
         const handleLogin = async () => {
+            if (!agreementAccepted.value) {
+                toast.showErrorToast("请先阅读并同意用户服务协议和隐私政策");
+                return;
+            }
+
             const isValid = await validateLoginForm();
             if (!isValid) {
                 return;
@@ -321,6 +316,7 @@ export default {
 
             loading.value = true;
             try {
+                recordPrivacyConsent();
                 const res = await userApi.login(
                     form.value.username,
                     form.value.password,
@@ -336,7 +332,6 @@ export default {
                     userStore.token.value = token;
                     userStore.isLoggedIn.value = true;
                     uni.setStorageSync("Admin-Token", token);
-                    syncRememberedLogin();
 
                     try {
                         await userStore.getProfile();
@@ -390,7 +385,7 @@ export default {
             if (await redirectIfLoggedIn()) {
                 return;
             }
-            restoreRememberedLogin();
+            uni.removeStorageSync("remember_login_credentials");
             getCaptcha();
         });
 
@@ -408,9 +403,9 @@ export default {
             easyInputStyles,
             form,
             formRules,
-            rememberMe,
-            rememberOptions,
-            rememberSelection,
+            agreementAccepted,
+            toggleAgreement,
+            openLegalPage,
             refreshCaptcha,
             handleLogin,
         };
@@ -604,28 +599,30 @@ export default {
     color: var(--app-text-muted);
 }
 
-.form-options {
-    margin-top: 28rpx;
-}
-
-.remember-checkbox :deep(.checklist-group) {
+.agreement-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
+    margin-top: 30rpx;
+    min-height: 38rpx;
 }
 
-.remember-checkbox :deep(.checklist-box) {
-    margin: 0;
+.agreement-checkbox {
+    flex: 0 0 auto;
+    margin: 0 12rpx 0 0;
+    transform: scale(0.82);
+    transform-origin: left top;
 }
 
-.remember-checkbox :deep(.checkbox__inner) {
-    width: 34rpx;
-    height: 34rpx;
-    border-radius: 9rpx;
-}
-
-.remember-checkbox :deep(.checklist-text) {
+.agreement-copy {
+    flex: 1;
+    min-width: 0;
     font-size: 24rpx;
+    line-height: 1.6;
     color: var(--app-text-secondary);
+}
+
+.agreement-link {
+    color: var(--app-primary);
 }
 
 .login-button {
