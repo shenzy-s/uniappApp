@@ -216,8 +216,8 @@
                 <button
                   v-for="action in item.actions"
                   :key="action.value"
-                  :class="['table-action-btn', action.danger ? 'danger' : '', action.primary ? 'primary' : '']"
-                  :disabled="isOrderActionDisabled(item.raw, action.value)"
+                  :class="['table-action-btn', action.danger ? 'danger' : '', action.primary ? 'primary' : '', action.value === 'start' && startActionTip(item.raw) ? 'disabled-with-tip' : '']"
+                  :disabled="shouldDisableOrderAction(item.raw, action.value)"
                   :loading="isOrderActionLoading(item.raw, action.value)"
                   hover-class="none"
                   @tap.stop.prevent="handleAction(item.raw, action.value)"
@@ -538,7 +538,17 @@ function canOrderAction(record, action) {
   const { dbStatus, businessStatus } = getOrderStatusState(record)
   if (isOrderDone(record)) return false
   if (record?.is_outsourced || record?.isOutsourced || record?.requires_outsource || record?.requiresOutsource) return false
-  if (record?.start_blocked && action === 'start') return false
+  if (
+    action === 'start'
+    && (
+      record?.start_blocked
+      || record?.startBlocked
+      || record?.can_start === false
+      || record?.canStart === false
+      || record?.previous_operation_completed === false
+      || record?.previousOperationCompleted === false
+    )
+  ) return false
   if (action === 'start') {
     return ['proposed', 'pending', 'open', 'approved', 'scheduled'].includes(dbStatus)
       || (dbStatus === 'confirmed' && businessStatus === 'scheduled')
@@ -643,35 +653,62 @@ function getStartActionText(record) {
   return [dbStatus, businessStatus, displayStatus].includes('paused') ? '继续' : '开始'
 }
 
+function startActionTip(record = {}) {
+  if (canOrderAction(record, 'start')) return ''
+  const blockReason = formatText(pick(record, ['start_block_reason', 'startBlockReason'], ''), '').trim()
+  if (blockReason && blockReason !== '-') return blockReason
+  const { dbStatus, businessStatus } = getOrderStatusState(record)
+  if (dbStatus === 'proposed' || businessStatus === 'pending') return '请先进行 APS 排产'
+  if (
+    record?.start_blocked
+    || record?.startBlocked
+    || record?.can_start === false
+    || record?.canStart === false
+    || record?.previous_operation_completed === false
+    || record?.previousOperationCompleted === false
+  ) {
+    const previousOperationName = formatText(pick(record, ['previous_operation_name', 'previousOperationName'], ''), '').trim()
+    return previousOperationName ? `请先完成上一道工序：${previousOperationName}` : '请先完成上一道工序'
+  }
+  if (record?.is_outsourced || record?.isOutsourced || record?.requires_outsource || record?.requiresOutsource) {
+    return '当前工序已委外，不能开始'
+  }
+  return '当前状态不能开始'
+}
+
 function statusText(record) {
   const status = getOrderStatusState(record).displayStatus
   const map = {
-    proposed: '待排',
-    approved: '已审核',
-    confirmed: '已确认',
-    scheduled: '待开始',
+    proposed: '待排产',
+    approved: '已排未开工',
+    confirmed: '执行中',
+    scheduled: '已排未开工',
     running: '执行中',
-    paused: '暂停',
-    sendback: '派回',
-    canceled: '取消',
-    completed: '完成',
-    closed: '关闭',
+    paused: '暂停中',
+    sendback: '已派回',
+    canceled: '已取消',
+    completed: '已完成',
+    closed: '已关闭',
     outsourced: '委外',
     outsource_pending: '待委外',
+    outsource_pending_approval: '待委外',
+    outsource_ready: '待委外',
     outsource_in_progress: '委外中',
     outsource_completed: '委外完成',
     outsource_failed: '委外失败',
-    pending: '待处理',
+    material_not_arrived: '未到料',
+    material_not_picked: '未领料',
+    pending: '待排产',
   }
-  return map[status] || formatText(status)
+  return map[status] || formatText(status, '未开始')
 }
 
 function statusClass(record) {
   const status = getOrderStatusState(record).displayStatus
-  if (['completed', 'closed'].includes(status)) return 'success'
-  if (['running'].includes(status)) return 'primary'
-  if (['outsourced', 'outsource_pending', 'outsource_in_progress', 'paused', 'sendback'].includes(status)) return 'warning'
-  if (['canceled'].includes(status)) return 'danger'
+  if (['completed', 'outsource_completed'].includes(status)) return 'success'
+  if (['scheduled', 'approved', 'confirmed', 'running'].includes(status)) return 'primary'
+  if (['outsourced', 'outsource_pending', 'outsource_pending_approval', 'outsource_ready', 'outsource_in_progress', 'paused', 'sendback', 'material_not_picked'].includes(status)) return 'warning'
+  if (['canceled', 'closed', 'outsource_failed', 'material_not_arrived'].includes(status)) return 'danger'
   return 'default'
 }
 
@@ -1093,6 +1130,11 @@ export default {
 
     function isOrderActionDisabled(record = {}, action = '') {
       return isOrderRowActionBusy(record) || !canOrderAction(record, action)
+    }
+
+    function shouldDisableOrderAction(record = {}, action = '') {
+      if (!isOrderActionDisabled(record, action)) return false
+      return action !== 'start' || isOrderRowActionBusy(record) || !startActionTip(record)
     }
 
     function getOrderActionResultRecord(data = {}) {
@@ -1526,7 +1568,15 @@ export default {
 
     async function handleAction(record, action) {
       const reference = getOrderActionReference(record)
-      if (!reference || isOrderRowActionBusy(record) || !canOrderAction(record, action)) return
+      if (isOrderRowActionBusy(record)) return
+      if (action === 'start') {
+        const tip = startActionTip(record)
+        if (tip) {
+          toast.showToast(tip)
+          return
+        }
+      }
+      if (!reference || !canOrderAction(record, action)) return
       if (action === 'outsource') {
         openOutsource(record)
         return
@@ -1655,7 +1705,9 @@ export default {
       handlePagingScroll,
       handleAction,
       isOrderActionDisabled,
+      shouldDisableOrderAction,
       isOrderActionLoading,
+      startActionTip,
       refreshCurrentList,
     }
   },
@@ -2390,6 +2442,13 @@ export default {
 }
 
 .table-action-btn[disabled] {
+  color: #94a3b8;
+  border-color: #e2e8f0;
+  background: #f1f5f9;
+  opacity: 0.72;
+}
+
+.table-action-btn.disabled-with-tip {
   color: #94a3b8;
   border-color: #e2e8f0;
   background: #f1f5f9;

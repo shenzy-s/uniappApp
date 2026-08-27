@@ -107,6 +107,50 @@
                             </view>
                           </view>
                         </template>
+                        <template v-else-if="category.key === 'machine_transfer'">
+                          <view class="handoff-selection-bar">
+                            <text>已选择 {{ selectedMachineTransferCount(task) }} / {{ machineTransferItems(task).length }} 项</text>
+                            <button class="task-action secondary" :disabled="selectionBusy || submitting || !machineTransferItems(task).length" @click.stop="toggleMachineTransferItems(task)">{{ allMachineTransferItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                          </view>
+                          <view class="preparation-project-list machine-transfer-project-list">
+                            <view v-for="(project, projectIndex) in machineTransferProjectGroups(task)" :key="project.key" class="preparation-project-group">
+                              <view class="preparation-group-head">
+                                <checkbox :checked="isPreparationGroupSelected(project)" :disabled="selectionBusy || submitting || !project.items.length" color="#2563eb" @click.stop="togglePreparationGroup(project)" />
+                                <view class="preparation-group-toggle" @click.stop="togglePreparationProject(task, project.key, projectIndex)">
+                                  <view><text class="preparation-group-label">项目号</text><text class="preparation-group-value">{{ project.projectNo }}</text></view>
+                                  <text>{{ project.molds.length }} 个模具，{{ project.items.length }} 项待办</text>
+                                  <uni-icons :type="preparationProjectExpanded(task, project.key, projectIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                </view>
+                              </view>
+                              <view v-if="preparationProjectExpanded(task, project.key, projectIndex)" class="preparation-mold-list">
+                                <view v-for="(mold, moldIndex) in project.molds" :key="mold.key" class="preparation-mold-group">
+                                  <view class="preparation-group-head mold-head">
+                                    <checkbox :checked="isPreparationGroupSelected(mold)" :disabled="selectionBusy || submitting || !mold.items.length" color="#2563eb" @click.stop="togglePreparationGroup(mold)" />
+                                    <view class="preparation-group-toggle" @click.stop="togglePreparationMold(task, mold.key, moldIndex)">
+                                      <view><text class="preparation-group-label">模具号</text><text class="preparation-group-value">{{ mold.moldNo }}</text></view>
+                                      <text>{{ mold.items.length }} 项待办</text>
+                                      <uni-icons :type="preparationMoldExpanded(task, mold.key, moldIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                    </view>
+                                  </view>
+                                  <view v-if="preparationMoldExpanded(task, mold.key, moldIndex)" class="machine-transfer-record-list">
+                                    <view v-for="(rawItem, rawIndex) in mold.items" :key="`${mold.key}-${itemId(rawItem)}-${rawIndex}`" class="machine-transfer-record">
+                                      <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
+                                      <view class="machine-transfer-record-main">
+                                        <view class="machine-transfer-field-grid">
+                                          <view><text>优先级</text><text>{{ machineTransferItemView(rawItem).priority }}</text></view>
+                                          <view><text>模具号</text><text>{{ machineTransferItemView(rawItem).mold }}</text></view>
+                                          <view><text>交期</text><text>{{ machineTransferItemView(rawItem).due }}</text></view>
+                                          <view><text>APS 加工时间</text><text>{{ machineTransferItemView(rawItem).schedule }}</text></view>
+                                        </view>
+                                        <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>周转明细</text><text>{{ machineTransferItemView(rawItem).transferDetail }}</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ machineTransferItemView(rawItem).materialSummary }}</text></view>
+                                      </view>
+                                    </view>
+                                  </view>
+                                </view>
+                              </view>
+                            </view>
+                          </view>
+                        </template>
                         <template v-else>
                           <view v-for="(item, itemIndex) in handoffCategoryItems(task, category.key)" :key="`${taskKey(task, index)}-${category.key}-${item.key || item.id || itemIndex}`" class="task-material-row">
                             <checkbox v-if="item.id" :checked="isHandoffItemSelected(item)" :disabled="isClaimedByOther(item) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(item)" />
@@ -258,7 +302,7 @@
         </scroll-view>
         <view class="material-detail-footer">
           <text>{{ materialDetailFooterText }}</text>
-          <button :class="['task-action', 'primary', 'material-detail-confirm', { readonly: activeMaterialDetailReadonly }]" :disabled="!activeMaterialDetailReadonly && !selectedMaterialDetailKeys.length" @click="activeMaterialDetailReadonly ? closeMaterialDetail() : confirmMaterialDetail()">{{ activeMaterialDetailReadonly ? '关闭' : '确认' }}</button>
+          <button :class="['task-action', 'primary', 'material-detail-confirm', { readonly: activeMaterialDetailReadonly }]" :disabled="submitting || (!activeMaterialDetailReadonly && !selectedMaterialDetailKeys.length)" @click="activeMaterialDetailReadonly ? closeMaterialDetail() : confirmMaterialDetail()">{{ activeMaterialDetailReadonly ? '关闭' : (submitting ? '确认中...' : '确认') }}</button>
         </view>
       </view>
     </uni-popup>
@@ -482,6 +526,37 @@ const taskPreparationWindowCount = task => {
 const preparationItems = task => pendingTaskItems(task).filter(isPreparationItem)
 const preparationProjectValue = item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || '未归属项目'
 const preparationMoldValue = item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || '未归属模具'
+const machineTransferItems = task => pendingTaskItems(task).filter(item => (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'machine_transfer')
+const machineTransferProjectGroups = task => {
+  const projects = new Map()
+  machineTransferItems(task).forEach(item => {
+    const projectNo = preparationProjectValue(item)
+    const projectKey = `${handoffTaskExpandKey(task)}::machine-transfer::project::${projectNo}`
+    if (!projects.has(projectKey)) projects.set(projectKey, { key: projectKey, projectNo, items: [], molds: new Map() })
+    const project = projects.get(projectKey)
+    project.items.push(item)
+    const moldNo = preparationMoldValue(item)
+    const moldKey = `${projectKey}::mold::${moldNo}`
+    if (!project.molds.has(moldKey)) project.molds.set(moldKey, { key: moldKey, moldNo, items: [] })
+    project.molds.get(moldKey).items.push(item)
+  })
+  return [...projects.values()].map(project => ({ ...project, molds: [...project.molds.values()] }))
+}
+const machineTransferItemView = item => {
+  const transfer = item?.machineTransfer || item?.machine_transfer || {}
+  const previousDevice = itemField(transfer, 'previousDevice', 'previous_device') || itemField(item, 'previousDevice', 'previous_device') || '-'
+  const nextDevice = itemField(transfer, 'nextDevice', 'next_device') || itemField(item, 'nextDevice', 'next_device') || '-'
+  const start = itemField(item, 'scheduleStart', 'schedule_start')
+  const end = itemField(item, 'scheduleEnd', 'schedule_end')
+  return {
+    priority: itemField(item, 'priorityRank', 'priority_rank') || item.priority || '-',
+    mold: preparationMoldValue(item),
+    due: formatTaskTime(itemField(item, 'dueTime', 'due_time')),
+    schedule: start && end ? `${formatTaskTime(start)} ~ ${formatTaskTime(end)}` : '-',
+    transferDetail: `${previousDevice} → ${nextDevice}`,
+    materialSummary: materialSummaryText(item)
+  }
+}
 const preparationProjectGroups = task => {
   const projects = new Map()
   preparationItems(task).forEach(item => {
@@ -503,6 +578,11 @@ const allPreparationItemsSelected = task => {
   const items = preparationItems(task).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(isHandoffItemSelected)
 }
+const selectedMachineTransferCount = task => machineTransferItems(task).filter(isHandoffItemSelected).length
+const allMachineTransferItemsSelected = task => {
+  const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
+  return Boolean(items.length) && items.every(isHandoffItemSelected)
+}
 const preparationGroupSelectedItems = group => preparationGroupItems(group).filter(item => !isClaimedByOther(item))
 const isPreparationGroupSelected = group => {
   const items = preparationGroupSelectedItems(group)
@@ -521,15 +601,21 @@ function togglePreparationMold(task, key, index) {
   const current = preparationMoldExpanded(task, key, index)
   expandedPreparationMolds.value = { ...expandedPreparationMolds.value, [expandKey]: !current }
 }
+async function toggleMachineTransferItems(task) {
+  const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
+  await updateHandoffItemSelection(items, !allMachineTransferItemsSelected(task))
+}
 const handoffCategoryRows = task => {
   const preparationRows = pendingTaskItems(task).filter(isPreparationItem)
   const finishedRows = taskFinishedInboundItems(task)
   const finishedProjects = new Set(finishedRows.map(item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || `item-${itemId(item)}`))
   const preparationProjects = preparationProjectGroups(task)
   const preparationMolds = new Set(preparationRows.map(preparationMoldValue))
+  const machineTransferProjects = machineTransferProjectGroups(task)
+  const machineTransferMolds = new Set(machineTransferItems(task).map(preparationMoldValue))
   return [
     { key: 'preparation', label: '备料', summary: `${preparationProjects.length} 个项目，${preparationMolds.size} 个模具，${preparationRows.length} 项待办` },
-    { key: 'machine_transfer', label: '机台物料切换', summary: `${taskCategoryCount(task, 'machine_transfer')} 项待办` },
+    { key: 'machine_transfer', label: '机台物料切换', summary: `${machineTransferProjects.length} 个项目，${machineTransferMolds.size} 个模具，${taskCategoryCount(task, 'machine_transfer')} 项待办` },
     { key: 'semi_finished_transfer', label: '半成品库物料流转', summary: `${taskCategoryCount(task, 'semi_finished_transfer')} 项待办` },
     { key: 'semi_finished_to_temp', label: '半成品仓库转入临时库', summary: `${taskCategoryCount(task, 'semi_finished_to_temp')} 项待办` },
     { key: 'finished_inbound', label: '成品入库', summary: `${finishedRows.length} 项待办，${finishedProjects.size} 个项目` }
@@ -605,7 +691,20 @@ const activeMaterialLineCount = computed(() => activeMaterialRows.value.length)
 const activeMaterialDetailReadonly = computed(() => Boolean(activeMaterialDetail.value?.materialDetailReadonly))
 const activeMaterialDetailFromCostSheet = computed(() => activeMaterialDetail.value?.materialDetailSource === 'uploaded_cost_sheet')
 const materialMoldCode = (item, row) => firstValue(row?.moldCode, row?.mold_code, row?.moldNo, row?.mold_no, itemField(item, 'moldCode', 'mold_code'), itemField(item, 'moldNo', 'mold_no'), itemField(item, 'moldName', 'mold_name'), activeMaterialDetail.value?.mold)
-const materialLineSelectionKey = (item, row, index) => String(row?.id ?? row?.materialId ?? row?.material_id ?? row?.lineId ?? row?.line_id ?? `${itemId(item) || activeMaterialDetail.value?.id || 'material'}-${index}`)
+const materialLineApiKey = (row, index) => {
+  const lineKey = String(row?.lineKey ?? row?.line_key ?? '').trim()
+  if (lineKey) return lineKey
+  const sourceType = row?.sourceType ?? row?.source_type ?? 'material'
+  const sourceId = row?.sourceId ?? row?.source_id ?? ''
+  const part = row?.partNo ?? row?.part_no ?? row?.partName ?? row?.part_name ?? 'part'
+  const material = row?.materialNo ?? row?.material_no ?? row?.materialName ?? row?.material_name ?? 'material'
+  const scheduleWindow = row?.scheduleWindowKey ?? row?.schedule_window_key ?? 'window'
+  const key = [sourceType, sourceId, part, material, scheduleWindow]
+    .map(value => String(value ?? '').replaceAll('|', '/'))
+    .join('|')
+  return key.replaceAll('|', '') ? key : `material-line-${index}`
+}
+const materialLineSelectionKey = (item, row, index) => `${itemId(item) || activeMaterialDetail.value?.id || 'material'}::${materialLineApiKey(row, index)}`
 const activeMaterialMoldGroups = computed(() => {
   const groups = new Map()
   const sourceItems = activeMaterialItems.value.length ? activeMaterialItems.value : [activeMaterialDetail.value].filter(Boolean)
@@ -764,8 +863,60 @@ function openMaterialDetail(item = {}) {
 function closeMaterialDetail() {
   materialDetailPopup.value?.close()
 }
-function confirmMaterialDetail() {
-  closeMaterialDetail()
+async function confirmMaterialDetail() {
+  if (submitting.value || !activeMaterialItems.value.length) return
+  if (!selectedMaterialDetailKeys.value.length) {
+    uni.showToast({ title: '请至少勾选一项需要确认的物料明细', icon: 'none' })
+    return
+  }
+  const selectedKeys = new Set(selectedMaterialDetailKeys.value)
+  const materialSelections = activeMaterialItems.value
+    .map(item => ({
+      taskId: itemId(item),
+      materialKeys: materialLines(item)
+        .map((line, index) => ({
+          apiKey: materialLineApiKey(line, index),
+          selectionKey: materialLineSelectionKey(item, line, index)
+        }))
+        .filter(({ selectionKey }) => selectedKeys.has(selectionKey))
+        .map(({ apiKey }) => apiKey)
+    }))
+    .filter(selection => selection.taskId > 0 && selection.materialKeys.length > 0)
+  const taskIds = [...new Set(materialSelections.map(selection => selection.taskId))]
+  if (!taskIds.length) {
+    uni.showToast({ title: '未找到可确认的物料待办', icon: 'none' })
+    return
+  }
+  submitting.value = true
+  try {
+    const claimTaskIds = activeMaterialItems.value
+      .filter(item => taskIds.includes(itemId(item)) && !isRawHandoffItemSelected(item))
+      .map(itemId)
+      .filter(Boolean)
+    if (claimTaskIds.length) {
+      const claimResponse = await materialAiConversationApi.selectHandoffTasks(claimTaskIds, true)
+      if (claimResponse.code !== 200) {
+        uni.showToast({ title: claimResponse.message || '认领物料待办失败', icon: 'none' })
+        return
+      }
+      setLocalHandoffSelection(claimTaskIds, true)
+      selectedHandoffItemIds.value = [...new Set([...selectedHandoffItemIds.value, ...claimTaskIds])]
+    }
+    const response = await materialAiConversationApi.confirmHandoffTasks('material', taskIds, materialSelections)
+    if (response.code !== 200) {
+      uni.showToast({ title: response.message || '物料明细确认失败', icon: 'none' })
+      return
+    }
+    const confirmedCount = selectedMaterialDetailKeys.value.length
+    selectedMaterialDetailKeys.value = []
+    selectedHandoffItemIds.value = selectedHandoffItemIds.value.filter(id => !taskIds.includes(id))
+    removeLocalHandoffItems(taskIds)
+    closeMaterialDetail()
+    uni.showToast({ title: `已确认 ${confirmedCount} 项物料`, icon: 'success' })
+    await loadTodo(true)
+  } finally {
+    submitting.value = false
+  }
 }
 const taskMaterialRows = task => {
   if (isFinishedInboundTask(task)) {
@@ -1051,6 +1202,22 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .preparation-group-value { color: #172033; font-size: 22rpx; line-height: 1.3; font-weight: 900; word-break: break-word; }
 .preparation-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
 .preparation-item-list .task-material-row { min-height: 108rpx; }
+.machine-transfer-project-list { background: #f8fbff; }
+.machine-transfer-record-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.machine-transfer-record { padding: 14rpx; display: flex; align-items: flex-start; gap: 10rpx; border-bottom: 1rpx solid #edf2f7; box-sizing: border-box; }
+.machine-transfer-record:last-child { border-bottom: 0; }
+.machine-transfer-record-main { flex: 1; min-width: 0; }
+.machine-transfer-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1rpx solid #e2e8f0; border-radius: 8rpx; overflow: hidden; }
+.machine-transfer-field-grid view { min-width: 0; padding: 9rpx 10rpx; border-right: 1rpx solid #e2e8f0; border-bottom: 1rpx solid #e2e8f0; box-sizing: border-box; }
+.machine-transfer-field-grid view:nth-child(2n) { border-right: 0; }
+.machine-transfer-field-grid view:nth-last-child(-n + 2) { border-bottom: 0; }
+.machine-transfer-field-grid text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine-transfer-field-grid text:first-child { color: #64748b; font-size: 18rpx; line-height: 1.3; }
+.machine-transfer-field-grid text:last-child { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.3; font-weight: 800; }
+.machine-transfer-detail { margin-top: 9rpx; padding: 9rpx 10rpx; border: 1rpx solid #e2e8f0; border-radius: 8rpx; background: #f8fafc; display: grid; grid-template-columns: 96rpx minmax(0, 1fr); gap: 4rpx 8rpx; box-sizing: border-box; }
+.machine-transfer-detail text { min-width: 0; color: #172033; font-size: 19rpx; line-height: 1.35; word-break: break-word; }
+.machine-transfer-detail text:first-child { grid-row: span 2; color: #64748b; font-weight: 800; }
+.machine-transfer-detail text:last-child { color: #2563eb; }
 .task-material-empty { min-height: 120rpx; padding: 42rpx 16rpx; color: #334155; font-size: 22rpx; line-height: 1.4; text-align: center; box-sizing: border-box; }
 .task-material-row { min-height: 116rpx; margin: 0; padding: 16rpx; display: grid; grid-template-columns: 46rpx minmax(0, 1fr) auto; align-items: flex-start; gap: 10rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; box-shadow: none; }
 .task-material-row:last-of-type { border-bottom: 0; }
