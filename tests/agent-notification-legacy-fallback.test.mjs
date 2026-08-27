@@ -27,14 +27,15 @@ test('legacy agent notification 404 is treated as an empty compatible result', (
   }
 })
 
-test('design manager drawing anomaly todos use resident role notifications, not legacy list polling', () => {
+test('design manager drawing anomaly todos merge resident and ERP notifications', () => {
   const start = designManagerPage.indexOf('async function loadDrawingAnomalyTodos()')
   const end = designManagerPage.indexOf('async function markDrawingAnomalyRead', start)
   const loader = designManagerPage.slice(start, end)
   assert.notEqual(start, -1)
   assert.notEqual(end, -1)
   assert.match(loader, /ensureResidentSession\(\{ force: true \}\)/)
-  assert.match(loader, /residentSessionState\.value\?\.role_notifications \|\| residentSessionState\.value\?\.roleNotifications/)
-  assert.match(loader, /drawingAnomalyRows\.value = normalizeDrawingAnomalyTodos\(roleRows\)/)
-  assert.doesNotMatch(loader, /agentNotificationApi\.listUnread/)
+  assert.match(loader, /roleNotifications\.value/)
+  assert.match(loader, /agentNotificationApi\.listUnread\(/)
+  assert.match(loader, /drawingAnomalyRows\.value = normalizeDrawingAnomalyTodos\(roleRows, erpRows\)/)
+  assert.match(loader, /erpResult\.code === API_CODE_SUCCESS/)
 })

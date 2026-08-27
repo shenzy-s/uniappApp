@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/design/managerAiConversation/index.vue", import.meta.url), "utf8");
+const drawingAnomalySource = readFileSync(new URL("../pages/design/utils/drawingAnomaly.js", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../api/design/managerAiConversation.js", import.meta.url), "utf8");
 const pagesApiSource = readFileSync(new URL("../pages/design/api/design/managerAiConversation.js", import.meta.url), "utf8");
 const subpackageApiSource = pagesApiSource;
@@ -27,8 +28,9 @@ test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   );
   assert.match(pageSource, /图纸型号异常待办/, "mobile todo should render the web drawing anomaly panel");
   assert.match(pageSource, /role_notifications/, "drawing anomalies should merge resident-session role notifications used by web");
-  assert.doesNotMatch(drawingLoader, /agentNotificationApi\.listUnread/, "drawing anomalies should not depend on the legacy agent-notification endpoint");
-  assert.match(pageSource, /if \(item\.__notificationSource === 'erp' && byOrder\.has\(key\)\) return/, "role-session notifications should win web-compatible order deduplication");
+  assert.match(drawingLoader, /agentNotificationApi\.listUnread/, "drawing anomalies should include ERP agent notifications");
+  assert.match(drawingAnomalySource, /if \(source === 'erp' && orderNo && byOrder\.has\(orderNo\)\) return/, "role-session notifications should win web-compatible order deduplication");
+  assert.match(pageSource, /normalizeDrawingAnomalyTodos\(roleRows, erpRows\)/);
   assert.match(pageSource, /ensureResidentSession\(\{\s*force:\s*true\s*\}\)/, "drawing anomalies should refresh resident-session state after app show");
   assert.match(pageSource, /residentSessionState/, "drawing anomalies should not depend on approval sessionState");
   assert.match(pageSource, /processor_drawing_anomaly_reported/, "drawing anomaly panel should filter the web notification topic");
@@ -37,6 +39,9 @@ test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /<text v-else class="drawing-anomaly-status">待核对<\/text>/, "role notifications without actions should remain read-only");
   assert.match(pageSource, /if \(item\.__notificationSource !== 'erp'\) return null/, "role-session notifications should not become actionable");
   assert.match(pageSource, /return agentNotificationActions\(item\)\[0\] \|\| null/, "the first ERP action should drive the todo just like web");
+  assert.match(pageSource, /drawingAnomalyKeyword/);
+  assert.match(pageSource, /drawingAnomalyDateFrom/);
+  assert.match(pageSource, /filteredDrawingAnomalyRows/);
 });
 
 test("design manager new sessions only send fields accepted by the sessions endpoint", () => {

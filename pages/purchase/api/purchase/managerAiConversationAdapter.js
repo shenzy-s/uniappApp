@@ -28,6 +28,55 @@ export function normalizeList(value) {
   return []
 }
 
+export const RECONCILE_QUALITY_GATED_BIZ_TYPES = new Set([
+  'material',
+  'hardware',
+  'part_outsource'
+])
+
+export function reconcileCandidateQualityStatus(row = {}) {
+  return firstText(row.qualityReconcileStatus, row.quality_reconcile_status).toLowerCase()
+}
+
+export function reconcileCandidateQualityConfirmedAt(row = {}) {
+  return firstText(row.qualityReconcileConfirmedAt, row.quality_reconcile_confirmed_at)
+}
+
+export function reconcileCandidateBlockedReasons(row = {}) {
+  const value = row.blockedReasons ?? row.blocked_reasons
+  const reasonText = (reason) => {
+    if (reason && typeof reason === 'object' && !Array.isArray(reason)) {
+      return firstText(reason.code, reason.reason, reason.message, reason.label)
+    }
+    return firstText(reason)
+  }
+  if (Array.isArray(value)) return value.map(reasonText).filter(Boolean)
+  const text = firstText(value)
+  if (!text) return []
+  if (text.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return parsed.map(reasonText).filter(Boolean)
+    } catch (error) {
+      // Keep the original backend reason when legacy payloads contain plain text.
+    }
+  }
+  return [text]
+}
+
+export function normalizeReconcileCandidate(row = {}) {
+  return {
+    ...row,
+    qualityReconcileStatus: reconcileCandidateQualityStatus(row),
+    qualityReconcileConfirmedAt: reconcileCandidateQualityConfirmedAt(row),
+    blockedReasons: reconcileCandidateBlockedReasons(row)
+  }
+}
+
+export function normalizeReconcileCandidateRows(value) {
+  return normalizeList(value).map((row) => normalizeReconcileCandidate(row))
+}
+
 export function reconcileCandidateEligible(row = {}) {
   const value = row.eligible ?? row.isEligible ?? row.is_eligible
   if (value === true || value === 1) return true
