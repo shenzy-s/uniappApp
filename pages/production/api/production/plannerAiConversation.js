@@ -572,6 +572,18 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async previewCostSheetOutsourceSuggestions(payload = {}) {
+    try {
+      const data = await http.post('/production/preplanOrder/cost-sheet/outsource-suggestions/preview', payload)
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || '委外建议已刷新'
+      })
+    } catch (error) {
+      return failure(error, '按新交期重新计算委外建议失败')
+    }
+  },
+
   async confirmCostSheetOutsourceDue(payload = {}) {
     try {
       const data = await http.post('/production/preplanOrder/cost-sheet/outsource-due/confirm/async', payload)

@@ -31,7 +31,7 @@
                     <template v-if="isMaterialHandoffTask(task)">
                       <text class="tag blue">备料 {{ taskPreparationCount(task) }}</text>
                       <text class="tag blue">机台物料切换 {{ taskCategoryCount(task, 'machine_transfer') }}</text>
-                      <text class="tag blue">半成品库物料流转 {{ taskCategoryCount(task, 'semi_finished_transfer') }}</text>
+                      <text class="tag blue">临时库转入半成品库 {{ taskCategoryCount(task, 'semi_finished_transfer') }}</text>
                       <text class="tag blue">半成品仓库转入临时库 {{ taskCategoryCount(task, 'semi_finished_to_temp') }}</text>
                       <text class="tag blue">成品入库 {{ taskFinishedInboundCount(task) }}</text>
                       <text class="tag red">当前白班 {{ taskNoticeCount(task, 'day_shift_current') }}</text>
@@ -146,6 +146,48 @@
                                       </view>
                                     </view>
                                   </view>
+                                </view>
+                              </view>
+                            </view>
+                          </view>
+                        </template>
+                        <template v-else-if="category.key === 'semi_finished_transfer'">
+                          <view class="handoff-selection-bar">
+                            <text>已选择 {{ selectedOutsourceTransferCount(task) }} / {{ outsourceTransferItems(task).length }} 项</text>
+                            <button class="task-action secondary" :disabled="selectionBusy || submitting || !outsourceTransferItems(task).length" @click.stop="toggleOutsourceTransferItems(task)">{{ allOutsourceTransferItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                          </view>
+                          <view v-if="!outsourceTransferProcessGroups(task).length" class="task-material-empty">当前暂无该类委外工序数据</view>
+                          <view v-else class="outsource-process-list">
+                            <view v-for="(group, groupIndex) in outsourceTransferProcessGroups(task)" :key="group.key" class="outsource-process-group">
+                              <view class="outsource-process-head" @click.stop="toggleOutsourceTransferProcess(task, group.key, groupIndex)">
+                                <checkbox :checked="isOutsourceTransferGroupSelected(group)" :disabled="selectionBusy || submitting || !group.pending.length" color="#2563eb" @click.stop="togglePreparationGroup({ items: group.pending })" />
+                                <view class="outsource-process-title"><text>{{ group.label }}</text><text>{{ outsourceTransferProgressText(group) }}</text></view>
+                                <view class="outsource-process-progress"><view :style="{ width: `${outsourceTransferProgressPercent(group)}%` }"></view></view>
+                                <uni-icons :type="outsourceTransferProcessExpanded(task, group.key, groupIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                              </view>
+                              <view v-if="outsourceTransferProcessExpanded(task, group.key, groupIndex)" class="outsource-process-body">
+                                <text class="outsource-process-section-title">未完成记录（{{ group.pending.length }}）</text>
+                                <view v-if="!group.pending.length" class="outsource-process-empty">该工艺未完成记录已全部处理</view>
+                                <view v-for="rawItem in group.pending" :key="`pending-${itemId(rawItem)}`" class="outsource-transfer-record">
+                                  <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
+                                  <view class="machine-transfer-record-main">
+                                    <view class="machine-transfer-field-grid">
+                                      <view><text>优先级</text><text>{{ outsourceTransferItemView(rawItem).priority }}</text></view>
+                                      <view><text>模具号</text><text>{{ outsourceTransferItemView(rawItem).mold }}</text></view>
+                                      <view><text>交期</text><text>{{ outsourceTransferItemView(rawItem).due }}</text></view>
+                                      <view><text>APS 加工时间</text><text>{{ outsourceTransferItemView(rawItem).schedule }}</text></view>
+                                    </view>
+                                    <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>委外半成品周转</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ outsourceTransferItemView(rawItem).materialSummary }}</text></view>
+                                  </view>
+                                </view>
+                                <text class="outsource-process-section-title">已完成记录（{{ group.completed.length }}）</text>
+                                <view v-if="!group.completed.length" class="outsource-process-empty">暂无已完成记录</view>
+                                <view v-for="rawItem in group.completed" :key="`completed-${itemId(rawItem)}-${historyHandledAt(rawItem)}`" class="outsource-completed-record">
+                                  <view><text>模具号</text><text>{{ preparationMoldValue(rawItem) }}</text></view>
+                                  <view><text>零件</text><text>{{ itemField(rawItem, 'partNo', 'part_no') || itemField(rawItem, 'partName', 'part_name') || '-' }}</text></view>
+                                  <view><text>处理人</text><text>{{ historyHandler(rawItem) }}</text></view>
+                                  <view><text>处理时间</text><text>{{ formatTaskTime(historyHandledAt(rawItem)) }}</text></view>
+                                  <view><text>处理结果</text><text>已完成</text></view>
                                 </view>
                               </view>
                             </view>
@@ -317,7 +359,7 @@ import { authGuard } from '../../../router/guard'
 import { materialAiConversationApi } from '../api/aiConversation'
 import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
 
-const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
+const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const expandedOutsourceTransferProcesses = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
 const expandedMaterialMoldKeys = ref([])
 const expandedPreparationProjects = ref({})
 const expandedPreparationMolds = ref({})
@@ -527,6 +569,61 @@ const preparationItems = task => pendingTaskItems(task).filter(isPreparationItem
 const preparationProjectValue = item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || '未归属项目'
 const preparationMoldValue = item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || '未归属模具'
 const machineTransferItems = task => pendingTaskItems(task).filter(item => (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'machine_transfer')
+const outsourceTransferItems = task => pendingTaskItems(task).filter(item => (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_temp_to_semi')
+const outsourceTransferProcessLabel = item => String(
+  itemField(item, 'requiredProcess', 'required_process')
+  || itemField(item, 'processType', 'process_type')
+  || itemField(item, 'operationName', 'operation_name')
+  || itemField(item, 'nextOperation', 'next_operation')
+  || materialLines(item)[0]?.specification
+  || '未标注工艺'
+).trim() || '未标注工艺'
+const taskOutsourceTransferProgress = task => {
+  const rows = taskPayload(task).outsourceProcessProgress || taskPayload(task).outsource_process_progress || []
+  return Array.isArray(rows) ? rows : []
+}
+const outsourceTransferProcessGroups = task => {
+  const groups = new Map()
+  const add = (item, completed) => {
+    const type = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
+    if (type !== 'outsource_temp_to_semi') return
+    const label = outsourceTransferProcessLabel(item)
+    const key = `outsource_temp_to_semi::${label}`
+    if (!groups.has(key)) groups.set(key, { key, label, pending: [], completed: [] })
+    const group = groups.get(key)
+    const target = completed ? group.completed : group.pending
+    const identity = String(itemField(item, 'operationReference', 'operation_reference') || itemField(item, 'outsourceOrderNo', 'outsource_order_no') || itemField(item, 'batchActionId', 'batch_action_id') || itemId(item))
+    if (!target.some(row => String(itemField(row, 'operationReference', 'operation_reference') || itemField(row, 'outsourceOrderNo', 'outsource_order_no') || itemField(row, 'batchActionId', 'batch_action_id') || itemId(row)) === identity)) target.push(item)
+  }
+  outsourceTransferItems(task).forEach(item => add(item, false))
+  taskHistoryItems(task).forEach(item => add(item, true))
+  const progressRows = taskOutsourceTransferProgress(task)
+  return [...groups.values()].map(group => ({
+    ...group,
+    authoritative: progressRows.find(row => String(itemField(row, 'recordType', 'record_type')) === 'outsource_temp_to_semi' && String(itemField(row, 'requiredProcess', 'required_process')) === group.label)
+  })).sort((left, right) => left.label.localeCompare(right.label))
+}
+const outsourceTransferProgress = group => {
+  const completed = Number(itemField(group.authoritative, 'completedCount', 'completed_count', group.completed.length)) || 0
+  const total = Number(itemField(group.authoritative, 'totalCount', 'total_count', group.pending.length + group.completed.length)) || 0
+  return { completed, total, percent: total > 0 ? Math.min(100, Math.round(completed * 100 / total)) : 0 }
+}
+const outsourceTransferProgressText = group => {
+  const progress = outsourceTransferProgress(group)
+  return `${progress.completed}/${progress.total} 已完成，${group.pending.length} 条未完成`
+}
+const outsourceTransferProgressPercent = group => outsourceTransferProgress(group).percent
+const outsourceTransferItemView = item => {
+  const start = itemField(item, 'scheduleStart', 'schedule_start')
+  const end = itemField(item, 'scheduleEnd', 'schedule_end')
+  return {
+    priority: itemField(item, 'priorityRank', 'priority_rank') || item.priority || '-',
+    mold: preparationMoldValue(item),
+    due: formatTaskTime(itemField(item, 'dueTime', 'due_time')),
+    schedule: start && end ? `${formatTaskTime(start)} ~ ${formatTaskTime(end)}` : '-',
+    materialSummary: materialSummaryText(item)
+  }
+}
 const machineTransferProjectGroups = task => {
   const projects = new Map()
   machineTransferItems(task).forEach(item => {
@@ -583,6 +680,15 @@ const allMachineTransferItemsSelected = task => {
   const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(isHandoffItemSelected)
 }
+const selectedOutsourceTransferCount = task => outsourceTransferItems(task).filter(isHandoffItemSelected).length
+const allOutsourceTransferItemsSelected = task => {
+  const items = outsourceTransferItems(task).filter(item => !isClaimedByOther(item))
+  return Boolean(items.length) && items.every(isHandoffItemSelected)
+}
+const isOutsourceTransferGroupSelected = group => {
+  const items = (group?.pending || []).filter(item => !isClaimedByOther(item))
+  return Boolean(items.length) && items.every(isHandoffItemSelected)
+}
 const preparationGroupSelectedItems = group => preparationGroupItems(group).filter(item => !isClaimedByOther(item))
 const isPreparationGroupSelected = group => {
   const items = preparationGroupSelectedItems(group)
@@ -605,6 +711,16 @@ async function toggleMachineTransferItems(task) {
   const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
   await updateHandoffItemSelection(items, !allMachineTransferItemsSelected(task))
 }
+const outsourceTransferExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::${key}`
+const outsourceTransferProcessExpanded = (task, key, index) => expandedOutsourceTransferProcesses.value[outsourceTransferExpandKey(task, key)] == null ? index === 0 : Boolean(expandedOutsourceTransferProcesses.value[outsourceTransferExpandKey(task, key)])
+function toggleOutsourceTransferProcess(task, key, index) {
+  const expandKey = outsourceTransferExpandKey(task, key)
+  expandedOutsourceTransferProcesses.value = { ...expandedOutsourceTransferProcesses.value, [expandKey]: !outsourceTransferProcessExpanded(task, key, index) }
+}
+async function toggleOutsourceTransferItems(task) {
+  const items = outsourceTransferItems(task).filter(item => !isClaimedByOther(item))
+  await updateHandoffItemSelection(items, !allOutsourceTransferItemsSelected(task))
+}
 const handoffCategoryRows = task => {
   const preparationRows = pendingTaskItems(task).filter(isPreparationItem)
   const finishedRows = taskFinishedInboundItems(task)
@@ -616,7 +732,7 @@ const handoffCategoryRows = task => {
   return [
     { key: 'preparation', label: '备料', summary: `${preparationProjects.length} 个项目，${preparationMolds.size} 个模具，${preparationRows.length} 项待办` },
     { key: 'machine_transfer', label: '机台物料切换', summary: `${machineTransferProjects.length} 个项目，${machineTransferMolds.size} 个模具，${taskCategoryCount(task, 'machine_transfer')} 项待办` },
-    { key: 'semi_finished_transfer', label: '半成品库物料流转', summary: `${taskCategoryCount(task, 'semi_finished_transfer')} 项待办` },
+    { key: 'semi_finished_transfer', label: '临时库转入半成品库', summary: `${outsourceTransferProcessGroups(task).length} 种所需工艺，${taskCategoryCount(task, 'semi_finished_transfer')} 项未完成` },
     { key: 'semi_finished_to_temp', label: '半成品仓库转入临时库', summary: `${taskCategoryCount(task, 'semi_finished_to_temp')} 项待办` },
     { key: 'finished_inbound', label: '成品入库', summary: `${finishedRows.length} 项待办，${finishedProjects.size} 个项目` }
   ]
@@ -649,7 +765,7 @@ const handoffCategoryItems = (task, categoryKey) => {
   const categoryMap = {
     preparation: '备料',
     machine_transfer: '机台物料切换',
-    semi_finished_transfer: '半成品库物料流转',
+    semi_finished_transfer: '临时库转入半成品库',
     semi_finished_to_temp: '半成品仓库转入临时库'
   }
   const categoryName = categoryMap[categoryKey]
@@ -945,7 +1061,7 @@ const taskMaterialRows = task => {
       selectionUserId: itemField(item, 'selectionUserId', 'selection_user_id'),
       selectionUserName: itemField(item, 'selectionUserName', 'selection_user_name'),
       selectionOwnedByCurrentUser: itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'),
-      category: (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'machine_transfer' ? '机台物料切换' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_temp_to_semi' ? '半成品库物料流转' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_semi_to_temp' ? '半成品仓库转入临时库' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_supplier_dispatch' ? '委外发货' : '备料',
+      category: (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'machine_transfer' ? '机台物料切换' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_temp_to_semi' ? '临时库转入半成品库' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_semi_to_temp' ? '半成品仓库转入临时库' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_supplier_dispatch' ? '委外发货' : '备料',
       label,
       mold,
       priority,
@@ -1218,6 +1334,27 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .machine-transfer-detail text { min-width: 0; color: #172033; font-size: 19rpx; line-height: 1.35; word-break: break-word; }
 .machine-transfer-detail text:first-child { grid-row: span 2; color: #64748b; font-weight: 800; }
 .machine-transfer-detail text:last-child { color: #2563eb; }
+.outsource-process-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
+.outsource-process-group { overflow: hidden; border: 1rpx solid #bbf7d0; border-radius: 12rpx; background: #fff; }
+.outsource-process-head { min-height: 66rpx; padding: 8rpx 12rpx; display: flex; align-items: center; gap: 9rpx; background: #f0fdf4; box-sizing: border-box; }
+.outsource-process-head checkbox { flex: 0 0 auto; transform: scale(.78); }
+.outsource-process-title { flex: 1; min-width: 0; }
+.outsource-process-title text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outsource-process-title text:first-child { color: #166534; font-size: 22rpx; font-weight: 900; }
+.outsource-process-title text:last-child { margin-top: 3rpx; color: #4b7a60; font-size: 18rpx; }
+.outsource-process-progress { flex: 0 0 96rpx; height: 10rpx; overflow: hidden; border-radius: 999rpx; background: #dcfce7; }
+.outsource-process-progress view { height: 100%; border-radius: inherit; background: #4ade80; }
+.outsource-process-body { border-top: 1rpx solid #bbf7d0; background: #fff; }
+.outsource-process-section-title { display: block; padding: 12rpx 14rpx 8rpx; color: #334155; font-size: 20rpx; font-weight: 900; }
+.outsource-process-empty { padding: 18rpx 14rpx; color: #94a3b8; font-size: 20rpx; text-align: center; }
+.outsource-transfer-record { padding: 14rpx; display: flex; align-items: flex-start; gap: 10rpx; border-top: 1rpx solid #edf2f7; box-sizing: border-box; }
+.outsource-completed-record { margin: 0 14rpx 14rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1rpx solid #e2e8f0; border-radius: 8rpx; overflow: hidden; }
+.outsource-completed-record view { min-width: 0; padding: 9rpx 10rpx; border-right: 1rpx solid #e2e8f0; border-bottom: 1rpx solid #e2e8f0; box-sizing: border-box; }
+.outsource-completed-record view:nth-child(2n) { border-right: 0; }
+.outsource-completed-record view:last-child { border-bottom: 0; }
+.outsource-completed-record text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outsource-completed-record text:first-child { color: #64748b; font-size: 18rpx; }
+.outsource-completed-record text:last-child { margin-top: 4rpx; color: #172033; font-size: 19rpx; font-weight: 800; }
 .task-material-empty { min-height: 120rpx; padding: 42rpx 16rpx; color: #334155; font-size: 22rpx; line-height: 1.4; text-align: center; box-sizing: border-box; }
 .task-material-row { min-height: 116rpx; margin: 0; padding: 16rpx; display: grid; grid-template-columns: 46rpx minmax(0, 1fr) auto; align-items: flex-start; gap: 10rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; box-shadow: none; }
 .task-material-row:last-of-type { border-bottom: 0; }
