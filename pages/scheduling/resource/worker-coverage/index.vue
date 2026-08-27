@@ -955,6 +955,7 @@ function readFileArrayBuffer(file) {
   })
 }
 
+// #ifndef MP-WEIXIN
 async function parseWorkerImportFile(file) {
   const buffer = await readFileArrayBuffer(file)
   const XLSXModule = await import('xlsx-js-style')
@@ -969,6 +970,13 @@ async function parseWorkerImportFile(file) {
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false })
   return parseWorkerImportRows(rows, sheet['!merges'] || [])
 }
+// #endif
+
+// #ifdef MP-WEIXIN
+async function parseWorkerImportFile() {
+  throw new Error('当前小程序暂不支持直接导入 Excel 文件')
+}
+// #endif
 
 async function loadAll() {
   loading.value = true

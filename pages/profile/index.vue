@@ -55,6 +55,26 @@
           </view>
           <uni-icons type="right" size="18" color="#b3bdcc" />
         </view>
+        <view class="menu-item" @click="goUserAgreement">
+          <view class="menu-icon menu-icon--muted">
+            <uni-icons type="paperclip" size="20" color="#8a94a6" />
+          </view>
+          <view class="menu-copy">
+            <text class="menu-title">用户服务协议</text>
+            <text class="menu-desc">查看服务使用规则</text>
+          </view>
+          <uni-icons type="right" size="18" color="#b3bdcc" />
+        </view>
+        <view class="menu-item" @click="goPrivacyPolicy">
+          <view class="menu-icon menu-icon--muted">
+            <uni-icons type="locked-filled" size="20" color="#8a94a6" />
+          </view>
+          <view class="menu-copy">
+            <text class="menu-title">隐私政策</text>
+            <text class="menu-desc">查看个人信息处理说明</text>
+          </view>
+          <uni-icons type="right" size="18" color="#b3bdcc" />
+        </view>
         <view class="menu-item menu-item--static">
           <view class="menu-icon menu-icon--muted">
             <uni-icons type="info-filled" size="20" color="#8a94a6" />
@@ -175,6 +195,14 @@ export default {
       uni.navigateTo({ url: '/pages/profile/password' })
     }
 
+    function goUserAgreement() {
+      uni.navigateTo({ url: '/pages/legal/user-agreement' })
+    }
+
+    function goPrivacyPolicy() {
+      uni.navigateTo({ url: '/pages/legal/privacy-policy' })
+    }
+
     function openLogoutConfirm() {
       logoutPopupRef.value?.open?.()
     }
@@ -212,6 +240,8 @@ export default {
       goChangePassword,
       goEditProfile,
       goProfileInfo,
+      goPrivacyPolicy,
+      goUserAgreement,
       handleLogout,
       closeLogoutConfirm,
       logoutPopupRef,

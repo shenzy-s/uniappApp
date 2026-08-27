@@ -11155,7 +11155,7 @@ function costSheetPreplanSections(result = {}) {
   ]
   return sections.filter((section) => section.variant !== 'file' || fileRows.length > 1)
 }
-function openPreplanDialog(section = {}) {
+async function openPreplanDialog(section = {}) {
   activePreplanSection.value = {
     ...section,
     rows: normalizeList(section.rows)
@@ -11176,7 +11176,7 @@ function openPreplanDialog(section = {}) {
   preplanSessionError.value = ''
   if (section.variant === 'approval') {
     const approvalRows = normalizeList(section.rows)
-    loadPreplanMaterialReminderTime()
+    await loadPreplanMaterialReminderTime()
     setPreplanScheduleTrigger(costSheetSuggestedFormalScheduleTrigger(approvalRows))
     const nextDueMap = {}
     approvalRows.forEach((row) => {
