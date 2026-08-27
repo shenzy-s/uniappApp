@@ -40,6 +40,9 @@ test('采购类移动端新对话提示词与 Web 采购端保持一致', () => 
     assert.match(source, /查看物料库 M250238-P4 的零件明细/)
     assert.doesNotMatch(source, />费用查询</)
     assert.doesNotMatch(source, /<text>费用查询<\/text>/)
+    assert.doesNotMatch(source, /查询 M250238-P4 采购费用/)
+    assert.doesNotMatch(source, /查询 M250238-P4 U2-13 成本价/)
+    assert.doesNotMatch(source, /查看 M250238-P4 U2-13 成本明细/)
   }
 })
 

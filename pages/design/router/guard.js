@@ -11,8 +11,10 @@ function getUserInfo() {
 
 function normalizeRoleKey(role) {
   if (role == null) return ''
-  if (typeof role === 'string') return role
-  return role.roleKey || role.role_key || role.key || role.name || ''
+  const value = typeof role === 'string'
+    ? role
+    : role.roleKey || role.role_key || role.key || role.name || ''
+  return String(value).trim().toLowerCase().replace(/-/g, '_')
 }
 
 export function hasAnyPermission(requiredPermissions = []) {
