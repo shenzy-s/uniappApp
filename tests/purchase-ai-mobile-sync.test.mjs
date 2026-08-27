@@ -12,6 +12,7 @@ const amountTreePopup = read('components/ai/ProcurementAmountTreePopup.vue')
 const partStatusPopup = read('components/ai/PartStatusTimelinePopup.vue')
 const quoteStatusComponent = read('components/purchase-agent-quote-status/purchase-agent-quote-status.vue')
 const splitWorkbenchComponent = read('components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
+const roleWorkbenchHeader = read('components/ai/RoleAiWorkbenchHeader.vue')
 const purchaseAiWorkbenchApi = read('api/purchase/aiWorkbench.js')
 const purchaseSubpackageAiWorkbenchApi = read('pages/purchase/api/purchase/aiWorkbench.js')
 
@@ -65,14 +66,16 @@ test('采购类移动端 AI 页不渲染业务头部返回按钮，保留菜单�
     assert.doesNotMatch(source, /function navigateBackOrHome\(/)
     assert.doesNotMatch(source, /const HOME_PAGE_URL = '\/pages\/index\/index'/)
     assert.doesNotMatch(source, /<text>返回<\/text>/)
-    assert.match(source, /@click="openSessionDrawer"[\s\S]*?type="bars"/)
+    assert.match(source, /<role-ai-workbench-header[\s\S]*?@open-drawer="openSessionDrawer"/)
   }
+  assert.match(roleWorkbenchHeader, /@click="\$emit\('open-drawer'\)"/)
+  assert.match(roleWorkbenchHeader, /type="bars"/)
 })
 
 test('采购类移动端 AI 页头部菜单、标题和通知铃铛不被返回按钮抢占', () => {
   for (const source of [purchasePage, managerPage]) {
-    const menuIndex = source.indexOf('@click="openSessionDrawer"')
-    const titleIndex = source.indexOf('class="chat-title-wrap"')
+    const menuIndex = source.indexOf('<role-ai-workbench-header')
+    const titleIndex = source.indexOf(':title="pageTitle"')
     const bellIndex = source.indexOf('agent-notification-bell')
     assert.ok(menuIndex >= 0, '菜单按钮应存在')
     assert.ok(titleIndex > menuIndex, '标题应位于菜单按钮之后')
@@ -81,6 +84,19 @@ test('采购类移动端 AI 页头部菜单、标题和通知铃铛不被返回�
     assert.doesNotMatch(source, /@touchstart="handleEdgeSwipeStart"/)
     assert.doesNotMatch(source, /function handleEdgeSwipeStart/)
   }
+})
+
+test('采购移动端工作台使用专用 Web 风格头部和单列概览', () => {
+  assert.match(roleWorkbenchHeader, /role-ai-mode-tab active/)
+  assert.match(roleWorkbenchHeader, /role-ai-mode-badge/)
+  assert.match(roleWorkbenchHeader, /scroll-x/)
+  assert.match(purchasePage, /purchase-workbench-primary/)
+  assert.match(purchasePage, /\.purchase-workbench-primary \{ order: -1/)
+  assert.match(purchasePage, /\.state-card\.dashed \{ border-style: dashed/)
+  assert.match(managerPage, /manager-summary-grid/)
+  assert.match(managerPage, /managerSummaryCards/)
+  assert.match(managerPage, /\.manager-summary-scroll \{ width: 100%/)
+  assert.match(managerPage, /\.web-empty-state \{ min-height: 104rpx; border-color: #a8c2de/)
 })
 
 test('采购类移动端 AI 页启用系统侧滑返回且首页菜单使用页面栈导航', () => {

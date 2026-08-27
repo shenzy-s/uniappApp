@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/generalManager/aiConversation/index.vue", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../api/generalManager/aiConversation.js", import.meta.url), "utf8");
+const workbenchHeaderSource = readFileSync(new URL("../components/ai/RoleAiWorkbenchHeader.vue", import.meta.url), "utf8");
 
 test("general manager mobile prompts mirror the web full-chain prompt set", () => {
   assert.match(pageSource, /generalManagerPromptGroups/, "general manager prompts should be grouped");
@@ -30,10 +31,24 @@ test("general manager mobile syncs web project tree and query entry", () => {
   assert.match(pageSource, /sendSuggestion\('查 M250238 整体进度'\)/, "bottom tool should trigger full-chain query");
 });
 
-test("general manager mobile keeps the shared fixed back button", () => {
-  assert.match(pageSource, /class="icon-btn back-btn" @click="goBack"/, "header should render the shared AI back button");
-  assert.match(pageSource, /function goBack\(\)[\s\S]*?uni\.navigateBack\(\{ delta: 1 \}\)[\s\S]*?uni\.reLaunch\(\{ url: '\/pages\/index\/index' \}\)/, "back button should return or fall back home");
-  assert.match(pageSource, /\.back-btn\s*\{[\s\S]*?position:\s*fixed/, "back button should stay fixed in the upper-left corner");
+test("general manager mobile uses the shared workbench header instead of the legacy page navigation", () => {
+  assert.match(pageSource, /<role-ai-workbench-header[\s\S]*?:title="headTitle"/, "header should use the role workbench title");
+  assert.match(pageSource, /subtitle="总经理工作台"/, "header should identify the general manager workbench");
+  assert.match(pageSource, /@open-drawer="openDrawer"/, "header menu should retain the project drawer entry");
+  assert.match(pageSource, /role-resident="general_manager"/, "header should retain the notification bell");
+  assert.doesNotMatch(pageSource, /class="page-nav"/, "legacy page navigation should not render");
+  assert.doesNotMatch(pageSource, /function goBack\(/, "legacy navigation handler should be removed");
+  assert.match(workbenchHeaderSource, /role-ai-mode-badge/, "shared header should render tab badges");
+});
+
+test("general manager mobile renders the workbench summary and processed records from existing queues", () => {
+  assert.match(pageSource, /generalManagerSummaryCards/, "todo page should render the five summary cards");
+  assert.match(pageSource, /待处理[\s\S]*?价格审批[\s\S]*?定标审批[\s\S]*?对账确认[\s\S]*?已处理记录/, "summary cards should match the web workbench categories");
+  assert.match(pageSource, /general-manager-summary-scroll/, "summary cards should scroll horizontally on mobile");
+  assert.match(pageSource, /readonlyRoleTasks/, "processed records should come from the returned readonly queue");
+  assert.match(pageSource, /processed-record-panel/, "processed records should have a dedicated workbench panel");
+  assert.match(pageSource, /isGeneralManagerAwardApproval/, "award approvals must use explicit award evidence");
+  assert.match(pageSource, /class="empty-card"/, "the workbench should retain dashed empty states");
 });
 
 test("general manager mobile role queue requests the full web todo list", () => {

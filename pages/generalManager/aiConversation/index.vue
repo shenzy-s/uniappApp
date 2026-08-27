@@ -1,35 +1,15 @@
 <template>
   <view class="finance-page">
-    <view class="page-nav">
-      <button class="nav-back-btn" @click="goBack">
-        <uni-icons type="left" size="22" color="#334155" />
-      </button>
-      <text class="page-nav-title">总经理AI对话</text>
-      <view class="page-nav-spacer"></view>
-    </view>
-
-    <view class="role-head">
-      <button class="icon-btn menu-btn" @click="openDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
-      <view class="role-title-wrap">
-        <text class="role-title">{{ headTitle }}</text>
-        <text class="role-subtitle">待办事项 / 订单中心 / 新对话</text>
-      </view>
-    </view>
-
-    <view class="tabs">
-      <button :class="tabClass('todo')" @click="switchTab('todo')">
-        <uni-icons type="checkbox" size="16" color="#0f172a" />
-        <text>待办事项</text>
-      </button>
-      <button :class="tabClass('order')" @click="switchTab('order')">
-        <uni-icons type="list" size="16" color="#0f172a" />
-        <text>订单中心</text>
-      </button>
-      <button :class="tabClass('chat')" @click="switchTab('chat')">
-        <uni-icons type="plusempty" size="16" color="#0f172a" />
-        <text>新对话</text>
-      </button>
-    </view>
+    <role-ai-workbench-header
+      :title="headTitle"
+      subtitle="总经理工作台"
+      :active-mode="currentTab"
+      :mode-items="generalManagerModeItems"
+      @open-drawer="openDrawer"
+      @change-mode="switchTab"
+    >
+      <template #notification><agent-notification-bell role-resident="general_manager" /></template>
+    </role-ai-workbench-header>
 
     <scroll-view class="body-scroll" scroll-y :scroll-into-view="scrollIntoView" scroll-with-animation>
       <view class="body-inner">
@@ -38,6 +18,16 @@
             <text class="page-title">总经理待办事项</text>
             <button class="refresh-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
           </view>
+
+          <scroll-view class="general-manager-summary-scroll" scroll-x :show-scrollbar="false">
+            <view class="general-manager-summary-grid">
+              <view v-for="item in generalManagerSummaryCards" :key="item.key" :class="['general-manager-summary-card', `tone-${item.tone}`]">
+                <text>{{ item.label }}</text>
+                <text>{{ item.subtitle }}</text>
+                <text>{{ item.count }}</text>
+              </view>
+            </view>
+          </scroll-view>
 
           <view class="panel approval-tool-panel">
             <view class="approval-tool-head">
@@ -227,6 +217,30 @@
               <view>
                 <text>暂无待办任务</text>
                 <text>当前角色没有需要及时处理的任务。</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="panel processed-record-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">已处理记录</text>
+                <text class="panel-subtitle">{{ readonlyRoleTasks.length ? `${readonlyRoleTasks.length} 项已完成任务` : '暂无已处理任务' }}</text>
+              </view>
+              <button class="expand-btn" @click="processedRecordsExpanded = !processedRecordsExpanded">
+                <uni-icons :type="processedRecordsExpanded ? 'top' : 'bottom'" size="14" color="#0f172a" />
+                <text>{{ processedRecordsExpanded ? '收起' : '展开' }}</text>
+              </button>
+            </view>
+            <view v-if="processedRecordsExpanded" class="processed-record-list">
+              <view v-if="todoLoading && !readonlyRoleTasks.length" class="plain-state">正在同步已处理记录...</view>
+              <view v-else-if="!readonlyRoleTasks.length" class="empty-card">
+                <uni-icons type="checkbox" size="18" color="#334155" />
+                <view><text>暂无已处理记录</text><text>完成后的审批与对账任务会显示在这里。</text></view>
+              </view>
+              <view v-else v-for="item in readonlyRoleTasks" :key="todoKey(item)" class="processed-record-row">
+                <view><text>{{ todoTitle(item) }}</text><text>{{ todoSubtitle(item) }}</text></view>
+                <view><text class="processed-status">已处理</text><text>{{ todoDate(item) }}</text></view>
               </view>
             </view>
           </view>
@@ -1023,6 +1037,7 @@ import {
   reconcileStatementReferenceKey
 } from '../../../api/reconcile/conversationNavigation'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import RoleAiWorkbenchHeader from '../../../components/ai/RoleAiWorkbenchHeader.vue'
 import OutsourcePricingDetail from '../../../components/entrust/OutsourcePricingDetail.vue'
 import {
   RECONCILE_CONVERSATION_POLL_INTERVAL,
@@ -1068,6 +1083,8 @@ const residentSessionId = ref('')
 const sending = ref(false)
 const todoLoading = ref(false)
 const todoItems = ref([])
+const readonlyRoleTasks = ref([])
+const processedRecordsExpanded = ref(false)
 const generalManagerReconcileOpen = ref(false)
 const activeGeneralManagerReconcileTask = ref(null)
 const activeGeneralManagerReconcileDetail = ref(null)
@@ -1199,6 +1216,11 @@ const approvalToolSubtitle = computed(() => {
   if (priceApprovalRows.value.length) return `总经理审批待处理 ${priceApprovalRows.value.length} 项`
   return '总经理审批暂无待处理审批'
 })
+const generalManagerModeItems = computed(() => [
+  { key: 'todo', label: '待办事项', icon: 'checkbox', badge: generalManagerPendingCount.value || undefined },
+  { key: 'order', label: '订单中心', icon: 'list' },
+  { key: 'chat', label: '新对话', icon: 'plusempty' }
+])
 const todoTaskStats = computed(() => {
   const stats = { pending: 0, inProgress: 0, waitingExternal: 0 }
   todoItems.value.forEach((task) => {
@@ -1211,6 +1233,16 @@ const todoTaskStats = computed(() => {
 })
 const generalManagerReconcileTasks = computed(() => todoItems.value.filter(isGeneralManagerReconcileTask))
 const generalManagerOtherTasks = computed(() => todoItems.value.filter((task) => !isGeneralManagerReconcileTask(task)))
+const generalManagerPriceApprovalRows = computed(() => priceApprovalRows.value.filter(isGeneralManagerPriceApproval))
+const generalManagerAwardApprovalRows = computed(() => priceApprovalRows.value.filter(isGeneralManagerAwardApproval))
+const generalManagerPendingCount = computed(() => todoTaskStats.value.pending + priceApprovalRows.value.length)
+const generalManagerSummaryCards = computed(() => [
+  { key: 'pending', label: '待处理', subtitle: '需要处理的总经理任务', count: generalManagerPendingCount.value, tone: 'active' },
+  { key: 'price', label: '价格审批', subtitle: '采购价格与成交待审核', count: generalManagerPriceApprovalRows.value.length, tone: 'warning' },
+  { key: 'award', label: '定标审批', subtitle: '委外下单与定标确认', count: generalManagerAwardApprovalRows.value.length, tone: 'warning' },
+  { key: 'reconcile', label: '对账确认', subtitle: '采购对账结果待确认', count: generalManagerReconcileTasks.value.length, tone: 'teal' },
+  { key: 'processed', label: '已处理记录', subtitle: '审批结果与处理意见', count: readonlyRoleTasks.value.length, tone: 'success' }
+])
 const activeGeneralManagerReconcileRows = computed(() => {
   const detail = activeGeneralManagerReconcileDetail.value || {}
   return normalizeList(detail.details || detail.detailList || detail.detail_list || detail.rows)
@@ -1537,10 +1569,6 @@ const previewFlowNodes = computed(() => {
   ]
 })
 
-function tabClass(tab) {
-  return currentTab.value === tab ? 'tab-item active' : 'tab-item'
-}
-
 function drawerLinkClass(tab) {
   return currentTab.value === tab ? 'drawer-link active' : 'drawer-link'
 }
@@ -1772,6 +1800,15 @@ function isGeneralManagerPriceApproval(row = {}) {
     || profile === 'general_manager_price'
     || profile === 'general_manager_price_approval'
     || title.includes('价格审批')
+}
+
+function isGeneralManagerAwardApproval(row = {}) {
+  const businessType = approvalBusinessTypeFromRow(row)
+  const source = record(row)
+  const payload = record(source.payload)
+  const title = firstText(source.title, record(source.summary).title, payload.title)
+  return ['outsource_order', 'outsource_order_approval', 'supplier_award', 'procurement_award'].includes(businessType)
+    || /定标|委外下单/.test(title)
 }
 
 function priceApprovalSourceMode(row = {}) {
@@ -3409,15 +3446,6 @@ function openDrawer() {
   drawerPopup.value?.open('left')
 }
 
-function goBack() {
-  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
-  if (pages.length > 1) {
-    uni.navigateBack({ delta: 1 })
-    return
-  }
-  uni.reLaunch({ url: '/pages/index/index' })
-}
-
 async function ensureResidentSession() {
   if (residentSessionId.value) return residentSessionId.value
   const res = await generalManagerAiConversationApi.getResidentSession()
@@ -3470,6 +3498,7 @@ async function loadRoleQueueTodo({ syncPriceApprovals = false } = {}) {
   const summary = normalizeRoleQueueSummary(response.data)
   if (syncPriceApprovals) await loadPriceApprovalInbox()
   todoItems.value = summary.activeTasks
+  readonlyRoleTasks.value = summary.readonlyTasks
 }
 
 async function loadTodo() {
@@ -3483,6 +3512,7 @@ async function loadTodo() {
     ])
     if (results[0].status === 'rejected') {
       todoItems.value = []
+      readonlyRoleTasks.value = []
     }
   } finally {
     todoLoading.value = false
@@ -5104,6 +5134,38 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .erp-approval-material-section + .erp-approval-material-section {
   margin-top: 22rpx;
 }
+.finance-page { background: #f4f7fb; }
+.finance-page :deep(.agent-notification-bell) { margin-left: 0; }
+.body-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
+.todo-view { max-width: 1020rpx; margin: 0 auto; display: grid; gap: 18rpx; }
+.todo-view > .panel { margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
+.title-row { margin-bottom: 0; }
+.page-title { font-size: 38rpx; letter-spacing: 0; }
+.general-manager-summary-scroll { width: 100%; white-space: nowrap; }
+.general-manager-summary-grid { min-width: max-content; padding-bottom: 2rpx; display: flex; gap: 12rpx; }
+.general-manager-summary-card { position: relative; width: 230rpx; min-height: 116rpx; padding: 16rpx 18rpx; border: 1rpx solid #d6e1ee; border-radius: 10rpx; background: #fff; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 5rpx 12rpx; box-sizing: border-box; }
+.general-manager-summary-card text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
+.general-manager-summary-card text:nth-child(2) { grid-column: 1; color: #64748b; font-size: 19rpx; line-height: 1.35; white-space: normal; }
+.general-manager-summary-card text:last-child { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: #1d4ed8; font-size: 38rpx; font-weight: 900; }
+.general-manager-summary-card.tone-warning text:last-child { color: #b7791f; }
+.general-manager-summary-card.tone-teal text:last-child { color: #176b4d; }
+.general-manager-summary-card.tone-success text:last-child { color: #25845c; }
+.approval-tool-panel > .approval-tool-head, .todo-view > .panel > .panel-head, .archive-panel > .archive-head { min-height: 102rpx; padding: 18rpx 20rpx; }
+.approval-tool-panel > :not(.approval-tool-head), .todo-view > .panel > :not(.panel-head), .archive-panel > :not(.archive-head) { margin-right: 20rpx; margin-left: 20rpx; }
+.approval-tool-panel > .price-approval-list, .todo-view > .panel > .todo-list, .processed-record-panel > .processed-record-list, .archive-panel > .archive-list { margin-bottom: 20rpx; }
+.empty-card { margin: 0; min-height: 104rpx; border-color: #a8c2de; border-radius: 10rpx; background: #f7fbff; box-sizing: border-box; }
+.todo-stats { margin-bottom: 0; }
+.todo-stats > view { border: 1rpx solid #e1eaf4; border-radius: 9rpx; background: #fbfdff; }
+.price-approval-card, .todo-card, .archive-row { border-radius: 10rpx; box-shadow: none; }
+.approval-tool-state { border-radius: 10rpx; }
+.processed-record-list { display: grid; gap: 10rpx; }
+.processed-record-row { width: 100%; min-height: 92rpx; margin: 0; padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; text-align: left; box-sizing: border-box; }
+.processed-record-row > view { min-width: 0; display: grid; gap: 5rpx; }
+.processed-record-row > view:first-child { flex: 1; }
+.processed-record-row > view:first-child text:first-child { overflow: hidden; color: #0f172a; font-size: 24rpx; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.processed-record-row > view:first-child text:last-child, .processed-record-row > view:last-child text:last-child { overflow: hidden; color: #64748b; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
+.processed-record-row > view:last-child { flex: 0 0 auto; justify-items: end; }
+.processed-status { padding: 3rpx 9rpx; border: 1rpx solid #9ce0bd; border-radius: 999rpx; background: #ecfdf3; color: #25845c; font-size: 18rpx; font-weight: 900; }
 </style>
 
 

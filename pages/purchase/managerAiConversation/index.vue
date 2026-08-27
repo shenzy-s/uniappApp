@@ -2,16 +2,16 @@
   <view class="page">
     <workbench-reminder />
 
-    <view class="chat-head">
-      <button class="icon-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
-      <view class="chat-title-wrap">
-        <text class="chat-title">{{ pageTitle }}</text>
-        <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
-      </view>
-      <agent-notification-bell role-resident="purchase_manager" />
-    </view>
-
-    <ai-mode-tabs :active-mode="currentMode" :items="modeItems" @change="changeMode" />
+    <role-ai-workbench-header
+      :title="pageTitle"
+      subtitle="采购主管工作台"
+      :active-mode="currentMode"
+      :mode-items="managerModeItems"
+      @open-drawer="openSessionDrawer"
+      @change-mode="changeMode"
+    >
+      <template #notification><agent-notification-bell role-resident="purchase_manager" /></template>
+    </role-ai-workbench-header>
 
     <scroll-view class="content-scroll" scroll-y :scroll-into-view="scrollIntoView" :scroll-with-animation="true">
       <view class="content-inner">
@@ -19,6 +19,16 @@
           <view class="page-title-row">
             <text class="view-title">采购主管待办事项</text>
           </view>
+
+          <scroll-view class="manager-summary-scroll" scroll-x :show-scrollbar="false">
+            <view class="manager-summary-grid">
+              <view v-for="item in managerSummaryCards" :key="item.key" :class="['manager-summary-card', `tone-${item.tone}`]">
+                <text>{{ item.label }}</text>
+                <text>{{ item.subtitle }}</text>
+                <text>{{ item.count }}</text>
+              </view>
+            </view>
+          </scroll-view>
 
           <purchase-manager-exception-workbench
             :items="managerExceptionRows"
@@ -607,8 +617,8 @@ import {
 } from '../api/purchase/managerAiConversationAdapter'
 import { useToast } from '../hooks/useToast'
 import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
-import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
+import RoleAiWorkbenchHeader from '../../../components/ai/RoleAiWorkbenchHeader.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
@@ -869,6 +879,18 @@ const roleTaskStats = computed(() => {
   })
   return stats
 })
+const managerModeItems = computed(() => [
+  { key: PAGE_MODE.TODO, label: '待办事项', icon: 'checkbox', badge: roleTaskStats.value.total + approvalRows.value.length || undefined },
+  { key: PAGE_MODE.ORDER, label: '订单中心', icon: 'list' },
+  { key: PAGE_MODE.CHAT, label: '新对话', icon: 'plusempty' }
+])
+const managerSummaryCards = computed(() => [
+  { key: 'pending', label: '待处理', subtitle: '需要处理的采购任务', count: roleTaskStats.value.pending + approvalRows.value.length, tone: 'active' },
+  { key: 'approval', label: '价格审批', subtitle: '采购价格与成交审批', count: approvalRows.value.length, tone: 'warning' },
+  { key: 'exception', label: '异常跟进', subtitle: '供应商与加工方异常', count: managerExceptionRows.value.length, tone: 'danger' },
+  { key: 'reconcile', label: '发起对账', subtitle: '可进入对账流程的项目', count: reconcileCandidates.value.length, tone: 'teal' },
+  { key: 'progress', label: '处理中', subtitle: '正在推进的业务任务', count: roleTaskStats.value.inProgress, tone: 'success' }
+])
 const selectedReconcileStatus = computed(() => reconcileStatusOptions[reconcileStatusIndex.value] || reconcileStatusOptions[0])
 const reconcileMonthOptions = computed(() => reconcileMonths.value.length
   ? reconcileMonths.value.map((month) => ({ label: month, value: month }))
@@ -3876,4 +3898,28 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
   display: block;
   line-height: 1;
 }
+.page :deep(.agent-notification-bell) { margin-left: 0; }
+.content-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
+.todo-page { max-width: 1020rpx; margin: 0 auto; display: grid; gap: 18rpx; }
+.page-title-row { margin-bottom: 0; }
+.view-title { font-size: 38rpx; letter-spacing: 0; }
+.manager-summary-scroll { width: 100%; white-space: nowrap; }
+.manager-summary-grid { min-width: max-content; padding-bottom: 2rpx; display: flex; gap: 12rpx; }
+.manager-summary-card { position: relative; width: 230rpx; min-height: 116rpx; padding: 16rpx 18rpx; border: 1rpx solid #d6e1ee; border-radius: 10rpx; background: #fff; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 5rpx 12rpx; box-sizing: border-box; }
+.manager-summary-card text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
+.manager-summary-card text:nth-child(2) { grid-column: 1; color: #64748b; font-size: 19rpx; line-height: 1.35; white-space: normal; }
+.manager-summary-card text:last-child { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: #1d4ed8; font-size: 38rpx; font-weight: 900; }
+.manager-summary-card.tone-warning text:last-child { color: #b7791f; }
+.manager-summary-card.tone-danger text:last-child { color: #d14343; }
+.manager-summary-card.tone-teal text:last-child { color: #176b4d; }
+.manager-summary-card.tone-success text:last-child { color: #25845c; }
+.web-todo-panel, .reconcile-launch-panel, .archive-panel { padding: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
+.web-todo-panel > .panel-head, .reconcile-launch-panel > .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
+.web-todo-panel > :not(.panel-head), .reconcile-launch-panel > :not(.panel-head) { margin-right: 20rpx; margin-left: 20rpx; }
+.web-todo-panel > .card-list, .web-todo-panel > .role-task-groups, .reconcile-launch-panel > .reconcile-filter-grid, .reconcile-launch-panel > .reconcile-candidate-section, .reconcile-launch-panel > .reconcile-status-results { margin-bottom: 20rpx; }
+.web-empty-state { min-height: 104rpx; border-color: #a8c2de; border-radius: 10rpx; background: #f7fbff; }
+.role-task-stats { margin-bottom: 0; }
+.role-task-stats > view { border: 1rpx solid #e1eaf4; border-radius: 9rpx; background: #fbfdff; }
+.business-card { border-radius: 10rpx; box-shadow: none; }
+.state-card { border-radius: 10rpx; }
 </style>

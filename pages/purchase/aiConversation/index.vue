@@ -2,36 +2,23 @@
   <view class="page">
     <workbench-reminder />
 
-    <view class="chat-head">
-      <button class="icon-btn" @click="openSessionDrawer">
-        <uni-icons type="bars" size="22" color="#334155" />
-      </button>
-      <view class="chat-title-wrap">
-        <text class="chat-title">{{ pageTitle }}</text>
-        <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
-      </view>
-      <agent-notification-bell
-        :role-resident="roleKey"
-        :role-notifications="roleNotifications"
-        :refresh-role-notification-list="refreshRoleNotifications"
-        @open="handleNotificationOpen"
-      />
-    </view>
-
-    <view class="mode-tabs">
-      <button :class="modeClass('todo')" @click="openTodo">
-        <uni-icons type="checkbox" size="16" color="#0f172a" />
-        <text>待办事项</text>
-      </button>
-      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
-        <uni-icons type="list" size="16" color="#0f172a" />
-        <text>订单中心</text>
-      </button>
-      <button :class="modeClass('chat')" @click="startNewChat">
-        <uni-icons type="plusempty" size="16" color="#0f172a" />
-        <text>新对话</text>
-      </button>
-    </view>
+    <role-ai-workbench-header
+      :title="pageTitle"
+      subtitle="采购协同工作台"
+      :active-mode="currentMode"
+      :mode-items="purchaseModeItems"
+      @open-drawer="openSessionDrawer"
+      @change-mode="changePurchaseMode"
+    >
+      <template #notification>
+        <agent-notification-bell
+          :role-resident="roleKey"
+          :role-notifications="roleNotifications"
+          :refresh-role-notification-list="refreshRoleNotifications"
+          @open="handleNotificationOpen"
+        />
+      </template>
+    </role-ai-workbench-header>
 
     <scroll-view
       class="content-scroll"
@@ -458,7 +445,7 @@
             <view v-else class="state-card dashed">没有符合当前筛选条件的采购待办。</view>
           </view>
 
-          <view class="panel compact-panel">
+          <view class="panel compact-panel purchase-workbench-primary">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -1900,6 +1887,7 @@ import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTre
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
 import ProcurementS10StatusPopup from '../../../components/ai/ProcurementS10StatusPopup.vue'
+import RoleAiWorkbenchHeader from '../../../components/ai/RoleAiWorkbenchHeader.vue'
 import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
@@ -2250,6 +2238,11 @@ const pageTitle = computed(() => {
   if (currentMode.value === 'orderCenter') return `${roleLabelText.value}订单中心`
   return `${roleLabelText.value}工作台`
 })
+const purchaseModeItems = computed(() => [
+  { key: 'todo', label: '待办事项', icon: 'checkbox', badge: workbenchActionTodoCount.value || undefined },
+  { key: 'orderCenter', label: '订单中心', icon: 'list' },
+  { key: 'chat', label: '新对话', icon: 'plusempty' }
+])
 const supplierExceptionVisibleRows = computed(() => (
   supplierExceptionFilter.value === 'archived'
     ? supplierExceptionArchivedRows.value
@@ -2454,8 +2447,10 @@ const publishInquiryFlowLabel = computed(() => {
   return firstRecordText(records, ['routeStatusLabel', 'route_status_label']) || (publishInquiryIsSplitHandling.value ? '确认拆单后判定' : '发布后等待报价')
 })
 
-function modeClass(mode) {
-  return currentMode.value === mode ? 'mode-tab active' : 'mode-tab'
+function changePurchaseMode(mode) {
+  if (mode === 'todo') return openTodo()
+  if (mode === 'orderCenter') return openOrderCenter()
+  return startNewChat()
 }
 
 function drawerModeClass(mode) {
@@ -16341,4 +16336,22 @@ onUnload(() => {
 .bottom-anchor {
   height: 1rpx;
 }
+.page :deep(.agent-notification-bell) { margin-left: 0; }
+.content-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
+.todo-page { max-width: 960rpx; margin: 0 auto; display: flex; flex-direction: column; gap: 18rpx; }
+.todo-page > * { flex: 0 0 auto; }
+.todo-page > .view-title { order: -2; }
+.view-title { margin: 4rpx 0 0; font-size: 38rpx; letter-spacing: 0; }
+.purchase-workbench-primary { order: -1; margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
+.purchase-workbench-primary .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
+.purchase-workbench-primary .panel-icon { width: 56rpx; height: 56rpx; border-radius: 10rpx; background: #edf5ff; }
+.purchase-workbench-primary .workbench-search { margin: 0 20rpx 16rpx; min-height: 70rpx; border-radius: 10rpx; border-color: #d6e1ee; background: #fff; }
+.purchase-workbench-primary .workbench-tree { padding: 0 20rpx 20rpx; gap: 10rpx; }
+.purchase-workbench-primary .workbench-group { border-radius: 10rpx; border-color: #d6e1ee; box-shadow: none; }
+.purchase-workbench-primary .workbench-group-head { min-height: 84rpx; background: #fbfdff; }
+.purchase-workbench-primary .workbench-rows { padding: 10rpx 10rpx 12rpx 20rpx; background: #fff; }
+.purchase-workbench-primary .workbench-row { border-radius: 9rpx; }
+.purchase-workbench-primary .status-pill { border: 1rpx solid rgba(37, 99, 235, .18); background: #eff6ff; color: #1d4ed8; }
+.purchase-workbench-primary .status-pill.tone-pending { border-color: rgba(180, 83, 9, .22); background: #fff7ed; color: #b45309; }
+.state-card.dashed { border-style: dashed; border-color: #a8c2de; background: #f7fbff; }
 </style>
