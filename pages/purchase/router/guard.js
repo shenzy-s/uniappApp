@@ -39,6 +39,20 @@ function reLaunchOnce(url) {
   })
 }
 
+function switchTabOnce(url) {
+  const target = normalizePagePath(url)
+  if (!target || currentPagePath() === target || reLaunchTarget === target) return
+  reLaunchTarget = target
+  uni.switchTab({
+    url,
+    complete: () => {
+      setTimeout(() => {
+        if (reLaunchTarget === target) reLaunchTarget = ''
+      }, 300)
+    },
+  })
+}
+
 function warnAuthDenied(requiredPermissions = [], requiredRoles = []) {
   const userInfo = getUserInfo()
   console.warn('[purchase authGuard] access denied', {
@@ -83,6 +97,24 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
     warnAuthDenied(requiredPermissions, requiredRoles)
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
     reLaunchOnce('/pages/index/index')
+    return false
+  }
+  return true
+}
+
+// AI landing pages are role-specific. Permissions do not allow a user to enter
+// another role's workspace; backend APIs continue to enforce permissions.
+export async function procurementAiGuard(requiredPermissions = [], requiredRoles = []) {
+  const userStore = useUserStore()
+  const isLoggedIn = await userStore.checkLoginStatus()
+  if (!isLoggedIn) {
+    reLaunchOnce('/pages/login/login')
+    return false
+  }
+  if (!hasAnyRole(requiredRoles)) {
+    warnAuthDenied(requiredPermissions, requiredRoles)
+    uni.showToast({ title: '无权访问该页面', icon: 'none' })
+    switchTabOnce('/pages/index/index')
     return false
   }
   return true

@@ -1518,6 +1518,7 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/purchase/aiConversation/index',
             permissions: ['ai:procurementConversation:purchaseUser'],
+            accessRoles: ['purchase_user'],
             exactRoles: ['purchase_user'],
             routeKeys: [
               'ai:purchaseUser',
@@ -1535,6 +1536,7 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/purchase/managerAiConversation/index',
             permissions: ['ai:procurementConversation:purchaseManager'],
+            accessRoles: ['purchase_manager'],
             exactRoles: ['purchase_manager'],
             routeKeys: ['ai:purchaseManager'],
             keepName: true,
@@ -3461,17 +3463,6 @@ export default {
         && !isHiddenInDrawer(item)
         && hasMenuItemAccess(item)
         && hasExactRole(item.exactRoles || [])
-        && hasProcurementAiPageAccess(item)
-    }
-
-    function hasProcurementAiPageAccess(item = {}) {
-      if (item.path === '/pages/purchase/aiConversation/index') {
-        return hasAnyRole(['purchase_user'])
-      }
-      if (item.path === '/pages/purchase/managerAiConversation/index') {
-        return hasAnyRole(['purchase_manager'])
-      }
-      return true
     }
 
     function filterVisibleItems(group) {

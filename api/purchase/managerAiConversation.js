@@ -191,6 +191,22 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
+  async listApprovalHistory(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200)
+      const data = await caigouRequest({
+        url: `/api/sessions/approval-history/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({ limit: safeLimit })}`
+      })
+      const payload = data?.data || data || {}
+      return success({
+        items: normalizeList(payload.items || payload),
+        roleKey: payload.roleKey || payload.role_key || ROLE_CONTEXT.key
+      })
+    } catch (error) {
+      return failure(error, '读取采购主管已处理审批记录失败', { data: { items: [] } })
+    }
+  },
+
   async listAiTodos() {
     try {
       const data = await caigouRequest({

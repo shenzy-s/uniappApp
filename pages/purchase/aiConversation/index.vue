@@ -464,6 +464,7 @@
             <view class="workbench-search">
               <uni-icons type="search" size="17" color="#2563eb" />
               <input
+                class="workbench-search-input"
                 v-model="workbenchMoldNoSearchDraft"
                 confirm-type="search"
                 placeholder="输入模具号，搜索全部采购待办"
@@ -472,6 +473,7 @@
               <button
                 v-if="workbenchMoldNoSearchDraft"
                 class="workbench-search-clear"
+                plain
                 @click="clearWorkbenchMoldNoSearch"
               >
                 <uni-icons type="closeempty" size="16" color="#64748b" />
@@ -1848,7 +1850,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
-import { authGuard } from '../router/guard'
+import { procurementAiGuard } from '../router/guard'
 import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
 import {
@@ -2082,7 +2084,6 @@ const inputText = ref('')
 const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
-let redirectingToManager = false
 let purchasePageInitialization = null
 const pendingDeepLinkPrompt = ref('')
 const scrollIntoView = ref('')
@@ -12259,11 +12260,11 @@ function cleanRecord(value = {}) {
 }
 
 async function initializePurchaseAiPage() {
-  if (redirectingToManager || initialized.value) return
+  if (initialized.value) return
   if (purchasePageInitialization) return purchasePageInitialization
 
   purchasePageInitialization = (async () => {
-    const authorized = await authGuard(
+    const authorized = await procurementAiGuard(
       ['ai:procurementConversation:purchaseUser'],
       ['purchase_user']
     )
@@ -12285,12 +12286,6 @@ async function initializePurchaseAiPage() {
 }
 
 onLoad((options = {}) => {
-  const requestedRole = firstText(options.roleKey, options.role, options.roleResident).toLowerCase()
-  if (requestedRole === 'purchase_manager') {
-    redirectingToManager = true
-    uni.redirectTo({ url: '/pages/purchase/managerAiConversation/index' })
-    return
-  }
   roleKey.value = 'purchase_user'
   const supplierName = firstText(options.supplierName, options.supplier_name)
   const supplierId = firstText(options.supplier_id, options.supplierId)
@@ -12565,10 +12560,6 @@ onUnload(() => {
   display: block;
   color: #64748b;
   font-size: 21rpx;
-}
-.panel-head view:first-child {
-  flex: 1;
-  min-width: 0;
 }
 .panel-actions {
   display: flex;
@@ -13509,7 +13500,7 @@ onUnload(() => {
   gap: 12rpx;
   box-sizing: border-box;
 }
-.workbench-search input {
+.workbench-search-input {
   flex: 1;
   min-width: 0;
   height: 66rpx;
@@ -13529,9 +13520,6 @@ onUnload(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.workbench-search-clear::after {
-  border: 0;
 }
 .workbench-group {
   border: 1rpx solid #d6e1ee;
@@ -14343,6 +14331,8 @@ onUnload(() => {
   border-style: dashed;
 }
 .panel-head-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 14rpx;

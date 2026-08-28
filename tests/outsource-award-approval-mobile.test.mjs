@@ -8,7 +8,7 @@ const read = (path) => readFileSync(file(path), 'utf8')
 test('委外采购人员使用 purchase_user 和 ERP procurementScopes', () => {
   const context = read('api/purchase/procurementRoleContext.js')
   const page = read('pages/purchase/aiConversation/index.vue')
-  const guard = read('router/guard.js')
+  const guard = read('pages/purchase/router/guard.js')
 
   assert.match(context, /\/api\/auth\/erp-context/)
   assert.match(context, /roleKey === PURCHASE_USER_ROLE_KEY/)
@@ -16,13 +16,13 @@ test('委外采购人员使用 purchase_user 和 ERP procurementScopes', () => {
   assert.match(context, /scopes\[0\] === OUTSOURCE_SCOPE/)
   assert.match(context, /outsourceManagement: true/)
   assert.match(page, /procurementRoleContextApi\.get\('purchase_user'\)/)
-  assert.match(page, /authGuard\([\s\S]*?\['ai:procurementConversation:purchaseUser'\][\s\S]*?\['purchase_user'\]/)
+  assert.match(page, /procurementAiGuard\([\s\S]*?\['ai:procurementConversation:purchaseUser'\][\s\S]*?\['purchase_user'\]/)
   assert.match(page, /if \(!authorized\) return[\s\S]*?initialized\.value = true/)
   assert.match(page, /isOutsourceOnlyBuyer/)
   assert.match(page, /roleKey\.value = 'purchase_user'/)
   assert.doesNotMatch(page, /roleKey\.value = 'outsource_manager'/)
   assert.match(guard, /reLaunchOnce\('\/pages\/login\/login'\)/)
-  assert.match(guard, /reLaunchOnce\('\/pages\/index\/index'\)/)
+  assert.match(guard, /procurementAiGuard[\s\S]*?switchTabOnce\('\/pages\/index\/index'\)/)
 })
 
 test('委外采购价格动作在采购人员页面内打开对应待办表单', () => {
@@ -140,8 +140,8 @@ test('独立委外 AI 入口和可执行角色已退役，旧路径仅安全跳�
 
   assert.doesNotMatch(index, /name: '委外AI对话'/)
   assert.doesNotMatch(index, /name: '采购 AI 会话'/)
-  assert.match(index, /name: '采购人员AI对话'[\s\S]*?exactRoles: \['purchase_user'\]/)
-  assert.match(index, /name: '采购主管AI页面'[\s\S]*?exactRoles: \['purchase_manager'\]/)
+  assert.match(index, /name: '采购人员AI对话'[\s\S]*?accessRoles: \['purchase_user'\]/)
+  assert.match(index, /name: '采购主管AI页面'[\s\S]*?accessRoles: \['purchase_manager'\]/)
   assert.match(index, /\['outsource_manager', '\/pages\/purchase\/aiConversation\/index'\]/)
   assert.match(legacy, /procurementRoleContextApi\.get\('purchase_user'\)/)
   assert.match(legacy, /entrustLogApi\.recordClientMigrationEvent/)
