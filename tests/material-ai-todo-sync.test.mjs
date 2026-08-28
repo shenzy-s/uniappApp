@@ -46,9 +46,18 @@ test("machine transfer todos use the web project and mold grouping with transfer
 });
 
 test("temporary-to-semi-finished transfer todos use the web process progress view", () => {
-  assert.match(pageSource, /v-else-if="category\.key === 'semi_finished_transfer'"/);
-  assert.match(pageSource, /const outsourceTransferProcessGroups = task => \{[\s\S]*?outsource_temp_to_semi[\s\S]*?taskHistoryItems\(task\)/);
+  assert.match(pageSource, /v-else-if="isOutsourceTransferCategory\(category\.key\)"/);
+  assert.match(pageSource, /OUTSOURCE_TRANSFER_RECORD_TYPES = \{[\s\S]*?semi_finished_transfer: 'outsource_temp_to_semi'[\s\S]*?semi_finished_to_temp: 'outsource_semi_to_temp'/);
+  assert.match(pageSource, /const outsourceTransferProcessGroups = \(task, categoryKey = 'semi_finished_transfer'\) => \{[\s\S]*?outsourceTransferRecordType\(categoryKey\)[\s\S]*?taskHistoryItems\(task\)/);
   assert.match(pageSource, /未完成记录（\{\{ group\.pending\.length \}\}）[\s\S]*?已完成记录（\{\{ group\.completed\.length \}\}）/);
   assert.match(pageSource, /临时库转入半成品库/);
   assert.match(pageSource, /委外半成品周转/);
+});
+
+test("semi-finished-to-temporary transfer todos use the same process progress view", () => {
+  assert.match(pageSource, /isOutsourceTransferCategory\(category\.key\)/);
+  assert.match(pageSource, /outsourceTransferProcessGroups\(task, category\.key\)/);
+  assert.match(pageSource, /key: 'semi_finished_to_temp'[\s\S]*?summary: `\$\{outsourceTransferProcessGroups\(task, 'semi_finished_to_temp'\)\.length\} 种所需工艺/);
+  assert.match(pageSource, /半成品仓库转入临时库/);
+  assert.match(pageSource, /合格半成品转临时库/);
 });
