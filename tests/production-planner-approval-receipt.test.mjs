@@ -13,3 +13,18 @@ test('planner approval response prefers the structured receipt over a verbose ba
   assert.match(receipt, /未到料但可生成正式工单 \$\{materialShortageCount\} 个，本次已生成，等待到料后可开工/)
   assert.match(receipt, /taskId \? `任务编号 \$\{taskId\}`/)
 })
+
+test('planner approval keeps polling the durable task instead of fabricating a client-side failure', () => {
+  const approval = page.slice(page.indexOf('async function waitPreplanDueTask'), page.indexOf('function toggleSkippedGroup'))
+  assert.match(approval, /const pollToken = \+\+preplanDuePollToken/)
+  assert.match(approval, /for \(let attempt = 0; pollToken === preplanDuePollToken; attempt \+= 1\)/)
+  assert.doesNotMatch(approval, /attempt < 90/)
+  assert.match(approval, /agentSessionId: sessionId\.value \|\| undefined/)
+  assert.match(approval, /preplanDueTask\.value = preplanDueTaskId\(currentTask\) \? currentTask : null/)
+})
+
+test('planner approval lets the AI session own its persisted completion receipt', () => {
+  const approval = page.slice(page.indexOf('async function submitPreplanDueConfirmation'), page.indexOf('function toggleSkippedGroup'))
+  assert.match(approval, /if \(!sessionId\.value\) await appendPreplanDueResultMessage\(task\)/)
+  assert.match(approval, /await refreshCurrentSessionMessages\(assistantCountBeforeRefresh, \{ attempts: 4, delay: 500 \}\)/)
+})
