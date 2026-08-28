@@ -5,6 +5,7 @@ import {
   STORAGE_KEY_USER_INFO,
   TIMEOUT
 } from '../../constants/app'
+import { normalizeReconcileCandidateRows } from './managerAiConversationAdapter'
 
 const ROLE_CONTEXT = {
   key: 'purchase_manager',
@@ -207,7 +208,11 @@ export const purchaseManagerAiConversationApi = {
       const data = await caigouRequest({
         url: `/api/reconcile/launch-bootstrap${buildQuery({ refresh: forceRefresh || undefined })}`
       })
-      return success(data?.data || data || {})
+      const payload = data?.data || data || {}
+      return success({
+        ...payload,
+        candidates: normalizeReconcileCandidateRows(payload.candidates)
+      })
     } catch (error) {
       return failure(error, '读取对账发起数据失败', { data: {} })
     }
@@ -220,7 +225,7 @@ export const purchaseManagerAiConversationApi = {
       })
       const payload = data?.data || data || {}
       return success({
-        rows: Array.isArray(payload.rows) ? payload.rows : normalizeList(payload),
+        rows: normalizeReconcileCandidateRows(Array.isArray(payload.rows) ? payload.rows : payload),
         total: Number(payload.total || data?.total || 0)
       })
     } catch (error) {

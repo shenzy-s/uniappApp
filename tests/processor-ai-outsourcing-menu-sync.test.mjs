@@ -10,6 +10,6 @@ test("mobile outsourcing drawer exposes the processor AI conversation", () => {
   assert.match(source, /name:\s*'加工商AI对话'[\s\S]*?'ai:procurementConversation:processor'/, "processor AI permission should reveal the shortcut");
   assert.match(source, /name:\s*'加工商AI对话'[\s\S]*?routeKeys:\s*\['ai:processor'\]/, "ERP processor AI route should map to the outsourcing shortcut");
   assert.match(source, /name:\s*'加工商AI对话'[\s\S]*?forceStaticGroup:\s*true/, "processor AI shortcut should stay in the outsourcing group");
-  assert.match(source, /function ensureProcessorAiShortcut/, "processor AI shortcut should be restored after drawer de-duplication");
-  assert.match(source, /ensureReconcileGroup\(ensureProcessorAiShortcut/, "processor AI shortcut should run after fixed group synchronization");
+  assert.match(source, /function buildBackendGroups\(\)/, "processor AI shortcut should be sourced from the menu API");
+  assert.doesNotMatch(source, /ensureReconcileGroup\(ensureProcessorAiShortcut/, "the drawer must not locally reorder API menus");
 });

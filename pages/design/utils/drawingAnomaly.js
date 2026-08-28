@@ -48,6 +48,124 @@ export function isDrawingAnomalyNotification(notification = {}) {
   return notificationType(notification) === DRAWING_ANOMALY_TOPIC
 }
 
+function notificationField(notification = {}, payload = {}, ...keys) {
+  for (const key of keys) {
+    const notificationValue = textValue(notification[key])
+    if (notificationValue) return notificationValue
+    const payloadValue = textValue(payload[key])
+    if (payloadValue) return payloadValue
+  }
+  return ''
+}
+
+export function drawingAnomalyOrderNo(notification = {}) {
+  const payload = notificationPayload(notification)
+  return notificationField(notification, payload, 'orderNo', 'order_no')
+}
+
+export function drawingAnomalyCreatedAt(notification = {}) {
+  const payload = notificationPayload(notification)
+  return notificationField(notification, payload, 'createdAt', 'created_at')
+}
+
+export function drawingAnomalySearchText(notification = {}) {
+  const payload = notificationPayload(notification)
+  return [
+    notificationField(notification, payload, 'title', 'meta'),
+    notificationField(notification, payload, 'message', 'content', 'summary', 'description', 'anomalyDescription', 'anomaly_description', 'exceptionDescription', 'exception_description'),
+    notificationField(notification, payload, 'orderNo', 'order_no'),
+    notificationField(notification, payload, 'projectNo', 'project_no'),
+    notificationField(notification, payload, 'moldNo', 'mold_no'),
+    notificationField(notification, payload, 'partNo', 'part_no'),
+    notificationField(notification, payload, 'supplierName', 'supplier_name', 'processorName', 'processor_name')
+  ].filter(Boolean).join(' ')
+}
+
+function notificationSourceKey(notification, source, index) {
+  return `${source}:${notificationId(notification) || index}`
+}
+
+export function normalizeDrawingAnomalyNotifications(roleNotifications = [], erpNotifications = []) {
+  const byOrder = new Map()
+
+  function append(rows, source) {
+    const list = Array.isArray(rows) ? rows : []
+    list.forEach((notification, index) => {
+      if (!isDrawingAnomalyNotification(notification)) return
+      const normalized = { ...notification, __notificationSource: source }
+      const orderNo = drawingAnomalyOrderNo(normalized)
+      const key = orderNo || notificationSourceKey(normalized, source, index)
+      if (source === 'erp' && orderNo && byOrder.has(orderNo)) return
+      byOrder.set(key, normalized)
+    })
+  }
+
+  // Role notifications are the resident-session view and therefore win when
+  // the same order is present in both notification stores.
+  append(roleNotifications, 'role')
+  append(erpNotifications, 'erp')
+
+  return Array.from(byOrder.values()).sort((left, right) => {
+    const leftTime = new Date(drawingAnomalyCreatedAt(left)).getTime()
+    const rightTime = new Date(drawingAnomalyCreatedAt(right)).getTime()
+    const safeLeft = Number.isNaN(leftTime) ? 0 : leftTime
+    const safeRight = Number.isNaN(rightTime) ? 0 : rightTime
+    return safeRight - safeLeft
+  })
+}
+
+export function isDrawingAnomalyDateInRange(value, dateFrom = '', dateTo = '') {
+  if (!dateFrom && !dateTo) return true
+  const day = textValue(value).slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
+  return (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo)
+}
+
+export function filterDrawingAnomalyNotifications(rows = [], { keyword = '', dateFrom = '', dateTo = '' } = {}) {
+  const normalizedKeyword = textValue(keyword).toLowerCase().replace(/\s+/g, '')
+  return (Array.isArray(rows) ? rows : []).filter((notification) => {
+    const searchable = drawingAnomalySearchText(notification).toLowerCase().replace(/\s+/g, '')
+    if (normalizedKeyword && !searchable.includes(normalizedKeyword)) return false
+    return isDrawingAnomalyDateInRange(drawingAnomalyCreatedAt(notification), dateFrom, dateTo)
+  })
+}
+
+function nonNegativeCount(value) {
+  const count = Number(value)
+  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
+}
+
+export function drawingAnomalyPanelSummary({
+  rows = [],
+  visibleRows = rows,
+  loaded = false,
+  loading = false,
+  error = '',
+  previousTotalCount = 0,
+  previousVisibleCount = previousTotalCount,
+  expanded = false
+} = {}) {
+  const normalizedRows = Array.isArray(rows) ? rows : []
+  const normalizedVisibleRows = Array.isArray(visibleRows) ? visibleRows : []
+  const countReady = Boolean(loaded) || normalizedRows.length > 0
+  const totalCount = countReady
+    ? normalizedRows.length
+    : nonNegativeCount(previousTotalCount)
+  const visibleCount = countReady
+    ? Math.min(normalizedVisibleRows.length, totalCount)
+    : Math.min(nonNegativeCount(previousVisibleCount), totalCount)
+
+  return {
+    totalCount,
+    visibleCount,
+    countReady,
+    loaded: Boolean(loaded),
+    loading: Boolean(loading),
+    expanded: Boolean(expanded),
+    panelVisible: Boolean(loading || textValue(error) || countReady || totalCount > 0)
+  }
+}
+
 export function notificationId(notification = {}) {
   return textValue(notification.id, textValue(notification.notificationId, notification.notification_id))
 }

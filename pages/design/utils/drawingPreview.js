@@ -16,7 +16,38 @@ function firstTextOf(...values) {
   return ''
 }
 
-export function fetchDrawingBlob(url) {
+function decodeHeaderFileName(value) {
+  const text = firstTextOf(value)
+  if (!text) return ''
+  const encoded = text.match(/filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i)?.[1]
+  const plain = text.match(/filename\s*=\s*(?:"([^"]+)"|([^;]+))/i)
+  const candidate = firstTextOf(encoded, plain?.[1], plain?.[2]).replace(/^['"]|['"]$/g, '')
+  if (!candidate) return ''
+  try {
+    return decodeURIComponent(candidate)
+  } catch (error) {
+    return candidate
+  }
+}
+
+function responseHeaderValue(headers, names = []) {
+  if (!headers) return ''
+  if (typeof headers.get === 'function') {
+    for (const name of names) {
+      const value = headers.get(name)
+      if (firstTextOf(value)) return value
+    }
+    return ''
+  }
+  const lowered = Object.fromEntries(Object.entries(headers).map(([key, value]) => [String(key).toLowerCase(), value]))
+  return firstTextOf(...names.map((name) => lowered[String(name).toLowerCase()]))
+}
+
+export function drawingContentDispositionFileName(value) {
+  return decodeHeaderFileName(value)
+}
+
+export function fetchDrawingResource(url) {
   const resolvedUrl = resolveDrawingFileUrl(url)
   const service = inferServiceForUrl(resolvedUrl)
   const header = drawingAuthHeader()
@@ -27,11 +58,23 @@ export function fetchDrawingBlob(url) {
     const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
     if (!allowFailover || !nextBaseUrl) throw error
     return request(resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl)), false)
-  }).then((response) => {
+  }).then(async (response) => {
     if (!response.ok) throw new Error(`图纸加载失败 (${response.status || '-'})`)
-    return response.blob()
+    const blob = await response.blob()
+    const contentType = firstTextOf(responseHeaderValue(response.headers, ['content-type']), blob.type)
+    const disposition = responseHeaderValue(response.headers, ['content-disposition'])
+    return {
+      blob,
+      contentType,
+      fileName: drawingContentDispositionFileName(disposition),
+      disposition
+    }
   })
   return request(resolvedUrl, true)
+}
+
+export function fetchDrawingBlob(url) {
+  return fetchDrawingResource(url).then((resource) => resource.blob)
 }
 
 export function downloadDrawingFile(url, options = {}) {
@@ -47,7 +90,9 @@ export function downloadDrawingFile(url, options = {}) {
           resolve(response)
           return
         }
-        reject(new Error(`图纸下载失败 (${response.statusCode || '-'})`))
+        const error = new Error(`图纸下载失败 (${response.statusCode || '-'})`)
+        error.response = response
+        reject(error)
       },
       fail: (error) => {
         const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
@@ -83,8 +128,24 @@ function drawingContentTypeText(res = {}) {
   return firstTextOf(res.header?.['content-type'], res.header?.['Content-Type'], res.header?.['content_type'], res.contentType, res.content_type)
 }
 
+export function drawingContentTypeIsDxf(contentType) {
+  return firstTextOf(contentType).toLowerCase().includes('dxf')
+}
+
+export function drawingResponseFileName(res = {}) {
+  const disposition = responseHeaderValue(res.header || res.headers, ['content-disposition'])
+  return firstTextOf(
+    drawingContentDispositionFileName(disposition),
+    res.fileName,
+    res.filename
+  )
+}
+
 export function drawingResponseIsImage(res = {}) {
-  return drawingContentTypeIsImage(drawingContentTypeText(res))
+  const contentType = drawingContentTypeIsImage(drawingContentTypeText(res))
+  if (contentType !== null) return contentType
+  const fileName = drawingResponseFileName(res)
+  return fileName ? /\.(?:png|jpe?g|gif|bmp|webp)$/i.test(fileName) : null
 }
 
 export function drawingFileIsPdf(value = '') {
@@ -101,7 +162,7 @@ export function drawingResponseIsPdf(res = {}) {
 export function drawingResponseIsDxf(res = {}) {
   const contentType = drawingContentTypeText(res).toLowerCase()
   if (contentType.includes('dxf')) return true
-  return /\.dxf$/i.test(firstTextOf(res.tempFilePath, res.filePath, res.fileName, res.filename))
+  return /\.dxf$/i.test(firstTextOf(drawingResponseFileName(res), res.tempFilePath, res.filePath))
 }
 
 export function isImageFileSignature(bytes) {

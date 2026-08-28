@@ -603,6 +603,10 @@ import {
 import {
   reconcileWorkflowErrorMessage
 } from '../utils/reconcileWorkflowApproval'
+import {
+  dedupeReconcileRoleTasks,
+  isReconcileRoleTask
+} from '../../../utils/reconcileRoleTask'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -712,7 +716,10 @@ function filterQualityHistorySessions(sessions = []) {
   ))
 }
 
-const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value).map(normalizeRoleTask))
+const roleQueueItems = computed(() => dedupeReconcileRoleTasks(
+  normalizeList(roleQueueSummary.value).map(normalizeRoleTask),
+  'quality_user'
+))
 const qualityReconcileTasks = computed(() => roleQueueItems.value.filter(isQualityReconcileTask))
 const qualityOperationalTasks = computed(() => roleQueueItems.value.filter((task) => !isQualityReconcileTask(task)))
 const activeReconcileDetail = computed(() => reconcileTaskDetail(activeReconcileTask.value))
@@ -857,9 +864,7 @@ function compactNumber(value) {
 }
 
 function isQualityReconcileTask(task = {}) {
-  const domain = firstText(task.domain).toLowerCase()
-  const type = firstText(task.task_type, task.taskType, task.kind).toLowerCase()
-  return domain === 'reconcile' || type.startsWith('reconcile_')
+  return isReconcileRoleTask(task, 'quality_user')
 }
 
 function reconcileTaskPayload(task = {}) {

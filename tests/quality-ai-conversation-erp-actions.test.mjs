@@ -24,7 +24,8 @@ test('quality todo page keeps the simple current-task panel', () => {
 test('quality reconciliation tasks use the same role-scoped workflow as web', () => {
   assert.match(page, /const qualityReconcileTasks = computed\(\(\) => roleQueueItems\.value\.filter\(isQualityReconcileTask\)\)/)
   assert.match(page, /const qualityOperationalTasks = computed\(\(\) => roleQueueItems\.value\.filter\(\(task\) => !isQualityReconcileTask\(task\)\)\)/)
-  assert.match(page, /domain === 'reconcile' \|\| type\.startsWith\('reconcile_'\)/)
+  assert.match(page, /isReconcileRoleTask\(task, 'quality_user'\)/)
+  assert.match(page, /dedupeReconcileRoleTasks\([\s\S]*?'quality_user'/)
   assert.match(page, /<text>对账待处理<\/text>/)
   assert.match(page, /品质仅查看退货及协商异常/)
   assert.match(page, /当前对账单没有品质需确认的退货或协商异常/)

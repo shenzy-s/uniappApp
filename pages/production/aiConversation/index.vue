@@ -2732,6 +2732,7 @@ const preplanAddSelectedOperationKeys = ref([])
 const preplanDueSubmitting = ref(false)
 const preplanDueSubmitText = ref('确认审批并批量排程')
 const preplanDueTask = ref(null)
+const preplanDuePolling = ref(false)
 const preplanMaterialReminderTime = ref('18:00')
 const preplanMaterialReminderDraft = ref('18:00')
 const preplanMaterialReminderSaving = ref(false)
@@ -2745,6 +2746,7 @@ const activeAwardAction = ref({})
 const awardSubmitting = ref(false)
 const awardForm = ref({ note: '' })
 let costSheetDueResolver = null
+let preplanDuePollToken = 0
 const costSheetProgressTimers = new Map()
 const ganttLoading = ref(false)
 const ganttBarsLoading = ref(false)
@@ -11311,15 +11313,34 @@ function costSheetApprovalBoardType(row = {}) {
     ? 'shared'
     : 'independent'
 }
+function costSheetApprovalIsSharedBoardChild(row = {}, relatedRows = []) {
+  const explicitChild = [row.isSharedBoardChild, row.is_shared_board_child].some(costSheetApprovalPositiveFlag)
+  const parentPartNo = firstText(row.sharedParentPartNo, row.shared_parent_part_no, row.sharedParentPartId, row.shared_parent_part_id)
+  if (explicitChild || parentPartNo) return true
+  const targetMold = normalizeMatchText(costSheetApprovalGroupMoldNo(row))
+  const targetPart = normalizeMatchText(firstText(row.partNo, row.part_no, row.partCode, row.part_code))
+  if (!targetPart) return false
+  return normalizeList(relatedRows).some((candidate) => {
+    if (normalizeMatchText(costSheetApprovalGroupMoldNo(candidate)) !== targetMold) return false
+    const candidatePart = normalizeMatchText(firstText(candidate.partNo, candidate.part_no, candidate.partCode, candidate.part_code))
+    if (!candidatePart || candidatePart === targetPart) return false
+    return normalizeList(candidate.sharedMembers || candidate.shared_members).some((member) => (
+      normalizeMatchText(firstText(member.partNo, member.part_no, member.partCode, member.part_code)) === targetPart
+    ))
+  })
+}
 function costSheetApprovalBoardGroups(rows = []) {
   const groups = new Map([
     ['independent', { key: 'approval-board-independent', rawKey: 'independent', label: '独料板', rows: [], moldGroups: [] }],
     ['shared', { key: 'approval-board-shared', rawKey: 'shared', label: '共料板', rows: [], moldGroups: [] }]
   ])
-  normalizeList(rows).forEach((row) => {
-    const type = costSheetApprovalBoardType(row)
-    groups.get(type).rows.push(row)
-  })
+  const relatedRows = normalizeList(rows)
+  relatedRows
+    .filter((row) => !costSheetApprovalIsSharedBoardChild(row, relatedRows))
+    .forEach((row) => {
+      const type = costSheetApprovalBoardType(row)
+      groups.get(type).rows.push(row)
+    })
   return Array.from(groups.values())
     .filter((group) => group.rows.length > 0)
     .map((group) => ({
@@ -11734,8 +11755,9 @@ function preplanActionableDueRows(rows = []) {
 function preplanMoldDueOverridesPayload(rows = []) {
   const entries = normalizeList(rows)
     .map((row) => {
+      const rowKey = costSheetPreplanRowKey(row)
       const moldNo = firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no)
-      const dueDate = preplanDueDateForRow(row)
+      const dueDate = rowKey ? firstText(preplanDueDateMap.value[rowKey]) : ''
       return moldNo && dueDate ? [moldNo, preplanDueTimeText(dueDate)] : null
     })
     .filter(Boolean)
@@ -11748,6 +11770,9 @@ function buildPreplanDueItems(rows = []) {
     const reason = costSheetApprovalReason(row)
     const selectedItems = costSheetSelectedOutsourceItems(row)
     if (!selectedItems.length) {
+      const rowKey = costSheetPreplanRowKey(row)
+      const suggestionRemoved = rowKey && Object.prototype.hasOwnProperty.call(preplanOperationSelectionMap.value, rowKey)
+      if (!suggestionRemoved) return []
       return [{
         preplanOrderId,
         preplan_order_id: preplanOrderId,
@@ -11763,24 +11788,34 @@ function buildPreplanDueItems(rows = []) {
     const dueDate = effectivePreplanDueDate(row)
     const plannedDueTime = preplanDueTimeText(dueDate)
     const plannedDueDate = normalizeDateText(dueDate)
-    return selectedItems.map((item) => ({
-      ...item,
-      preplanOrderId,
-      preplan_order_id: preplanOrderId,
-      reason,
-      outsourceReason: reason,
-      outsource_reason: reason,
-      ...(plannedDueTime ? {
-        plannedDueTime,
-        planned_due_time: plannedDueTime,
-        plannedDueDate,
-        planned_due_date: plannedDueDate,
-        requiredReceiveDate: plannedDueDate,
-        required_receive_date: plannedDueDate,
-        dueDate: plannedDueDate,
-        due_date: plannedDueDate
-      } : {})
-    }))
+    return selectedItems.map((item) => {
+      const suggested = costSheetMatchingOutsourceItem(row, item)
+      const selectionSource = suggested
+        ? (costSheetMandatoryOutsourceItem(suggested) ? 'mandatory' : 'system_suggestion')
+        : 'manual'
+      return {
+        ...item,
+        preplanOrderId,
+        preplan_order_id: preplanOrderId,
+        reason,
+        outsourceReason: reason,
+        outsource_reason: reason,
+        selectionSource,
+        selection_source: selectionSource,
+        manuallySelected: selectionSource === 'manual',
+        manually_selected: selectionSource === 'manual',
+        ...(plannedDueTime ? {
+          plannedDueTime,
+          planned_due_time: plannedDueTime,
+          plannedDueDate,
+          planned_due_date: plannedDueDate,
+          requiredReceiveDate: plannedDueDate,
+          required_receive_date: plannedDueDate,
+          dueDate: plannedDueDate,
+          due_date: plannedDueDate
+        } : {})
+      }
+    })
   })
 }
 const PREPLAN_DUE_TASK_STAGE_RANK = {
@@ -11793,6 +11828,8 @@ const PREPLAN_DUE_TASK_STAGE_RANK = {
   converting: 5,
   syncing: 6,
   scheduling: 7,
+  awaiting_formal_schedule: 7,
+  promoting: 7,
   completed: 8,
   partial_failed: 8,
   failed: 8
@@ -11807,6 +11844,8 @@ const PREPLAN_DUE_TASK_STAGE_MIN_PERCENT = {
   converting: 48,
   syncing: 72,
   scheduling: 80,
+  awaiting_formal_schedule: 82,
+  promoting: 90,
   completed: 100,
   partial_failed: 100,
   failed: 100
@@ -11929,6 +11968,8 @@ function preplanDueTaskStageText(task = {}) {
     converting: '正在生成正式工单',
     syncing: '正在同步正式工单',
     scheduling: '正在执行 APS 排程',
+    awaiting_formal_schedule: '正式工单已生成，等待预约排产时间',
+    promoting: '正在检查物料并转正式排程',
     completed: '审批排程完成',
     partial_failed: '审批排程部分完成',
     failed: '审批排程失败'
@@ -12102,10 +12143,16 @@ function preplanDueApprovalCompleteMessage(response = {}, task = {}) {
 }
 async function waitPreplanDueTask(taskId) {
   if (!taskId) return { status: 'completed' }
-  for (let attempt = 0; attempt < 90; attempt += 1) {
+  const pollToken = ++preplanDuePollToken
+  preplanDuePolling.value = true
+  for (let attempt = 0; pollToken === preplanDuePollToken; attempt += 1) {
     if (attempt > 0) await wait(1200)
     const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
-    if (res.code !== API_CODE_SUCCESS && res.code !== 200) continue
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) {
+      // The server task is durable. A temporary query failure must not turn a
+      // completed approval into a client-side failure state.
+      continue
+    }
     const task = mergePreplanDueTask(preplanDueTask.value, uploadTask(res))
     preplanDueTask.value = task
     const status = uploadTaskStatus(task)
@@ -12117,7 +12164,7 @@ async function waitPreplanDueTask(taskId) {
       return task
     }
   }
-  throw new Error('确认审批并批量排程仍在后台处理中，请稍后刷新会话查看结果')
+  return null
 }
 async function appendPreplanDueResultMessage(task = {}) {
   const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
@@ -12188,7 +12235,8 @@ async function submitPreplanDueConfirmation() {
       mold_due_overrides: moldDueOverrides,
       formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
       formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
-      comment: '移动端排产人员确认审批并批量排程'
+      comment: '移动端排产人员确认审批并批量排程',
+      agentSessionId: sessionId.value || undefined
     }
     const res = await productionPlannerAiConversationApi.approveCostSheetOutsourceAndSchedule(payload)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认审批并批量排程失败')
@@ -12199,25 +12247,24 @@ async function submitPreplanDueConfirmation() {
     preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, responseTask)
     const taskId = uploadTaskId(res)
     const task = await waitPreplanDueTask(taskId)
+    if (!task) return
     preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, task)
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
     uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
     const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
-    await appendPreplanDueResultMessage(task)
+    // The backend persists the completion receipt for an AI session. Writing
+    // it locally as well creates an identical second assistant response.
+    if (!sessionId.value) await appendPreplanDueResultMessage(task)
     await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
   } catch (error) {
     const currentTask = record(preplanDueTask.value) || {}
-    preplanDueTask.value = preplanDueTaskHasRealProgress(currentTask)
-      ? {
-          ...currentTask,
-          status: 'failed',
-          currentStage: 'failed',
-          errorSummary: error?.message || '确认审批并批量排程失败'
-        }
-      : null
+    // Do not manufacture a failed terminal state when polling or the app
+    // lifecycle interrupts a task that the backend has already accepted.
+    preplanDueTask.value = preplanDueTaskId(currentTask) ? currentTask : null
     toast.error(error?.message || '确认审批并批量排程失败')
   } finally {
+    preplanDuePolling.value = false
     preplanDueSubmitting.value = false
     preplanDueSubmitText.value = '确认审批并批量排程'
   }
@@ -12302,11 +12349,11 @@ function costSheetOperationKey(operation = {}, index = 0) {
     `operation-${index}`
   )
 }
-function costSheetMatchingOutsourceItem(row = {}, operation = {}) {
+function costSheetMatchingOutsourceItem(row = {}, operation = {}, items = costSheetOutsourceItems(row)) {
   const operationCode = normalizeMatchText(firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code))
   const operationName = normalizeMatchText(firstText(operation.operationName, operation.operation_name, operation.operation))
   const operationText = normalizeMatchText(costSheetOperationText(operation))
-  return costSheetOutsourceItems(row).find((item) => {
+  return normalizeList(items).find((item) => {
     const suggestionCode = normalizeMatchText(firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code))
     const suggestionName = normalizeMatchText(firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation))
     const suggestionText = normalizeMatchText(costSheetOutsourceItemText(item))
@@ -12318,6 +12365,16 @@ function costSheetMatchingOutsourceItem(row = {}, operation = {}) {
     )
   })
 }
+function costSheetMandatoryOutsourceItem(item = {}) {
+  const itemType = firstText(item.type, item.itemType, item.item_type, item.suggestionType, item.suggestion_type).toLowerCase()
+  const selectionSource = firstText(item.selectionSource, item.selection_source).toLowerCase()
+  const reason = firstText(item.reason, item.outsourceReason, item.outsource_reason)
+  return item.mandatoryOutsource === true ||
+    item.mandatory_outsource === true ||
+    ['mandatory', 'required', 'must_outsource'].includes(selectionSource) ||
+    ['mandatory_outsource', 'must_outsource', 'heat_treatment_mandatory_outsource'].includes(itemType) ||
+    /必定委外|必须委外/.test(reason)
+}
 function buildPreplanOperationSelectionMap(rows = []) {
   const selection = {}
   normalizeList(rows).forEach((row) => {
@@ -12325,8 +12382,9 @@ function buildPreplanOperationSelectionMap(rows = []) {
     if (!rowKey) return
     const operations = costSheetPreplanOperations(row)
     if (!operations.length) return
+    const mandatorySuggestions = costSheetOutsourceItems(row).filter(costSheetMandatoryOutsourceItem)
     selection[rowKey] = operations
-      .map((operation, index) => costSheetOperationSuggested(row, operation) ? costSheetOperationKey(operation, index) : '')
+      .map((operation, index) => costSheetOperationSuggested(row, operation, mandatorySuggestions) ? costSheetOperationKey(operation, index) : '')
       .filter(Boolean)
   })
   return selection
@@ -12482,8 +12540,8 @@ function costSheetOperationDeviceText(operation = {}) {
 function normalizeMatchText(value) {
   return String(value || '').replace(/\s+/g, '').toLowerCase()
 }
-function costSheetOperationSuggested(row = {}, operation = {}) {
-  return Boolean(costSheetMatchingOutsourceItem(row, operation))
+function costSheetOperationSuggested(row = {}, operation = {}, suggestions = costSheetOutsourceItems(row)) {
+  return Boolean(costSheetMatchingOutsourceItem(row, operation, suggestions))
 }
 function costSheetPreplanRowTitle(row = {}) {
   return [
@@ -12632,6 +12690,8 @@ onShow(() => {
   if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
 })
 onUnload(() => {
+  preplanDuePollToken += 1
+  preplanDuePolling.value = false
   clearAllCostSheetProgressTimers()
 })
 </script>

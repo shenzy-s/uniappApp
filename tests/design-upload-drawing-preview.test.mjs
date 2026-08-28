@@ -21,10 +21,10 @@ test('design upload mobile previews hardware drawings like the web page', () => 
 
 test('design upload mobile keeps the web form and hardware accounting contract', () => {
   assert.match(pageSource, /\{ text: '改模', value: 'repair_other' \}/, 'mobile should submit the canonical web repair order type')
-  assert.match(pageSource, /purchaseReason:\s*source\.purchaseReason \?\? source\.purchase_reason/, 'parse results should retain the purchase reason')
+  assert.match(pageSource, /purchaseReason:\s*payloadValue\(rawSource, 'purchaseReason', 'purchase_reason'\) \?\? ''/, 'parse results should retain wrapped purchase reasons')
   assert.match(pageSource, /remark:\s*source\.remark \?\? ''/, 'parse results should retain the request remark')
   assert.match(pageSource, /purchaseReason:\s*currentCard\.purchaseReason \|\| ''[\s\S]*remark:\s*currentCard\.remark \|\| ''/, 'confirm import should submit purchase reason and remark')
-  assert.match(pageSource, /trimText\(currentCard\.moldCode\)[\s\S]*trimText\(currentCard\.expectedDate\)/, 'mold and expected date should be required before approval')
+  assert.match(pageSource, /designUploadMoldCode\(currentCard\)[\s\S]*trimText\(currentCard\.expectedDate\)/, 'authoritative mold and expected date should be required before approval')
   assert.match(pageSource, /currentCard\.designOrderType !== 'repair_other' \|\| trimText\(currentCard\.purchaseReason\)/, 'repair imports should require a purchase reason')
   assert.match(pageSource, /<text class="label">交期[\s\S]*v-model="currentCard\.remark"/, 'the upload form should render expected date and remark controls')
   assert.match(pageSource, /purchaseReasonOptions[\s\S]*customer_change[\s\S]*other_abnormal/, 'purchase reason options should match the web page')

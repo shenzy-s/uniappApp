@@ -22,7 +22,7 @@ test('总经理审批工具与 Web 使用相同会话审批接口，角色队列
   assert.match(page, /generalManagerAiConversationApi\.openPriceApprovalDetail/)
   assert.match(page, /generalManagerAiConversationApi\.submitPriceApprovalAction/)
   assert.match(page, /function isErpPriceApprovalRoleTask/)
-  assert.match(page, /activeTasks: directActive\.filter\(isActiveFinanceTask\)\.filter\(isGeneralManagerVisibleTask\)/)
+  assert.match(page, /activeTasks: dedupeReconcileRoleTasks\(directActive, 'general_manager'\)\.filter\(isActiveFinanceTask\)\.filter\(isGeneralManagerVisibleTask\)/)
   assert.match(page, /ERP_APPROVAL_FORBIDDEN: '当前 ERP 账号无权访问总经理审批/)
   assert.match(page, /throw erpApprovalResponseError\(response/)
 })

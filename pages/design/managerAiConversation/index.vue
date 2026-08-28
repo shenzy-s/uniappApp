@@ -46,16 +46,31 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">图纸型号异常待办</text>
-                <text class="panel-subtitle">{{ drawingAnomalyLoading ? '正在读取' : drawingAnomalyRows.length > 0 ? `${drawingAnomalyRows.length} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
+                <text class="panel-subtitle">{{ drawingAnomalySubtitle }}</text>
               </view>
               <button class="small-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
             </view>
-            <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
-            <view v-else-if="drawingAnomalyRows.length" class="drawing-anomaly-list">
-              <view v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card">
+            <view class="drawing-anomaly-filters">
+              <view class="drawing-anomaly-search">
+                <uni-icons type="search" size="16" color="#64748b" />
+                <input v-model="drawingAnomalyKeyword" placeholder="搜索标题、异常说明、订单号、项目号、模具号、零件号或加工方" />
+              </view>
+              <view class="drawing-anomaly-date-filters">
+                <picker mode="date" :value="drawingAnomalyDateFrom" @change="drawingAnomalyDateFrom = $event.detail.value">
+                  <view class="drawing-anomaly-date">起始：{{ drawingAnomalyDateFrom || '不限' }}</view>
+                </picker>
+                <picker mode="date" :value="drawingAnomalyDateTo" @change="drawingAnomalyDateTo = $event.detail.value">
+                  <view class="drawing-anomaly-date">截止：{{ drawingAnomalyDateTo || '不限' }}</view>
+                </picker>
+                <button v-if="drawingAnomalyHasFilters" class="small-btn" @click="clearDrawingAnomalyFilters">清除</button>
+              </view>
+            </view>
+            <view v-if="drawingAnomalyError && !filteredDrawingAnomalyRows.length" class="state-card error">{{ drawingAnomalyError }}</view>
+            <view v-else-if="filteredDrawingAnomalyRows.length" class="drawing-anomaly-list">
+              <view v-for="item in filteredDrawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card">
                 <view class="drawing-anomaly-card-head">
                   <view>
                     <text class="drawing-anomaly-title">{{ drawingAnomalyTitle(item) }}</text>
@@ -84,6 +99,7 @@
               </view>
             </view>
             <view v-else-if="drawingAnomalyLoading" class="state-card">正在读取待办...</view>
+            <view v-else-if="drawingAnomalyHasFilters" class="state-card">未找到匹配任务。</view>
             <view v-else class="state-card">暂无图纸型号异常待办。</view>
           </view>
 
@@ -714,8 +730,9 @@
             <text>{{ designImportFileName(activeDesignImportInteraction) }}</text>
             <text>{{ designImportSubtitle(activeDesignImportInteraction) }}</text>
           </view>
+          <template v-if="!designImportIsChangeSubmit(activeDesignImportInteraction)">
           <view class="design-import-type-group">
-            <button v-for="item in designApprovalTypeOptions" :key="item.value" :class="activeDesignApprovalType === item.value ? 'design-import-type active' : 'design-import-type'" @click="changeDesignApprovalType(item.value)">
+            <button v-for="item in designApprovalTypeOptions" :key="item.value" :class="activeDesignApprovalType === item.value ? 'design-import-type active' : 'design-import-type'" :disabled="designImportApprovalTypeDisabled(activeDesignImportInteraction, item.value)" @click="changeDesignApprovalType(item.value)">
               <text>{{ item.label }}</text>
               <text>{{ item.description }}</text>
             </button>
@@ -774,7 +791,14 @@
               </view>
             </view>
           </view>
-          <textarea v-model="designImportRemark" class="design-import-remark" auto-height maxlength="200" placeholder="备注（可选）" />
+          </template>
+          <textarea
+            v-model="designImportRemark"
+            class="design-import-remark"
+            auto-height
+            maxlength="200"
+            :placeholder="designImportIsChangeSubmit(activeDesignImportInteraction) ? '变更原因（必填）' : '备注（可选）'"
+          />
         </scroll-view>
         <view class="design-import-footer">
           <button class="small-btn" :disabled="designImportSubmitting" @click="closeDesignImportConfirm">取消</button>
@@ -1232,6 +1256,8 @@ import DesignUploadProgressCard from '../components/DesignUploadProgressCard.vue
 import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import { applyDesignUploadAuthority, extractDesignUploadAuthority } from '../utils/designUploadAuthority'
+import { designApprovalTypeConflictsWithParsed, effectiveDesignImportOrderType } from '../utils/designImportOrderType'
 import {
   DESIGN_UPLOAD_COMPLETION_DISPLAY_MS,
   clearPendingDesignUploadProgress,
@@ -1251,7 +1277,15 @@ import {
   syncDrawingMatchFlags
 } from '../utils/drawingCorrection'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
-import { agentNotificationActions, notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
+import {
+  agentNotificationActions,
+  drawingAnomalyPanelSummary,
+  filterDrawingAnomalyNotifications,
+  normalizeDrawingAnomalyNotifications,
+  notificationPayload,
+  notificationPrompt,
+  parseDrawingAttachments
+} from '../utils/drawingAnomaly'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
   drawingFileNameFromDisposition,
@@ -1335,6 +1369,11 @@ const erpTodoError = ref('')
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
+const drawingAnomalyLoaded = ref(false)
+const drawingAnomalyTotalCount = ref(0)
+const drawingAnomalyKeyword = ref('')
+const drawingAnomalyDateFrom = ref('')
+const drawingAnomalyDateTo = ref('')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
@@ -1488,6 +1527,38 @@ const designManagerPromptGroups = [
 
 const todoBusy = computed(() => drawingAnomalyLoading.value || qualityDispatchLoading.value || erpTodoLoading.value || roleQueueLoading.value || approvalLoading.value)
 const canSend = computed(() => (inputText.value.trim().length > 0 || !!selectedFile.value) && !sending.value && !approvalActionLoading.value)
+const filteredDrawingAnomalyRows = computed(() => filterDrawingAnomalyNotifications(
+  drawingAnomalyRows.value,
+  {
+    keyword: drawingAnomalyKeyword.value,
+    dateFrom: drawingAnomalyDateFrom.value,
+    dateTo: drawingAnomalyDateTo.value
+  }
+))
+const drawingAnomalyHasFilters = computed(() => Boolean(
+  drawingAnomalyKeyword.value.trim() || drawingAnomalyDateFrom.value || drawingAnomalyDateTo.value
+))
+const drawingAnomalySummary = computed(() => drawingAnomalyPanelSummary({
+  rows: drawingAnomalyRows.value,
+  visibleRows: filteredDrawingAnomalyRows.value,
+  loaded: drawingAnomalyLoaded.value,
+  loading: drawingAnomalyLoading.value,
+  error: drawingAnomalyError.value,
+  previousTotalCount: drawingAnomalyTotalCount.value,
+  previousVisibleCount: drawingAnomalyTotalCount.value,
+  expanded: true
+}))
+const drawingAnomalySubtitle = computed(() => {
+  const summary = drawingAnomalySummary.value
+  if (summary.loading && !summary.countReady) return '正在读取'
+  if (summary.totalCount > 0) {
+    const filterText = drawingAnomalyHasFilters.value ? ' · 已应用筛选' : ' · 请核对图纸后回复加工方'
+    const refreshText = summary.loading ? ' · 正在刷新' : filterText
+    return `当前可见 ${summary.visibleCount} / 共 ${summary.totalCount} 条待跟进${refreshText}`
+  }
+  if (drawingAnomalyError.value && !summary.countReady) return '读取失败，请刷新重试'
+  return drawingAnomalyHasFilters.value ? '未找到匹配任务' : '暂无图纸型号异常待办'
+})
 const approvalToolRows = computed(() => mergeApprovalRows(approvalRows.value))
 const approvalTotalText = computed(() => Math.max(approvalToolRows.value.length, Number(approvalTotal.value) || 0))
 const approvalMaterialSections = computed(() => buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value))
@@ -1527,7 +1598,7 @@ const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeI
 const visibleRoleTasks = computed(() => {
   return roleQueueItems.value.filter((task) => !isApprovalLikeTask(task))
 })
-const activeApprovalConfig = computed(() => record(approvalConfigs.value[designApprovalErpType(activeDesignApprovalType.value)]))
+const activeApprovalConfig = computed(() => record(approvalConfigs.value[effectiveDesignImportErpType(activeDesignImportInteraction.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
 const approvalRejectSupported = computed(() => {
   const source = { ...record(activeApprovalSelected.value), ...record(activeApprovalDetail.value) }
@@ -1816,19 +1887,11 @@ function drawingAnomalyNotificationType(item = {}) {
 function isDrawingAnomalyNotification(item = {}) {
   return drawingAnomalyNotificationType(item) === 'processor_drawing_anomaly_reported'
 }
-function normalizeDrawingAnomalyTodos(rows = []) {
-  const byOrder = new Map()
-  normalizeList(rows).forEach((item, index) => {
-    if (!isDrawingAnomalyNotification(item)) return
-    const key = drawingAnomalyOrderNo(item) || firstText(item.id, item.notificationId, item.notification_id, `drawing:${index}`)
-    if (item.__notificationSource === 'erp' && byOrder.has(key)) return
-    byOrder.set(key, item)
-  })
-  return Array.from(byOrder.values()).sort((left, right) => {
-    const lt = new Date(firstText(left.createdAt, left.created_at, drawingAnomalyPayload(left).createdAt, drawingAnomalyPayload(left).created_at)).getTime()
-    const rt = new Date(firstText(right.createdAt, right.created_at, drawingAnomalyPayload(right).createdAt, drawingAnomalyPayload(right).created_at)).getTime()
-    return (Number.isNaN(rt) ? 0 : rt) - (Number.isNaN(lt) ? 0 : lt)
-  })
+function normalizeDrawingAnomalyTodos(roleRows = [], erpRows = []) {
+  return normalizeDrawingAnomalyNotifications(
+    normalizeList(roleRows).map((item) => ({ ...item, __notificationSource: 'role' })),
+    normalizeList(erpRows).map((item) => ({ ...item, __notificationSource: 'erp' }))
+  )
 }
 function drawingAnomalyKey(item = {}) {
   const payload = drawingAnomalyPayload(item)
@@ -1852,7 +1915,7 @@ function drawingAnomalyMeta(item = {}) {
     { label: '项目号', value: firstText(item.projectNo, item.project_no, payload.projectNo, payload.project_no) },
     { label: '模具号', value: firstText(item.moldNo, item.mold_no, payload.moldNo, payload.mold_no) },
     { label: '零件号', value: firstText(item.partNo, item.part_no, payload.partNo, payload.part_no) },
-    { label: '加工方', value: firstText(item.supplierName, item.supplier_name, payload.supplierName, payload.supplier_name) }
+    { label: '加工方', value: firstText(item.supplierName, item.supplier_name, item.processorName, item.processor_name, payload.supplierName, payload.supplier_name, payload.processorName, payload.processor_name) }
   ].filter((entry) => entry.value)
 }
 function drawingAnomalyAttachments(item = {}) {
@@ -1877,12 +1940,16 @@ function drawingAnomalySearchKeyword(item = {}) {
     payload.project_no,
     payload.moldNo,
     payload.mold_no,
+    payload.partNo,
+    payload.part_no,
     item.orderNo,
     item.order_no,
     item.projectNo,
     item.project_no,
     item.moldNo,
-    item.mold_no
+    item.mold_no,
+    item.partNo,
+    item.part_no
   )
 }
 function taskKey(task) {
@@ -3493,15 +3560,34 @@ async function loadDrawingAnomalyTodos() {
   drawingAnomalyError.value = ''
   try {
     await ensureResidentSession({ force: true })
-    const roleRows = normalizeList(residentSessionState.value?.role_notifications || residentSessionState.value?.roleNotifications)
+    const roleRows = normalizeList(roleNotifications.value)
       .map((item) => ({ ...item, __notificationSource: 'role' }))
-    drawingAnomalyRows.value = normalizeDrawingAnomalyTodos(roleRows)
+    const erpResult = await agentNotificationApi.listUnread({
+      roleResident: managerRoleKey.value,
+      limit: 50
+    })
+    const erpRows = erpResult.code === API_CODE_SUCCESS
+      ? normalizeList(erpResult.data)
+      .map((item) => ({ ...item, __notificationSource: 'erp' }))
+      : []
+    const erpLoaded = erpResult.code === API_CODE_SUCCESS
+    const nextRows = normalizeDrawingAnomalyTodos(roleRows, erpRows)
+    if (erpLoaded || (!drawingAnomalyLoaded.value && nextRows.length > 0)) {
+      drawingAnomalyRows.value = nextRows
+      drawingAnomalyTotalCount.value = nextRows.length
+    }
+    if (erpLoaded) drawingAnomalyLoaded.value = true
+    if (!erpLoaded) drawingAnomalyError.value = erpResult.message || '读取 ERP 图纸异常通知失败'
   } catch (error) {
-    drawingAnomalyRows.value = []
     drawingAnomalyError.value = error?.message || '图纸型号异常待办读取失败'
   } finally {
     drawingAnomalyLoading.value = false
   }
+}
+function clearDrawingAnomalyFilters() {
+  drawingAnomalyKeyword.value = ''
+  drawingAnomalyDateFrom.value = ''
+  drawingAnomalyDateTo.value = ''
 }
 async function markDrawingAnomalyRead(item = {}) {
   const id = firstText(item.id, item.notificationId, item.notification_id)
@@ -3511,6 +3597,7 @@ async function markDrawingAnomalyRead(item = {}) {
     : await agentNotificationApi.markRead(id)
   if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '通知标记已读失败')
   drawingAnomalyRows.value = drawingAnomalyRows.value.filter((row) => drawingAnomalyKey(row) !== drawingAnomalyKey(item))
+  drawingAnomalyTotalCount.value = drawingAnomalyRows.value.length
 }
 function drawingAnomalyAttachmentItem(attachment = {}) {
   return {
@@ -4570,6 +4657,11 @@ async function releaseOrderIdleDecision(item = {}, order = {}) {
 }
 function isDesignImportInteraction(interaction) { return firstText(interaction?.actionType, interaction?.action_type) === 'procurement.design_import.confirm' }
 function designImportValues(interaction) { return record(interaction?.__preview || interaction?.values || interaction?.draftData || interaction?.draft_data || interaction?.metadata || interaction?.data || interaction?.payload) }
+function designImportMode(interaction) {
+  const values = designImportRawValues(interaction)
+  return firstText(values.importMode, values.import_mode, 'new_request')
+}
+function designImportIsChangeSubmit(interaction) { return designImportMode(interaction) === 'change_submit' }
 function designImportInteractionKey(interaction) {
   const values = record(interaction?.values || interaction?.draftData || interaction?.draft_data)
   return firstText(values.idempotencyKey, values.idempotency_key, interaction?.id)
@@ -4840,6 +4932,14 @@ function buildDesignImportPreviewMap(state = {}) {
 function normalizeDesignImportPreview(source) {
   const data = record(source)
   const parseResult = record(data.parseResult || data.parse_result)
+  const authority = extractDesignUploadAuthority(data)
+  const hasOwnField = (value, keys) => keys.some((key) => Object.prototype.hasOwnProperty.call(value, key))
+  const hasImportMode = hasOwnField(data, ['importMode', 'import_mode']) || hasOwnField(parseResult, ['importMode', 'import_mode'])
+  const hasDesignOrderType = hasOwnField(data, ['designOrderType', 'design_order_type']) || hasOwnField(parseResult, ['designOrderType', 'design_order_type'])
+  const hasDesignOrderSubType = hasOwnField(data, ['designOrderSubType', 'design_order_sub_type']) || hasOwnField(parseResult, ['designOrderSubType', 'design_order_sub_type'])
+  const hasChangeType = hasOwnField(data, ['changeType', 'change_type']) || hasOwnField(parseResult, ['changeType', 'change_type'])
+  const hasChangeSubType = hasOwnField(data, ['changeSubType', 'change_sub_type']) || hasOwnField(parseResult, ['changeSubType', 'change_sub_type'])
+  const hasChangeReason = hasOwnField(data, ['changeReason', 'change_reason', 'reason']) || hasOwnField(parseResult, ['changeReason', 'change_reason', 'reason'])
   const rows = normalizeList(data.previewRows || data.preview_rows || parseResult.previewRows || parseResult.preview_rows || data.rows || data.items)
   const key = firstText(data.idempotencyKey, data.idempotency_key, parseResult.idempotencyKey, parseResult.idempotency_key)
   const uploadSessionId = extractDesignUploadSessionId({ ...data, parseResult })
@@ -4852,7 +4952,12 @@ function normalizeDesignImportPreview(source) {
     sessionId: uploadSessionId,
     fileName: firstText(data.displayFileName, data.display_file_name, data.originalFilename, data.original_filename, data.fileName, data.file_name, parseResult.displayFileName, parseResult.display_file_name, parseResult.originalFilename, parseResult.original_filename, parseResult.fileName, parseResult.file_name),
     sheetType: firstText(data.sheetType, data.sheet_type, parseResult.sheetType, parseResult.sheet_type),
-    moldCode: firstText(data.moldCode, data.mold_code, parseResult.moldCode, parseResult.mold_code),
+    moldCode: firstText(authority.moldNo, data.moldCode, data.mold_code, parseResult.moldCode, parseResult.mold_code),
+    ...(hasImportMode ? { importMode: firstText(data.importMode, data.import_mode, parseResult.importMode, parseResult.import_mode) } : {}),
+    projectId: authority.projectId,
+    projectNo: authority.projectNo,
+    moldId: authority.moldId,
+    moldNo: authority.moldNo,
     totalQuantity: firstText(data.totalQuantity, data.total_quantity, parseResult.totalQuantity, parseResult.total_quantity),
     statusLabel: firstText(data.statusLabel, data.status_label, data.importStatus, data.import_status, data.status, 'parsed'),
     drawingProcessing,
@@ -4860,8 +4965,11 @@ function normalizeDesignImportPreview(source) {
     drawingProcessingMessage: firstText(data.drawingProcessingMessage, data.drawing_processing_message, parseResult.drawingProcessingMessage, parseResult.drawing_processing_message),
     duplicateUpload: Boolean(data.duplicateUpload ?? data.duplicate_upload ?? parseResult.duplicateUpload ?? parseResult.duplicate_upload),
     duplicateRequestNo: firstText(data.duplicateRequestNo, data.duplicate_request_no, parseResult.duplicateRequestNo, parseResult.duplicate_request_no),
-    designOrderType: firstText(data.designOrderType, data.design_order_type, parseResult.designOrderType, parseResult.design_order_type),
-    designOrderSubType: firstText(data.designOrderSubType, data.design_order_sub_type, parseResult.designOrderSubType, parseResult.design_order_sub_type),
+    ...(hasDesignOrderType ? { designOrderType: firstText(data.designOrderType, data.design_order_type, parseResult.designOrderType, parseResult.design_order_type) } : {}),
+    ...(hasDesignOrderSubType ? { designOrderSubType: firstText(data.designOrderSubType, data.design_order_sub_type, parseResult.designOrderSubType, parseResult.design_order_sub_type) } : {}),
+    ...(hasChangeType ? { changeType: firstText(data.changeType, data.change_type, parseResult.changeType, parseResult.change_type) } : {}),
+    ...(hasChangeSubType ? { changeSubType: firstText(data.changeSubType, data.change_sub_type, parseResult.changeSubType, parseResult.change_sub_type) } : {}),
+    ...(hasChangeReason ? { changeReason: firstText(data.changeReason, data.change_reason, data.reason, parseResult.changeReason, parseResult.change_reason, parseResult.reason) } : {}),
     launchConfig: data.launchConfig || data.launch_config || parseResult.launchConfig || parseResult.launch_config,
     launchConfigs: data.launchConfigs || data.launch_configs || parseResult.launchConfigs || parseResult.launch_configs,
     previewRows: rows,
@@ -5342,7 +5450,12 @@ function resolveDesignApprovalProcessCode(designOrderType) {
 function designApprovalErpType(type) { return type === 'new_model' ? 'new_model' : 'repair_other' }
 function designApprovalSubType(type) { return type === 'repair_model' || type === 'change_model' ? type : '' }
 function designApprovalProcessCodeLabel(type) { return designApprovalErpType(type) === 'new_model' ? '新模设计审批' : '修模/改模设计审批' }
-function designApprovalProcessCode(type) { return type === 'new_model' ? 'design_new_model_approval' : 'design_modify_model_approval' }
+function effectiveDesignImportErpType(interaction, selectedType = activeDesignApprovalType.value) {
+  return effectiveDesignImportOrderType(designImportRawValues(interaction), selectedType)
+}
+function designImportApprovalTypeDisabled(interaction, type) {
+  return designApprovalTypeConflictsWithParsed(designImportRawValues(interaction), type)
+}
 function initialDesignApprovalType(interaction) {
   const values = designImportRawValues(interaction)
   const subType = firstText(values.designOrderSubType, values.design_order_sub_type)
@@ -5409,7 +5522,7 @@ function cacheApprovalConfigsFromInteraction(interaction) {
   })
   const direct = unwrapApprovalConfig(values.launchConfig || values.launch_config)
   if (Object.keys(direct).length) {
-    const type = firstText(values.designOrderType, values.design_order_type, designApprovalErpType(activeDesignApprovalType.value))
+    const type = effectiveDesignImportErpType(interaction)
     next[type] = direct
   }
   approvalConfigs.value = next
@@ -5450,8 +5563,13 @@ function changeApprovalNodeUser(node, event) {
   approvalSelectedUsers.value = { ...approvalSelectedUsers.value, [approvalNodeCode(node)]: candidate.value }
 }
 async function loadDesignApprovalConfig() {
-  const configKey = designApprovalErpType(activeDesignApprovalType.value)
   const interaction = activeDesignImportInteraction.value
+  const configKey = effectiveDesignImportErpType(interaction)
+  if (designImportIsChangeSubmit(interaction)) {
+    approvalConfigs.value = {}
+    approvalConfigError.value = ''
+    return
+  }
   const uploadSessionId = extractDesignUploadSessionId(interaction)
   if (!uploadSessionId && approvalConfigs.value[configKey]) return
   if (uploadSessionId && designImportIsProcessing(interaction)) {
@@ -5464,7 +5582,7 @@ async function loadDesignApprovalConfig() {
   try {
     const res = uploadSessionId
       ? await designManagerAiConversationApi.getDesignUploadApprovalLaunchConfig(uploadSessionId, configKey)
-      : await designManagerAiConversationApi.getWorkflowLaunchConfig(designApprovalProcessCode(activeDesignApprovalType.value))
+      : await designManagerAiConversationApi.getWorkflowLaunchConfig(resolveDesignApprovalProcessCode(configKey))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批流程配置读取失败')
     const config = unwrapApprovalConfig(res.data)
     const unnamedNode = normalizeApprovalNodes(config).find((node) => approvalNodeCanSelectUser(node) && !approvalNodeCandidates(node).length)
@@ -5477,9 +5595,10 @@ async function loadDesignApprovalConfig() {
   }
 }
 async function changeDesignApprovalType(type) {
+  const interaction = activeDesignImportInteraction.value
+  if (designImportApprovalTypeDisabled(interaction, type)) return
   if (type === activeDesignApprovalType.value) return
   activeDesignApprovalType.value = type
-  const interaction = activeDesignImportInteraction.value
   designImportExpectedDate.value = interaction && type === initialDesignApprovalType(interaction)
     ? initialDesignImportExpectedDate(interaction)
     : ''
@@ -5501,16 +5620,19 @@ function openDesignImportConfirm(interaction) {
     return
   }
   activeDesignApprovalType.value = initialDesignApprovalType(interaction)
-  designImportRemark.value = ''
+  const importValues = designImportRawValues(interaction)
+  designImportRemark.value = designImportIsChangeSubmit(interaction)
+    ? firstText(importValues.reason, importValues.changeReason, importValues.change_reason)
+    : ''
   designImportExpectedDate.value = initialDesignImportExpectedDate(interaction)
   designImportPurchaseReason.value = activeDesignApprovalType.value === 'new_model'
     ? ''
     : initialDesignImportPurchaseReason(interaction)
   approvalSelectedUsers.value = {}
   approvalConfigError.value = ''
-  cacheApprovalConfigsFromInteraction(interaction)
+  if (!designImportIsChangeSubmit(interaction)) cacheApprovalConfigsFromInteraction(interaction)
   designImportConfirmPopup.value?.open?.('bottom')
-  loadDesignApprovalConfig()
+  if (!designImportIsChangeSubmit(interaction)) loadDesignApprovalConfig()
 }
 async function rematchDesignImportNoDrawing(interaction) {
   const uploadSessionId = extractDesignUploadSessionId(interaction)
@@ -5547,8 +5669,14 @@ async function rematchDesignImportNoDrawing(interaction) {
 function closeDesignImportConfirm() { designImportConfirmPopup.value?.close?.() }
 function buildDesignImportConfirmPayload(interaction) {
   const values = designImportRawValues(interaction)
-  const designOrderType = designApprovalErpType(activeDesignApprovalType.value) || resolveDesignImportOrderType(interaction)
-  const designOrderSubType = designApprovalSubType(activeDesignApprovalType.value) || resolveDesignImportOrderSubType(interaction)
+  const authority = extractDesignUploadAuthority(values)
+  const parsedDesignOrderType = firstText(values.designOrderType, values.design_order_type)
+  const hasParsedDesignOrderSubType = Object.prototype.hasOwnProperty.call(values, 'designOrderSubType')
+    || Object.prototype.hasOwnProperty.call(values, 'design_order_sub_type')
+  const designOrderType = parsedDesignOrderType || designApprovalErpType(activeDesignApprovalType.value) || resolveDesignImportOrderType(interaction)
+  const designOrderSubType = hasParsedDesignOrderSubType
+    ? firstText(values.designOrderSubType, values.design_order_sub_type)
+    : (designApprovalSubType(activeDesignApprovalType.value) || resolveDesignImportOrderSubType(interaction))
   const approverOverrides = approvalNodes.value
     .filter(approvalNodeCanSelectUser)
     .map((node) => ({
@@ -5574,13 +5702,13 @@ function buildDesignImportConfirmPayload(interaction) {
     accepted: true,
     idempotencyKey: firstText(values.idempotencyKey, values.idempotency_key, designImportInteractionKey(interaction)),
     sheetType: firstText(values.sheetType, values.sheet_type),
-    moldCode: firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no),
+    moldCode: firstText(authority.moldNo, values.moldNo, values.mold_no, values.moldCode, values.mold_code),
     designOrderType,
     designOrderSubType,
     purchaseReason: designOrderType === 'new_model' ? '' : designImportPurchaseReason.value.trim(),
     expectedDate: designImportExpectedDate.value,
     deliveryDate: designImportExpectedDate.value,
-    processCode: firstText(values.processCode, values.process_code, designApprovalProcessCode(activeDesignApprovalType.value), resolveDesignApprovalProcessCode(designOrderType)),
+    processCode: firstText(values.processCode, values.process_code, resolveDesignApprovalProcessCode(designOrderType)),
     approvers: normalizeList(values.approvers),
     approverOverrides,
     selectedApprovers,
@@ -5588,6 +5716,26 @@ function buildDesignImportConfirmPayload(interaction) {
     totalQuantity: firstText(values.totalQuantity, values.total_quantity),
     previewRows: designImportPreviewRows(interaction)
   }
+}
+function buildDesignChangeSubmitPayload(interaction) {
+  const values = designImportRawValues(interaction)
+  const authority = extractDesignUploadAuthority(values)
+  return {
+    sessionId: extractDesignUploadSessionId(interaction),
+    sheetType: firstText(values.sheetType, values.sheet_type),
+    moldCode: firstText(authority.moldNo, values.moldNo, values.mold_no, values.moldCode, values.mold_code),
+    changeType: firstText(values.changeType, values.change_type),
+    changeSubType: firstText(values.changeSubType, values.change_sub_type),
+    reason: firstText(designImportRemark.value, values.reason, values.changeReason, values.change_reason),
+    urgency: firstText(values.urgency, values.urgencyLevel, values.urgency_level, 'normal'),
+    previewRows: designImportPreviewRows(interaction)
+  }
+}
+function applyDesignImportAuthority(interaction, response) {
+  const preview = { ...designImportValues(interaction) }
+  const authority = applyDesignUploadAuthority(preview, response)
+  if (Object.keys(authority).length) interaction.__preview = preview
+  return authority
 }
 async function submitDesignImportConfirm() {
   if (!sessionId.value || designImportSubmitting.value) return
@@ -5602,6 +5750,7 @@ async function submitDesignImportConfirm() {
     return
   }
   const importValues = designImportRawValues(interaction)
+  const changeSubmit = designImportIsChangeSubmit(interaction)
   if (Boolean(importValues.duplicateUpload ?? importValues.duplicate_upload)) {
     const confirmed = await confirmDialog(
       `当前清单为重复上传${firstText(importValues.duplicateRequestNo, importValues.duplicate_request_no) ? `（已有申请：${firstText(importValues.duplicateRequestNo, importValues.duplicate_request_no)}）` : ''}，是否仍要提交？`,
@@ -5609,25 +5758,37 @@ async function submitDesignImportConfirm() {
     )
     if (!confirmed) return
   }
-  if (!designImportExpectedDate.value) {
+  if (!changeSubmit && !designImportExpectedDate.value) {
     toast.showErrorToast('请选择交付日期后再提交')
     return
   }
-  if (designApprovalErpType(activeDesignApprovalType.value) === 'repair_other' && !designImportPurchaseReason.value.trim()) {
+  if (!changeSubmit && effectiveDesignImportErpType(interaction) === 'repair_other' && !designImportPurchaseReason.value.trim()) {
     toast.showErrorToast('请先选择请购原因')
     return
   }
-  const missing = approvalNodes.value.find((node) => approvalNodeCanSelectUser(node) && !approvalSelectedUsers.value[approvalNodeCode(node)])
+  const changePayload = changeSubmit ? buildDesignChangeSubmitPayload(interaction) : null
+  if (changeSubmit && !changePayload.changeType) {
+    toast.showErrorToast('设计变更类型缺失，请刷新解析结果后重试')
+    return
+  }
+  if (changeSubmit && !changePayload.reason) {
+    toast.showErrorToast('请填写变更原因')
+    return
+  }
+  const missing = !changeSubmit && approvalNodes.value.find((node) => approvalNodeCanSelectUser(node) && !approvalSelectedUsers.value[approvalNodeCode(node)])
   if (missing) {
     toast.showErrorToast(`请先选择${approvalNodeName(missing)}人员`)
     return
   }
   designImportSubmitting.value = true
   try {
-    const res = await designManagerAiConversationApi.confirmDesignImport(sessionId.value, buildDesignImportConfirmPayload(interaction))
+    const res = changeSubmit
+      ? await designUploadApi.changeSubmit(changePayload)
+      : await designManagerAiConversationApi.confirmDesignImport(sessionId.value, buildDesignImportConfirmPayload(interaction))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '提交审批失败')
+    applyDesignImportAuthority(interaction, res)
     markDesignImportSubmitted(interaction)
-    toast.showSuccessToast('已提交设计审批')
+    toast.showSuccessToast(changeSubmit ? '设计变更已提交' : '已提交设计审批')
     closeDesignImportConfirm()
     const sessionRes = await designManagerAiConversationApi.getSession(sessionId.value)
     if (sessionRes.code === API_CODE_SUCCESS) applySession(sessionRes)
@@ -5990,6 +6151,13 @@ onUnload(() => {
 .task-action-label { flex:none; padding:6rpx 12rpx; border-radius:999rpx; background:#ecfdf5; color:#047857; font-size:20rpx; line-height:1.2; font-weight:900; }
 .erp-card > text { flex:0 0 auto; max-width:44%; color:#334155; font-size:22rpx; line-height:1.35; text-align:right; word-break:break-word; }
 .drawing-anomaly-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
+.drawing-anomaly-filters { padding:16rpx 22rpx 0; display:grid; gap:10rpx; }
+.drawing-anomaly-search { min-width:0; min-height:64rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
+.drawing-anomaly-search input { min-width:0; flex:1; height:62rpx; color:#0f172a; font-size:21rpx; }
+.drawing-anomaly-date-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; gap:10rpx; align-items:stretch; }
+.drawing-anomaly-date-filters picker { min-width:0; }
+.drawing-anomaly-date { min-height:58rpx; padding:0 12rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; color:#475569; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.drawing-anomaly-date-filters .small-btn { height:58rpx; min-height:58rpx; padding:0 12rpx; font-size:20rpx; }
 .drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
 .drawing-anomaly-card { border-left-color:#2563eb; background:#fcfdff; }
 .drawing-anomaly-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
@@ -6473,6 +6641,7 @@ onUnload(() => {
 .design-import-type text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
 .design-import-type text:last-child { color:#64748b; font-size:19rpx; line-height:1.25; }
 .design-import-type.active { border-color:#2563eb; background:#eff6ff; }
+.design-import-type:disabled { opacity:.45; }
 .design-import-type.active text:first-child { color:#1d4ed8; }
 .design-import-delivery { margin-top:14rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; }
 .design-import-delivery-head { display:flex; align-items:center; gap:5rpx; color:#0f172a; font-size:24rpx; font-weight:900; }

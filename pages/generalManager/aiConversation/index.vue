@@ -1058,6 +1058,10 @@ import {
   reconcileDocumentChainNodeTitle
 } from '../utils/reconcileDocumentChain'
 import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
+import {
+  dedupeReconcileRoleTasks,
+  isReconcileRoleTask
+} from '../../../utils/reconcileRoleTask'
 
 const toast = useToast()
 const PRICE_APPROVAL_TODO_SOURCE_MODE = 'price_approval_todo'
@@ -2979,8 +2983,7 @@ function isReadonlyReconcileReceipt(task = {}) {
 }
 
 function isGeneralManagerReconcileTask(task = {}) {
-  const type = firstText(task?.task_type, task?.taskType, taskPayload(task).task_type, taskPayload(task).taskType).toLowerCase()
-  return firstText(task?.domain, taskPayload(task).domain).toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
+  return isReconcileRoleTask(task, 'general_manager')
 }
 
 function isApprovalWorkbenchCoveredTask(task = {}) {
@@ -3017,13 +3020,13 @@ function normalizeRoleQueueSummary(data = {}) {
   const directReadonly = normalizeList(source.readonlyTasks || source.readonly_tasks)
   if (directActive.length || directReadonly.length) {
     return {
-      activeTasks: directActive.filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask),
+      activeTasks: dedupeReconcileRoleTasks(directActive, 'general_manager').filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask),
       readonlyTasks: directReadonly
     }
   }
   const allTasks = normalizeList(source.items || source.tasks || source)
   return {
-    activeTasks: allTasks.filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask),
+    activeTasks: dedupeReconcileRoleTasks(allTasks, 'general_manager').filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask),
     readonlyTasks: allTasks.filter(isReadonlyReconcileReceipt)
   }
 }

@@ -39,7 +39,7 @@ test('委外采购价格动作在采购人员页面内打开对应待办表单',
   assert.doesNotMatch(panel, /ref="quotePopup"/)
 })
 
-test('委外流程追踪和业务动作已迁入采购人员页面', () => {
+test('委外业务动作保留在采购人员小程序的协同入口', () => {
   const page = read('pages/purchase/aiConversation/index.vue')
   const api = read('api/purchase/outsourceScope.js')
   const actionRouter = read('services/aiActionRouter.js')
@@ -50,7 +50,7 @@ test('委外流程追踪和业务动作已迁入采购人员页面', () => {
   assert.match(api, /limit=\$\{encodeURIComponent\(String\(limit\)\)\}/)
   assert.match(page, /outsourceScopeApi\.listFlowTraces/)
   assert.match(page, /normalizeScopedOutsourceTrace/)
-  assert.match(page, /委外流程追踪/)
+  assert.match(page, /供应商\/加工方异常协同/)
   assert.match(page, /查看全部委外项目/)
   assert.match(page, /outsource_confirmation: 'outsource\.inquiry\.open'/)
   assert.match(page, /outsource_material_supply_task: 'outsource\.material_ship\.open'/)
