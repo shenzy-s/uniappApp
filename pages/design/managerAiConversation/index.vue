@@ -1225,6 +1225,7 @@ import { designDensityApi } from '../api/design/density'
 import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
+import { resolveUserRoleKeys } from '../../../utils/userRole'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 import AttachedOrderCostingPopup from '../components/AttachedOrderCostingPopup.vue'
 import DesignUploadProgressCard from '../components/DesignUploadProgressCard.vue'
@@ -1283,19 +1284,10 @@ import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 const toast = useToast()
 const managerRoleKey = ref('design_manager')
 const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具主管' : '设计主管')
-const MOLD_MANAGER_ACCESS_PERMISSIONS = [
-  'ai:procurementConversation:moldManager',
-  // 模具主管复用总经理的菜单授权，真实审批身份仍由角色校验限定。
-  'ai:procurementConversation:generalManager'
-]
 const MOLD_MANAGER_ACCESS_ROLES = ['mold_manager', 'entrust_mold_manager']
 
 function roleKeyFromUserInfo(userInfo = {}) {
-  const directRoles = [userInfo.roleKey, userInfo.role_key, userInfo.activeRoleKey, userInfo.active_role_key, userInfo.role]
-  const roles = Array.isArray(userInfo.roles) ? userInfo.roles : []
-  return [...directRoles, ...roles]
-    .map((role) => typeof role === 'string' ? role : role?.roleKey || role?.role_key || role?.key || role?.name)
-    .map((role) => String(role || '').trim().toLowerCase().replace(/-/g, '_'))
+  return resolveUserRoleKeys(userInfo)
     .find((role) => role === 'mold_manager' || role === 'design_manager') || ''
 }
 const currentMode = ref('todo')
@@ -5930,7 +5922,7 @@ onLoad(async (options = {}) => {
   })
   const isMoldManager = activeRole.key === 'mold_manager'
   const ok = await authGuard(
-    isMoldManager ? MOLD_MANAGER_ACCESS_PERMISSIONS : ['ai:procurementConversation:designManager'],
+    isMoldManager ? [] : ['ai:procurementConversation:designManager'],
     isMoldManager ? MOLD_MANAGER_ACCESS_ROLES : []
   )
   if (!ok) return

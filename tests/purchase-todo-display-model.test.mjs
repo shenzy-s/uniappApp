@@ -104,3 +104,9 @@ test('采购待办页面默认使用完整工作台树', () => {
   assert.match(page, /v-for="group in workbenchGroups"/)
   assert.match(page, /v-for="\(row, index\) in group\.rows"/)
 })
+
+test('采购 AI 页面样式不使用微信小程序不支持的子选择器', () => {
+  const page = read('pages/purchase/aiConversation/index.vue')
+  const scopedStyle = page.slice(page.lastIndexOf('<style scoped>'))
+  assert.doesNotMatch(scopedStyle, /\s>\s/)
+})

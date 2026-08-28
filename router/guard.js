@@ -1,7 +1,7 @@
 import { useUserStore } from '../store/user'
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
-import { normalizeReconcileRoleKey } from '../utils/reconcileRole'
 import { resolveHomePageUrl } from '../utils/roleHome'
+import { resolveUserPermissionKeys, resolveUserRoleKeys, userHasAnyRole } from '../utils/userRole'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
@@ -49,7 +49,7 @@ export function hasAnyPermission(requiredPermissions = []) {
   }
 
   const userInfo = getUserInfo()
-  const permissions = toArray(userInfo.permissions)
+  const permissions = resolveUserPermissionKeys(userInfo)
   if (permissions.includes('*:*:*')) {
     return true
   }
@@ -62,16 +62,21 @@ export function hasAnyRole(requiredRoles = []) {
     return true
   }
 
-  const roles = getCurrentRoleKeys()
-  if (roles.includes('admin')) {
-    return true
-  }
-  return required.some((role) => roles.includes(role))
+  return userHasAnyRole(getUserInfo(), required)
 }
 
 export function getCurrentRoleKeys() {
+  return resolveUserRoleKeys(getUserInfo())
+}
+
+function warnAuthDenied(requiredPermissions = [], requiredRoles = []) {
   const userInfo = getUserInfo()
-  return toArray(userInfo.roles).map(normalizeReconcileRoleKey).filter(Boolean)
+  console.warn('[authGuard] access denied', {
+    roles: resolveUserRoleKeys(userInfo),
+    permissions: resolveUserPermissionKeys(userInfo),
+    requiredRoles: toArray(requiredRoles).filter(Boolean),
+    requiredPermissions: toArray(requiredPermissions).filter(Boolean),
+  })
 }
 
 export async function authGuard(requiredPermissions = [], requiredRoles = []) {
@@ -82,6 +87,7 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
     return false
   }
   if (!hasAnyPermission(requiredPermissions) || !hasAnyRole(requiredRoles)) {
+    warnAuthDenied(requiredPermissions, requiredRoles)
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
     reLaunchOnce(resolveHomePageUrl(getUserInfo()))
     return false

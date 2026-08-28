@@ -3872,7 +3872,7 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
 .reconcile-dispute-review-note{padding:12rpx;border:2rpx solid #f59e0b;border-radius:10rpx;background:#fffbeb;display:grid;gap:5rpx}.reconcile-dispute-review-note text:first-child{color:#92400e;font-size:21rpx;font-weight:900}.reconcile-dispute-review-note text:nth-child(2){color:#b91c1c;font-size:22rpx;font-weight:900}.reconcile-dispute-review-note text:last-child{color:#78350f;font-size:19rpx;line-height:1.45}
 .outsource-pricing-wrap{margin-bottom:18rpx;padding:16rpx;border:1rpx solid #fed7aa;border-radius:14rpx;background:#fff7ed;display:grid;gap:14rpx}
-.chat-head > .icon-btn {
+.chat-head .icon-btn {
   flex: 0 0 58rpx;
   display: flex;
   align-items: center;
@@ -3887,11 +3887,11 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .chat-title-wrap {
   min-width: 0;
 }
-.chat-head > .icon-btn::after {
+.chat-head .icon-btn::after {
   border: 0;
 }
-.chat-head > .icon-btn :deep(uni-icons),
-.chat-head > .icon-btn :deep(.uni-icons) {
+.chat-head .icon-btn :deep(uni-icons),
+.chat-head .icon-btn :deep(.uni-icons) {
   display: block;
   line-height: 1;
 }
@@ -3911,12 +3911,12 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .manager-summary-card.tone-teal text:last-child { color: #176b4d; }
 .manager-summary-card.tone-success text:last-child { color: #25845c; }
 .web-todo-panel, .reconcile-launch-panel, .archive-panel { padding: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
-.web-todo-panel > .panel-head, .reconcile-launch-panel > .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
-.web-todo-panel > :not(.panel-head), .reconcile-launch-panel > :not(.panel-head) { margin-right: 20rpx; margin-left: 20rpx; }
-.web-todo-panel > .card-list, .web-todo-panel > .role-task-groups, .reconcile-launch-panel > .reconcile-filter-grid, .reconcile-launch-panel > .reconcile-candidate-section, .reconcile-launch-panel > .reconcile-status-results { margin-bottom: 20rpx; }
+.web-todo-panel .panel-head, .reconcile-launch-panel .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
+.web-todo-panel :not(.panel-head), .reconcile-launch-panel :not(.panel-head) { margin-right: 20rpx; margin-left: 20rpx; }
+.web-todo-panel .card-list, .web-todo-panel .role-task-groups, .reconcile-launch-panel .reconcile-filter-grid, .reconcile-launch-panel .reconcile-candidate-section, .reconcile-launch-panel .reconcile-status-results { margin-bottom: 20rpx; }
 .web-empty-state { min-height: 104rpx; border-color: #a8c2de; border-radius: 10rpx; background: #f7fbff; }
 .role-task-stats { margin-bottom: 0; }
-.role-task-stats > view { border: 1rpx solid #e1eaf4; border-radius: 9rpx; background: #fbfdff; }
+.role-task-stats view { border: 1rpx solid #e1eaf4; border-radius: 9rpx; background: #fbfdff; }
 .business-card { border-radius: 10rpx; box-shadow: none; }
 .state-card { border-radius: 10rpx; }
 </style>

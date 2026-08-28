@@ -6,6 +6,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 const purchasePage = read('pages/purchase/aiConversation/index.vue')
 const managerPage = read('pages/purchase/managerAiConversation/index.vue')
+const purchaseGuard = read('pages/purchase/router/guard.js')
 const pagesConfig = JSON.parse(read('pages.json').replace(/^\uFEFF/, ''))
 const indexPage = read('pages/index/index.vue')
 const amountTreePopup = read('components/ai/ProcurementAmountTreePopup.vue')
@@ -86,6 +87,28 @@ test('采购类移动端 AI 页头部菜单、标题和通知铃铛不被返回�
     assert.match(source, /agent-notification-bell\)[\s\S]*?margin-left:\s*0/)
     assert.doesNotMatch(source, /@touchstart="handleEdgeSwipeStart"/)
     assert.doesNotMatch(source, /function handleEdgeSwipeStart/)
+  }
+})
+
+test('采购人员 AI 页在后台初始化，避免阻塞小程序页面跳转', () => {
+  assert.match(purchasePage, /let purchasePageInitialization = null/)
+  assert.match(purchasePage, /async function initializePurchaseAiPage\(\)[\s\S]*?if \(purchasePageInitialization\) return purchasePageInitialization/)
+  assert.match(purchasePage, /onShow\(\(\) => \{[\s\S]*?void initializePurchaseAiPage\(\)/)
+  assert.doesNotMatch(purchasePage, /onShow\(async \(\) =>/)
+})
+
+test('采购分包守卫不会在首页导航期间重复 reLaunch', () => {
+  assert.match(purchaseGuard, /resolveUserPermissionKeys, resolveUserRoleKeys, userHasAnyRole/)
+  assert.match(purchaseGuard, /function reLaunchOnce\(url\)[\s\S]*?currentPagePath\(\) === target[\s\S]*?reLaunchTarget === target/)
+  assert.match(purchaseGuard, /\[purchase authGuard\] access denied/)
+  assert.match(purchaseGuard, /reLaunchOnce\('\/pages\/index\/index'\)/)
+  assert.doesNotMatch(purchaseGuard, /uni\.reLaunch\(\{ url: '\/pages\/index\/index' \}\)/)
+})
+
+test('采购类移动端 AI 页样式不使用微信小程序不支持的子选择器', () => {
+  for (const source of [purchasePage, managerPage]) {
+    const scopedStyle = source.slice(source.lastIndexOf('<style scoped>'))
+    assert.doesNotMatch(scopedStyle, /\s>\s/)
   }
 })
 

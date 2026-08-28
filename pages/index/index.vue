@@ -147,9 +147,9 @@ import { AI_LANDING_STACK_TARGET_KEY, isAiLandingPage } from '../../utils/aiLand
 import {
   RECONCILE_PROCESSOR_ROLE_KEYS,
   RECONCILE_SUPPLIER_ROLE_KEYS,
-  normalizeReconcileRoleKey,
   resolveReconcileActorType,
 } from '../../utils/reconcileRole'
+import { resolveUserRoleKeys } from '../../utils/userRole'
 import pagesConfig from '../../pages.json'
 
 function toArray(value) {
@@ -299,7 +299,7 @@ export default {
     const statusBarHeight = ref(0)
 
     const userInfo = computed(() => userStore.userInfo.value || {})
-    const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeReconcileRoleKey).filter(Boolean))
+    const roleKeys = computed(() => resolveUserRoleKeys(userInfo.value))
     const permissionKeys = computed(() => toArray(userInfo.value.permissions).filter(Boolean))
     const isAdmin = computed(() => roleKeys.value.includes(ADMIN_ROLE_KEY) || permissionKeys.value.includes(ALL_PERMISSION_KEY))
     const isSupplier = computed(() => roleKeys.value.some((role) => RECONCILE_SUPPLIER_ROLE_KEYS.includes(role)))
@@ -3443,9 +3443,13 @@ export default {
       if (item.disabled && item.alwaysShowInHome) {
         return true
       }
-      const permissions = item.permissions || []
-      const accessRoles = item.accessRoles || []
-      return hasAnyPermission(permissions) || (toArray(accessRoles).length > 0 && hasAnyRole(accessRoles))
+      const permissions = toArray(item.permissions)
+      const accessRoles = toArray(item.accessRoles)
+      if (!permissions.length && !accessRoles.length) {
+        return true
+      }
+      return (permissions.length > 0 && hasAnyPermission(permissions))
+        || (accessRoles.length > 0 && hasAnyRole(accessRoles))
     }
 
     function canDisplayMenuItem(item = {}) {

@@ -9,7 +9,7 @@ const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8')
 const readWorkspace = (relative) => fs.readFileSync(path.resolve(root, '..', relative), 'utf8')
 
 function loadRepairModule(http) {
-  const source = read('pages/exception/api/quality/repair.js')
+  const source = read('api/quality/repair.js')
     .replace(/^import[^\n]+\n/, '')
     .replace(/export\s+(?=(function|const)\s)/g, '')
   return new Function('http', `${source}\nreturn { normalizeQualityOrder, normalizeQualityFlow, normalizeQualityContext, qualityLineHasReportedException, qualitySelectableExternalLines, resolveQualityExternalDefaults, qualityRepairApi }`)(http)
@@ -253,9 +253,13 @@ test('quality actions expose server execution modes and stage attachments on App
   assert.match(detailPage, /idempotencyKey: closureForm\.idempotencyKey/)
 })
 
-test('legacy design popup reuses the unified quality API', () => {
+test('design popup reuses the main-package quality API without crossing subpackages', () => {
   const legacy = read('pages/design/api/common/qualityDispatch.js')
-  assert.match(legacy, /import \{ qualityRepairApi \} from '\.\.\/\.\.\/\.\.\/exception\/api\/quality\/repair'/)
+  const mainApi = read('api/quality/repair.js')
+  const exceptionApi = read('pages/exception/api/quality/repair.js')
+  assert.match(legacy, /import \{ qualityRepairApi \} from '\.\.\/\.\.\/\.\.\/\.\.\/api\/quality\/repair'/)
+  assert.doesNotMatch(legacy, /exception\/api\/quality\/repair/)
+  assert.equal(mainApi, exceptionApi)
   assert.match(legacy, /qualityRepairApi\.getContext/)
   assert.match(legacy, /qualityRepairApi\.submitSolution/)
   assert.match(legacy, /qualityRepairApi\.confirm/)

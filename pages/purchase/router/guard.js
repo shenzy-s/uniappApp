@@ -1,5 +1,6 @@
 import { useUserStore } from '../store/user'
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
+import { resolveUserPermissionKeys, resolveUserRoleKeys, userHasAnyRole } from '../../../utils/userRole'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
@@ -9,10 +10,43 @@ function getUserInfo() {
   return uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
 }
 
-function normalizeRoleKey(role) {
-  if (role == null) return ''
-  if (typeof role === 'string') return role
-  return role.roleKey || role.role_key || role.key || role.name || ''
+let reLaunchTarget = ''
+
+function normalizePagePath(value) {
+  return String(value || '').split('?')[0].replace(/^\/+/, '')
+}
+
+function currentPagePath() {
+  try {
+    const pages = getCurrentPages()
+    return normalizePagePath(pages[pages.length - 1]?.route)
+  } catch {
+    return ''
+  }
+}
+
+function reLaunchOnce(url) {
+  const target = normalizePagePath(url)
+  if (!target || currentPagePath() === target || reLaunchTarget === target) return
+  reLaunchTarget = target
+  uni.reLaunch({
+    url,
+    complete: () => {
+      setTimeout(() => {
+        if (reLaunchTarget === target) reLaunchTarget = ''
+      }, 300)
+    },
+  })
+}
+
+function warnAuthDenied(requiredPermissions = [], requiredRoles = []) {
+  const userInfo = getUserInfo()
+  console.warn('[purchase authGuard] access denied', {
+    roles: resolveUserRoleKeys(userInfo),
+    permissions: resolveUserPermissionKeys(userInfo),
+    requiredRoles: toArray(requiredRoles).filter(Boolean),
+    requiredPermissions: toArray(requiredPermissions).filter(Boolean),
+  })
 }
 
 export function hasAnyPermission(requiredPermissions = []) {
@@ -22,7 +56,7 @@ export function hasAnyPermission(requiredPermissions = []) {
   }
 
   const userInfo = getUserInfo()
-  const permissions = toArray(userInfo.permissions)
+  const permissions = resolveUserPermissionKeys(userInfo)
   if (permissions.includes('*:*:*')) {
     return true
   }
@@ -35,24 +69,20 @@ export function hasAnyRole(requiredRoles = []) {
     return true
   }
 
-  const userInfo = getUserInfo()
-  const roles = toArray(userInfo.roles).map(normalizeRoleKey).filter(Boolean)
-  if (roles.includes('admin')) {
-    return true
-  }
-  return required.some((role) => roles.includes(role))
+  return userHasAnyRole(getUserInfo(), required)
 }
 
 export async function authGuard(requiredPermissions = [], requiredRoles = []) {
   const userStore = useUserStore()
   const isLoggedIn = await userStore.checkLoginStatus()
   if (!isLoggedIn) {
-    uni.reLaunch({ url: '/pages/login/login' })
+    reLaunchOnce('/pages/login/login')
     return false
   }
   if (!hasAnyPermission(requiredPermissions) || !hasAnyRole(requiredRoles)) {
+    warnAuthDenied(requiredPermissions, requiredRoles)
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
-    uni.reLaunch({ url: '/pages/index/index' })
+    reLaunchOnce('/pages/index/index')
     return false
   }
   return true

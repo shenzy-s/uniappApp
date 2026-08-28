@@ -1,4 +1,5 @@
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
+import { normalizeUserRoleKey, resolveUserRoleKeys } from './userRole'
 
 const FALLBACK_PAGE = '/pages/index/index'
 export const AI_LANDING_STACK_TARGET_KEY = 'ai_landing_stack_target'
@@ -17,15 +18,6 @@ const ROLE_PAGE_MAP = Object.freeze({
   outsource_manager: '/pages/purchase/aiConversation/index',
   supplier: '/pages/supplier/residentAiConversation/index',
   processor: '/pages/processor/aiConversation/index',
-})
-
-const ROLE_ALIASES = Object.freeze({
-  supplier_user: 'supplier',
-  entrust_supplier: 'supplier',
-  entrust_supplier_user: 'supplier',
-  outsource_processor: 'processor',
-  machining_vendor: 'processor',
-  entrust_processor: 'processor',
 })
 
 const PERMISSION_ROLE_MAP = Object.freeze({
@@ -66,15 +58,6 @@ function toArray(value) {
   return Array.isArray(value) ? value : value ? [value] : []
 }
 
-function cleanRoleKey(value) {
-  if (value == null) return ''
-  const raw = typeof value === 'string'
-    ? value
-    : value.roleKey || value.role_key || value.key || value.name || value.code || value.role || ''
-  const normalized = String(raw).trim().toLowerCase().replace(/-/g, '_')
-  return ROLE_ALIASES[normalized] || normalized
-}
-
 function profileOf(userInfo = {}) {
   if (userInfo?.user && !userInfo?.roles && !userInfo?.permissions) {
     return userInfo.user
@@ -83,24 +66,7 @@ function profileOf(userInfo = {}) {
 }
 
 function roleCandidatesOf(userInfo = {}) {
-  const profile = profileOf(userInfo)
-  return [
-    userInfo.roleKey,
-    userInfo.role_key,
-    userInfo.activeRoleKey,
-    userInfo.active_role_key,
-    userInfo.currentRoleKey,
-    userInfo.current_role_key,
-    userInfo.role,
-    profile.roleKey,
-    profile.role_key,
-    profile.activeRoleKey,
-    profile.active_role_key,
-    profile.currentRoleKey,
-    profile.current_role_key,
-    profile.role,
-    ...toArray(userInfo.roles || profile.roles),
-  ].map(cleanRoleKey).filter(Boolean)
+  return resolveUserRoleKeys(userInfo)
 }
 
 function permissionCandidatesOf(userInfo = {}) {
@@ -112,7 +78,7 @@ function permissionCandidatesOf(userInfo = {}) {
 }
 
 function pickPreferredRole(roles = []) {
-  const unique = new Set(roles.map(cleanRoleKey).filter(Boolean))
+  const unique = new Set(roles.map(normalizeUserRoleKey).filter(Boolean))
   return ROLE_PRIORITY.find((role) => unique.has(role)) || ''
 }
 
@@ -137,7 +103,9 @@ export function resolveDefaultAiConversationPage(userInfo = uni.getStorageSync(S
     ...roleCandidatesOf(userInfo),
     ...permissionCandidatesOf(userInfo),
   ])
-  return ROLE_PAGE_MAP[role] || FALLBACK_PAGE
+  const page = ROLE_PAGE_MAP[role] || FALLBACK_PAGE
+  syncAiLandingRoleState(page)
+  return page
 }
 
 export function syncAiLandingRoleState(path = '') {

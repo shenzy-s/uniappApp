@@ -1,5 +1,5 @@
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
-import { normalizeReconcileRoleKey } from './reconcileRole'
+import { resolveUserRoleKeys as resolveCommonUserRoleKeys } from './userRole'
 
 export const DEFAULT_HOME_PAGE = '/pages/index/index'
 export const PRESS_COLLECTION_HOME_PAGE = DEFAULT_HOME_PAGE
@@ -11,14 +11,7 @@ function toArray(value) {
 }
 
 export function resolveUserRoleKeys(userInfo = {}) {
-  return toArray(userInfo.roles)
-    .map((role) => {
-      if (role == null) return ''
-      if (typeof role === 'string') return normalizeReconcileRoleKey(role)
-      return normalizeReconcileRoleKey(role)
-        || String(role.roleKey || role.role_key || role.name || role.roleName || role.role_name || role.label || role.title || '').trim().toLowerCase()
-    })
-    .filter(Boolean)
+  return resolveCommonUserRoleKeys(userInfo)
 }
 
 export function isPressCollectionUser(userInfo = {}) {

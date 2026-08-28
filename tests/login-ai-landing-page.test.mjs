@@ -30,6 +30,8 @@ test('login page routes logged-in users to the role AI landing page', () => {
   assert.match(landingPage, /uni\.setStorageSync\(AI_LANDING_STACK_TARGET_KEY,\s*target\)/)
   assert.match(landingPage, /resolveDefaultAiConversationPage/)
   assert.match(landingPage, /resolveLoginLandingPage/)
+  assert.match(landingPage, /import \{ normalizeUserRoleKey, resolveUserRoleKeys \} from '\.\/userRole'/)
+  assert.match(landingPage, /const page = ROLE_PAGE_MAP\[role\] \|\| FALLBACK_PAGE[\s\S]*?syncAiLandingRoleState\(page\)[\s\S]*?return page/)
 
   assert.match(indexPage, /AI_LANDING_STACK_TARGET_KEY/)
   assert.match(indexPage, /isAiLandingPage/)

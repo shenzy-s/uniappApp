@@ -1,5 +1,6 @@
 import { useUserStore } from '../store/user'
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
+import { resolveUserPermissionKeys, resolveUserRoleKeys, userHasAnyRole } from '../../../utils/userRole'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
@@ -9,14 +10,6 @@ function getUserInfo() {
   return uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
 }
 
-function normalizeRoleKey(role) {
-  if (role == null) return ''
-  const value = typeof role === 'string'
-    ? role
-    : role.roleKey || role.role_key || role.key || role.name || ''
-  return String(value).trim().toLowerCase().replace(/-/g, '_')
-}
-
 export function hasAnyPermission(requiredPermissions = []) {
   const required = toArray(requiredPermissions).filter(Boolean)
   if (!required.length) {
@@ -24,7 +17,7 @@ export function hasAnyPermission(requiredPermissions = []) {
   }
 
   const userInfo = getUserInfo()
-  const permissions = toArray(userInfo.permissions)
+  const permissions = resolveUserPermissionKeys(userInfo)
   if (permissions.includes('*:*:*')) {
     return true
   }
@@ -37,12 +30,17 @@ export function hasAnyRole(requiredRoles = []) {
     return true
   }
 
+  return userHasAnyRole(getUserInfo(), required)
+}
+
+function warnAuthDenied(requiredPermissions = [], requiredRoles = []) {
   const userInfo = getUserInfo()
-  const roles = toArray(userInfo.roles).map(normalizeRoleKey).filter(Boolean)
-  if (roles.includes('admin')) {
-    return true
-  }
-  return required.some((role) => roles.includes(role))
+  console.warn('[design authGuard] access denied', {
+    roles: resolveUserRoleKeys(userInfo),
+    permissions: resolveUserPermissionKeys(userInfo),
+    requiredRoles: toArray(requiredRoles).filter(Boolean),
+    requiredPermissions: toArray(requiredPermissions).filter(Boolean),
+  })
 }
 
 export async function authGuard(requiredPermissions = [], requiredRoles = []) {
@@ -53,6 +51,7 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
     return false
   }
   if (!hasAnyPermission(requiredPermissions) || !hasAnyRole(requiredRoles)) {
+    warnAuthDenied(requiredPermissions, requiredRoles)
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
     uni.reLaunch({ url: '/pages/index/index' })
     return false
