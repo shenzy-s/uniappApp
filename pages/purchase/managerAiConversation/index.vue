@@ -679,6 +679,12 @@ import {
   reconcileDocumentChainNodeTitle
 } from '../utils/reconcileDocumentChain'
 import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
+import {
+  dedupeReconcileRoleTasks,
+  isPurchaseManagerDisputeReviewTask,
+  isReconcileRoleTask,
+  isReconcileStatementRoleTask
+} from '../../../utils/reconcileRoleTask'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 
@@ -879,11 +885,12 @@ const reconcileAssemblyStatusOptions = [
   { label: '组装完成', value: '2' },
   { label: '已取消', value: '3' }
 ]
-const activeRoleTasks = computed(() => dedupeRoleTasks(
-  roleTaskRows.value.filter((task) => managerRoleTaskVisible(task) && ACTIVE_ROLE_TASK_STATUSES.has(roleTaskStatus(task)))
-))
-const purchaseManagerReconcileTasks = computed(() => activeRoleTasks.value.filter((task) => roleTaskDomain(task) === 'reconcile'))
-const purchaseManagerOtherTasks = computed(() => activeRoleTasks.value.filter((task) => roleTaskDomain(task) !== 'reconcile'))
+const activeRoleTasks = computed(() => dedupeRoleTasks(dedupeReconcileRoleTasks(
+  roleTaskRows.value.filter((task) => managerRoleTaskVisible(task) && ACTIVE_ROLE_TASK_STATUSES.has(roleTaskStatus(task))),
+  'purchase_manager'
+)))
+const purchaseManagerReconcileTasks = computed(() => activeRoleTasks.value.filter((task) => isReconcileRoleTask(task, 'purchase_manager')))
+const purchaseManagerOtherTasks = computed(() => activeRoleTasks.value.filter((task) => !isReconcileRoleTask(task, 'purchase_manager')))
 const roleTaskStats = computed(() => {
   const stats = { total: activeRoleTasks.value.length, pending: 0, inProgress: 0, waitingExternal: 0 }
   activeRoleTasks.value.forEach((task) => {
@@ -2132,7 +2139,9 @@ async function loadApprovalInbox() {
     const code = responseErrorCode(result)
     if (result.code !== API_CODE_SUCCESS) throw Object.assign(new Error(result.message || 'ERP 审批读取失败'), { code })
     const state = extractApprovalState(result)
-    const rows = authoritativeApprovalRows(state)
+    const rows = authoritativeApprovalRows(state).filter((row) => (
+      !isReconcileStatementRoleTask(row, 'purchase_manager')
+    ))
     approvalRows.value = rows
     console.info('[purchase-manager-ai][erp-approval-list]', {
       displayedTaskCount: rows.length,
@@ -2380,6 +2389,7 @@ function reconcileWorkflowStatementStatus(task = {}) {
 
 function reconcileWorkflowIsDispute(task = {}) {
   if (!task || typeof task !== 'object' || Array.isArray(task)) return false
+  if (isPurchaseManagerDisputeReviewTask(task)) return true
   return firstText(task?.role_key, task?.roleKey, 'purchase_manager') === 'purchase_manager' &&
     reconcileWorkflowStatementStatus(task) === 'supplier_disputed'
 }
@@ -2414,6 +2424,44 @@ function reconcileWorkflowStatementRevision(detail = {}) {
     row.statement_revision
   )
   return Number.isInteger(revision) && revision > 0 ? revision : 0
+}
+
+function isStaleReconcileWorkflowError(error = {}) {
+  const code = firstText(error.code, error.errorCode, error.error_code).toUpperCase()
+  if ([
+    'ERP_APPROVAL_VERSION_CONFLICT',
+    'ERP_APPROVAL_TASK_NOT_FOUND',
+    'RECONCILE_VERSION_CONFLICT',
+    'RECONCILE_TASK_NOT_FOUND',
+    'WORKFLOW_TASK_NOT_FOUND',
+    'VERSION_CONFLICT',
+    'TASK_NOT_FOUND'
+  ].includes(code)) return true
+  return /修订|版本|任务.*(?:失效|不存在|已处理)|已处理|重新加载|刷新/.test(firstText(error.message, error))
+}
+
+function clearReconcileWorkflowTaskDetail(task = {}) {
+  const key = reconcileWorkflowTaskStateKey(task)
+  if (!key) return
+  const nextDetails = { ...reconcileWorkflowTaskDetails.value }
+  const nextErrors = { ...reconcileWorkflowTaskErrors.value }
+  const nextLoading = { ...reconcileWorkflowTaskLoadingState.value }
+  delete nextDetails[key]
+  delete nextErrors[key]
+  delete nextLoading[key]
+  reconcileWorkflowTaskDetails.value = nextDetails
+  reconcileWorkflowTaskErrors.value = nextErrors
+  reconcileWorkflowTaskLoadingState.value = nextLoading
+}
+
+async function refreshStaleReconcileWorkflowTask(task = {}) {
+  clearReconcileWorkflowTaskDetail(task)
+  reconcileWorkflowRejectPopup.value?.close()
+  reconcilePreviewPopup.value?.close()
+  reconcilePreview.value = null
+  activeReconcileWorkflowTask.value = null
+  reconcileWorkflowRejectReason.value = ''
+  await loadRoleTasks()
 }
 
 async function ensureReconcileWorkflowTaskDetail(task = {}) {
@@ -2514,7 +2562,12 @@ async function submitReconcileWorkflowAction(task, action, comment = '') {
         comment: comment || (action === 'approve' ? '同意' : '')
       })
     }
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '采购主管对账审批提交失败')
+    if (result.code !== API_CODE_SUCCESS) {
+      throw Object.assign(new Error(result.message || '采购主管对账审批提交失败'), {
+        code: firstText(result.errorCode, result.error_code),
+        statusCode: result.code
+      })
+    }
     const key = reconcileWorkflowTaskStateKey(task)
     const nextDetails = { ...reconcileWorkflowTaskDetails.value }
     delete nextDetails[key]
@@ -2527,6 +2580,7 @@ async function submitReconcileWorkflowAction(task, action, comment = '') {
     toast.showSuccessToast(action === 'approve' ? '采购主管对账已确认，待办已刷新' : '采购主管对账已退回，待办已刷新')
     return true
   } catch (error) {
+    if (isStaleReconcileWorkflowError(error)) await refreshStaleReconcileWorkflowTask(task)
     toast.showErrorToast(reconcileWorkflowErrorMessage(error, '采购主管对账审批提交失败'))
     return false
   } finally {
@@ -2573,7 +2627,10 @@ async function loadRoleTasks() {
   try {
     const result = await purchaseManagerAiConversationApi.getRoleQueueSummary(200)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '当前待办任务读取失败，请稍后重试。')
-    roleTaskRows.value = dedupeRoleTasks(normalizeList(result.data).map(roleQueueItemToTask))
+    roleTaskRows.value = dedupeRoleTasks(dedupeReconcileRoleTasks(
+      normalizeList(result.data).map(roleQueueItemToTask),
+      'purchase_manager'
+    ))
     if (purchaseManagerReconcileOpen.value) {
       await Promise.allSettled(purchaseManagerReconcileTasks.value.map((task) => ensureReconcileWorkflowTaskDetail(task)))
     }

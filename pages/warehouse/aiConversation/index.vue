@@ -904,6 +904,10 @@ import {
   reconcileDocumentChainNodeTitle
 } from '../utils/reconcileDocumentChain'
 import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
+import {
+  dedupeReconcileRoleTasks,
+  isReconcileRoleTask
+} from '../../../utils/reconcileRoleTask'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -1012,7 +1016,10 @@ const pageTitle = computed(() => {
 const busy = computed(() => loading.value || sending.value || roleQueueLoading.value || orderTraceLoading.value || workflowSubmitting.value)
 const todoLoading = computed(() => roleQueueLoading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
-const roleQueueItems = computed(() => dedupeRoleQueueTasks(roleQueueRows(roleQueueSummary.value).map(normalizeWarehouseRoleTask)))
+const roleQueueItems = computed(() => dedupeRoleQueueTasks(dedupeReconcileRoleTasks(
+  roleQueueRows(roleQueueSummary.value).map(normalizeWarehouseRoleTask),
+  'warehouse_user'
+)))
 const activeRoleQueueTasks = computed(() => roleQueueItems.value.filter((item) => (
   WAREHOUSE_ACTIVE_TASK_STATUSES.includes(compactText(item.status))
   && !completedRoleTaskKeys.value.includes(roleTaskCompletionKey(item))
@@ -1343,9 +1350,7 @@ function dedupeRoleQueueTasks(tasks = []) {
   return result
 }
 function isWarehouseReconcileTask(task = {}) {
-  const domain = compactText(task.domain)
-  const taskType = compactText(task.task_type || task.taskType || task.kind)
-  return domain === 'reconcile' || taskType.startsWith('reconcile_')
+  return isReconcileRoleTask(task, 'warehouse_user')
 }
 function reconcileTaskPayload(task = {}) {
   return getRecord(task?.payload) || {}

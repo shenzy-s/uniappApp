@@ -84,3 +84,52 @@ test('图纸异常支持业务关键字和创建日期范围筛选', () => {
     [1, 2]
   )
 })
+
+test('图纸异常加载期间保留上次计数且不发布临时零值', () => {
+  const summary = drawingAnomaly.drawingAnomalyPanelSummary({
+    rows: [],
+    visibleRows: [],
+    loaded: false,
+    loading: true,
+    previousTotalCount: 6,
+    previousVisibleCount: 2,
+    expanded: true
+  })
+
+  assert.deepEqual(summary, {
+    totalCount: 6,
+    visibleCount: 2,
+    countReady: false,
+    loaded: false,
+    loading: true,
+    expanded: true,
+    panelVisible: true
+  })
+})
+
+test('图纸异常区分筛选可见数和未筛选总数', () => {
+  const rows = [{ id: 1 }, { id: 2 }, { id: 3 }]
+  const summary = drawingAnomaly.drawingAnomalyPanelSummary({
+    rows,
+    visibleRows: [rows[1]],
+    loaded: true,
+    expanded: true
+  })
+
+  assert.equal(summary.totalCount, 3)
+  assert.equal(summary.visibleCount, 1)
+  assert.equal(summary.countReady, true)
+  assert.equal(summary.expanded, true)
+})
+
+test('图纸异常权威空结果仍保持面板可见', () => {
+  const summary = drawingAnomaly.drawingAnomalyPanelSummary({
+    rows: [],
+    loaded: true
+  })
+
+  assert.equal(summary.totalCount, 0)
+  assert.equal(summary.visibleCount, 0)
+  assert.equal(summary.countReady, true)
+  assert.equal(summary.panelVisible, true)
+})

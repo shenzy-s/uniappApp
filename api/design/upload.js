@@ -210,6 +210,15 @@ export const designUploadApi = {
     }
   },
 
+  async changeSubmit(data = {}) {
+    try {
+      const response = await http.post('/design/upload/change-submit', data, { timeout: TIMEOUT })
+      return normalizeResponse(response, '设计变更提交成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '设计变更提交失败', { data: {} })
+    }
+  },
+
   async getDrawingProcessingStatus(sessionId, includeResult = false) {
     try {
       const query = includeResult ? '?includeResult=true' : ''

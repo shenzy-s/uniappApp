@@ -22,7 +22,7 @@
               <text class="page-subtitle">同步电脑端设计管理，维护瑞利杰厂内标准件图纸库</text>
             </view>
             <view class="summary-badge">
-              <text>{{ total || hardwareRows.length }}</text>
+              <text>{{ displayTotal }}</text>
               <text>份</text>
             </view>
           </view>
@@ -67,7 +67,7 @@
         </view>
       </template>
 
-      <view v-if="loaded && !hardwareRows.length" class="state-card empty-card">
+      <view v-if="loaded && !visibleHardwareRows.length" class="state-card empty-card">
         <uni-icons type="folder-add" size="30" color="#94a3b8" />
         <text class="empty-title">暂无厂内标准件图纸</text>
         <text class="empty-desc">请调整关键字后重试，或上传一套 R-BZ 标准件图纸</text>
@@ -75,7 +75,7 @@
       </view>
 
       <view v-else class="hardware-list">
-        <view v-for="(item, index) in hardwareRows" :key="hardwareKey(item, index)" class="hardware-card">
+        <view v-for="(item, index) in visibleHardwareRows" :key="hardwareKey(item, index)" class="hardware-card">
           <view class="hardware-head">
             <view class="hardware-main">
               <text class="hardware-title">{{ displayText(item.standardCode || item.standard_code, '未识别编号') }}</text>
@@ -154,7 +154,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, nextTick, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, nextTick, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
@@ -162,7 +162,8 @@ import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import { designStandardHardwareApi } from '../api/design/standardHardware'
-import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingResource, drawingContentTypeIsDxf, drawingContentTypeIsImage, drawingResponseFileName, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { normalizeStandardHardwareRows } from '../utils/standardHardwarePreview'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -194,12 +195,18 @@ const directoryExists = ref(true)
 const dxfPreviewVisible = ref(false)
 const dxfPreviewUrl = ref('')
 const dxfPreviewFileName = ref('')
-watch(dxfPreviewVisible, (visible) => {
-  if (visible || !dxfPreviewUrl.value) return
+
+function clearDxfPreviewUrl() {
+  if (!dxfPreviewUrl.value) return
   URL.revokeObjectURL(dxfPreviewUrl.value)
   dxfPreviewUrl.value = ''
   dxfPreviewFileName.value = ''
+}
+
+watch(dxfPreviewVisible, (visible) => {
+  if (!visible) clearDxfPreviewUrl()
 })
+onUnmounted(clearDxfPreviewUrl)
 
 const queryForm = reactive({
   keyword: '',
@@ -214,6 +221,11 @@ const renameForm = reactive({
 const canUpload = computed(() => hasAnyPermission(['design:standardHardware:upload']))
 const canEdit = computed(() => hasAnyPermission(['design:standardHardware:edit']))
 const canRemove = computed(() => hasAnyPermission(['design:standardHardware:remove']))
+const visibleHardwareRows = computed(() => normalizeStandardHardwareRows(hardwareRows.value))
+const displayTotal = computed(() => {
+  const duplicateCount = Math.max(hardwareRows.value.length - visibleHardwareRows.value.length, 0)
+  return Math.max(Number(total.value || 0) - duplicateCount, visibleHardwareRows.value.length)
+})
 
 const directoryTipPath = computed(() => {
   const path = trimText(rootPath.value)
@@ -224,13 +236,17 @@ const directoryTipTitle = computed(() => directoryExists.value ? '图纸存储�
 
 const listTipText = computed(() => {
   if (!loaded.value) return '下拉刷新并同步电脑端数据'
-  const count = total.value || hardwareRows.value.length
+  const count = displayTotal.value
   if (queryForm.keyword) return `筛选“${queryForm.keyword}”，共 ${count} 份`
   return `共 ${count} 份，支持预览、下载、重命名和删除`
 })
 
 function trimText(value) {
   return value == null ? '' : String(value).trim()
+}
+
+function firstText(...values) {
+  return values.map(trimText).find(Boolean) || ''
 }
 
 function hasText(value) {
@@ -389,6 +405,32 @@ function isImageHardware(item = {}, url = '') {
   ].some((value) => IMAGE_PATTERN.test(String(value || '')))
 }
 
+function cleanupPreviewDownload(response, delay = 0) {
+  const filePath = trimText(response?.tempFilePath || response?.filePath)
+  if (!filePath || typeof uni.getFileSystemManager !== 'function') return
+  const cleanup = () => {
+    try {
+      uni.getFileSystemManager().unlink({ filePath, fail: () => {} })
+    } catch (error) {
+      // Temporary downloads are also reclaimed by the host platform.
+    }
+  }
+  if (delay > 0) setTimeout(cleanup, delay)
+  else cleanup()
+}
+
+function offerOriginalDownload(item, message) {
+  uni.showModal({
+    title: '图纸无法预览',
+    content: `${trimText(message) || '预览图生成失败'}，可下载原图后使用 CAD 软件查看。`,
+    confirmText: '下载原图',
+    cancelText: '关闭',
+    success: (result) => {
+      if (result.confirm) void downloadFolder(item)
+    }
+  })
+}
+
 async function previewDrawing(item = {}) {
   const relativePath = relativePathOf(item)
   const url = designStandardHardwareApi.previewUrl(relativePath)
@@ -398,71 +440,85 @@ async function previewDrawing(item = {}) {
   }
 
   const fileName = trimText(item.fileName || item.file_name)
+  let mobileResponse = null
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
     // #ifdef H5
-    const blob = await fetchDrawingBlob(url)
-    let isImage = drawingContentTypeIsImage(blob.type)
-    if (isImage === null) isImage = await sniffBlobImage(blob)
-    if (!isImage && isImageHardware(item, url)) isImage = true
-    uni.hideLoading()
+    const resource = await fetchDrawingResource(url)
+    const blob = resource.blob
+    const responseFileName = firstText(resource.fileName, fileName)
+    const contentTypeIsDxf = drawingContentTypeIsDxf(resource.contentType)
+    let isImage = drawingContentTypeIsImage(resource.contentType)
+    if (!contentTypeIsDxf && isImageHardware({ ...item, fileName: responseFileName }, url)) isImage = true
+    if (!contentTypeIsDxf && isImage !== true) isImage = await sniffBlobImage(blob)
     if (isImage) {
       const objectUrl = URL.createObjectURL(blob)
       uni.previewImage({
         current: objectUrl,
         urls: [objectUrl],
-        fail: () => window.open(objectUrl, '_blank'),
+        fail: () => offerOriginalDownload(item, '图片预览失败'),
       })
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
       return
     }
     const dxfText = await blob.text()
-    if (!isDxfText(dxfText)) {
-      toast.showErrorToast('无法预览该图纸，请下载后用 CAD 软件查看')
-      return
-    }
-    dxfPreviewFileName.value = fileName || '厂内标准件图纸'
+    const isDxf = contentTypeIsDxf
+      || /\.dxf$/i.test(responseFileName)
+      || isDxfText(dxfText)
+    if (!isDxf || !isDxfText(dxfText)) throw new Error('服务端未返回可渲染的图片或 DXF')
+    clearDxfPreviewUrl()
+    dxfPreviewFileName.value = responseFileName || '厂内标准件图纸'
     dxfPreviewUrl.value = URL.createObjectURL(new Blob([dxfText], { type: 'application/dxf' }))
     dxfPreviewVisible.value = true
     return
     // #endif
 
     // #ifndef H5
-    const response = await downloadWithAuth(url)
-    if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
-      throw new Error(`图纸加载失败 (${response.statusCode || '-'})`)
+    mobileResponse = await downloadWithAuth(url)
+    if (Number(mobileResponse.statusCode || 0) !== API_CODE_SUCCESS) {
+      throw new Error(`图纸加载失败 (${mobileResponse.statusCode || '-'})`)
     }
-    const filePath = response.tempFilePath || response.filePath
+    const filePath = mobileResponse.tempFilePath || mobileResponse.filePath
     if (!filePath) throw new Error('图纸加载失败')
-    uni.hideLoading()
 
-    const typeIsImage = drawingResponseIsImage(response)
-    const resolvedIsImage = typeIsImage === null ? isImageHardware(item, url) || null : typeIsImage
-    if (drawingResponseIsDxf(response)) {
-      toast.showErrorToast('该图纸为 CAD 文件，当前设备暂不支持预览，请下载后用 CAD 软件查看')
+    const responseFileName = drawingResponseFileName(mobileResponse)
+    const typeIsImage = drawingResponseIsImage(mobileResponse)
+    const resolvedIsImage = typeIsImage === null
+      ? isImageHardware({ ...item, fileName: responseFileName || fileName }, url) || null
+      : typeIsImage
+    if (drawingResponseIsDxf(mobileResponse)) {
+      cleanupPreviewDownload(mobileResponse)
+      mobileResponse = null
+      offerOriginalDownload(item, '当前设备暂不支持渲染 DXF')
       return
     }
     if (resolvedIsImage === true || resolvedIsImage === null) {
       uni.previewImage({
         current: filePath,
         urls: [filePath],
-        fail: () => toast.showErrorToast('图纸预览失败'),
+        fail: () => offerOriginalDownload(item, '图片预览失败'),
+        complete: () => cleanupPreviewDownload(mobileResponse, 60 * 1000)
       })
       return
     }
     if (typeof uni.openDocument !== 'function') {
-      toast.showErrorToast('当前设备暂不支持打开该图纸')
+      cleanupPreviewDownload(mobileResponse)
+      mobileResponse = null
+      offerOriginalDownload(item, '当前设备暂不支持打开该图纸')
       return
     }
     uni.openDocument({
       filePath,
       showMenu: true,
-      fail: () => toast.showErrorToast('图纸打开失败，请在电脑端查看'),
+      fail: () => offerOriginalDownload(item, '图纸打开失败'),
+      complete: () => cleanupPreviewDownload(mobileResponse, 60 * 1000)
     })
     // #endif
   } catch (error) {
+    cleanupPreviewDownload(mobileResponse || error?.response)
+    offerOriginalDownload(item, error?.message || '图纸加载失败')
+  } finally {
     uni.hideLoading()
-    toast.showErrorToast(error?.message || '图纸加载失败')
   }
 }
 
@@ -482,7 +538,8 @@ async function downloadFolder(item = {}) {
     }
     const filePath = response.tempFilePath || response.filePath
     if (!filePath) throw new Error('下载失败')
-    const fileName = `${baseName(relativePath) || baseName(item.fileName || item.file_name) || 'standard-hardware'}.zip`
+    const fileName = drawingResponseFileName(response)
+      || `${baseName(relativePath) || baseName(item.fileName || item.file_name) || 'standard-hardware'}.zip`
     const saved = await persistDownloadedFile({ tempFilePath: filePath, fileName })
     uni.hideLoading()
     await notifyPersistedDownload(saved, fileName)

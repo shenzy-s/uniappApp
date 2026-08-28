@@ -180,11 +180,12 @@
                   <input
                     v-model="currentCard.moldCode"
                     class="form-input"
+                    :disabled="Boolean(currentCard.moldNo)"
                     placeholder="请输入模具号"
                     placeholder-class="input-placeholder"
                   />
                 </view>
-                <view class="field-block">
+                <view v-if="!isChangeSubmit" class="field-block">
                   <text class="label">交期 <text class="required-mark">*</text></text>
                   <picker mode="date" :value="currentCard.expectedDate" @change="handleExpectedDateChange">
                     <view class="form-input date-input">
@@ -207,11 +208,20 @@
                 </view>
               </view>
               <view class="choice-grid">
-                <view class="field-block">
+                <view v-if="!isChangeSubmit" class="field-block">
                   <text class="label">类型 <text class="required-mark">*</text></text>
                   <picker :range="orderTypeOptions" range-key="text" :value="orderTypeIndex" @change="handleOrderTypeChange">
                     <view class="form-input select-input">
                       <text class="select-input-value">{{ orderTypeLabel }}</text>
+                      <uni-icons class="select-input-icon" type="down" size="16" color="#64748b" />
+                    </view>
+                  </picker>
+                </view>
+                <view v-else class="field-block">
+                  <text class="label">变更类型 <text class="required-mark">*</text></text>
+                  <picker :range="changeTypeOptions" range-key="text" :value="changeTypeIndex" @change="handleChangeTypeChange">
+                    <view class="form-input select-input">
+                      <text class="select-input-value" :class="currentCard.changeType ? 'input-value' : 'input-placeholder-text'">{{ changeTypeLabel }}</text>
                       <uni-icons class="select-input-icon" type="down" size="16" color="#64748b" />
                     </view>
                   </picker>
@@ -225,7 +235,7 @@
                     </view>
                   </picker>
                 </view>
-                <view v-if="currentCard.designOrderType === 'repair_other'" class="field-block full-width">
+                <view v-if="!isChangeSubmit && currentCard.designOrderType === 'repair_other'" class="field-block full-width">
                   <text class="label">请购原因 <text class="required-mark">*</text></text>
                   <picker :range="purchaseReasonOptions" range-key="text" :value="purchaseReasonIndex" @change="handlePurchaseReasonChange">
                     <view class="form-input select-input">
@@ -234,8 +244,28 @@
                     </view>
                   </picker>
                 </view>
+                <view v-if="isChangeSubmit && currentCard.changeType === 'PROCESS_ABNORMAL'" class="field-block full-width">
+                  <text class="label">异常环节</text>
+                  <picker :range="changeSubTypeOptions" range-key="text" :value="changeSubTypeIndex" @change="handleChangeSubTypeChange">
+                    <view class="form-input select-input">
+                      <text class="select-input-value">{{ changeSubTypeLabel }}</text>
+                      <uni-icons class="select-input-icon" type="down" size="16" color="#64748b" />
+                    </view>
+                  </picker>
+                </view>
               </view>
-              <view class="field-block remark-field">
+              <view v-if="isChangeSubmit" class="field-block remark-field">
+                <text class="label">变更原因 <text class="required-mark">*</text></text>
+                <textarea
+                  v-model="currentCard.changeReason"
+                  class="form-textarea"
+                  maxlength="1000"
+                  placeholder="请填写变更原因"
+                  placeholder-class="input-placeholder"
+                />
+                <text class="text-count">{{ trimText(currentCard.changeReason).length }}/1000</text>
+              </view>
+              <view v-else class="field-block remark-field">
                 <text class="label">备注</text>
                 <textarea
                   v-model="currentCard.remark"
@@ -250,6 +280,9 @@
 
             <view v-if="currentCard.requestNo || currentCard.statusText" class="notice-box success">
               <text>{{ currentCard.statusText || '已提交' }} {{ currentCard.requestNo }}</text>
+            </view>
+            <view v-if="currentCard.projectId || currentCard.moldId" class="notice-box info">
+              <text>ERP 权威关联：项目 {{ displayText(currentCard.projectNo || currentCard.projectId) }} · 模具 {{ displayText(currentCard.moldNo || currentCard.moldId) }}</text>
             </view>
           </view>
         </view>
@@ -689,7 +722,7 @@
     <view v-if="showFloatingActions" class="floating-actions">
       <button class="ghost-btn action-btn" @click.stop="clearResult">取消</button>
       <button class="primary-btn action-btn" :disabled="!canConfirmImport || submitting || currentCard.drawingProcessing" @click.stop="confirmImport">
-        {{ submitting ? '导入中...' : '确认导入' }}
+        {{ submitting ? '提交中...' : (isChangeSubmit ? '提交变更' : '确认导入') }}
       </button>
     </view>
 
@@ -880,6 +913,7 @@ import {
   designUploadRematchIsProcessing,
   designUploadStatusIsProcessing
 } from '../utils/designUploadSession'
+import { applyDesignUploadAuthority, extractDesignUploadAuthority } from '../utils/designUploadAuthority'
 import {
   applyDrawingCorrectionByMessage,
   collectDrawingCorrectionMessages,
@@ -999,6 +1033,21 @@ const urgencyOptions = [
   { text: '普通', value: 'normal' },
   { text: '加急', value: 'urgent' },
 ]
+const changeTypeOptions = [
+  { text: '请选择变更类型', value: '' },
+  { text: '客户设变', value: 'CUSTOMER_ECN' },
+  { text: '过程异常', value: 'PROCESS_ABNORMAL' },
+  { text: '制程改善', value: 'PROCESS_IMPROVE' },
+]
+const changeSubTypeOptions = [
+  { text: '不指定', value: '' },
+  { text: '设计异常', value: 'design' },
+  { text: '加工异常', value: 'machining' },
+  { text: '外协异常', value: 'outsource' },
+  { text: '组立异常', value: 'assembly' },
+  { text: '试模异常', value: 'trial' },
+  { text: '其他异常', value: 'other' },
+]
 const purchaseReasonOptions = [
   { text: '客户设变', value: 'customer_change' },
   { text: '设计异常', value: 'design_abnormal' },
@@ -1071,12 +1120,15 @@ const hasUploadResult = computed(() => {
   return Boolean(currentCard.sessionId || currentCard.fileName)
 })
 const summaryCount = computed(() => sheetType.value === 'mold_repair' ? repairCard.totalExceptions || repairExceptions.value.length || 0 : previewRows.value.length || 0)
+const isChangeSubmit = computed(() => currentCard.importMode === 'change_submit')
 const canConfirmImport = computed(() => Boolean(currentCard.sessionId && currentCard.canImport && !currentCard.errors.length
   && !currentCard.drawingProcessing && currentCard.drawingProcessingStatus !== 'failed'
   && !currentCard.requestNo
-  && trimText(currentCard.moldCode)
-  && trimText(currentCard.expectedDate)
-  && (currentCard.designOrderType !== 'repair_other' || trimText(currentCard.purchaseReason))))
+  && designUploadMoldCode(currentCard)
+  && (isChangeSubmit.value
+    ? trimText(currentCard.changeType) && trimText(currentCard.changeReason)
+    : trimText(currentCard.expectedDate)
+      && (currentCard.designOrderType !== 'repair_other' || trimText(currentCard.purchaseReason)))))
 const showFloatingActions = computed(() => hasUploadResult.value && sheetType.value !== 'mold_repair')
 const currentSheetType = computed(() => sheetTypeOptions.find((item) => item.value === sheetType.value) || sheetTypeOptions[0])
 const showDrawingProgress = computed(() => Boolean(currentCard.drawingProcessing))
@@ -1112,8 +1164,12 @@ const sheetTypeLabel = computed(() => currentSheetType.value?.text || '设计')
 const orderTypeIndex = computed(() => Math.max(orderTypeOptions.findIndex((item) => item.value === currentCard.designOrderType), 0))
 const urgencyIndex = computed(() => Math.max(urgencyOptions.findIndex((item) => item.value === currentCard.urgencyLevel), 0))
 const purchaseReasonIndex = computed(() => Math.max(purchaseReasonOptions.findIndex((item) => item.value === currentCard.purchaseReason), 0))
+const changeTypeIndex = computed(() => Math.max(changeTypeOptions.findIndex((item) => item.value === currentCard.changeType), 0))
+const changeSubTypeIndex = computed(() => Math.max(changeSubTypeOptions.findIndex((item) => item.value === currentCard.changeSubType), 0))
 const orderTypeLabel = computed(() => orderTypeOptions[orderTypeIndex.value]?.text || '新模')
 const urgencyLabel = computed(() => urgencyOptions[urgencyIndex.value]?.text || '普通')
+const changeTypeLabel = computed(() => changeTypeOptions[changeTypeIndex.value]?.text || '请选择变更类型')
+const changeSubTypeLabel = computed(() => changeSubTypeOptions[changeSubTypeIndex.value]?.text || '不指定')
 const purchaseReasonLabel = computed(() => {
   if (!currentCard.purchaseReason) return '请选择请购原因'
   return purchaseReasonOptions[purchaseReasonIndex.value]?.text || '请选择请购原因'
@@ -1248,8 +1304,16 @@ function createEmptyCard() {
     technicalRequirements: [],
     additionalProcessingFeeRules: [],
     urgencyLevel: 'normal',
+    importMode: 'new_request',
+    changeType: '',
+    changeSubType: '',
+    changeReason: '',
     requestNo: '',
     statusText: '',
+    projectId: null,
+    projectNo: '',
+    moldId: null,
+    moldNo: '',
   }
 }
 
@@ -1550,9 +1614,10 @@ function normalizeDesignOrderType(value) {
 
 function normalizeCard(rawSource = {}) {
   const source = resolveDesignPayload(rawSource)
+  const authority = extractDesignUploadAuthority(rawSource)
   const sourceRows = resolvePreviewRows(rawSource)
   const importableRows = filterImportablePreviewRows(sourceRows)
-  const normalizedSheetType = source.sheetType ?? source.sheet_type ?? sheetType.value
+  const normalizedSheetType = payloadValue(rawSource, 'sheetType', 'sheet_type') ?? sheetType.value
   importableRows.forEach((row) => {
     row.brand = normalizeBrand(rowValue(row, 'brand', 'brandOrigin', 'brand_origin', 'originalFactory', 'original_factory'))
   })
@@ -1580,10 +1645,10 @@ function normalizeCard(rawSource = {}) {
   const quantityErrors = quantityValidationMessages(importableRows)
   const card = {
     ...createEmptyCard(),
-    sessionId: Number(source.sessionId ?? source.session_id ?? 0),
+    sessionId: Number(payloadValue(rawSource, 'sessionId', 'session_id') ?? 0),
     fileName: source.fileName ?? source.file_name ?? '',
     sheetType: normalizedSheetType,
-    moldCode: source.moldCode ?? source.mold_code ?? '',
+    moldCode: authority.moldNo ?? payloadValue(rawSource, 'moldCode', 'mold_code') ?? '',
     moldCodeMatched: Boolean(source.moldCodeMatched ?? source.mold_code_matched),
     warnings: uniqueMessages([
       ...normalizeList(source.warnings),
@@ -1606,19 +1671,24 @@ function normalizeCard(rawSource = {}) {
     progressPercent: source.progressPercent ?? source.progress_percent ?? null,
     drawingRematching: Boolean(source.drawingRematching ?? source.drawing_rematching),
     totalQuantity: importableRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0),
-    expectedDate: source.expectedDate ?? source.expected_date ?? '',
+    expectedDate: payloadValue(rawSource, 'expectedDate', 'expected_date') ?? '',
     designOrderType: normalizeDesignOrderType(
-      source.designOrderType ?? source.design_order_type
+      payloadValue(rawSource, 'designOrderType', 'design_order_type')
     ),
-    designOrderSubType: source.designOrderSubType ?? source.design_order_sub_type ?? '',
-    purchaseReason: source.purchaseReason ?? source.purchase_reason ?? '',
+    designOrderSubType: payloadValue(rawSource, 'designOrderSubType', 'design_order_sub_type') ?? '',
+    purchaseReason: payloadValue(rawSource, 'purchaseReason', 'purchase_reason') ?? '',
     remark: source.remark ?? '',
     techRequirements,
     technicalRequirements: techRequirements?.requirements || technicalRequirements,
     additionalProcessingFeeRules,
-    urgencyLevel: source.urgencyLevel ?? source.urgency_level ?? 'normal',
+    urgencyLevel: payloadValue(rawSource, 'urgencyLevel', 'urgency_level', 'urgency') ?? 'normal',
+    importMode: payloadValue(rawSource, 'importMode', 'import_mode') ?? 'new_request',
+    changeType: payloadValue(rawSource, 'changeType', 'change_type') ?? '',
+    changeSubType: payloadValue(rawSource, 'changeSubType', 'change_sub_type') ?? '',
+    changeReason: payloadValue(rawSource, 'changeReason', 'change_reason', 'reason') ?? '',
     requestNo: source.requestNo ?? source.request_no ?? '',
     statusText: source.statusText ?? source.status_text ?? '',
+    ...authority,
   }
   if (card.designOrderType === 'new_model') card.purchaseReason = ''
   if (!card.expectedDate) card.expectedDate = buildDefaultExpectedDate(card)
@@ -1852,7 +1922,7 @@ function validatePayloadFromCard(card = currentCard) {
   return {
     sessionId: card.sessionId,
     sheetType: card.sheetType || sheetType.value,
-    moldCode: card.moldCode,
+    moldCode: designUploadMoldCode(card),
     previewRows: card.previewRows,
     pricingAlreadyEnriched: true,
   }
@@ -2240,6 +2310,10 @@ async function confirmImport() {
     toast.showErrorToast(checkedCard.errors[0] || '设计上传校验未通过，请先修正明细')
     return
   }
+  if (currentCard.importMode === 'change_submit') {
+    await submitImport()
+    return
+  }
   approvalPickerLoading.value = true
   approvalLaunchConfig.value = null
   openPickerNodeCode.value = ''
@@ -2294,6 +2368,21 @@ async function submitApprovalPicker() {
   }
 }
 
+function designUploadMoldCode(card = currentCard) {
+  return trimText(card?.moldNo) || trimText(card?.moldCode)
+}
+
+function handleChangeTypeChange(event) {
+  const index = Number(event?.detail?.value ?? 0)
+  currentCard.changeType = changeTypeOptions[index]?.value || ''
+  if (currentCard.changeType !== 'PROCESS_ABNORMAL') currentCard.changeSubType = ''
+}
+
+function handleChangeSubTypeChange(event) {
+  const index = Number(event?.detail?.value ?? 0)
+  currentCard.changeSubType = changeSubTypeOptions[index]?.value || ''
+}
+
 async function submitImport({ allowDuplicate = false } = {}) {
   const quantityErrors = quantityValidationMessages(currentCard.previewRows)
   if (quantityErrors.length) {
@@ -2301,28 +2390,48 @@ async function submitImport({ allowDuplicate = false } = {}) {
     toast.showErrorToast(quantityErrors[0])
     return false
   }
+  if (isChangeSubmit.value && !trimText(currentCard.changeType)) {
+    toast.showErrorToast('请选择变更类型')
+    return false
+  }
+  if (isChangeSubmit.value && !trimText(currentCard.changeReason || currentCard.remark)) {
+    toast.showErrorToast('请填写变更原因')
+    return false
+  }
   submitting.value = true
   try {
-    const response = await designUploadApi.confirmImport({
-      sessionId: currentCard.sessionId,
-      sheetType: currentCard.sheetType || sheetType.value,
-      moldCode: currentCard.moldCode,
-      designOrderType: currentCard.designOrderType || 'new_model',
-      designOrderSubType: currentCard.designOrderSubType || '',
-      urgencyLevel: currentCard.urgencyLevel || 'normal',
-      expectedDate: currentCard.expectedDate || '',
-      purchaseReason: currentCard.purchaseReason || '',
-      remark: currentCard.remark || '',
-      allowDuplicate,
-      previewRows: currentCard.previewRows,
-    })
+    const response = currentCard.importMode === 'change_submit'
+      ? await designUploadApi.changeSubmit({
+          sessionId: currentCard.sessionId,
+          sheetType: currentCard.sheetType || sheetType.value,
+          moldCode: designUploadMoldCode(currentCard),
+          changeType: currentCard.changeType,
+          changeSubType: currentCard.changeSubType || '',
+          reason: currentCard.changeReason || currentCard.remark || '',
+          urgency: currentCard.urgencyLevel || 'normal',
+          previewRows: currentCard.previewRows,
+        })
+      : await designUploadApi.confirmImport({
+          sessionId: currentCard.sessionId,
+          sheetType: currentCard.sheetType || sheetType.value,
+          moldCode: designUploadMoldCode(currentCard),
+          designOrderType: currentCard.designOrderType || 'new_model',
+          designOrderSubType: currentCard.designOrderSubType || '',
+          urgencyLevel: currentCard.urgencyLevel || 'normal',
+          expectedDate: currentCard.expectedDate || '',
+          purchaseReason: currentCard.purchaseReason || '',
+          remark: currentCard.remark || '',
+          allowDuplicate,
+          previewRows: currentCard.previewRows,
+        })
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '确认导入失败')
       return
     }
     const data = response.data || response
+    applyDesignUploadAuthority(currentCard, response)
     currentCard.requestNo = data.draftNo ?? data.draft_no ?? data.requestNo ?? data.request_no ?? ''
-    currentCard.statusText = data.message || '已确认导入'
+    currentCard.statusText = data.message || (isChangeSubmit.value ? '设计变更已提交' : '已确认导入')
     toast.showSuccessToast(currentCard.statusText)
     return true
   } finally {

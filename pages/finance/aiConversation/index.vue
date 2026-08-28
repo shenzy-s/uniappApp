@@ -708,6 +708,10 @@ import {
 import {
   reconcileWorkflowErrorMessage
 } from '../utils/reconcileWorkflowApproval'
+import {
+  dedupeReconcileRoleTasks,
+  isReconcileRoleTask
+} from '../../../utils/reconcileRoleTask'
 
 const toast = useToast()
 const currentTab = ref('todo')
@@ -1208,8 +1212,7 @@ function isReadonlyReconcileReceipt(task = {}) {
 }
 
 function isFinanceReconcileTask(task = {}) {
-  const type = displayText(task?.task_type || task?.taskType || taskPayload(task).task_type, '').toLowerCase()
-  return displayText(task?.domain, '').toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
+  return isReconcileRoleTask(task, 'finance_user')
 }
 
 function financeReconcileTaskPayload(task = {}) {
@@ -1796,13 +1799,13 @@ function normalizeRoleQueueSummary(data = {}) {
   const directReadonly = normalizeList(source.readonlyTasks || source.readonly_tasks)
   if (directActive.length || directReadonly.length) {
     return {
-      activeTasks: directActive.filter(isActiveFinanceTask),
+      activeTasks: dedupeReconcileRoleTasks(directActive, 'finance_user').filter(isActiveFinanceTask),
       readonlyTasks: directReadonly
     }
   }
   const allTasks = normalizeList(source.items || source.tasks || source)
   return {
-    activeTasks: allTasks.filter(isActiveFinanceTask),
+    activeTasks: dedupeReconcileRoleTasks(allTasks, 'finance_user').filter(isActiveFinanceTask),
     readonlyTasks: allTasks.filter(isReadonlyReconcileReceipt)
   }
 }

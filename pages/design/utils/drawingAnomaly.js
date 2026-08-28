@@ -130,6 +130,42 @@ export function filterDrawingAnomalyNotifications(rows = [], { keyword = '', dat
   })
 }
 
+function nonNegativeCount(value) {
+  const count = Number(value)
+  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
+}
+
+export function drawingAnomalyPanelSummary({
+  rows = [],
+  visibleRows = rows,
+  loaded = false,
+  loading = false,
+  error = '',
+  previousTotalCount = 0,
+  previousVisibleCount = previousTotalCount,
+  expanded = false
+} = {}) {
+  const normalizedRows = Array.isArray(rows) ? rows : []
+  const normalizedVisibleRows = Array.isArray(visibleRows) ? visibleRows : []
+  const countReady = Boolean(loaded) || normalizedRows.length > 0
+  const totalCount = countReady
+    ? normalizedRows.length
+    : nonNegativeCount(previousTotalCount)
+  const visibleCount = countReady
+    ? Math.min(normalizedVisibleRows.length, totalCount)
+    : Math.min(nonNegativeCount(previousVisibleCount), totalCount)
+
+  return {
+    totalCount,
+    visibleCount,
+    countReady,
+    loaded: Boolean(loaded),
+    loading: Boolean(loading),
+    expanded: Boolean(expanded),
+    panelVisible: Boolean(loading || textValue(error) || countReady || totalCount > 0)
+  }
+}
+
 export function notificationId(notification = {}) {
   return textValue(notification.id, textValue(notification.notificationId, notification.notification_id))
 }

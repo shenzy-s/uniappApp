@@ -32,9 +32,8 @@ test('AI design import requires and submits a purchase reason for repair flows',
     )
     assert.match(
       page,
-      /designApprovalErpType\(activeDesignApprovalType\.value\) === 'repair_other'[\s\S]*请先选择请购原因/,
+      /effectiveDesignImportErpType\(interaction\) === 'repair_other'[\s\S]*请先选择请购原因/,
       'repair approval should block submission without a purchase reason'
     )
   }
 })
-

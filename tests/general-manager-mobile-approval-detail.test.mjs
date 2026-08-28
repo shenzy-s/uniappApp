@@ -22,7 +22,7 @@ test('总经理审批工具、价格审批任务与对账任务按 Web 规则分
   assert.match(page, /taskType\.includes\('approval'\)/)
   assert.match(page, /\['purchase_price_approval', 'outsource_order', 'design_order'\]\.includes\(businessType\)/)
   assert.match(page, /function isErpPriceApprovalRoleTask/)
-  assert.match(page, /activeTasks: directActive\.filter\(isActiveFinanceTask\)\.filter\(isGeneralManagerVisibleTask\)/)
+  assert.match(page, /activeTasks: dedupeReconcileRoleTasks\(directActive, 'general_manager'\)\.filter\(isActiveFinanceTask\)\.filter\(isGeneralManagerVisibleTask\)/)
   assert.match(page, /@click="openPriceApproval\(row\)"/)
   assert.match(page, /v-if="isErpPriceApprovalRoleTask\(item\)"/)
   assert.match(page, /@click="openPriceApproval\(item\)"/)
