@@ -12336,7 +12336,7 @@ onUnload(() => {
   height: 50rpx;
   background: transparent;
 }
-.chat-head :deep(.agent-notification-bell) {
+.chat-head .agent-notification-bell {
   margin-left: 0;
 }
 .chat-title-wrap {
@@ -16336,10 +16336,13 @@ onUnload(() => {
 .bottom-anchor {
   height: 1rpx;
 }
-.page :deep(.agent-notification-bell) { margin-left: 0; }
+.page .agent-notification-bell { margin-left: 0; }
 .content-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
 .todo-page { max-width: 960rpx; margin: 0 auto; display: flex; flex-direction: column; gap: 18rpx; }
-.todo-page > * { flex: 0 0 auto; }
+.todo-page > view,
+.todo-page > scroll-view,
+.todo-page > button,
+.todo-page > text { flex: 0 0 auto; }
 .todo-page > .view-title { order: -2; }
 .view-title { margin: 4rpx 0 0; font-size: 38rpx; letter-spacing: 0; }
 .purchase-workbench-primary { order: -1; margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
