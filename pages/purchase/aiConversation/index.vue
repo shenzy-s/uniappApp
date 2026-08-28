@@ -30,11 +30,38 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <text class="view-title">{{ roleLabelText }}待办事项</text>
 
-          <view v-if="procurementContextError" class="state-card error">
-            {{ procurementContextError }}，委外采购操作已关闭。
+          <view class="purchase-workbench-tabs" role="tablist">
+            <button
+              :class="['purchase-workbench-tab', { active: activeTodoTab === 'workbench' }]"
+              @click="activeTodoTab = 'workbench'"
+            >
+              <text>采购待办</text>
+              <text v-if="workbenchActionTodoCount" class="purchase-workbench-tab-count">{{ workbenchActionTodoCount }}</text>
+              <view v-if="activeTodoTab === 'workbench'" class="purchase-workbench-tab-underline" />
+            </button>
+            <button
+              :class="['purchase-workbench-tab', { active: activeTodoTab === 'exception' }]"
+              @click="activeTodoTab = 'exception'"
+            >
+              <text>异常协同</text>
+              <text v-if="exceptionTodoCount" class="purchase-workbench-tab-count">{{ exceptionTodoCount }}</text>
+              <view v-if="activeTodoTab === 'exception'" class="purchase-workbench-tab-underline" />
+            </button>
+            <button
+              :class="['purchase-workbench-tab', { active: activeTodoTab === 'drawing' }]"
+              @click="activeTodoTab = 'drawing'"
+            >
+              <text>图纸异常</text>
+              <text v-if="drawingAnomalyRows.length" class="purchase-workbench-tab-count">{{ drawingAnomalyRows.length }}</text>
+              <view v-if="activeTodoTab === 'drawing'" class="purchase-workbench-tab-underline" />
+            </button>
           </view>
 
-          <view class="supplier-exception-panel todo-sync-panel">
+          <view v-if="procurementContextError" class="state-card error">
+            {{ procurementContextError }}，采购工作台部分操作暂不可用。
+          </view>
+
+          <view v-if="activeTodoTab === 'exception'" class="supplier-exception-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">供应商/加工方异常协同</text>
@@ -224,7 +251,7 @@
             </view>
           </view>
 
-          <view v-if="qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel todo-sync-panel">
+          <view v-if="activeTodoTab === 'exception' && (qualityDispatchError || qualityDispatchRows.length)" class="quality-dispatch-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
@@ -292,7 +319,7 @@
             <view v-else class="state-card dashed">暂无品质分发待办</view>
           </view>
 
-          <view v-if="drawingAnomalyRows.length" class="drawing-anomaly-panel todo-sync-panel">
+          <view v-if="activeTodoTab === 'drawing'" class="drawing-anomaly-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">图纸型号异常待办</text>
@@ -445,7 +472,7 @@
             <view v-else class="state-card dashed">没有符合当前筛选条件的采购待办。</view>
           </view>
 
-          <view class="panel compact-panel purchase-workbench-primary">
+          <view v-if="activeTodoTab === 'workbench'" class="panel compact-panel purchase-workbench-primary">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -479,6 +506,20 @@
                 <uni-icons type="closeempty" size="16" color="#64748b" />
               </button>
             </view>
+
+            <picker
+              class="workbench-status-picker"
+              :range="workbenchStatusOptions"
+              range-key="label"
+              :value="workbenchStatusIndex"
+              @change="changeWorkbenchStatus"
+            >
+              <view class="workbench-status-picker-value">
+                <text class="workbench-status-picker-label">订单状态</text>
+                <text>{{ selectedWorkbenchStatus.label }}</text>
+                <uni-icons type="down" size="14" color="#475569" />
+              </view>
+            </picker>
 
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
             <view v-else-if="todoLoading && !erpTodoRows.length" class="state-card">
@@ -2067,6 +2108,7 @@ const PROCUREMENT_WORKBENCH_DETAIL_ARRAY_KEYS = Object.freeze([
 const toast = useToast()
 
 const currentMode = ref('todo')
+const activeTodoTab = ref('workbench')
 let workbenchRefreshTimer = null
 let workbenchRefreshInFlight = false
 let workbenchSearchTimer = null
@@ -2130,6 +2172,7 @@ const outsourceAwardRows = ref([])
 const todoError = ref('')
 const workbenchMoldNoSearchDraft = ref('')
 const workbenchMoldNoSearch = ref('')
+const workbenchStatusIndex = ref(0)
 const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
 const supplierExceptionLoading = ref(false)
@@ -2245,6 +2288,16 @@ const purchaseModeItems = computed(() => [
   { key: 'orderCenter', label: '订单中心', icon: 'list' },
   { key: 'chat', label: '新对话', icon: 'plusempty' }
 ])
+const workbenchStatusOptions = [
+  { label: '全部', value: 'all' },
+  { label: '待领单', value: 'pending_claim' },
+  { label: '待拆单', value: 'pending_split' },
+  { label: '待报价', value: 'pending_quote' },
+  { label: '审批中', value: 'approving' },
+  { label: '进行中', value: 'processing' },
+  { label: '已完成', value: 'completed' }
+]
+const selectedWorkbenchStatus = computed(() => workbenchStatusOptions[workbenchStatusIndex.value] || workbenchStatusOptions[0])
 const supplierExceptionVisibleRows = computed(() => (
   supplierExceptionFilter.value === 'archived'
     ? supplierExceptionArchivedRows.value
@@ -2263,7 +2316,12 @@ const supplierExceptionDraftCalculatedAmount = computed(() => {
   return total === undefined ? '填写明细后自动计算' : `${supplierExceptionDraft.value.currency || 'CNY'} ${total.toFixed(2)}`
 })
 const supplierExceptionCanUseAi = computed(() => !['purchase_user', 'purchase_manager'].includes(roleKey.value))
-const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
+const workbenchRowsForStatus = computed(() => {
+  const selected = selectedWorkbenchStatus.value.value
+  if (selected === 'all') return erpTodoRows.value
+  return erpTodoRows.value.filter((row) => workbenchStatusMatches(row, selected))
+})
+const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(workbenchRowsForStatus.value))
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
 )))
@@ -2312,6 +2370,7 @@ const workbenchPanelSubtitle = computed(() => (
 const workbenchActionTodoCount = computed(() => workbenchExecutionItems.value.filter((row) => (
   !['done', 'muted'].includes(workbenchRowTone(row))
 )).length)
+const exceptionTodoCount = computed(() => supplierExceptionRows.value.length + qualityDispatchRows.value.length)
 const workbenchFollowupCount = computed(() => workbenchExecutionItems.value.filter((row) => (
   isPurchaseOrderWorkbenchRow(row) && workbenchRowTone(row) === 'done'
 )).length)
@@ -2453,6 +2512,27 @@ function changePurchaseMode(mode) {
   if (mode === 'todo') return openTodo()
   if (mode === 'orderCenter') return openOrderCenter()
   return startNewChat()
+}
+
+function workbenchStatusMatches(row = {}, selected = 'all') {
+  if (selected === 'all') return true
+  const status = `${workbenchRowStatus(row)} ${firstText(row.status, row.stage, row.stageLabel, row.stage_label)}`.toLowerCase()
+  if (selected === 'pending_claim') return status.includes('待领') || status.includes('待接') || status.includes('pending_claim')
+  if (selected === 'pending_split') return status.includes('待拆') || status.includes('pending_split')
+  if (selected === 'pending_quote') return status.includes('待报价') || status.includes('待询价') || status.includes('pending_quote')
+  if (selected === 'approving') return status.includes('审批') || status.includes('approv')
+  if (selected === 'processing') return status.includes('处理中') || status.includes('进行') || status.includes('processing')
+  if (selected === 'completed') return status.includes('已完成') || status.includes('完成') || status.includes('completed')
+  return true
+}
+
+function changeWorkbenchStatus(event = {}) {
+  const nextIndex = Number(event.detail?.value)
+  workbenchStatusIndex.value = Number.isInteger(nextIndex) && nextIndex >= 0 && nextIndex < workbenchStatusOptions.length
+    ? nextIndex
+    : 0
+  expandedWorkbenchGroups.value = {}
+  expandedWorkbenchRows.value = {}
 }
 
 function drawerModeClass(mode) {
@@ -16345,7 +16425,7 @@ onUnload(() => {
 .todo-page { max-width: 960rpx; margin: 0 auto; display: flex; flex-direction: column; gap: 18rpx; }
 .todo-page .view-title { order: -2; }
 .view-title { margin: 4rpx 0 0; font-size: 38rpx; letter-spacing: 0; }
-.purchase-workbench-primary { order: -1; margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
+.purchase-workbench-primary { order: 0; margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
 .purchase-workbench-primary .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
 .purchase-workbench-primary .panel-icon { width: 56rpx; height: 56rpx; border-radius: 10rpx; background: #edf5ff; }
 .purchase-workbench-primary .workbench-search { margin: 0 20rpx 16rpx; min-height: 70rpx; border-radius: 10rpx; border-color: #d6e1ee; background: #fff; }
@@ -16357,4 +16437,72 @@ onUnload(() => {
 .purchase-workbench-primary .status-pill { border: 1rpx solid rgba(37, 99, 235, .18); background: #eff6ff; color: #1d4ed8; }
 .purchase-workbench-primary .status-pill.tone-pending { border-color: rgba(180, 83, 9, .22); background: #fff7ed; color: #b45309; }
 .state-card.dashed { border-style: dashed; border-color: #a8c2de; background: #f7fbff; }
+.purchase-workbench-tabs {
+  order: -1;
+  display: flex;
+  align-items: flex-end;
+  min-height: 72rpx;
+  border-bottom: 1rpx solid #dbe4ef;
+  gap: 28rpx;
+}
+.purchase-workbench-tab {
+  position: relative;
+  width: auto;
+  min-width: 132rpx;
+  height: 72rpx;
+  margin: 0;
+  padding: 0 4rpx;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.purchase-workbench-tab.active {
+  color: #2563eb;
+}
+.purchase-workbench-tab-underline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1rpx;
+  height: 4rpx;
+  background: #2563eb;
+}
+.purchase-workbench-tab-count {
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 7rpx;
+  border-radius: 999rpx;
+  background: #ef4444;
+  color: #fff;
+  font-size: 18rpx;
+  line-height: 30rpx;
+  text-align: center;
+}
+.workbench-status-picker {
+  display: block;
+  margin: 0 20rpx 16rpx;
+}
+.workbench-status-picker-value {
+  min-height: 62rpx;
+  padding: 0 18rpx;
+  border: 1rpx solid #d6e1ee;
+  border-radius: 10rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  color: #334155;
+  font-size: 22rpx;
+}
+.workbench-status-picker-label {
+  margin-right: auto;
+  color: #64748b;
+}
 </style>

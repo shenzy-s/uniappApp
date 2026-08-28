@@ -106,7 +106,9 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
 // another role's workspace; backend APIs continue to enforce permissions.
 export async function procurementAiGuard(requiredPermissions = [], requiredRoles = []) {
   const userStore = useUserStore()
-  const isLoggedIn = await userStore.checkLoginStatus()
+  // AI workbenches are role-specific. Refresh the ERP profile before opening
+  // one so a stale local role cannot render another role's workspace.
+  const isLoggedIn = await userStore.checkLoginStatus({ allowCached: false })
   if (!isLoggedIn) {
     reLaunchOnce('/pages/login/login')
     return false

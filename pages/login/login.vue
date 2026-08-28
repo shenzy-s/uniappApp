@@ -276,7 +276,7 @@ export default {
                 }
 
                 redirectingToHome.value = true;
-                const isLoggedIn = await userStore.checkLoginStatus();
+                const isLoggedIn = await userStore.checkLoginStatus({ allowCached: false });
                 if (!isLoggedIn) {
                     redirectingToHome.value = false;
                     return false;
@@ -332,11 +332,19 @@ export default {
                     userStore.token.value = token;
                     userStore.isLoggedIn.value = true;
                     uni.setStorageSync("Admin-Token", token);
+                    // Do not let a previous account's role decide this login's landing page.
+                    userStore.userInfo.value = null;
+                    uni.removeStorageSync(STORAGE_KEY_USER_INFO);
 
                     try {
-                        await userStore.getProfile();
+                        const refreshedProfile = await userStore.getProfile();
+                        if (!refreshedProfile) {
+                            throw new Error("登录成功但用户身份刷新失败，请重试");
+                        }
                     } catch (profileError) {
                         console.error("获取用户信息失败:", profileError);
+                        toast.showErrorToast(profileError.message || "用户身份刷新失败，请重试");
+                        return;
                     }
 
                     toast.showSuccessToast("登录成功");

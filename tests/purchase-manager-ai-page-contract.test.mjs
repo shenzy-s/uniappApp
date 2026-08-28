@@ -1642,3 +1642,31 @@ test('采购人员与采购主管页面初始化前执行权限或角色校验',
   assert.match(manager, /procurementAiGuard\([\s\S]*?\['ai:procurementConversation:purchaseManager'\][\s\S]*?\['purchase_manager'\]/)
   assert.match(manager, /if \(!authorized\) return false/)
 })
+
+test('采购人员工作台首屏按 Web 采购待办顺序组织并隔离异常分类', () => {
+  const buyer = read('pages/purchase/aiConversation/index.vue')
+
+  assert.match(buyer, /const activeTodoTab = ref\('workbench'\)/)
+  assert.match(buyer, /采购待办/)
+  assert.match(buyer, /异常协同/)
+  assert.match(buyer, /图纸异常/)
+  assert.match(buyer, /class="purchase-workbench-tab-underline"/)
+  assert.match(buyer, /\.todo-page \.view-title \{ order: -2;/)
+  assert.match(buyer, /\.purchase-workbench-tabs \{[\s\S]*?order: -1;/)
+  assert.match(buyer, /\.purchase-workbench-primary \{ order: 0;/)
+  assert.match(buyer, /class="workbench-status-picker"/)
+  assert.match(buyer, /输入模具号，搜索全部采购待办/)
+  assert.match(buyer, /purchase-workbench-primary[\s\S]*?workbenchPanelTitle[\s\S]*?workbench-tree/)
+  assert.match(buyer, /activeTodoTab === 'exception'/)
+  assert.match(buyer, /activeTodoTab === 'drawing'/)
+  assert.match(buyer, /const workbenchGroups = computed\(\(\) => groupPurchaseWorkbenchRows\(workbenchRowsForStatus\.value\)\)/)
+})
+
+test('采购 AI 守卫进入页面前强制刷新角色身份', () => {
+  const guard = read('pages/purchase/router/guard.js')
+  const store = read('store/user.js')
+
+  assert.match(guard, /checkLoginStatus\(\{ allowCached: false \}\)/)
+  assert.match(store, /const allowCached = options\.allowCached !== false/)
+  assert.match(store, /allowCached && isTransientRequestError\(error\)/)
+})

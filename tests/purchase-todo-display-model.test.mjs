@@ -97,7 +97,7 @@ test('列表按责任筛选且不暴露未知英文状态', () => {
 test('采购待办页面默认使用完整工作台树', () => {
   const page = read('pages/purchase/aiConversation/index.vue')
   assert.match(page, /<view v-if="false" class="panel purchase-todo-lite-panel">/)
-  assert.match(page, /<view class="panel compact-panel purchase-workbench-primary">/)
+  assert.match(page, /<view v-if="activeTodoTab === 'workbench'" class="panel compact-panel purchase-workbench-primary">/)
   assert.match(page, /<text class="panel-title">\{\{ workbenchPanelTitle \}\}<\/text>/)
   assert.match(page, /<text class="panel-subtitle">\{\{ workbenchPanelSubtitle \}\}<\/text>/)
   assert.match(page, /class="workbench-tree"/)
