@@ -31,6 +31,7 @@ const PERMISSION_ROLE_MAP = Object.freeze({
   'ai:procurementConversation:productionPlanner': 'production_planner',
   'ai:procurementConversation:designUser': 'design_user',
   'ai:procurementConversation:purchaseUser': 'purchase_user',
+  'ai:agent:purchaseUser': 'purchase_user',
   'ai:procurementConversation:outsourceManager': 'outsource_manager',
   'ai:procurementConversation:supplier': 'supplier',
   'ai:procurementConversation:processor': 'processor',

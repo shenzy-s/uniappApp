@@ -19,7 +19,7 @@ test('采购人员待办按 Web 端支持模具号搜索全部采购待办', () 
   assert.match(page, /正在搜索模具号 \$\{workbenchMoldNoSearch\}，请稍候。/)
   assert.match(page, /未找到模具号包含“\$\{workbenchMoldNoSearch\}”的采购待办。/)
   assert.match(page, /<view v-if="false" class="panel purchase-todo-lite-panel">/)
-  assert.match(page, /<view class="panel compact-panel">[\s\S]*?<text class="panel-title">\{\{ workbenchPanelTitle \}\}<\/text>/)
+  assert.match(page, /<view v-if="activeTodoTab === 'workbench'" class="panel compact-panel purchase-workbench-primary">[\s\S]*?<text class="panel-title">\{\{ workbenchPanelTitle \}\}<\/text>/)
 })
 
 test('采购人员工作台搜索走 ERP 订单列表 moldNo 参数并随刷新保持', () => {

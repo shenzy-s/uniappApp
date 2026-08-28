@@ -34,6 +34,9 @@ test('login page routes logged-in users to the role AI landing page', () => {
   assert.match(loginPage, /reLaunchToLandingPage\(consumePendingScanWorkOrderUrl\(\)\)/)
   assert.doesNotMatch(loginPage, /url: consumePendingScanWorkOrderUrl\(\) \|\| "\/pages\/index\/index"/)
   assert.doesNotMatch(loginPage, /uni\.reLaunch\(\{\s*url:\s*targetUrl\s*\}\)/)
+  assert.match(loginPage, /checkLoginStatus\(\{ allowCached: false \}\)/)
+  assert.match(loginPage, /userStore\.userInfo\.value = null[\s\S]*?removeStorageSync\(STORAGE_KEY_USER_INFO\)/)
+  assert.match(loginPage, /const refreshedProfile = await userStore\.getProfile\(\)/)
 
   assert.match(landingPage, /purchase_manager:\s*'\/pages\/purchase\/managerAiConversation\/index'/)
   assert.match(landingPage, /design_manager:\s*'\/pages\/design\/managerAiConversation\/index'/)
@@ -44,6 +47,7 @@ test('login page routes logged-in users to the role AI landing page', () => {
   assert.match(landingPage, /uni\.setStorageSync\(AI_LANDING_STACK_TARGET_KEY,\s*target\)/)
   assert.match(landingPage, /resolveDefaultAiConversationPage/)
   assert.match(landingPage, /resolveLoginLandingPage/)
+  assert.match(landingPage, /ai:agent:purchaseUser.*purchase_user/)
   assert.match(landingPage, /import \{ normalizeUserRoleKey, resolveUserRoleKeys \} from '\.\/userRole'/)
   assert.match(landingPage, /const page = ROLE_PAGE_MAP\[role\] \|\| FALLBACK_PAGE[\s\S]*?syncAiLandingRoleState\(page\)[\s\S]*?return page/)
   assert.match(landingPage, /pickPreferredRole\(roleCandidatesOf\(userInfo\)\)[\s\S]*?\|\| pickPreferredRole\(permissionCandidatesOf\(userInfo\)\)/)
@@ -61,11 +65,11 @@ test('login landing page keeps scan priority before ai fallback', () => {
   assert.match(loginPage, /reLaunchToLandingPage\(consumePendingScanWorkOrderUrl\(\)\)/)
 })
 
-test('采购主管角色优先于采购员角色与权限', () => {
+test('采购员真实角色优先于采购主管权限', () => {
   const page = aiLandingModule.resolveDefaultAiConversationPage({
-    roles: ['purchase_user', 'purchase_manager'],
-    permissions: ['ai:procurementConversation:purchaseUser'],
+    roles: ['purchase_user'],
+    permissions: ['ai:procurementConversation:purchaseManager', 'ai:agent:purchaseUser'],
   })
 
-  assert.equal(page, '/pages/purchase/managerAiConversation/index')
+  assert.equal(page, '/pages/purchase/aiConversation/index')
 })

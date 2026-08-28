@@ -106,7 +106,8 @@ export function useUserStore() {
     }
   }
 
-  async function checkLoginStatus() {
+  async function checkLoginStatus(options = {}) {
+    const allowCached = options.allowCached !== false
     if (!token.value) {
       return false
     }
@@ -123,7 +124,7 @@ export function useUserStore() {
       }
       return false
     } catch (error) {
-      if (isTransientRequestError(error) && keepCachedLoginState()) {
+      if (allowCached && isTransientRequestError(error) && keepCachedLoginState()) {
         console.warn('Check login status skipped because ERP is temporarily unavailable:', error)
         return true
       }
