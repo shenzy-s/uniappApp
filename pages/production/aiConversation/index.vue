@@ -2732,6 +2732,7 @@ const preplanAddSelectedOperationKeys = ref([])
 const preplanDueSubmitting = ref(false)
 const preplanDueSubmitText = ref('确认审批并批量排程')
 const preplanDueTask = ref(null)
+const preplanDuePolling = ref(false)
 const preplanMaterialReminderTime = ref('18:00')
 const preplanMaterialReminderDraft = ref('18:00')
 const preplanMaterialReminderSaving = ref(false)
@@ -2745,6 +2746,7 @@ const activeAwardAction = ref({})
 const awardSubmitting = ref(false)
 const awardForm = ref({ note: '' })
 let costSheetDueResolver = null
+let preplanDuePollToken = 0
 const costSheetProgressTimers = new Map()
 const ganttLoading = ref(false)
 const ganttBarsLoading = ref(false)
@@ -11734,8 +11736,9 @@ function preplanActionableDueRows(rows = []) {
 function preplanMoldDueOverridesPayload(rows = []) {
   const entries = normalizeList(rows)
     .map((row) => {
+      const rowKey = costSheetPreplanRowKey(row)
       const moldNo = firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no)
-      const dueDate = preplanDueDateForRow(row)
+      const dueDate = rowKey ? firstText(preplanDueDateMap.value[rowKey]) : ''
       return moldNo && dueDate ? [moldNo, preplanDueTimeText(dueDate)] : null
     })
     .filter(Boolean)
@@ -11748,6 +11751,9 @@ function buildPreplanDueItems(rows = []) {
     const reason = costSheetApprovalReason(row)
     const selectedItems = costSheetSelectedOutsourceItems(row)
     if (!selectedItems.length) {
+      const rowKey = costSheetPreplanRowKey(row)
+      const suggestionRemoved = rowKey && Object.prototype.hasOwnProperty.call(preplanOperationSelectionMap.value, rowKey)
+      if (!suggestionRemoved) return []
       return [{
         preplanOrderId,
         preplan_order_id: preplanOrderId,
@@ -11770,6 +11776,10 @@ function buildPreplanDueItems(rows = []) {
       reason,
       outsourceReason: reason,
       outsource_reason: reason,
+      selectionSource: 'manual',
+      selection_source: 'manual',
+      manuallySelected: true,
+      manually_selected: true,
       ...(plannedDueTime ? {
         plannedDueTime,
         planned_due_time: plannedDueTime,
@@ -11793,6 +11803,8 @@ const PREPLAN_DUE_TASK_STAGE_RANK = {
   converting: 5,
   syncing: 6,
   scheduling: 7,
+  awaiting_formal_schedule: 7,
+  promoting: 7,
   completed: 8,
   partial_failed: 8,
   failed: 8
@@ -11807,6 +11819,8 @@ const PREPLAN_DUE_TASK_STAGE_MIN_PERCENT = {
   converting: 48,
   syncing: 72,
   scheduling: 80,
+  awaiting_formal_schedule: 82,
+  promoting: 90,
   completed: 100,
   partial_failed: 100,
   failed: 100
@@ -11929,6 +11943,8 @@ function preplanDueTaskStageText(task = {}) {
     converting: '正在生成正式工单',
     syncing: '正在同步正式工单',
     scheduling: '正在执行 APS 排程',
+    awaiting_formal_schedule: '正式工单已生成，等待预约排产时间',
+    promoting: '正在检查物料并转正式排程',
     completed: '审批排程完成',
     partial_failed: '审批排程部分完成',
     failed: '审批排程失败'
@@ -12102,10 +12118,16 @@ function preplanDueApprovalCompleteMessage(response = {}, task = {}) {
 }
 async function waitPreplanDueTask(taskId) {
   if (!taskId) return { status: 'completed' }
-  for (let attempt = 0; attempt < 90; attempt += 1) {
+  const pollToken = ++preplanDuePollToken
+  preplanDuePolling.value = true
+  for (let attempt = 0; pollToken === preplanDuePollToken; attempt += 1) {
     if (attempt > 0) await wait(1200)
     const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
-    if (res.code !== API_CODE_SUCCESS && res.code !== 200) continue
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) {
+      // The server task is durable. A temporary query failure must not turn a
+      // completed approval into a client-side failure state.
+      continue
+    }
     const task = mergePreplanDueTask(preplanDueTask.value, uploadTask(res))
     preplanDueTask.value = task
     const status = uploadTaskStatus(task)
@@ -12117,7 +12139,7 @@ async function waitPreplanDueTask(taskId) {
       return task
     }
   }
-  throw new Error('确认审批并批量排程仍在后台处理中，请稍后刷新会话查看结果')
+  return null
 }
 async function appendPreplanDueResultMessage(task = {}) {
   const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
@@ -12188,7 +12210,8 @@ async function submitPreplanDueConfirmation() {
       mold_due_overrides: moldDueOverrides,
       formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
       formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
-      comment: '移动端排产人员确认审批并批量排程'
+      comment: '移动端排产人员确认审批并批量排程',
+      agentSessionId: sessionId.value || undefined
     }
     const res = await productionPlannerAiConversationApi.approveCostSheetOutsourceAndSchedule(payload)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认审批并批量排程失败')
@@ -12199,25 +12222,24 @@ async function submitPreplanDueConfirmation() {
     preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, responseTask)
     const taskId = uploadTaskId(res)
     const task = await waitPreplanDueTask(taskId)
+    if (!task) return
     preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, task)
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
     uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
     const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
-    await appendPreplanDueResultMessage(task)
+    // The backend persists the completion receipt for an AI session. Writing
+    // it locally as well creates an identical second assistant response.
+    if (!sessionId.value) await appendPreplanDueResultMessage(task)
     await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
   } catch (error) {
     const currentTask = record(preplanDueTask.value) || {}
-    preplanDueTask.value = preplanDueTaskHasRealProgress(currentTask)
-      ? {
-          ...currentTask,
-          status: 'failed',
-          currentStage: 'failed',
-          errorSummary: error?.message || '确认审批并批量排程失败'
-        }
-      : null
+    // Do not manufacture a failed terminal state when polling or the app
+    // lifecycle interrupts a task that the backend has already accepted.
+    preplanDueTask.value = preplanDueTaskId(currentTask) ? currentTask : null
     toast.error(error?.message || '确认审批并批量排程失败')
   } finally {
+    preplanDuePolling.value = false
     preplanDueSubmitting.value = false
     preplanDueSubmitText.value = '确认审批并批量排程'
   }
@@ -12632,6 +12654,8 @@ onShow(() => {
   if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
 })
 onUnload(() => {
+  preplanDuePollToken += 1
+  preplanDuePolling.value = false
   clearAllCostSheetProgressTimers()
 })
 </script>
