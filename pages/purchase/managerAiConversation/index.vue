@@ -3891,10 +3891,7 @@ async function deleteHistorySession(session) { if (!session.id) return; const re
 function initialize() {
   if (!initializePromise) {
     initializePromise = (async () => {
-      const authorized = await authGuard(
-        ['ai:procurementConversation:purchaseManager'],
-        ['purchase_manager']
-      )
+      const authorized = await authGuard([], ['purchase_manager'])
       if (!authorized) return false
       managerExceptionAuthorized = true
       await Promise.all([refreshTodoPage(), loadLocalSessions()])

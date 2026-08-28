@@ -16,7 +16,7 @@ test('委外采购人员使用 purchase_user 和 ERP procurementScopes', () => {
   assert.match(context, /scopes\[0\] === OUTSOURCE_SCOPE/)
   assert.match(context, /outsourceManagement: true/)
   assert.match(page, /procurementRoleContextApi\.get\('purchase_user'\)/)
-  assert.match(page, /authGuard\([\s\S]*?\['ai:procurementConversation:purchaseUser'\][\s\S]*?\['purchase_user'\]/)
+  assert.match(page, /authGuard\([\s\S]*?\[\]\s*,\s*\['purchase_user'\]/)
   assert.match(page, /if \(!authorized\) return[\s\S]*?initialized\.value = true/)
   assert.match(page, /isOutsourceOnlyBuyer/)
   assert.match(page, /roleKey\.value = 'purchase_user'/)

@@ -12263,10 +12263,7 @@ async function initializePurchaseAiPage() {
   if (purchasePageInitialization) return purchasePageInitialization
 
   purchasePageInitialization = (async () => {
-    const authorized = await authGuard(
-      ['ai:procurementConversation:purchaseUser'],
-      ['purchase_user']
-    )
+    const authorized = await authGuard([], ['purchase_user'])
     if (!authorized) return
     initialized.value = true
     await loadProcurementContext()

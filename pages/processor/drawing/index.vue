@@ -191,7 +191,7 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { BASE_URL, STORAGE_KEY_TOKEN, API_CODE_SUCCESS } from '../constants/app'
+import { BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO, API_CODE_SUCCESS } from '../constants/app'
 import { authGuard, hasAnyPermission, hasAnyRole } from '../router/guard'
 import { processorApi, processorDrawing3dDownloadUrl, processorDrawingDownloadUrl } from '../api/processor/processor'
 import { useToast } from '../hooks/useToast'
@@ -600,6 +600,12 @@ async function initPage(options = {}) {
   const passed = await authGuard()
   if (!passed) return
   if (!hasAnyPermission(['entrust:drawing:query', 'entrust:processor:view']) && !hasAnyRole(['processor'])) {
+    console.warn('[processor/drawing] access denied', {
+      userInfo: uni.getStorageSync(STORAGE_KEY_USER_INFO) || {},
+      requiredPermissions: ['entrust:drawing:query', 'entrust:processor:view'],
+      requiredRoles: ['processor'],
+      routeOptions: options,
+    })
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
     uni.redirectTo({ url: '/pages/index/index' })
     return

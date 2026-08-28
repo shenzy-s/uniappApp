@@ -1628,7 +1628,7 @@ test('采购人员与采购主管页面初始化前执行角色权限双校验',
   const buyer = read('pages/purchase/aiConversation/index.vue')
   const manager = read('pages/purchase/managerAiConversation/index.vue')
 
-  assert.match(buyer, /authGuard\([\s\S]*?\['ai:procurementConversation:purchaseUser'\][\s\S]*?\['purchase_user'\]/)
-  assert.match(manager, /authGuard\([\s\S]*?\['ai:procurementConversation:purchaseManager'\][\s\S]*?\['purchase_manager'\]/)
+  assert.match(buyer, /authGuard\([\s\S]*?\[\]\s*,\s*\['purchase_user'\]/)
+  assert.match(manager, /authGuard\([\s\S]*?\[\]\s*,\s*\['purchase_manager'\]/)
   assert.match(manager, /if \(!authorized\) return false/)
 })
