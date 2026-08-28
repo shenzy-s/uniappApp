@@ -3764,7 +3764,7 @@ export default {
       applicationCount.value
       if (!menuLoadedSuccessfully.value) return []
       if (navigationCatalogLoaded.value && navigationCatalog.value.length > 0) {
-        return buildCatalogGroups()
+        return mergeStaticFallbackItems(buildCatalogGroups())
           .map(filterVisibleItems)
           .map(withMenuBadges)
           .map((group) => ({ ...group, displayItems: createDisplayItems(group) }))

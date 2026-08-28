@@ -41,14 +41,14 @@ test('一级模式和侧边栏只使用待办事项、订单中心、新对话',
   assert.doesNotMatch(page, /label: '审批待办'|label: '主管总览'/)
 })
 
-test('采购主管新对话同步网页端金额与费用查询入口', () => {
+test('采购主管新对话仅保留网页端金额与费用查询入口', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
 
   assert.match(page, /金额与费用查询/)
   assert.match(page, /查询 M250238 项目总金额/)
-  assert.match(page, /查询 M250238-P4 采购费用/)
-  assert.match(page, /查询 M250238-P4 U2-13 成本价/)
-  assert.match(page, /查看 M250238-P4 U2-13 成本明细/)
+  assert.doesNotMatch(page, /查询 M250238-P4 采购费用/)
+  assert.doesNotMatch(page, /查询 M250238-P4 U2-13 成本价/)
+  assert.doesNotMatch(page, /查看 M250238-P4 U2-13 成本明细/)
   assert.doesNotMatch(page, />费用查询</)
   assert.doesNotMatch(page, /<text>费用查询<\/text>/)
   assert.match(page, /procurement\.amount\.tree/)
@@ -286,9 +286,9 @@ test('采购主管新对话同步网页端提示词和快捷入口', () => {
   assert.match(page, /查看我负责的采购订单/)
   assert.match(page, /金额与费用查询/)
   assert.match(page, /查询 M250238 项目总金额/)
-  assert.match(page, /查询 M250238-P4 采购费用/)
-  assert.match(page, /查询 M250238-P4 U2-13 成本价/)
-  assert.match(page, /查看 M250238-P4 U2-13 成本明细/)
+  assert.doesNotMatch(page, /查询 M250238-P4 采购费用/)
+  assert.doesNotMatch(page, /查询 M250238-P4 U2-13 成本价/)
+  assert.doesNotMatch(page, /查看 M250238-P4 U2-13 成本明细/)
   assert.match(page, /零件状态查询/)
   assert.match(page, /查 M250238-P4 U2-13 当前状态/)
   assert.match(page, /查 M250238-P4 U2-13 供应商及交期/)

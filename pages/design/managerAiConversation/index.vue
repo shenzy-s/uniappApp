@@ -1283,6 +1283,12 @@ import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 const toast = useToast()
 const managerRoleKey = ref('design_manager')
 const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具主管' : '设计主管')
+const MOLD_MANAGER_ACCESS_PERMISSIONS = [
+  'ai:procurementConversation:moldManager',
+  // 模具主管复用总经理的菜单授权，真实审批身份仍由角色校验限定。
+  'ai:procurementConversation:generalManager'
+]
+const MOLD_MANAGER_ACCESS_ROLES = ['mold_manager', 'entrust_mold_manager']
 
 function roleKeyFromUserInfo(userInfo = {}) {
   const directRoles = [userInfo.roleKey, userInfo.role_key, userInfo.activeRoleKey, userInfo.active_role_key, userInfo.role]
@@ -5924,8 +5930,8 @@ onLoad(async (options = {}) => {
   })
   const isMoldManager = activeRole.key === 'mold_manager'
   const ok = await authGuard(
-    isMoldManager ? ['ai:procurementConversation:moldManager'] : ['ai:procurementConversation:designManager'],
-    []
+    isMoldManager ? MOLD_MANAGER_ACCESS_PERMISSIONS : ['ai:procurementConversation:designManager'],
+    isMoldManager ? MOLD_MANAGER_ACCESS_ROLES : []
   )
   if (!ok) return
   await loadTodoPage()
