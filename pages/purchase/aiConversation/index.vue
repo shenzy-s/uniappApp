@@ -12350,7 +12350,7 @@ onUnload(() => {
   height: 50rpx;
   background: transparent;
 }
-.chat-head :deep(.agent-notification-bell) {
+.chat-head .agent-notification-bell {
   margin-left: 0;
 }
 .chat-title-wrap {
@@ -16350,7 +16350,7 @@ onUnload(() => {
 .bottom-anchor {
   height: 1rpx;
 }
-.page :deep(.agent-notification-bell) { margin-left: 0; }
+.page .agent-notification-bell { margin-left: 0; }
 .content-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
 .todo-page { max-width: 960rpx; margin: 0 auto; display: flex; flex-direction: column; gap: 18rpx; }
 .todo-page .view-title { order: -2; }

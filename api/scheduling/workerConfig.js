@@ -59,6 +59,28 @@ export const workerConfigApi = {
     )
   },
 
+  update(type, payload = {}) {
+    return execute(
+      () => schedulingHttp.put(endpoint(type), payload),
+      '更新排班配置失败'
+    )
+  },
+
+  syncAssignments(payload = {}) {
+    return execute(
+      () => schedulingHttp.put('/scheduling/api/worker-config/assignments/sync/', payload),
+      '同步人员设备分配失败'
+    )
+  },
+
+  processingTasks(params = {}) {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/worker-config/processing-tasks/', params),
+      '加载加工任务失败',
+      { rows: [] }
+    )
+  },
+
   remove(type, payload = {}) {
     return execute(
       () => schedulingHttp.delete(endpoint(type), payload),

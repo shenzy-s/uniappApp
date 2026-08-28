@@ -84,7 +84,7 @@ test('采购类移动端 AI 页头部菜单、标题和通知铃铛不被返回�
     assert.ok(menuIndex >= 0, '菜单按钮应存在')
     assert.ok(titleIndex > menuIndex, '标题应位于菜单按钮之后')
     assert.ok(bellIndex > titleIndex, '通知铃铛应位于标题之后')
-    assert.match(source, /agent-notification-bell\)[\s\S]*?margin-left:\s*0/)
+    assert.match(source, /\.page \.agent-notification-bell\s*\{[^}]*margin-left:\s*0/)
     assert.doesNotMatch(source, /@touchstart="handleEdgeSwipeStart"/)
     assert.doesNotMatch(source, /function handleEdgeSwipeStart/)
   }

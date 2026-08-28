@@ -49,6 +49,9 @@
           <button v-if="activeTab === 'workers'" class="upload-btn" :disabled="importing" @click="showImportNotice">
             {{ importing ? '导入中' : '上传文件' }}
           </button>
+          <picker v-if="activeTab === 'workerShifts'" mode="date" :value="workerScheduleDate" @change="changeWorkerScheduleDate">
+            <button class="upload-btn">选择日期</button>
+          </picker>
           <button class="new-btn" @click="openForm">{{ primaryActionText }}</button>
         </view>
         <view v-if="activeTab === 'workers' && importing" class="import-progress">
@@ -56,7 +59,14 @@
           <text>{{ importProgressText }}</text>
         </view>
 
-        <view v-if="activeTabHint" class="tab-meta">
+        <view v-if="activeTab === 'workerShifts'" class="schedule-date-card">
+          <text>当前查看日期</text>
+          <picker mode="date" :value="workerScheduleDate" @change="changeWorkerScheduleDate">
+            <view class="schedule-date-value">{{ workerScheduleDate }}<uni-icons type="right" size="15" color="#2563eb" /></view>
+          </picker>
+          <text>选择日期查看当天人员、班次和加工任务。</text>
+        </view>
+        <view v-else-if="activeTabHint" class="tab-meta">
           <text>{{ activeTabHint }}</text>
         </view>
       </view>
@@ -96,7 +106,7 @@
             <text class="card-title">{{ rowTitle(item) }}</text>
             <text class="card-subtitle">{{ rowSubtitle(item) }}</text>
           </view>
-          <text :class="['status-chip', isWorkerActive(item) ? 'on' : 'off']">{{ isWorkerActive(item) ? '启用' : '停用' }}</text>
+          <text v-if="activeTab === 'workers'" :class="['status-chip', isWorkerActive(item) ? 'on' : 'off']">{{ isWorkerActive(item) ? '启用' : '停用' }}</text>
         </view>
 
         <view class="info-grid">
@@ -107,16 +117,99 @@
         </view>
 
         <view class="card-footer">
-          <text>{{ displayText(item.remark, '暂无备注') }}</text>
+          <text>{{ rowRemark(item) }}</text>
           <view class="card-actions">
-            <button v-if="!['shifts', 'workerShifts'].includes(activeTab)" class="mini-btn" @click="editRow(item)">编辑</button>
-            <button class="mini-btn danger" @click="removeRow(item)">删除</button>
+            <template v-if="activeTab === 'workerShifts'">
+              <button class="mini-btn shift-view-btn" @click="openWorkerShiftDetails(item)">查看班次</button>
+              <button class="mini-btn processing-task-btn" @click="openProcessingTasks(item)">加工任务</button>
+            </template>
+            <template v-else-if="activeTab === 'assignments'">
+              <button class="mini-btn" @click="editRow(item)">编辑</button>
+              <button v-if="item.assignment_ids?.length" class="mini-btn danger" @click="removeAssignmentGroup(item)">删除</button>
+            </template>
+            <template v-else>
+              <button class="mini-btn" @click="editRow(item)">编辑</button>
+              <button class="mini-btn danger" @click="removeRow(item)">删除</button>
+            </template>
           </view>
         </view>
       </view>
 
       <view class="page-bottom-space"></view>
     </z-paging>
+
+    <uni-popup ref="workerShiftDetailPopup" type="bottom" background-color="#ffffff">
+      <view class="worker-shift-detail-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">查看有效班次</text>
+            <text class="popup-subtitle">{{ workerShiftDetailTitle }}</text>
+          </view>
+          <button class="popup-close" @click="closeWorkerShiftDetails">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view class="worker-shift-detail-notice">
+          <uni-icons type="info" size="17" color="#2563eb" />
+          <text>共 {{ workerShiftDetailRows.length }} 条有效班次，逐日数据仅在此处展示。</text>
+        </view>
+        <scroll-view scroll-y class="worker-shift-detail-list">
+          <view v-if="!workerShiftDetailRows.length" class="device-picker-empty">暂无有效班次</view>
+          <view v-for="shift in workerShiftDetailRows" :key="shift.worker_shift_id" class="worker-shift-detail-card">
+            <text class="worker-shift-detail-date">{{ displayText(shift.shift_date) }}</text>
+            <text class="worker-shift-detail-template">{{ formatShiftTemplateLabel(shift.shift_template_id) }}</text>
+            <text class="worker-shift-detail-window">{{ dateText(shift.effective_start) }} ~ {{ dateText(shift.effective_end) }}</text>
+            <text class="worker-shift-detail-source">来源：{{ displayText(shift.source_type, '-') }}</text>
+            <view class="worker-shift-detail-footer">
+              <text>{{ displayText(shift.remark, '暂无备注') }}</text>
+              <view class="card-actions">
+                <button class="mini-btn" @click="editWorkerShift(shift)">编辑</button>
+                <button class="mini-btn danger" @click="removeWorkerShift(shift)">删除</button>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="processingTaskPopup" type="bottom" background-color="#ffffff">
+      <view class="processing-task-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">加工任务</text>
+            <text class="popup-subtitle">{{ processingTaskTitle }}</text>
+          </view>
+          <button class="popup-close" @click="closeProcessingTasks">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view class="processing-task-notice">
+          <uni-icons type="info" size="17" color="#2563eb" />
+          <text>加工任务按 APS 计划设备与人员班次绑定关系生成；跨班次任务从交接时间点开始计入下一班人员。</text>
+        </view>
+        <scroll-view scroll-y class="processing-task-list">
+          <view v-if="processingTasksLoading" class="device-picker-empty">正在加载加工任务</view>
+          <view v-else-if="!processingTasks.length" class="device-picker-empty">暂无加工任务</view>
+          <view v-for="task in processingTasks" :key="task.task_row_key" class="processing-task-card">
+            <view class="processing-task-title-row">
+              <text>{{ displayText(task.project_no, '-') }}</text>
+              <text>{{ displayText(task.resource_id, '-') }}</text>
+            </view>
+            <view class="processing-task-grid">
+              <view><text>模具号</text><text>{{ displayText(task.mold_no, '-') }}</text></view>
+              <view><text>零件</text><text>{{ displayText(task.part_display, '-') }}</text></view>
+              <view class="wide"><text>工序</text><text>{{ displayText(task.operation_display, '-') }}</text></view>
+            </view>
+            <view class="processing-task-time"><text>APS计划时间</text><text>{{ dateText(task.planned_start) }} ~ {{ dateText(task.planned_end) }}</text></view>
+            <view class="processing-task-time"><text>本班加工时间</text><text>{{ dateText(task.scheduled_start) }} ~ {{ dateText(task.scheduled_end) }}</text></view>
+            <view class="processing-task-handover">
+              <text>交接</text>
+              <text>{{ task.is_handover ? `${dateText(task.handover_at)} 接班` : '本班开始' }}</text>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
 
     <uni-popup ref="formPopup" type="bottom" background-color="#ffffff">
       <view :class="['popup-panel', { 'worker-form': activeTab === 'workers' }]">
@@ -136,7 +229,32 @@
               <view class="field-block"><text>人员编码 <text class="required-mark">*</text></text><input v-model="form.worker_code" class="text-input" placeholder="请输入人员编码" placeholder-style="color:#94a3b8;font-size:24rpx" /></view>
               <view class="field-block"><text>姓名 <text class="required-mark">*</text></text><input v-model="form.worker_name" class="text-input" placeholder="请输入姓名" placeholder-style="color:#94a3b8;font-size:24rpx" /></view>
               <view class="field-block"><text>班组</text><input v-model="form.team_name" class="text-input" placeholder="请输入班组" placeholder-style="color:#94a3b8;font-size:24rpx" /></view>
-              <view class="field-block"><text>能力</text><input v-model="form.capability_text" class="text-input" placeholder="多个能力用逗号分隔" placeholder-style="color:#94a3b8;font-size:24rpx" /></view>
+              <view class="field-block">
+                <text>工序能力</text>
+                <view class="multi-picker" @click="openWorkerMultiPicker('capability')">
+                  <text v-if="!selectedWorkerCapabilities.length" class="muted">请选择工序能力</text>
+                  <view v-else class="selected-tag-list">
+                    <view v-for="option in selectedWorkerCapabilities" :key="option.value" class="selected-tag" @click.stop="removeWorkerMultiOption('capability', option.value)">
+                      <text>{{ option.text }}</text>
+                      <uni-icons type="closeempty" size="14" color="#64748b" />
+                    </view>
+                  </view>
+                  <uni-icons type="right" size="18" color="#94a3b8" />
+                </view>
+              </view>
+              <view class="field-block">
+                <text>默认负责设备（可多选）</text>
+                <view class="multi-picker" @click="openWorkerMultiPicker('resource')">
+                  <text v-if="!selectedWorkerDefaultResources.length" class="muted">请选择默认负责设备</text>
+                  <view v-else class="selected-tag-list">
+                    <view v-for="option in selectedWorkerDefaultResources" :key="option.value" class="selected-tag" @click.stop="removeWorkerMultiOption('resource', option.value)">
+                      <text>{{ option.text }}</text>
+                      <uni-icons type="closeempty" size="14" color="#64748b" />
+                    </view>
+                  </view>
+                  <uni-icons type="right" size="18" color="#94a3b8" />
+                </view>
+              </view>
             </view>
           </template>
 
@@ -161,16 +279,39 @@
           </template>
 
           <template v-else-if="activeTab === 'workerShifts'">
+            <view v-if="formMode !== 'edit'" class="worker-shift-create-notice">
+              <uni-icons type="info" size="17" color="#2563eb" />
+              <text>系统将按日期逐日生成排班，每天仅按所选班次模板的起止时间生效。</text>
+            </view>
             <view class="field-block"><text>人员</text><view class="device-picker" @click="openOptionPicker('worker')"><text :class="{ muted: !form.worker_code }">{{ selectedWorkerText || '请选择' }}</text><uni-icons type="right" size="18" color="#94a3b8" /></view></view>
+            <template v-if="formMode === 'edit'">
+              <view class="field-block"><text>班次日期</text><view class="native-time-picker" @click="openScheduleDateTimePicker('shift_date', 'date')">{{ form.shift_date || '选择日期' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
+            </template>
+            <template v-else>
+              <view class="field-block"><text>开始日期</text><view class="native-time-picker" @click="openScheduleDateTimePicker('start_date', 'date')">{{ form.start_date || '选择日期' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
+              <view class="field-block"><text>结束日期</text><view class="native-time-picker" @click="openScheduleDateTimePicker('end_date', 'date')">{{ form.end_date || '选择日期' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
+            </template>
             <view class="field-block"><text>班次模板</text><view class="device-picker" @click="openOptionPicker('shift')"><text :class="{ muted: !form.shift_template_id }">{{ selectedShiftText || '请选择' }}</text><uni-icons type="right" size="18" color="#94a3b8" /></view></view>
-            <view class="field-block"><text>排班日期</text><view class="native-time-picker" @click="openScheduleDateTimePicker('shift_date', 'date')">{{ form.shift_date || '选择日期' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
-            <view class="field-block"><text>开始时间</text><view class="native-time-picker" @click="openScheduleDateTimePicker('effective_start', 'datetime')">{{ form.effective_start || '选择时间' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
-            <view class="field-block"><text>结束时间</text><view class="native-time-picker" @click="openScheduleDateTimePicker('effective_end', 'datetime')">{{ form.effective_end || '选择时间' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
+            <view class="field-block"><text>{{ formMode === 'edit' ? '有效开始' : '区间首日有效开始' }}</text><view :class="['native-time-picker', { 'derived-time-picker': formMode !== 'edit' }]" @click="formMode === 'edit' && openScheduleDateTimePicker('effective_start', 'datetime')">{{ form.effective_start || '选择时间' }}<uni-icons v-if="formMode === 'edit'" type="right" size="18" color="#94a3b8" /></view></view>
+            <view class="field-block"><text>{{ formMode === 'edit' ? '有效结束' : '区间末日有效结束' }}</text><view :class="['native-time-picker', { 'derived-time-picker': formMode !== 'edit' }]" @click="formMode === 'edit' && openScheduleDateTimePicker('effective_end', 'datetime')">{{ form.effective_end || '选择时间' }}<uni-icons v-if="formMode === 'edit'" type="right" size="18" color="#94a3b8" /></view></view>
+            <view class="field-block"><text>来源</text><view class="device-picker" @click="openOptionPicker('source')"><text>{{ selectedSourceText || '模板班次' }}</text><uni-icons type="right" size="18" color="#94a3b8" /></view></view>
           </template>
 
           <template v-else>
             <view v-if="formMode !== 'edit'" class="field-block"><text>人员</text><view class="device-picker" @click="openOptionPicker('worker')"><text :class="{ muted: !form.worker_code }">{{ selectedWorkerText || '请选择' }}</text><uni-icons type="right" size="18" color="#94a3b8" /></view></view>
-            <view class="field-block"><text>设备编号</text><view class="device-picker" @click="openDevicePicker"><text :class="{ muted: !form.resource_id }">{{ form.resource_id || '选择设备' }}</text><uni-icons type="right" size="18" color="#94a3b8" /></view></view>
+            <view class="field-block">
+              <text>设备（可多选）</text>
+              <view class="multi-picker" @click="openWorkerMultiPicker('assignment')">
+                <text v-if="!selectedAssignmentResources.length" class="muted">请选择一个或多个兼容机台</text>
+                <view v-else class="selected-tag-list">
+                  <view v-for="option in selectedAssignmentResources" :key="option.value" class="selected-tag" @click.stop="removeWorkerMultiOption('assignment', option.value)">
+                    <text>{{ option.text }}</text>
+                    <uni-icons type="closeempty" size="14" color="#64748b" />
+                  </view>
+                </view>
+                <uni-icons type="right" size="18" color="#94a3b8" />
+              </view>
+            </view>
             <view v-if="formMode !== 'edit'" class="field-block"><text>关联排班</text><view class="device-picker" @click="openOptionPicker('workerShift')"><text :class="{ muted: !form.worker_shift_id }">{{ selectedWorkerShiftText || '不关联排班' }}</text><uni-icons type="right" size="18" color="#94a3b8" /></view></view>
             <view v-if="formMode !== 'edit'" class="field-block"><text>开始时间</text><view class="native-time-picker" @click="openScheduleDateTimePicker('effective_start', 'datetime')">{{ form.effective_start || '选择时间' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
             <view v-if="formMode !== 'edit'" class="field-block"><text>结束时间</text><view class="native-time-picker" @click="openScheduleDateTimePicker('effective_end', 'datetime')">{{ form.effective_end || '选择时间' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
@@ -179,17 +320,6 @@
 
           <view v-if="activeTab !== 'assignments' || formMode !== 'edit'" class="field-block"><text>备注</text><input v-model="form.remark" class="text-input" placeholder="可选" :placeholder-style="activeTab === 'workers' ? 'color:#94a3b8;font-size:24rpx' : ''" /></view>
           <view v-if="activeTab === 'workers'" class="active-switch-row">
-            <view class="active-switch-copy">
-              <text class="active-switch-title">启用</text>
-            </view>
-            <switch
-              :checked="form.is_active"
-              color="#2563eb"
-              style="transform:scale(.82)"
-              @change="form.is_active = $event.detail.value"
-            />
-          </view>
-          <view v-else-if="activeTab !== 'assignments' || formMode !== 'edit'" class="active-switch-row">
             <view class="active-switch-copy">
               <text class="active-switch-title">启用</text>
             </view>
@@ -223,6 +353,30 @@
           >
             <text>{{ option.text }}</text>
             <uni-icons v-if="isOptionSelected(option)" type="checkmarkempty" size="20" color="#2563eb" />
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="workerMultiPickerPopup" type="bottom" background-color="#ffffff">
+      <view class="device-picker-panel">
+        <view class="device-picker-head">
+          <text class="device-picker-title">{{ workerMultiPickerTitle }}</text>
+          <button class="popup-close" @click="workerMultiPickerPopup?.close?.()">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="device-picker-list">
+          <view v-if="!activeWorkerMultiOptions.length" class="device-picker-empty">暂无可选数据</view>
+          <view
+            v-for="option in activeWorkerMultiOptions"
+            :key="String(option.value)"
+            :class="['device-option', { active: isWorkerMultiOptionSelected(option) }]"
+            @click="toggleWorkerMultiOption(option)"
+          >
+            <text>{{ option.text }}</text>
+            <uni-icons v-if="isWorkerMultiOptionSelected(option)" type="checkbox-filled" size="20" color="#2563eb" />
+            <uni-icons v-else type="circle" size="20" color="#cbd5e1" />
           </view>
         </scroll-view>
       </view>
@@ -322,8 +476,11 @@ import { authGuard } from '../../router/guard'
 
 const paging = ref(null)
 const formPopup = ref(null)
+const workerShiftDetailPopup = ref(null)
+const processingTaskPopup = ref(null)
 const devicePopup = ref(null)
 const optionPopup = ref(null)
+const workerMultiPickerPopup = ref(null)
 const shiftTimePopup = ref(null)
 const scheduleDateTimePopup = ref(null)
 
@@ -356,6 +513,13 @@ const resourceRows = ref([])
 const formMode = ref('create')
 const form = ref(createEmptyForm())
 const optionPickerType = ref('worker')
+const workerMultiPickerType = ref('capability')
+const workerScheduleDate = ref(todayText())
+const workerShiftDetailWorkerCode = ref('')
+const processingTaskWorkerCode = ref('')
+const processingTaskWorkerName = ref('')
+const processingTasks = ref([])
+const processingTasksLoading = ref(false)
 const activeShiftTimeField = ref('')
 const shiftTimePickerValue = ref([8, 0, 0])
 const activeScheduleDateTimeField = ref('')
@@ -382,6 +546,20 @@ const scheduleDayOptions = computed(() => {
 })
 const WORKER_IMPORT_FINGERPRINT_KEY = 'scheduling.worker-import-fingerprint.v2'
 const WORKER_CAPABILITY_CODES = new Set(['CNC', 'CNC_ROUGH', 'CNC_DRILL', 'CNC_FINISH', 'LC', 'WE', 'WZ', 'WC', 'CK', 'M', 'EDM', 'DK'])
+const WORKER_CAPABILITY_LABELS = Object.freeze({
+  CNC: 'CNC',
+  CNC_ROUGH: 'CNC开粗',
+  CNC_DRILL: 'CNC钻孔',
+  CNC_FINISH: 'CNC精铣',
+  LC: '立车',
+  WE: '线割慢丝',
+  WZ: '线割中丝',
+  WC: '线割快丝',
+  CK: '车床',
+  M: '磨床',
+  EDM: '电火花',
+  DK: '雕刻',
+})
 const WORKER_CAPABILITY_GROUPS = Object.freeze({
   CNC: ['CNC'],
   线割: ['WE', 'WZ', 'WC'],
@@ -394,12 +572,117 @@ const counts = computed(() => ({
   workerShifts: lists.value.workerShifts.length,
   assignments: lists.value.assignments.length,
 }))
-const activeRows = computed(() => lists.value[activeTab.value] || [])
+const workerShiftSummaryRows = computed(() => {
+  const groups = new Map()
+  for (const shift of lists.value.workerShifts) {
+    const workerCode = String(shift.worker_code || '').trim()
+    if (!workerCode || String(shift.shift_date || '').slice(0, 10) !== workerScheduleDate.value) continue
+    if (!groups.has(workerCode)) {
+      groups.set(workerCode, {
+        worker_code: workerCode,
+        worker_name: String(shift.worker_name || '').trim(),
+        shifts: [],
+      })
+    }
+    groups.get(workerCode).shifts.push(shift)
+  }
+  return [...groups.values()].map((group) => {
+    const dates = group.shifts.map((shift) => String(shift.shift_date || '').slice(0, 10)).filter(Boolean).sort()
+    const templates = [...new Set(group.shifts.map((shift) => formatShiftTemplateLabel(shift.shift_template_id)).filter(Boolean))]
+    const sourceTypes = [...new Set(group.shifts.map((shift) => String(shift.source_type || '').trim()).filter(Boolean))]
+    const remarks = [...new Set(group.shifts.map((shift) => String(shift.remark || '').trim()).filter(Boolean))]
+    return {
+      worker_code: group.worker_code,
+      worker_name: group.worker_name,
+      shift_date_range: dates.length > 1 ? `${dates[0]} ~ ${dates[dates.length - 1]}` : (dates[0] || '-'),
+      shift_template_summary: templates.join('、') || '-',
+      shift_count: group.shifts.length,
+      source_type_summary: sourceTypes.join('、') || '-',
+      remark_summary: remarks.join('；'),
+    }
+  }).sort((left, right) => left.worker_code.localeCompare(right.worker_code, undefined, { numeric: true }))
+})
+const assignmentSummaryRows = computed(() => {
+  const groups = new Map()
+  const ensureGroup = (workerCode, seed = {}) => {
+    const key = String(workerCode || '').trim()
+    if (!key) return null
+    if (!groups.has(key)) {
+      groups.set(key, {
+        ...seed,
+        worker_code: key,
+        worker_name: String(seed.worker_name || '').trim(),
+        assignment_key: `worker-${key}`,
+        assignment_ids: [],
+        assignment_groups: [],
+        resource_ids: [],
+        remarks: [],
+      })
+    }
+    return groups.get(key)
+  }
+  for (const assignment of lists.value.assignments) {
+    const group = ensureGroup(assignment.worker_code, assignment)
+    if (!group) continue
+    if (!group.worker_name && assignment.worker_name) group.worker_name = String(assignment.worker_name).trim()
+    if (assignment.assignment_id != null) group.assignment_ids.push(assignment.assignment_id)
+    const resourceId = String(assignment.resource_id || '').trim()
+    if (resourceId && !group.resource_ids.includes(resourceId)) group.resource_ids.push(resourceId)
+    const remark = String(assignment.remark || '').trim()
+    if (remark && !group.remarks.includes(remark)) group.remarks.push(remark)
+    const sourceKey = `${assignment.worker_shift_id || 'window'}|${assignment.effective_start || ''}|${assignment.effective_end || ''}`
+    if (!group.assignment_groups.some((source) => source.source_key === sourceKey)) {
+      group.assignment_groups.push({ ...assignment, source_key: sourceKey })
+    }
+  }
+  for (const shift of lists.value.workerShifts) {
+    const group = ensureGroup(shift.worker_code, shift)
+    if (!group) continue
+    if (!group.worker_name && shift.worker_name) group.worker_name = String(shift.worker_name).trim()
+    const sourceKey = `${shift.worker_shift_id || 'window'}|${shift.effective_start || ''}|${shift.effective_end || ''}`
+    if (shift.worker_shift_id && !group.assignment_groups.some((source) => source.source_key === sourceKey)) {
+      group.assignment_groups.push({
+        ...shift,
+        source_key: sourceKey,
+        assignment_id: undefined,
+        resource_id: undefined,
+        priority: 0,
+        is_active: true,
+        remark: '',
+      })
+    }
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      resource_ids: [...group.resource_ids].sort((left, right) => left.localeCompare(right, undefined, { numeric: true })),
+      remark_summary: group.remarks.join('；'),
+    }))
+    .sort((left, right) => left.worker_code.localeCompare(right.worker_code, undefined, { numeric: true }))
+})
+const workerShiftDetailRows = computed(() => lists.value.workerShifts
+  .filter((shift) => String(shift.worker_code || '').trim() === workerShiftDetailWorkerCode.value)
+  .sort((left, right) => (
+    String(left.shift_date || '').localeCompare(String(right.shift_date || ''))
+    || Number(left.worker_shift_id || 0) - Number(right.worker_shift_id || 0)
+  )))
+const workerShiftDetailTitle = computed(() => {
+  const row = workerShiftDetailRows.value[0]
+  return row ? `${row.worker_code} / ${row.worker_name || '-'}` : '暂无人员信息'
+})
+const processingTaskTitle = computed(() => `${processingTaskWorkerCode.value || '-'} / ${processingTaskWorkerName.value || '-'} / ${workerScheduleDate.value}`)
+const activeRows = computed(() => activeTab.value === 'workerShifts'
+  ? workerShiftSummaryRows.value
+  : activeTab.value === 'assignments'
+    ? assignmentSummaryRows.value
+    : (lists.value[activeTab.value] || []))
 const activeTabMeta = computed(() => tabs.find((tab) => tab.key === activeTab.value) || tabs[0])
 const activeTabLabel = computed(() => activeTabMeta.value.label || '')
 const activeTabHint = computed(() => activeTabMeta.value.hint || '')
 const primaryActionText = computed(() => activeTabMeta.value.action || '新增')
-const formTitle = computed(() => `${formMode.value === 'edit' ? '编辑' : '新增'}${activeTabLabel.value}`)
+const formTitle = computed(() => activeTab.value === 'workers'
+  ? `${formMode.value === 'edit' ? '编辑' : '新增'}人员`
+  : `${formMode.value === 'edit' ? '编辑' : '新增'}${activeTabLabel.value}`)
 const workerIds = computed(() => lists.value.workers.map((row) => row.worker_id).filter((id) => id != null))
 const selectedWorkerCount = computed(() => selectedWorkerKeys.value.length)
 const allWorkersSelected = computed(() => workerIds.value.length > 0 && workerIds.value.every((id) => selectedWorkerKeys.value.includes(id)))
@@ -411,6 +694,10 @@ const shiftOptions = computed(() => lists.value.shifts.map((row) => ({
   text: `${row.shift_code} ${row.shift_name || ''}`.trim(),
   value: row.shift_template_id,
 })))
+const sourceOptions = [
+  { text: '模板班次', value: 'template' },
+  { text: '手工覆盖', value: 'override' },
+]
 const workerShiftOptions = computed(() => [
   { text: '不关联排班', value: '' },
   ...lists.value.workerShifts
@@ -424,19 +711,54 @@ const resourceOptions = computed(() => resourceRows.value.map((row) => ({
   text: `${row.resource_id || ''}${row.resource_name ? ` / ${row.resource_name}` : ''}`.trim(),
   value: row.resource_id,
 })).filter((item) => item.value))
+const workerCapabilityOptions = computed(() => Object.entries(WORKER_CAPABILITY_LABELS).map(([value, text]) => ({ value, text })))
+const workerDefaultResourceOptions = computed(() => buildWorkerDefaultResourceOptions())
+const selectedWorkerCapabilities = computed(() => selectedMultiOptions(
+  workerCapabilityOptions.value,
+  form.value.capability_codes,
+))
+const selectedWorkerDefaultResources = computed(() => selectedMultiOptions(
+  workerDefaultResourceOptions.value,
+  form.value.default_resource_ids,
+))
+const assignmentResourceOptions = computed(() => {
+  const worker = lists.value.workers.find((row) => valuesEqual(row.worker_code, form.value.worker_code))
+  const selectedIds = normalizeTextList(form.value.resource_ids)
+  const options = resourceRows.value
+    .filter((resource) => !isWorkerResourceBlocked(resource) && isWorkerResourceCompatible(resource, worker?.capability_codes || []))
+    .map((resource) => ({ value: resourceOptionText(resource), text: formatWorkerResourceLabel(resource) }))
+    .filter((option) => option.value)
+  for (const resourceId of selectedIds) {
+    if (!options.some((option) => valuesEqual(option.value, resourceId))) options.push({ value: resourceId, text: resourceId })
+  }
+  return options
+})
+const selectedAssignmentResources = computed(() => selectedMultiOptions(
+  assignmentResourceOptions.value,
+  form.value.resource_ids,
+))
 const optionPickerTitle = computed(() => ({
   worker: '选择人员',
   shift: '选择班次模板',
   workerShift: '选择关联排班',
+  source: '选择来源',
 }[optionPickerType.value] || '请选择'))
 const activeOptionList = computed(() => ({
   worker: workerOptions.value,
   shift: shiftOptions.value,
   workerShift: workerShiftOptions.value,
+  source: sourceOptions,
 }[optionPickerType.value] || []))
+const workerMultiPickerTitle = computed(() => workerMultiPickerType.value === 'capability'
+  ? '选择工序能力'
+  : workerMultiPickerType.value === 'assignment' ? '选择设备（可多选）' : '选择默认负责设备')
+const activeWorkerMultiOptions = computed(() => workerMultiPickerType.value === 'capability'
+  ? workerCapabilityOptions.value
+  : workerMultiPickerType.value === 'assignment' ? assignmentResourceOptions.value : workerDefaultResourceOptions.value)
 const selectedWorkerText = computed(() => optionText(workerOptions.value, form.value.worker_code))
 const selectedShiftText = computed(() => optionText(shiftOptions.value, form.value.shift_template_id))
 const selectedWorkerShiftText = computed(() => optionText(workerShiftOptions.value, form.value.worker_shift_id))
+const selectedSourceText = computed(() => optionText(sourceOptions, form.value.source_type))
 
 function createEmptyForm() {
   return {
@@ -455,10 +777,14 @@ function createEmptyForm() {
     cross_day: false,
     worker_shift_id: '',
     shift_date: todayText(),
+    start_date: todayText(),
+    end_date: todayText(),
     effective_start: `${todayText()} 08:00:00`,
     effective_end: `${todayText()} 20:00:00`,
+    source_type: 'template',
     assignment_id: '',
     resource_id: '',
+    resource_ids: [],
     priority: 0,
     is_active: true,
     remark: '',
@@ -481,6 +807,12 @@ function valuesEqual(left, right) {
 
 function optionText(options, value) {
   return options.find((option) => valuesEqual(option.value, value))?.text || ''
+}
+
+function selectedMultiOptions(options, values) {
+  return normalizeTextList(values).map((value) => (
+    options.find((option) => valuesEqual(option.value, value)) || { value, text: value }
+  ))
 }
 
 function padTimeUnit(value) {
@@ -600,8 +932,37 @@ function confirmScheduleDateTimePicker() {
     form.value[activeScheduleDateTimeField.value] = schedulePickerMode.value === 'date'
       ? date
       : `${date} ${hourOptions[hour]}:${minuteOptions[minute]}:${secondOptions[second]}`
+    if (activeTab.value === 'workerShifts' && ['shift_date', 'start_date', 'end_date'].includes(activeScheduleDateTimeField.value)) {
+      if (activeScheduleDateTimeField.value === 'start_date' && form.value.end_date < date) {
+        form.value.end_date = date
+      }
+      syncWorkerShiftEffectiveWindow()
+    }
   }
   closeScheduleDateTimePicker()
+}
+
+function syncWorkerShiftEffectiveWindow() {
+  if (activeTab.value !== 'workerShifts') return
+  const template = lists.value.shifts.find((item) => valuesEqual(item.shift_template_id, form.value.shift_template_id))
+  if (!template) return
+  const startDate = normalizeDateText(formMode.value === 'edit' ? form.value.shift_date : form.value.start_date)
+  const endDate = normalizeDateText(formMode.value === 'edit' ? form.value.shift_date : form.value.end_date)
+  const startTime = normalizeClockText(template.start_time, '08:00:00')
+  const endTime = normalizeClockText(template.end_time, '20:00:00')
+  form.value.effective_start = `${startDate} ${startTime}`
+  const startsNextDay = isCrossDay(template.cross_day) || endTime <= startTime
+  form.value.effective_end = `${startsNextDay ? nextDateText(endDate) : endDate} ${endTime}`
+}
+
+function nextDateText(value) {
+  const date = new Date(`${normalizeDateText(value)}T00:00:00`)
+  date.setDate(date.getDate() + 1)
+  return todayTextFromDate(date)
+}
+
+function todayTextFromDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
 function isWorkerActive(item) {
@@ -613,7 +974,22 @@ function isWorkerActive(item) {
 
 function normalizeTextList(value) {
   if (Array.isArray(value)) return value.map((item) => String(item || '').trim()).filter(Boolean)
-  return String(value || '').split(/[,，、\s]+/).map((item) => item.trim()).filter(Boolean)
+  const text = String(value || '').trim()
+  if (!text) return []
+  if (text.startsWith('[') && text.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return normalizeTextList(parsed)
+    } catch (_) {
+      // Accept legacy comma-separated values when the source is not valid JSON.
+    }
+  }
+  return text.split(/[,，、\s]+/).map((item) => item.trim()).filter(Boolean)
+}
+
+function isCrossDay(value) {
+  if (value === true || value === 1) return true
+  return ['1', 'true', 'yes', '是', '跨天'].includes(String(value ?? '').trim().toLowerCase())
 }
 
 function normalizeImportText(value) {
@@ -747,8 +1123,109 @@ function extractWorkerName(cellValue) {
 }
 
 function capabilityText(value) {
-  const labels = normalizeTextList(value)
+  const labels = normalizeWorkerCapabilityCodes(value)
+    .map((code) => WORKER_CAPABILITY_LABELS[code] || code)
   return labels.length ? labels.join('、') : '暂无能力'
+}
+
+function normalizeWorkerCapabilityCodes(value) {
+  const codes = []
+  for (const item of normalizeTextList(value)) {
+    pushCapabilityCodes(codes, capabilityCodesFromText(item))
+  }
+  return codes
+}
+
+function resourceOptionText(resource) {
+  return String(resource?.resource_id || '').trim()
+}
+
+function formatResourceMoldCapability(value) {
+  const capability = String(value || 'both').trim().toLowerCase()
+  if (capability === 'new_mold') return '新模设备'
+  if (capability === 'repair_modify') return '修模改模设备'
+  return '两类兼容设备'
+}
+
+function formatWorkerResourceLabel(resource) {
+  const resourceId = String(resource?.resource_id || '').trim()
+  const resourceName = String(resource?.resource_name || resource?.description || '').trim()
+  const capabilityCodes = resourceCapabilityCodes(resource)
+  const status = String(resource?.machine_status || resource?.resource_status || '').trim()
+  return [
+    resourceId,
+    resourceName && resourceName !== resourceId ? resourceName : '',
+    capabilityCodes.join('/'),
+    status,
+    formatResourceMoldCapability(resource?.mold_business_capability),
+  ].filter(Boolean).join(' / ')
+}
+
+function assignmentResourceText(resourceIds) {
+  return normalizeTextList(resourceIds).map((resourceId) => {
+    const resource = resourceRows.value.find((item) => valuesEqual(item.resource_id, resourceId))
+    return resource ? formatWorkerResourceLabel(resource) : resourceId
+  }).join('、') || '暂无设备'
+}
+
+function resourceCapabilityCodes(resource) {
+  return normalizeWorkerCapabilityCodes([
+    resource?.resource_id,
+    resource?.resource_name,
+    resource?.description,
+    resource?.category,
+    resource?.machine_type,
+    resource?.type,
+  ])
+}
+
+function isWorkerResourceBlocked(resource) {
+  const status = String(resource?.machine_status || resource?.resource_status || '').trim().toLowerCase()
+  return ['停用', '维修', '检修', '保养', '故障', '异常', 'disabled', 'offline', 'scrapped', 'maintenance']
+    .some((token) => status.includes(token))
+}
+
+function isWorkerResourceCompatible(resource, capabilityCodes) {
+  const workerCodes = normalizeWorkerCapabilityCodes(capabilityCodes)
+  if (!workerCodes.length) return true
+  const resourceCodes = resourceCapabilityCodes(resource)
+  return resourceCodes.some((resourceCode) => workerCodes.some((workerCode) => (
+    workerCode === resourceCode
+    || (workerCode === 'CNC' && ['CNC_ROUGH', 'CNC_DRILL', 'CNC_FINISH', 'LC'].includes(resourceCode))
+    || (resourceCode === 'CNC' && ['CNC_ROUGH', 'CNC_DRILL', 'CNC_FINISH'].includes(workerCode))
+  )))
+}
+
+function buildWorkerDefaultResourceOptions() {
+  const selectedIds = normalizeTextList(form.value.default_resource_ids)
+  const options = resourceRows.value
+    .filter((resource) => !isWorkerResourceBlocked(resource) && isWorkerResourceCompatible(resource, form.value.capability_codes))
+    .map((resource) => ({ value: resourceOptionText(resource), text: resourceOptionText(resource) }))
+    .filter((option) => option.value)
+  for (const resourceId of selectedIds) {
+    if (options.some((option) => valuesEqual(option.value, resourceId))) continue
+    options.push({ value: resourceId, text: resourceId })
+  }
+  return options
+}
+
+function defaultResourceText(value) {
+  const resourceIds = normalizeTextList(value)
+  return resourceIds.length ? resourceIds.join('、') : '暂无默认设备'
+}
+
+function formatShiftTemplateLabel(shiftTemplateId) {
+  if (shiftTemplateId == null || shiftTemplateId === '') return '-'
+  const matched = lists.value.shifts.find((shift) => valuesEqual(shift.shift_template_id, shiftTemplateId))
+  return matched ? `${matched.shift_code} / ${matched.shift_name}` : String(shiftTemplateId)
+}
+
+function stripMoldPrefix(value, moldNo) {
+  const text = String(value ?? '').trim()
+  const mold = String(moldNo ?? '').trim()
+  if (!text || !mold || !text.toLowerCase().startsWith(mold.toLowerCase())) return text
+  const suffix = text.slice(mold.length)
+  return suffix && /^[-_\s]/.test(suffix) ? suffix.replace(/^[-_\s]+/, '').trim() : text
 }
 
 function dateText(value) {
@@ -757,21 +1234,30 @@ function dateText(value) {
 }
 
 function rowKey(item) {
+  if (activeTab.value === 'workerShifts') return item.worker_code || JSON.stringify(item)
+  if (activeTab.value === 'assignments') return item.assignment_key || item.worker_code || JSON.stringify(item)
   return item[idFields[activeTab.value]] || JSON.stringify(item)
 }
 
 function rowTitle(item) {
   if (activeTab.value === 'workers') return `${displayText(item.worker_code)} ${displayText(item.worker_name, '')}`.trim()
   if (activeTab.value === 'shifts') return `${displayText(item.shift_code)} ${displayText(item.shift_name, '')}`.trim()
-  if (activeTab.value === 'workerShifts') return `${displayText(item.worker_name || item.worker_code)} / ${displayText(item.shift_date)}`
-  return `${displayText(item.worker_name || item.worker_code)} -> ${displayText(item.resource_id)}`
+  if (activeTab.value === 'workerShifts') return `${displayText(item.worker_code)} / ${displayText(item.worker_name)}`
+  return `${displayText(item.worker_name || item.worker_code)} -> ${displayText(item.resource_ids?.join('、'), '暂无设备')}`
 }
 
 function rowSubtitle(item) {
   if (activeTab.value === 'workers') return displayText(item.team_name, '未设置班组')
-  if (activeTab.value === 'shifts') return `${displayText(item.start_time)} ~ ${displayText(item.end_time)}${item.cross_day ? ' / 跨天' : ''}`
-  if (activeTab.value === 'workerShifts') return `${dateText(item.effective_start)} ~ ${dateText(item.effective_end)}`
+  if (activeTab.value === 'shifts') return `${displayText(item.start_time)} ~ ${displayText(item.end_time)}${isCrossDay(item.cross_day) ? ' / 跨天' : ''}`
+  if (activeTab.value === 'workerShifts') return `${displayText(item.shift_date_range)} / 有效班次 ${displayText(item.shift_count)} 条`
+  if (activeTab.value === 'assignments') return '仅维护人员编号与负责设备'
   return `${dateText(item.effective_start)} ~ ${dateText(item.effective_end)}`
+}
+
+function rowRemark(item) {
+  if (activeTab.value === 'workerShifts') return displayText(item.remark_summary, '暂无备注')
+  if (activeTab.value === 'assignments') return displayText(item.remark_summary, '暂无备注')
+  return displayText(item.remark, '暂无备注')
 }
 
 function rowFields(item) {
@@ -780,7 +1266,8 @@ function rowFields(item) {
       { label: '编码', value: displayText(item.worker_code) },
       { label: '姓名', value: displayText(item.worker_name) },
       { label: '班组', value: displayText(item.team_name) },
-      { label: '能力', value: capabilityText(item.capability_codes), muted: !normalizeTextList(item.capability_codes).length, wide: true },
+      { label: '能力', value: capabilityText(item.capability_codes), muted: !normalizeWorkerCapabilityCodes(item.capability_codes).length, wide: true },
+      { label: '默认设备', value: defaultResourceText(item.default_resource_ids), muted: !normalizeTextList(item.default_resource_ids).length, wide: true },
     ]
   }
   if (activeTab.value === 'shifts') {
@@ -792,9 +1279,17 @@ function rowFields(item) {
   }
   if (activeTab.value === 'workerShifts') {
     return [
+      { label: '日期范围', value: displayText(item.shift_date_range) },
+      { label: '班次模板', value: displayText(item.shift_template_summary) },
+      { label: '有效班次数', value: displayText(item.shift_count) },
+      { label: '来源', value: displayText(item.source_type_summary), wide: true },
+    ]
+  }
+  if (activeTab.value === 'assignments') {
+    return [
       { label: '人员', value: displayText(item.worker_code) },
-      { label: '日期', value: displayText(item.shift_date) },
-      { label: '来源', value: displayText(item.source_type) },
+      { label: '姓名', value: displayText(item.worker_name) },
+      { label: '设备（能力类型，可多选）', value: assignmentResourceText(item.resource_ids), muted: !item.resource_ids?.length, wide: true },
     ]
   }
   return [
@@ -1027,9 +1522,22 @@ function switchTab(key) {
   reloadRows()
 }
 
+function changeWorkerScheduleDate(event) {
+  const value = String(event?.detail?.value || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return
+  workerScheduleDate.value = value
+  reloadRows()
+}
+
 function openForm() {
   formMode.value = 'create'
   form.value = createEmptyForm()
+  if (activeTab.value === 'workerShifts') {
+    form.value.start_date = workerScheduleDate.value
+    form.value.end_date = workerScheduleDate.value
+    form.value.shift_date = workerScheduleDate.value
+    syncWorkerShiftEffectiveWindow()
+  }
   formPopup.value?.open()
 }
 
@@ -1038,16 +1546,88 @@ function editRow(item) {
   form.value = { ...createEmptyForm(), ...item }
   if (activeTab.value === 'workers') {
     form.value.is_active = isWorkerActive(item)
-    form.value.capability_codes = normalizeTextList(item.capability_codes)
-    form.value.capability_text = capabilityText(item.capability_codes) === '暂无能力' ? '' : capabilityText(item.capability_codes)
+    form.value.capability_codes = normalizeWorkerCapabilityCodes(item.capability_codes)
+    form.value.default_resource_ids = normalizeTextList(item.default_resource_ids)
+    form.value.capability_text = ''
   }
   if (activeTab.value === 'shifts') {
     form.value.shift_code = item.shift_code
     form.value.shift_name = item.shift_name
     form.value.start_time = normalizeClockText(item.start_time, '08:00:00')
     form.value.end_time = normalizeClockText(item.end_time, '20:00:00')
+    form.value.cross_day = isCrossDay(item.cross_day)
+  }
+  if (activeTab.value === 'workerShifts') {
+    form.value.shift_date = normalizeDateText(item.shift_date)
+    form.value.start_date = form.value.shift_date
+    form.value.end_date = form.value.shift_date
+    form.value.effective_start = normalizeDateTimeText(item.effective_start, `${form.value.shift_date} 08:00:00`)
+    form.value.effective_end = normalizeDateTimeText(item.effective_end, `${form.value.shift_date} 20:00:00`)
+    form.value.source_type = item.source_type || 'template'
+    form.value.is_active = isWorkerActive(item)
+  }
+  if (activeTab.value === 'assignments') {
+    form.value.resource_ids = normalizeTextList(item.resource_ids)
+    form.value.resource_id = form.value.resource_ids[0] || ''
+    form.value.assignment_groups = Array.isArray(item.assignment_groups) ? item.assignment_groups : []
+    const firstGroup = form.value.assignment_groups[0]
+    form.value.worker_shift_id = firstGroup?.worker_shift_id || ''
+    form.value.effective_start = normalizeDateTimeText(firstGroup?.effective_start, `${todayText()} 08:00:00`)
+    form.value.effective_end = normalizeDateTimeText(firstGroup?.effective_end, `${todayText()} 20:00:00`)
   }
   formPopup.value?.open()
+}
+
+function openWorkerShiftDetails(item) {
+  workerShiftDetailWorkerCode.value = String(item?.worker_code || '').trim()
+  if (workerShiftDetailWorkerCode.value) workerShiftDetailPopup.value?.open()
+}
+
+function closeWorkerShiftDetails() {
+  workerShiftDetailPopup.value?.close()
+  workerShiftDetailWorkerCode.value = ''
+}
+
+async function openProcessingTasks(item) {
+  processingTaskWorkerCode.value = String(item?.worker_code || '').trim()
+  processingTaskWorkerName.value = String(item?.worker_name || '').trim()
+  processingTasks.value = []
+  processingTasksLoading.value = true
+  processingTaskPopup.value?.open()
+  try {
+    const response = await workerConfigApi.processingTasks({
+      date: workerScheduleDate.value,
+      worker_code: processingTaskWorkerCode.value,
+    })
+    if (response.code !== API_CODE_SUCCESS) {
+      uni.showToast({ title: response.msg || '加载加工任务失败', icon: 'none' })
+      return
+    }
+    const rows = response.data?.rows || response.data?.tasks || []
+    processingTasks.value = rows.map((task, index) => ({
+      ...task,
+      part_display: task.part_display || stripMoldPrefix(task.part_no || task.item_id || task.name, task.mold_no || task.mold_code || task.mold_id),
+      operation_display: task.operation_display || stripMoldPrefix(task.operation_id || task.name, task.mold_no || task.mold_code || task.mold_id),
+      task_row_key: `${task.operationplan_id || task.reference || task.operation_id || 'task'}-${index}`,
+    }))
+  } finally {
+    processingTasksLoading.value = false
+  }
+}
+
+function closeProcessingTasks() {
+  processingTaskPopup.value?.close()
+  processingTaskWorkerCode.value = ''
+  processingTaskWorkerName.value = ''
+  processingTasks.value = []
+}
+
+function editWorkerShift(item) {
+  editRow(item)
+}
+
+function removeWorkerShift(item) {
+  removeRow(item)
 }
 
 function closeForm() {
@@ -1059,11 +1639,42 @@ function openOptionPicker(type) {
   optionPopup.value?.open()
 }
 
+function openWorkerMultiPicker(type) {
+  workerMultiPickerType.value = type
+  workerMultiPickerPopup.value?.open()
+}
+
+function isWorkerMultiOptionSelected(option) {
+  const values = workerMultiPickerType.value === 'capability'
+    ? form.value.capability_codes
+    : workerMultiPickerType.value === 'assignment' ? form.value.resource_ids : form.value.default_resource_ids
+  return normalizeTextList(values).some((value) => valuesEqual(value, option.value))
+}
+
+function toggleWorkerMultiOption(option) {
+  const field = workerMultiPickerType.value === 'capability'
+    ? 'capability_codes'
+    : workerMultiPickerType.value === 'assignment' ? 'resource_ids' : 'default_resource_ids'
+  const selected = normalizeTextList(form.value[field])
+  form.value[field] = isWorkerMultiOptionSelected(option)
+    ? selected.filter((value) => !valuesEqual(value, option.value))
+    : [...selected, String(option.value)]
+}
+
+function removeWorkerMultiOption(type, value) {
+  const field = type === 'capability'
+    ? 'capability_codes'
+    : type === 'assignment' ? 'resource_ids' : 'default_resource_ids'
+  form.value[field] = normalizeTextList(form.value[field]).filter((item) => !valuesEqual(item, value))
+}
+
 function isOptionSelected(option) {
   const field = optionPickerType.value === 'shift'
     ? 'shift_template_id'
     : optionPickerType.value === 'workerShift'
       ? 'worker_shift_id'
+      : optionPickerType.value === 'source'
+        ? 'source_type'
       : 'worker_code'
   return valuesEqual(form.value[field], option.value)
 }
@@ -1071,8 +1682,11 @@ function isOptionSelected(option) {
 function selectOption(option) {
   if (optionPickerType.value === 'shift') {
     form.value.shift_template_id = option.value
+    if (activeTab.value === 'workerShifts') syncWorkerShiftEffectiveWindow()
   } else if (optionPickerType.value === 'workerShift') {
     form.value.worker_shift_id = option.value
+  } else if (optionPickerType.value === 'source') {
+    form.value.source_type = option.value
   } else {
     form.value.worker_code = option.value
     const selectedShift = lists.value.workerShifts.find((row) => valuesEqual(row.worker_shift_id, form.value.worker_shift_id))
@@ -1093,7 +1707,8 @@ function selectDevice(resourceId) {
 function buildPayload() {
   const payload = { ...form.value }
   if (activeTab.value === 'workers') {
-    payload.capability_codes = normalizeTextList(payload.capability_text || payload.capability_codes)
+    payload.capability_codes = normalizeWorkerCapabilityCodes(payload.capability_codes)
+    payload.default_resource_ids = normalizeTextList(payload.default_resource_ids)
     delete payload.capability_text
   } else {
     delete payload.capability_codes
@@ -1103,16 +1718,31 @@ function buildPayload() {
   if (activeTab.value === 'shifts') {
     payload.start_time = normalizeClockText(payload.start_time, '08:00:00')
     payload.end_time = normalizeClockText(payload.end_time, '20:00:00')
+    payload.cross_day = isCrossDay(payload.cross_day)
   }
   if (activeTab.value === 'workerShifts') {
     payload.shift_date = normalizeDateText(payload.shift_date)
     payload.effective_start = normalizeDateTimeText(payload.effective_start, `${payload.shift_date} 08:00:00`)
     payload.effective_end = normalizeDateTimeText(payload.effective_end, `${payload.shift_date} 20:00:00`)
     payload.source_type = payload.source_type || 'template'
+    if (formMode.value === 'create') {
+      payload.start_date = normalizeDateText(payload.start_date, payload.shift_date)
+      payload.end_date = normalizeDateText(payload.end_date, payload.start_date)
+    } else {
+      delete payload.start_date
+      delete payload.end_date
+    }
+  } else {
+    delete payload.start_date
+    delete payload.end_date
+    delete payload.source_type
   }
   if (activeTab.value === 'assignments') {
+    payload.resource_ids = normalizeTextList(payload.resource_ids || payload.resource_id)
+    payload.resource_id = payload.resource_ids[0] || ''
     payload.effective_start = normalizeDateTimeText(payload.effective_start)
     payload.effective_end = normalizeDateTimeText(payload.effective_end, `${todayText()} 20:00:00`)
+    delete payload.assignment_groups
   }
   if (activeTab.value !== 'assignments') delete payload.assignment_id
   if (activeTab.value !== 'workerShifts' && activeTab.value !== 'assignments') delete payload.worker_shift_id
@@ -1124,9 +1754,31 @@ async function submitForm() {
   saving.value = true
   try {
     const payload = buildPayload()
-    const response = activeTab.value === 'assignments' && formMode.value === 'edit'
-      ? await workerConfigApi.update('assignments', payload)
-      : await workerConfigApi.save(activeTab.value, payload)
+    let response
+    if (activeTab.value === 'assignments' && formMode.value === 'edit') {
+      const groups = Array.isArray(form.value.assignment_groups) && form.value.assignment_groups.length
+        ? form.value.assignment_groups
+        : [{ worker_shift_id: form.value.worker_shift_id, effective_start: form.value.effective_start, effective_end: form.value.effective_end }]
+      const responses = []
+      for (const group of groups) {
+        responses.push(await workerConfigApi.syncAssignments({
+          worker_code: payload.worker_code,
+          resource_ids: payload.resource_ids,
+          worker_shift_id: group.worker_shift_id,
+          effective_start: group.effective_start,
+          effective_end: group.effective_end,
+          priority: group.priority || 0,
+          is_active: group.is_active !== false,
+          remark: payload.remark || group.remark || '',
+        }))
+      }
+      const failed = responses.find((item) => item.code !== API_CODE_SUCCESS)
+      response = failed || { code: API_CODE_SUCCESS, msg: '保存成功', data: {} }
+    } else {
+      response = activeTab.value === 'workerShifts' && formMode.value === 'edit'
+        ? await workerConfigApi.update(activeTab.value, payload)
+        : await workerConfigApi.save(activeTab.value, payload)
+    }
     if (response.code === API_CODE_SUCCESS) {
       uni.showToast({ title: '保存成功', icon: 'success' })
       closeForm()
@@ -1141,11 +1793,15 @@ async function submitForm() {
 
 function validateForm() {
   if (activeTab.value === 'workers' && !form.value.worker_code) return toast('请填写人员编码')
+  if (activeTab.value === 'workers' && !form.value.worker_name) return toast('请填写人员姓名')
   if (activeTab.value === 'shifts' && !form.value.shift_code) return toast('请填写班次编码')
   if (activeTab.value === 'workerShifts' && !form.value.worker_code) return toast('请选择人员')
-  if (activeTab.value === 'workerShifts' && (!form.value.effective_start || !form.value.effective_end)) return toast('请选择排班时间')
+  if (activeTab.value === 'workerShifts' && !form.value.shift_template_id) return toast('请选择班次模板')
+  if (activeTab.value === 'workerShifts' && formMode.value === 'create' && (!form.value.start_date || !form.value.end_date)) return toast('请选择日期范围')
+  if (activeTab.value === 'workerShifts' && formMode.value === 'create' && form.value.end_date < form.value.start_date) return toast('结束日期不能早于开始日期')
+  if (activeTab.value === 'workerShifts' && (!form.value.effective_start || !form.value.effective_end)) return toast('未能按班次模板推导排班时间')
   if (activeTab.value === 'assignments' && !form.value.worker_code) return toast('请选择人员')
-  if (activeTab.value === 'assignments' && !form.value.resource_id) return toast('请填写设备编号')
+  if (activeTab.value === 'assignments' && !normalizeTextList(form.value.resource_ids || form.value.resource_id).length) return toast('请选择设备')
   if (activeTab.value === 'assignments' && (!form.value.effective_start || !form.value.effective_end)) return toast('请选择分配时间')
   return true
 }
@@ -1267,6 +1923,10 @@ async function deleteSelectedWorkers() {
 }
 
 function removeRow(item) {
+  if (activeTab.value === 'assignments') {
+    removeAssignmentGroup(item)
+    return
+  }
   uni.showModal({
     title: '确认删除',
     content: `删除 ${rowTitle(item)}？`,
@@ -1280,6 +1940,28 @@ function removeRow(item) {
       } else {
         uni.showToast({ title: response.msg || '删除失败', icon: 'none' })
       }
+    },
+  })
+}
+
+function removeAssignmentGroup(item) {
+  const assignmentIds = Array.isArray(item?.assignment_ids) ? item.assignment_ids.filter((id) => id != null) : []
+  if (!assignmentIds.length) return
+  uni.showModal({
+    title: '确认删除',
+    content: `删除 ${item.worker_name || item.worker_code} 的全部设备分配？`,
+    success: async ({ confirm }) => {
+      if (!confirm) return
+      let failed = 0
+      for (const assignmentId of assignmentIds) {
+        const response = await workerConfigApi.remove('assignments', { assignment_id: assignmentId })
+        if (response.code !== API_CODE_SUCCESS) failed += 1
+      }
+      uni.showToast({
+        title: failed ? `删除完成，${failed} 条失败` : '删除成功',
+        icon: failed ? 'none' : 'success',
+      })
+      await reloadData()
     },
   })
 }
@@ -1319,6 +2001,10 @@ button::after { border:0; }
 .action-card { margin-top:18rpx; padding:0; display:flex; align-items:center; justify-content:flex-end; gap:16rpx; }
 .tab-meta { margin-top:14rpx; display:flex; align-items:center; justify-content:space-between; gap:14rpx; color:#64748b; font-size:22rpx; line-height:1.45; }
 .tab-meta > text { flex:1; min-width:0; }
+.schedule-date-card { margin-top:14rpx; padding:16rpx; display:flex; align-items:center; flex-wrap:wrap; gap:10rpx; background:#f8fafc; border:2rpx solid #e2e8f0; border-radius:16rpx; box-sizing:border-box; }
+.schedule-date-card > text:first-child { color:#334155; font-size:22rpx; font-weight:800; }
+.schedule-date-card > text:last-child { width:100%; color:#64748b; font-size:21rpx; line-height:1.4; }
+.schedule-date-value { min-width:188rpx; height:48rpx; padding:0 12rpx; display:flex; align-items:center; justify-content:space-between; gap:8rpx; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:800; box-sizing:border-box; }
 .upload-btn { flex:none; min-width:132rpx; height:72rpx; margin:0; padding:0 22rpx; border:2rpx solid #cbd5e1; border-radius:18rpx; background:#fff; color:#334155; font-size:24rpx; font-weight:800; line-height:72rpx; box-sizing:border-box; }
 .upload-btn:active { background:#f8fafc; border-color:#94a3b8; }
 .upload-btn[disabled] { color:#94a3b8; background:#f1f5f9; border-color:#dbe5f1; }
@@ -1350,8 +2036,12 @@ button::after { border:0; }
 .info-grid text.muted { color:#94a3b8; font-weight:700; }
 .card-footer { margin-top:16rpx; display:flex; align-items:center; justify-content:space-between; gap:14rpx; color:#64748b; font-size:22rpx; }
 .card-footer > text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.card-actions { display:flex; gap:10rpx; }
-.mini-btn { height:52rpx; min-width:88rpx; border:0; border-radius:14rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; }
+.card-actions { display:flex; align-items:center; gap:12rpx; flex:none; }
+.mini-btn { height:52rpx; min-width:88rpx; padding:0 14rpx; border:0; border-radius:14rpx; color:#2563eb; background:#eff6ff; font-size:22rpx; font-weight:900; white-space:nowrap; }
+.shift-view-btn { border:2rpx solid #bfdbfe; background:#f8fbff; color:#1d4ed8; }
+.processing-task-btn { color:#fff; background:#2563eb; box-shadow:0 6rpx 14rpx rgba(37,99,235,.2); }
+.shift-view-btn:active { background:#eff6ff; }
+.processing-task-btn:active { background:#1d4ed8; }
 .mini-btn.danger { color:#be123c; background:#ffe4e6; }
 .batch-toolbar { margin:18rpx 24rpx 0; padding:16rpx 18rpx; display:flex; align-items:center; gap:14rpx; }
 .batch-check { flex:none; display:flex; align-items:center; gap:6rpx; color:#0f172a; font-size:23rpx; font-weight:800; }
@@ -1366,6 +2056,8 @@ button::after { border:0; }
 .popup-close { width:64rpx; height:64rpx; border-radius:999rpx; background:#f8fafc; }
 .popup-head .popup-close,.device-picker-head .popup-close { margin-left:auto; flex:none; }
 .form-body { padding-top:18rpx; }
+.worker-shift-create-notice { margin:0 0 18rpx; padding:14rpx; display:flex; align-items:flex-start; gap:8rpx; border-radius:12rpx; background:#eaf4ff; color:#1d4ed8; font-size:21rpx; line-height:1.45; }
+.worker-shift-create-notice :deep(.uni-icons) { flex:none; margin-top:2rpx; }
 .field-block { margin-bottom:16rpx; }
 .field-block > text { display:block; margin-bottom:8rpx; color:#334155; font-size:23rpx; font-weight:800; }
 .text-input { height:72rpx; padding:0 18rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
@@ -1387,8 +2079,15 @@ button::after { border:0; }
 .worker-form .text-input { height:68rpx; padding:0 14rpx; border:0; border-radius:2rpx; background:#f8fafc; color:#0f172a; font-size:28rpx; line-height:68rpx; }
 .worker-form .text-input::placeholder { color:#94a3b8; font-size:24rpx; }
 .worker-form .text-input:focus { background:#f1f5f9; }
+.multi-picker { width:100%; min-height:68rpx; padding:10rpx 14rpx; display:flex; align-items:center; gap:12rpx; background:#f8fafc; border-radius:2rpx; color:#0f172a; font-size:28rpx; box-sizing:border-box; }
+.multi-picker > text { flex:1; min-width:0; color:#94a3b8; font-size:24rpx; }
+.multi-picker > .uni-icons { margin-left:auto; flex:none; }
+.selected-tag-list { flex:1; min-width:0; display:flex; flex-wrap:wrap; gap:8rpx; }
+.selected-tag { min-height:42rpx; padding:0 10rpx; display:flex; align-items:center; gap:4rpx; border-radius:6rpx; background:#eaf1fb; color:#1d4ed8; box-sizing:border-box; }
+.selected-tag text { color:#1d4ed8; font-size:23rpx; font-weight:700; white-space:nowrap; }
 .native-time-picker { width:100%; height:68rpx; padding:0 14rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; background:#f8fafc; border-radius:2rpx; color:#0f172a; font-size:28rpx; box-sizing:border-box; }
 .native-time-picker :deep(.uni-icons) { margin-left:auto; flex:none; }
+.derived-time-picker { background:#f1f5f9; color:#94a3b8; }
 .time-picker-panel { background:#fff; border-radius:24rpx 24rpx 0 0; overflow:hidden; }
 .time-picker-head { height:88rpx; padding:0 24rpx; display:flex; align-items:center; justify-content:space-between; border-bottom:2rpx solid #eef2f7; box-sizing:border-box; }
 .time-picker-action { margin:0; padding:0; border:0; background:transparent; font-size:30rpx; line-height:1; }
@@ -1407,6 +2106,36 @@ button::after { border:0; }
 .device-picker text.muted { color:#94a3b8; font-size:24rpx; }
 .device-picker :deep(.uni-icons) { margin-left:auto; flex:none; }
 .device-picker-panel { max-height:72vh; padding:22rpx 24rpx 26rpx; border-radius:24rpx 24rpx 0 0; box-sizing:border-box; }
+.worker-shift-detail-panel { max-height:82vh; padding:22rpx 24rpx 26rpx; border-radius:24rpx 24rpx 0 0; box-sizing:border-box; }
+.worker-shift-detail-notice { margin-top:14rpx; padding:14rpx; display:flex; align-items:flex-start; gap:8rpx; border-radius:12rpx; background:#eaf4ff; color:#1d4ed8; font-size:21rpx; line-height:1.45; }
+.worker-shift-detail-notice :deep(.uni-icons) { flex:none; margin-top:2rpx; }
+.worker-shift-detail-list { max-height:62vh; padding-top:14rpx; }
+.worker-shift-detail-card { margin-bottom:14rpx; padding:18rpx; border:2rpx solid #e2e8f0; border-radius:14rpx; background:#f8fafc; }
+.worker-shift-detail-date,.worker-shift-detail-template,.worker-shift-detail-window { display:block; }
+.worker-shift-detail-date { color:#0f172a; font-size:27rpx; font-weight:900; }
+.worker-shift-detail-template { margin-top:6rpx; color:#2563eb; font-size:23rpx; font-weight:800; }
+.worker-shift-detail-window { margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1.4; }
+.worker-shift-detail-source { display:block; margin-top:8rpx; color:#334155; font-size:21rpx; line-height:1.4; }
+.worker-shift-detail-footer { margin-top:14rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#64748b; font-size:21rpx; }
+.worker-shift-detail-footer > text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.processing-task-panel { max-height:88vh; padding:22rpx 24rpx 26rpx; border-radius:24rpx 24rpx 0 0; box-sizing:border-box; }
+.processing-task-notice { margin-top:14rpx; padding:14rpx; display:flex; align-items:flex-start; gap:8rpx; border-radius:12rpx; background:#eaf4ff; color:#1d4ed8; font-size:21rpx; line-height:1.45; }
+.processing-task-notice :deep(.uni-icons) { flex:none; margin-top:2rpx; }
+.processing-task-list { max-height:68vh; padding-top:14rpx; }
+.processing-task-card { margin-bottom:14rpx; padding:18rpx; border:2rpx solid #e2e8f0; border-radius:14rpx; background:#f8fafc; }
+.processing-task-title-row { display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#0f172a; font-size:26rpx; font-weight:900; }
+.processing-task-title-row text:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.processing-task-title-row text:last-child { flex:none; color:#2563eb; font-size:23rpx; }
+.processing-task-grid { margin-top:14rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
+.processing-task-grid view { min-width:0; padding:12rpx; border-radius:10rpx; background:#fff; border:2rpx solid #e2e8f0; }
+.processing-task-grid view.wide { grid-column:1 / -1; }
+.processing-task-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.processing-task-grid text:first-child,.processing-task-time text:first-child,.processing-task-handover text:first-child { color:#64748b; font-size:20rpx; }
+.processing-task-grid text:last-child { margin-top:5rpx; color:#0f172a; font-size:23rpx; font-weight:800; }
+.processing-task-time,.processing-task-handover { margin-top:12rpx; display:flex; align-items:flex-start; gap:12rpx; font-size:21rpx; line-height:1.4; }
+.processing-task-time text:first-child,.processing-task-handover text:first-child { flex:none; width:150rpx; }
+.processing-task-time text:last-child,.processing-task-handover text:last-child { flex:1; min-width:0; color:#334155; text-align:right; }
+.processing-task-handover text:last-child { color:#2563eb; font-weight:800; }
 .device-picker-head { display:flex; align-items:center; justify-content:space-between; padding-bottom:16rpx; border-bottom:2rpx solid #eef2f7; }
 .device-picker-title { color:#0f172a; font-size:32rpx; font-weight:900; }
 .device-picker-list { max-height:58vh; padding-top:8rpx; }
