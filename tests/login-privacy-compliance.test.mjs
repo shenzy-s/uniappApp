@@ -16,6 +16,8 @@ test('login requires agreement consent before requesting user credentials', asyn
   assert.match(source, /请先阅读并同意用户服务协议和隐私政策/)
   assert.match(source, /openLegalPage\('\/pages\/legal\/user-agreement'\)/)
   assert.match(source, /openLegalPage\('\/pages\/legal\/privacy-policy'\)/)
+  assert.match(source, /<checkbox-group[\s\S]*@change="handleAgreementChange"[\s\S]*<checkbox[\s\S]*value="accepted"[\s\S]*:checked="agreementAccepted"/)
+  assert.match(source, /const handleAgreementChange = \(event = \{\}\) => \{[\s\S]*values\.includes\("accepted"\)/)
   assert.ok(source.indexOf('if (!agreementAccepted.value)') < source.indexOf('userApi.login('))
   assert.doesNotMatch(source, /password:\s*form\.value\.password/)
 })
