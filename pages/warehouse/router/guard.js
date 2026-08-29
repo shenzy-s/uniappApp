@@ -1,5 +1,6 @@
 import { useUserStore } from '../store/user'
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
+import { resolveUserPermissionKeys, userHasAnyRole } from '../../../utils/userRole'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
@@ -22,7 +23,7 @@ export function hasAnyPermission(requiredPermissions = []) {
   }
 
   const userInfo = getUserInfo()
-  const permissions = toArray(userInfo.permissions)
+  const permissions = resolveUserPermissionKeys(userInfo)
   if (permissions.includes('*:*:*')) {
     return true
   }
@@ -36,11 +37,7 @@ export function hasAnyRole(requiredRoles = []) {
   }
 
   const userInfo = getUserInfo()
-  const roles = toArray(userInfo.roles).map(normalizeRoleKey).filter(Boolean)
-  if (roles.includes('admin')) {
-    return true
-  }
-  return required.some((role) => roles.includes(role))
+  return userHasAnyRole(userInfo, required)
 }
 
 export async function authGuard(requiredPermissions = [], requiredRoles = []) {
