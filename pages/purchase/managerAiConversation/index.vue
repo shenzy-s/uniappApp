@@ -120,18 +120,20 @@
 
           <view id="manager-dashboard-history" class="panel approval-history-panel-mobile">
             <view class="panel-head">
-              <view class="panel-heading-copy"><text class="panel-title">已处理记录</text><text class="panel-subtitle">审批结果与处理意见</text></view>
+              <view class="panel-heading-copy"><view class="panel-title-with-icon"><view class="panel-title-icon history"><uni-icons type="reload" size="16" color="#2563eb" /></view><view class="panel-title-copy"><text class="panel-title">已处理记录</text><text class="panel-subtitle">本人已处理的审批及处理意见</text></view></view></view>
               <button class="small-outline-btn" :disabled="approvalHistoryLoading" @click="loadApprovalHistory"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
+            <view v-if="approvalHistoryRows.length" class="approval-history-search"><uni-icons type="search" size="15" color="#64748b" /><input v-model="approvalHistoryKeyword" class="approval-history-search-input" confirm-type="search" placeholder="搜索单号、标题、节点或审批意见" /><button v-if="approvalHistoryKeyword" class="approval-history-search-clear" @click="approvalHistoryKeyword = ''"><uni-icons type="clear" size="14" color="#64748b" /></button></view>
             <view v-if="approvalHistoryError" class="state-card error"><text>{{ approvalHistoryError }}</text><button @click="loadApprovalHistory">重试</button></view>
             <view v-else-if="approvalHistoryLoading && !approvalHistoryRows.length" class="state-card">正在读取审批已处理记录...</view>
-            <view v-else-if="!visibleApprovalHistoryRows.length" class="web-empty-state"><uni-icons type="reload" size="19" color="#64748b" /><view><text>暂时没有已处理的审批记录。</text><text>审批完成后会按当前采购主管身份同步到此处。</text></view></view>
+            <view v-else-if="!approvalHistoryRows.length" class="web-empty-state"><uni-icons type="reload" size="19" color="#64748b" /><view><text>暂时没有已处理的审批记录。</text><text>审批完成后会按当前采购主管身份同步到此处。</text></view></view>
+            <view v-else-if="!visibleApprovalHistoryRows.length" class="web-empty-state"><uni-icons type="search" size="19" color="#64748b" /><view><text>没有找到匹配的审批记录。</text><text>请调整搜索关键词或日期范围。</text></view></view>
             <view v-else class="approval-history-list-mobile">
               <view v-for="item in visibleApprovalHistoryRows" :key="approvalHistoryKey(item)" class="approval-history-card-mobile">
-                <view class="approval-history-card-head"><text :class="['approval-history-action', `tone-${approvalHistoryTone(item)}`]">{{ approvalHistoryActionLabel(item) }}</text><text>{{ formatDate(item.actionTime || item.action_time) }}</text></view>
+                <view class="approval-history-card-head"><view class="approval-history-card-badges"><view :class="['approval-history-action', `tone-${approvalHistoryTone(item)}`]"><uni-icons v-if="approvalHistoryTone(item) === 'success'" type="checkmarkempty" size="13" color="#15803d" /><uni-icons v-else-if="approvalHistoryTone(item) === 'danger'" type="closeempty" size="13" color="#b91c1c" /><text>{{ approvalHistoryActionLabel(item) }}</text></view><text class="approval-history-type">{{ approvalHistoryBusinessType(item) }}</text></view><text class="approval-history-time">{{ formatDate(item.actionTime || item.action_time) }}</text></view>
                 <text class="approval-history-title">{{ approvalHistoryTitle(item) }}</text>
-                <text class="approval-history-meta">{{ approvalHistoryBusinessNo(item) }} · 节点：{{ approvalHistoryNode(item) }}</text>
-                <text :class="['approval-history-comment', { muted: !approvalHistoryComment(item) }]">{{ approvalHistoryComment(item) || '未填写审批意见' }}</text>
+                <text class="approval-history-meta">{{ approvalHistoryBusinessNo(item) }} · 节点：{{ approvalHistoryNode(item) }}<text v-if="approvalHistoryInitiator(item)"> · 发起人：{{ approvalHistoryInitiator(item) }}</text></text>
+                <text :class="['approval-history-comment', { muted: !approvalHistoryComment(item) }]">{{ approvalHistoryComment(item) ? '审批意见：' + approvalHistoryComment(item) : '未填写审批意见' }}</text>
               </view>
             </view>
           </view>
@@ -849,6 +851,7 @@ const approvalErrorCode = ref('')
 const approvalHistoryRows = ref([])
 const approvalHistoryLoading = ref(false)
 const approvalHistoryError = ref('')
+const approvalHistoryKeyword = ref('')
 const managerExceptionRows = ref([])
 const managerExceptionArchivedRows = ref([])
 const managerExceptionLaunchOrders = ref([])
@@ -1014,7 +1017,8 @@ const visiblePurchaseWorkbenchGroups = computed(() => purchaseWorkbenchGroups.va
   }))
   .filter((group) => group.rows.length))
 const visibleApprovalRows = computed(() => approvalRows.value.filter((row) => managerDateMatches(approvalDate(row))))
-const visibleApprovalHistoryRows = computed(() => approvalHistoryRows.value.filter((row) => managerDateMatches(row.actionTime || row.action_time)))
+const visibleApprovalHistoryDateRows = computed(() => approvalHistoryRows.value.filter((row) => managerDateMatches(row.actionTime || row.action_time)))
+const visibleApprovalHistoryRows = computed(() => visibleApprovalHistoryDateRows.value.filter(approvalHistoryMatches))
 const managerPendingCount = computed(() => visiblePurchaseWorkbenchGroups.value
   .flatMap((group) => group.rows)
   .flatMap(workbenchFlattenExecutionRows)
@@ -1025,7 +1029,7 @@ const managerSummaryCards = computed(() => [
   { key: 'exception', label: '异常待跟进', subtitle: '供应商或加工方异常', count: managerExceptionRows.value.length, tone: 'danger' },
   { key: 'drawing', label: '图纸异常', subtitle: '型号与图纸待核对', count: managerDrawingAnomalyCount.value, tone: 'warning' },
   { key: 'reconcile', label: '发起对账', subtitle: '可进入对账流程的项目', count: reconcileCandidates.value.length, tone: 'teal' },
-  { key: 'archive', label: '已处理记录', subtitle: '审批结果与处理意见', count: visibleApprovalHistoryRows.value.length, tone: 'success' }
+  { key: 'archive', label: '已处理记录', subtitle: '审批结果与处理意见', count: visibleApprovalHistoryDateRows.value.length, tone: 'success' }
 ])
 const selectedReconcileStatus = computed(() => reconcileStatusOptions[reconcileStatusIndex.value] || reconcileStatusOptions[0])
 const selectedReconcileMonth = computed(() => {
@@ -2345,6 +2349,31 @@ function approvalHistoryBusinessNo(item = {}) { return firstText(item.businessNo
 function approvalHistoryTitle(item = {}) { return firstText(item.title, item.businessNo, item.business_no, '审批记录') }
 function approvalHistoryNode(item = {}) { return firstText(item.nodeName, item.node_name, '审批节点') }
 function approvalHistoryComment(item = {}) { return firstText(item.comment) }
+function approvalHistoryBusinessType(item = {}) {
+  const labels = {
+    purchase_price_approval: '采购价格审批',
+    purchase_reconcile_statement: '采购对账审批',
+    design_order_approval: '设计订单审批',
+    purchase_manual_dispatch: '人工直派审批'
+  }
+  const type = firstText(item.businessType, item.business_type)
+  return labels[type] || '工作流审批'
+}
+function approvalHistoryInitiator(item = {}) { return firstText(item.initiatorName, item.initiator_name) }
+function approvalHistoryMatches(item = {}) {
+  if (!managerDateMatches(item.actionTime || item.action_time)) return false
+  const keyword = approvalHistoryKeyword.value.trim().toLowerCase()
+  if (!keyword) return true
+  return [
+    approvalHistoryTitle(item),
+    approvalHistoryBusinessNo(item),
+    approvalHistoryNode(item),
+    approvalHistoryInitiator(item),
+    approvalHistoryComment(item),
+    approvalHistoryBusinessType(item),
+    approvalHistoryActionLabel(item)
+  ].join(' ').toLowerCase().includes(keyword)
+}
 function approvalHistoryActionLabel(item = {}) {
   const action = firstText(item.action).toLowerCase()
   if (['approve', 'approved', 'agree', 'pass', 'passed'].includes(action)) return '已通过'
@@ -4257,16 +4286,31 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .manager-workbench-category-count { min-width: 26rpx; padding: 1rpx 5rpx; border-radius: 999rpx; background: #f1f5f9; color: #64748b; text-align: center; }
 .manager-workbench-category.active { border-color: #7ca8db; background: #eef5ff; color: #1d4ed8; }
 .manager-workbench-category.active .manager-workbench-category-count { background: #dbeafe; color: #1d4ed8; }
-.approval-history-panel-mobile { padding: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
-.approval-history-panel-mobile .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
-.approval-history-panel-mobile .state-card, .approval-history-panel-mobile .web-empty-state, .approval-history-list-mobile { margin-right: 20rpx; margin-bottom: 20rpx; margin-left: 20rpx; }
+.approval-history-panel-mobile { padding: 0; border-color: #cbd8e7; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .04); }
+.approval-history-panel-mobile .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; border-bottom: 1rpx solid #edf2f7; background: #f8fafc; }
+.approval-history-panel-mobile .state-card, .approval-history-panel-mobile .web-empty-state, .approval-history-list-mobile, .approval-history-search { margin-right: 20rpx; margin-left: 20rpx; }
+.approval-history-panel-mobile .state-card, .approval-history-panel-mobile .web-empty-state, .approval-history-list-mobile { margin-bottom: 20rpx; }
+.approval-history-panel-mobile .panel-title-with-icon { min-width: 0; display: flex; align-items: center; gap: 10rpx; }
+.approval-history-panel-mobile .panel-title-copy { min-width: 0; display: grid; gap: 3rpx; }
+.approval-history-panel-mobile .panel-title-icon { flex: 0 0 40rpx; width: 40rpx; height: 40rpx; border: 1rpx solid #d6e1ee; border-radius: 8rpx; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.approval-history-panel-mobile .panel-title-icon.history { border-color: #bfdbfe; background: #eff6ff; color: #2563eb; }
+.approval-history-search { min-width: 0; min-height: 62rpx; margin-top: 14rpx; margin-bottom: 12rpx; padding: 0 12rpx; border: 1rpx solid #d6e1ee; border-radius: 9rpx; background: #fff; display: flex; align-items: center; gap: 8rpx; box-sizing: border-box; }
+.approval-history-search:focus-within { border-color: #8db0db; box-shadow: 0 0 0 4rpx rgba(37, 99, 235, .08); }
+.approval-history-search-input { min-width: 0; flex: 1; color: #334155; font-size: 20rpx; }
+.approval-history-search-clear { flex: 0 0 32rpx; width: 32rpx; height: 32rpx; min-height: 32rpx; margin: 0; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
 .approval-history-list-mobile { display: grid; gap: 10rpx; }
-.approval-history-card-mobile { padding: 15rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: grid; gap: 7rpx; }
-.approval-history-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; color: #64748b; font-size: 18rpx; }
-.approval-history-action { padding: 4rpx 9rpx; border-radius: 999rpx; background: #dbeafe; color: #1d4ed8; font-size: 18rpx; font-weight: 800; }
-.approval-history-action.tone-success { background: #dcfce7; color: #15803d; }
-.approval-history-action.tone-danger { background: #fee2e2; color: #b91c1c; }
-.approval-history-title { overflow: hidden; color: #0f172a; font-size: 23rpx; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
-.approval-history-meta, .approval-history-comment { color: #64748b; font-size: 19rpx; line-height: 1.45; }
-.approval-history-comment.muted { color: #94a3b8; }
+.approval-history-card-mobile { position: relative; min-width: 0; padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: grid; gap: 8rpx; box-shadow: 0 3rpx 10rpx rgba(15, 23, 42, .025); }
+.approval-history-card-mobile::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 5rpx; border-radius: 10rpx 0 0 10rpx; background: #93c5fd; }
+.approval-history-card-head { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
+.approval-history-card-badges { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 7rpx; }
+.approval-history-action, .approval-history-type { min-height: 34rpx; padding: 3rpx 8rpx; border: 1rpx solid #bfdbfe; border-radius: 999rpx; display: inline-flex; align-items: center; gap: 3rpx; color: #1d4ed8; font-size: 18rpx; font-weight: 800; box-sizing: border-box; }
+.approval-history-action { background: #eff6ff; }
+.approval-history-action.tone-success { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.approval-history-action.tone-danger { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.approval-history-type { border-color: #e2e8f0; background: #f8fafc; color: #64748b; font-weight: 500; }
+.approval-history-time { flex: 0 0 auto; color: #94a3b8; font-size: 17rpx; }
+.approval-history-title { min-width: 0; color: #0f172a; font-size: 23rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
+.approval-history-meta, .approval-history-comment { color: #64748b; font-size: 19rpx; line-height: 1.5; word-break: break-word; }
+.approval-history-comment { padding: 8rpx 10rpx; border-radius: 7rpx; background: #f8fafc; }
+.approval-history-comment.muted { color: #94a3b8; background: #fbfdff; }
 </style>
