@@ -94,11 +94,18 @@
                 </uni-forms-item>
 
                 <view class="agreement-row" @click="toggleAgreement">
-                    <checkbox
-                        class="agreement-checkbox"
-                        :checked="agreementAccepted"
-                        color="#2f7df6"
-                    />
+                    <checkbox-group
+                        class="agreement-checkbox-group"
+                        @change="handleAgreementChange"
+                        @click.stop
+                    >
+                        <checkbox
+                            class="agreement-checkbox"
+                            value="accepted"
+                            :checked="agreementAccepted"
+                            color="#2f7df6"
+                        />
+                    </checkbox-group>
                     <view class="agreement-copy">
                         <text>我已阅读并同意</text>
                         <text class="agreement-link" @click.stop="openLegalPage('/pages/legal/user-agreement')">《用户服务协议》</text>
@@ -204,6 +211,12 @@ export default {
 
         const toggleAgreement = () => {
             agreementAccepted.value = !agreementAccepted.value;
+        };
+
+        const handleAgreementChange = (event = {}) => {
+            const values = event?.detail?.value || [];
+            agreementAccepted.value =
+                Array.isArray(values) && values.includes("accepted");
         };
 
         const openLegalPage = (url) => {
@@ -413,6 +426,7 @@ export default {
             formRules,
             agreementAccepted,
             toggleAgreement,
+            handleAgreementChange,
             openLegalPage,
             refreshCaptcha,
             handleLogin,
@@ -612,6 +626,10 @@ export default {
     align-items: flex-start;
     margin-top: 30rpx;
     min-height: 38rpx;
+}
+
+.agreement-checkbox-group {
+    flex: 0 0 auto;
 }
 
 .agreement-checkbox {

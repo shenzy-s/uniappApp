@@ -151,14 +151,14 @@
                             </view>
                           </view>
                         </template>
-                        <template v-else-if="category.key === 'semi_finished_transfer'">
+                        <template v-else-if="isOutsourceTransferCategory(category.key)">
                           <view class="handoff-selection-bar">
-                            <text>已选择 {{ selectedOutsourceTransferCount(task) }} / {{ outsourceTransferItems(task).length }} 项</text>
-                            <button class="task-action secondary" :disabled="selectionBusy || submitting || !outsourceTransferItems(task).length" @click.stop="toggleOutsourceTransferItems(task)">{{ allOutsourceTransferItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                            <text>已选择 {{ selectedOutsourceTransferCount(task, category.key) }} / {{ outsourceTransferItems(task, category.key).length }} 项</text>
+                            <button class="task-action secondary" :disabled="selectionBusy || submitting || !outsourceTransferItems(task, category.key).length" @click.stop="toggleOutsourceTransferItems(task, category.key)">{{ allOutsourceTransferItemsSelected(task, category.key) ? '取消全选' : '全选' }}</button>
                           </view>
-                          <view v-if="!outsourceTransferProcessGroups(task).length" class="task-material-empty">当前暂无该类委外工序数据</view>
+                          <view v-if="!outsourceTransferProcessGroups(task, category.key).length" class="task-material-empty">{{ outsourceTransferEmptyText(category.key) }}</view>
                           <view v-else class="outsource-process-list">
-                            <view v-for="(group, groupIndex) in outsourceTransferProcessGroups(task)" :key="group.key" class="outsource-process-group">
+                            <view v-for="(group, groupIndex) in outsourceTransferProcessGroups(task, category.key)" :key="group.key" class="outsource-process-group">
                               <view class="outsource-process-head" @click.stop="toggleOutsourceTransferProcess(task, group.key, groupIndex)">
                                 <checkbox :checked="isOutsourceTransferGroupSelected(group)" :disabled="selectionBusy || submitting || !group.pending.length" color="#2563eb" @click.stop="togglePreparationGroup({ items: group.pending })" />
                                 <view class="outsource-process-title"><text>{{ group.label }}</text><text>{{ outsourceTransferProgressText(group) }}</text></view>
@@ -177,7 +177,7 @@
                                       <view><text>交期</text><text>{{ outsourceTransferItemView(rawItem).due }}</text></view>
                                       <view><text>APS 加工时间</text><text>{{ outsourceTransferItemView(rawItem).schedule }}</text></view>
                                     </view>
-                                    <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>委外半成品周转</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ outsourceTransferItemView(rawItem).materialSummary }}</text></view>
+                                    <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>{{ outsourceTransferDetailLabel(category.key) }}</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ outsourceTransferItemView(rawItem).materialSummary }}</text></view>
                                   </view>
                                 </view>
                                 <text class="outsource-process-section-title">已完成记录（{{ group.completed.length }}）</text>
@@ -383,6 +383,7 @@ const taskDisplaySummary = task => isMaterialHandoffTask(task) ? '物料人员�
 const taskItems = task => (Array.isArray(taskPayload(task).items) ? taskPayload(task).items : []).filter(item => Number(item?.id ?? item?.task_id) > 0)
 const itemField = (item, camel, snake, fallback = '') => item?.[camel] ?? item?.[snake] ?? fallback
 const itemId = item => Number(itemField(item, 'id', 'task_id'))
+const itemRecordType = item => itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
 const isHandledHandoffItem = item => {
   const status = String(itemField(item, 'status', 'status', '') || '').toLowerCase()
   const deleted = Number(itemField(item, 'isDeleted', 'is_deleted', 0)) === 1 || Number(itemField(item, 'materialIsDeleted', 'material_is_deleted', 0)) === 1
@@ -550,12 +551,15 @@ const groupPreparationRows = task => {
 }
 const taskCategoryCount = (task, category) => {
   if (category === 'preparation') return taskPreparationCount(task)
+  const recordTypeMap = {
+    machine_transfer: 'machine_transfer',
+    semi_finished_transfer: 'outsource_temp_to_semi',
+    semi_finished_to_temp: 'outsource_semi_to_temp'
+  }
+  const recordType = recordTypeMap[category]
+  if (!recordType) return 0
   return pendingTaskItems(task).filter(item => {
-    const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
-    if (category === 'machine_transfer') return sourceType === 'machine_transfer'
-    if (category === 'semi_finished_transfer') return sourceType === 'outsource_temp_to_semi'
-    if (category === 'semi_finished_to_temp') return sourceType === 'outsource_semi_to_temp'
-    return false
+    return itemRecordType(item) === recordType
   }).length
 }
 const taskPreparationCount = task => preparationItems(task).length
@@ -569,7 +573,22 @@ const preparationItems = task => pendingTaskItems(task).filter(isPreparationItem
 const preparationProjectValue = item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || '未归属项目'
 const preparationMoldValue = item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || '未归属模具'
 const machineTransferItems = task => pendingTaskItems(task).filter(item => (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'machine_transfer')
-const outsourceTransferItems = task => pendingTaskItems(task).filter(item => (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_temp_to_semi')
+const OUTSOURCE_TRANSFER_RECORD_TYPES = {
+  semi_finished_transfer: 'outsource_temp_to_semi',
+  semi_finished_to_temp: 'outsource_semi_to_temp'
+}
+const OUTSOURCE_TRANSFER_DETAIL_LABELS = {
+  semi_finished_transfer: '委外半成品周转',
+  semi_finished_to_temp: '合格半成品转临时库'
+}
+const isOutsourceTransferCategory = categoryKey => Boolean(OUTSOURCE_TRANSFER_RECORD_TYPES[categoryKey])
+const outsourceTransferRecordType = categoryKey => OUTSOURCE_TRANSFER_RECORD_TYPES[categoryKey] || OUTSOURCE_TRANSFER_RECORD_TYPES.semi_finished_transfer
+const outsourceTransferItems = (task, categoryKey = 'semi_finished_transfer') => {
+  const recordType = outsourceTransferRecordType(categoryKey)
+  return pendingTaskItems(task).filter(item => itemRecordType(item) === recordType)
+}
+const outsourceTransferDetailLabel = categoryKey => OUTSOURCE_TRANSFER_DETAIL_LABELS[categoryKey] || OUTSOURCE_TRANSFER_DETAIL_LABELS.semi_finished_transfer
+const outsourceTransferEmptyText = categoryKey => categoryKey === 'semi_finished_to_temp' ? '当前暂无半成品仓库转入临时库工序数据' : '当前暂无该类委外工序数据'
 const outsourceTransferProcessLabel = item => String(
   itemField(item, 'requiredProcess', 'required_process')
   || itemField(item, 'processType', 'process_type')
@@ -582,25 +601,26 @@ const taskOutsourceTransferProgress = task => {
   const rows = taskPayload(task).outsourceProcessProgress || taskPayload(task).outsource_process_progress || []
   return Array.isArray(rows) ? rows : []
 }
-const outsourceTransferProcessGroups = task => {
+const outsourceTransferProcessGroups = (task, categoryKey = 'semi_finished_transfer') => {
   const groups = new Map()
+  const recordType = outsourceTransferRecordType(categoryKey)
   const add = (item, completed) => {
-    const type = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
-    if (type !== 'outsource_temp_to_semi') return
+    const type = itemRecordType(item)
+    if (type !== recordType) return
     const label = outsourceTransferProcessLabel(item)
-    const key = `outsource_temp_to_semi::${label}`
+    const key = `${recordType}::${label}`
     if (!groups.has(key)) groups.set(key, { key, label, pending: [], completed: [] })
     const group = groups.get(key)
     const target = completed ? group.completed : group.pending
     const identity = String(itemField(item, 'operationReference', 'operation_reference') || itemField(item, 'outsourceOrderNo', 'outsource_order_no') || itemField(item, 'batchActionId', 'batch_action_id') || itemId(item))
     if (!target.some(row => String(itemField(row, 'operationReference', 'operation_reference') || itemField(row, 'outsourceOrderNo', 'outsource_order_no') || itemField(row, 'batchActionId', 'batch_action_id') || itemId(row)) === identity)) target.push(item)
   }
-  outsourceTransferItems(task).forEach(item => add(item, false))
+  outsourceTransferItems(task, categoryKey).forEach(item => add(item, false))
   taskHistoryItems(task).forEach(item => add(item, true))
   const progressRows = taskOutsourceTransferProgress(task)
   return [...groups.values()].map(group => ({
     ...group,
-    authoritative: progressRows.find(row => String(itemField(row, 'recordType', 'record_type')) === 'outsource_temp_to_semi' && String(itemField(row, 'requiredProcess', 'required_process')) === group.label)
+    authoritative: progressRows.find(row => String(itemField(row, 'recordType', 'record_type')) === recordType && String(itemField(row, 'requiredProcess', 'required_process')) === group.label)
   })).sort((left, right) => left.label.localeCompare(right.label))
 }
 const outsourceTransferProgress = group => {
@@ -680,9 +700,9 @@ const allMachineTransferItemsSelected = task => {
   const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(isHandoffItemSelected)
 }
-const selectedOutsourceTransferCount = task => outsourceTransferItems(task).filter(isHandoffItemSelected).length
-const allOutsourceTransferItemsSelected = task => {
-  const items = outsourceTransferItems(task).filter(item => !isClaimedByOther(item))
+const selectedOutsourceTransferCount = (task, categoryKey = 'semi_finished_transfer') => outsourceTransferItems(task, categoryKey).filter(isHandoffItemSelected).length
+const allOutsourceTransferItemsSelected = (task, categoryKey = 'semi_finished_transfer') => {
+  const items = outsourceTransferItems(task, categoryKey).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(isHandoffItemSelected)
 }
 const isOutsourceTransferGroupSelected = group => {
@@ -717,9 +737,9 @@ function toggleOutsourceTransferProcess(task, key, index) {
   const expandKey = outsourceTransferExpandKey(task, key)
   expandedOutsourceTransferProcesses.value = { ...expandedOutsourceTransferProcesses.value, [expandKey]: !outsourceTransferProcessExpanded(task, key, index) }
 }
-async function toggleOutsourceTransferItems(task) {
-  const items = outsourceTransferItems(task).filter(item => !isClaimedByOther(item))
-  await updateHandoffItemSelection(items, !allOutsourceTransferItemsSelected(task))
+async function toggleOutsourceTransferItems(task, categoryKey = 'semi_finished_transfer') {
+  const items = outsourceTransferItems(task, categoryKey).filter(item => !isClaimedByOther(item))
+  await updateHandoffItemSelection(items, !allOutsourceTransferItemsSelected(task, categoryKey))
 }
 const handoffCategoryRows = task => {
   const preparationRows = pendingTaskItems(task).filter(isPreparationItem)
@@ -732,8 +752,8 @@ const handoffCategoryRows = task => {
   return [
     { key: 'preparation', label: '备料', summary: `${preparationProjects.length} 个项目，${preparationMolds.size} 个模具，${preparationRows.length} 项待办` },
     { key: 'machine_transfer', label: '机台物料切换', summary: `${machineTransferProjects.length} 个项目，${machineTransferMolds.size} 个模具，${taskCategoryCount(task, 'machine_transfer')} 项待办` },
-    { key: 'semi_finished_transfer', label: '临时库转入半成品库', summary: `${outsourceTransferProcessGroups(task).length} 种所需工艺，${taskCategoryCount(task, 'semi_finished_transfer')} 项未完成` },
-    { key: 'semi_finished_to_temp', label: '半成品仓库转入临时库', summary: `${taskCategoryCount(task, 'semi_finished_to_temp')} 项待办` },
+    { key: 'semi_finished_transfer', label: '临时库转入半成品库', summary: `${outsourceTransferProcessGroups(task, 'semi_finished_transfer').length} 种所需工艺，${taskCategoryCount(task, 'semi_finished_transfer')} 项未完成` },
+    { key: 'semi_finished_to_temp', label: '半成品仓库转入临时库', summary: `${outsourceTransferProcessGroups(task, 'semi_finished_to_temp').length} 种所需工艺，${taskCategoryCount(task, 'semi_finished_to_temp')} 项未完成` },
     { key: 'finished_inbound', label: '成品入库', summary: `${finishedRows.length} 项待办，${finishedProjects.size} 个项目` }
   ]
 }
@@ -749,6 +769,7 @@ function toggleHandoffCategory(task, categoryKey) {
 }
 const handoffCategoryItems = (task, categoryKey) => {
   if (categoryKey === 'preparation') return preparationItems(task)
+  if (isOutsourceTransferCategory(categoryKey)) return outsourceTransferItems(task, categoryKey)
   if (categoryKey === 'finished_inbound') {
     return taskFinishedInboundItems(task).map(item => ({
       category: itemField(item, 'inboundTypeLabel', 'inbound_type_label') || '成品入库',
