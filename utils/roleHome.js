@@ -1,5 +1,5 @@
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
-import { resolveUserRoleKeys as resolveCommonUserRoleKeys } from './userRole'
+import { resolveUserPermissionKeys, resolveUserRoleKeys as resolveCommonUserRoleKeys } from './userRole'
 
 export const DEFAULT_HOME_PAGE = '/pages/index/index'
 export const PRESS_COLLECTION_HOME_PAGE = DEFAULT_HOME_PAGE
@@ -16,7 +16,7 @@ export function resolveUserRoleKeys(userInfo = {}) {
 
 export function isPressCollectionUser(userInfo = {}) {
   const roleKeys = resolveUserRoleKeys(userInfo)
-  const permissions = toArray(userInfo.permissions)
+  const permissions = resolveUserPermissionKeys(userInfo)
   if (roleKeys.includes('admin') || permissions.includes('*:*:*')) {
     return false
   }

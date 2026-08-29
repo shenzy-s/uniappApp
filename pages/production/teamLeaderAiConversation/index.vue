@@ -332,9 +332,12 @@ async function deleteSession(session) {
 
 async function initPage() {
   if (initialized.value) return
-  initialized.value = true
-  const allowed = await authGuard()
+  const allowed = await authGuard(
+    ['ai:procurementConversation:productionLeader'],
+    ['production_leader']
+  )
   if (!allowed) return
+  initialized.value = true
   await Promise.all([loadRoleQueue(), loadSessions()])
 }
 

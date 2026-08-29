@@ -113,7 +113,7 @@ export async function procurementAiGuard(requiredPermissions = [], requiredRoles
     reLaunchOnce('/pages/login/login')
     return false
   }
-  if (!hasAnyRole(requiredRoles)) {
+  if (!hasAnyPermission(requiredPermissions) || !hasAnyRole(requiredRoles)) {
     warnAuthDenied(requiredPermissions, requiredRoles)
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
     switchTabOnce('/pages/index/index')

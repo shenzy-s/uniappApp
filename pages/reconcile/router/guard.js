@@ -1,6 +1,7 @@
 import { useUserStore } from '../store/user'
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
 import { normalizeReconcileRoleKey } from '../../../utils/reconcileRole'
+import { resolveUserPermissionKeys } from '../../../utils/userRole'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
@@ -17,7 +18,7 @@ export function hasAnyPermission(requiredPermissions = []) {
   }
 
   const userInfo = getUserInfo()
-  const permissions = toArray(userInfo.permissions)
+  const permissions = resolveUserPermissionKeys(userInfo)
   if (permissions.includes('*:*:*')) {
     return true
   }

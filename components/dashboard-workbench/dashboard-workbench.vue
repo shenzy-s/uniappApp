@@ -345,10 +345,11 @@ import { dashboardWorkbenchApi } from './api/dashboard/workbench'
 import { designOrderApi } from './api/design/order'
 import { exceptionApi } from './api/quality/exception'
 import { userApi } from '../../api/system/user'
-import { authGuard, hasAnyPermission } from '../../router/guard'
+import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { useToast } from '../../hooks/useToast'
 import { useUserStore } from '../../store/user'
 import { BASE_URL } from '../../constants/app'
+import { resolveUserPermissionKeys, resolveUserRoleKeys } from '../../utils/userRole'
 
 const props = defineProps({
   embedded: {
@@ -410,8 +411,8 @@ const userInfo = computed(() => userStore.userInfo.value || {})
 const displayName = computed(() => userInfo.value.nickName || userInfo.value.nickname || userInfo.value.userName || userInfo.value.username || '平台用户')
 const deptName = computed(() => userInfo.value.deptName || userInfo.value.dept?.deptName || '')
 const avatarUrl = computed(() => resolveAssetUrl(userInfo.value.avatar))
-const permissionKeys = computed(() => toArray(userInfo.value.permissions).map((item) => String(item)))
-const roleKeys = computed(() => toArray(userInfo.value.roles).map(resolveRoleKey).filter(Boolean))
+const permissionKeys = computed(() => resolveUserPermissionKeys(userInfo.value))
+const roleKeys = computed(() => resolveUserRoleKeys(userInfo.value))
 const isAdminRole = computed(() => permissionKeys.value.includes('*:*:*') || roleKeys.value.includes('admin'))
 const workbenchIdentityText = computed(() => [
   ...roleKeys.value,
@@ -471,13 +472,19 @@ const defaultQuickSource = [
   { key: 'procedureReport', group: 'production', label: '工序报工', desc: '移动端快速报工', icon: '序', bg: '#f0fdf4', color: '#16a34a', path: '/pages/work-report/index', permissions: ['production:procedureWorkReport:list'] },
   { key: 'workReport', group: 'production', label: '工单报工', desc: '工单报工记录', icon: '报', bg: '#eef4ff', color: '#3a7afe', path: '/pages/work-order-report/index', permissions: ['production:workReport:list'] },
   { key: 'partStatus', group: 'production', label: '零件状态', desc: '多模具协同状态', icon: '追', bg: '#ecfeff', color: '#0891b2', path: '/pages/part-status/query/index', permissions: ['partStatus:query'] },
-  { key: 'teamLeaderAiConversation', group: 'ai', label: '班组长AI对话', desc: '班组长常驻助手', icon: '班', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/teamLeaderAiConversation/index', permissions: ['ai:procurementConversation:productionLeader'] },
-  { key: 'productionAiConversation', group: 'ai', label: '排产人员AI对话', desc: '排产业务助手', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/aiConversation/index', permissions: ['ai:productionConversation:list', 'production:aiConversation:list'] },
-  { key: 'procurementAiConversation', group: 'ai', label: '采购人员AI对话', desc: '采购角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/purchase/aiConversation/index', permissions: ['ai:procurementConversation:list', 'purchase:aiConversation:list'] },
-  { key: 'designAiConversation', group: 'ai', label: '设计人员AI对话', desc: '设计角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/design/aiConversation/index', permissions: ['ai:designConversation:list', 'design:aiConversation:list'] },
-  { key: 'qualityAiConversation', group: 'ai', label: '品质人员AI对话', desc: '品质角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/quality/aiConversation/index', permissions: ['ai:qualityConversation:list', 'quality:aiConversation:list'] },
-  { key: 'warehouseAiConversation', group: 'ai', label: '仓库人员AI对话', desc: '仓库角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/warehouse/aiConversation/index', permissions: ['ai:warehouseConversation:list', 'warehouse:aiConversation:list'] },
-  { key: 'supplierAiConversation', group: 'ai', label: '供应商AI对话', desc: '供应商驻场助手', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/supplier/residentAiConversation/index', permissions: ['ai:supplierConversation:list', 'supplier:aiConversation:list'] },
+  { key: 'teamLeaderAiConversation', group: 'ai', label: '班组长AI对话', desc: '班组长常驻助手', icon: '班', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/teamLeaderAiConversation/index', permissions: ['ai:procurementConversation:productionLeader'], exactRoles: ['production_leader'] },
+  { key: 'productionAiConversation', group: 'ai', label: '排产人员AI对话', desc: '排产业务助手', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/aiConversation/index', permissions: ['ai:procurementConversation:productionPlanner'], exactRoles: ['production_planner'] },
+  { key: 'procurementAiConversation', group: 'ai', label: '采购人员AI对话', desc: '采购角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/purchase/aiConversation/index', permissions: ['ai:procurementConversation:purchaseUser'], exactRoles: ['purchase_user'] },
+  { key: 'procurementManagerAiConversation', group: 'ai', label: '采购主管AI对话', desc: '采购主管角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/purchase/managerAiConversation/index', permissions: ['ai:procurementConversation:purchaseManager'], exactRoles: ['purchase_manager'] },
+  { key: 'designAiConversation', group: 'ai', label: '设计人员AI对话', desc: '设计角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/design/aiConversation/index', permissions: ['ai:procurementConversation:designUser'], exactRoles: ['design_user'] },
+  { key: 'designManagerAiConversation', group: 'ai', label: '设计主管AI对话', desc: '设计主管角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/design/managerAiConversation/index', permissions: ['ai:procurementConversation:designManager'], exactRoles: ['design_manager'] },
+  { key: 'qualityAiConversation', group: 'ai', label: '品质人员AI对话', desc: '品质角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/quality/aiConversation/index', permissions: ['ai:procurementConversation:qualityUser'], exactRoles: ['quality_user'] },
+  { key: 'warehouseAiConversation', group: 'ai', label: '仓库人员AI对话', desc: '仓库角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/warehouse/aiConversation/index', permissions: ['ai:procurementConversation:warehouseUser'], exactRoles: ['warehouse_user'] },
+  { key: 'materialAiConversation', group: 'ai', label: '物料人员AI对话', desc: '物料业务助手', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/material/aiConversation/index', permissions: ['ai:procurementConversation:materialUser'], exactRoles: ['material_user'] },
+  { key: 'financeAiConversation', group: 'ai', label: '财务人员AI对话', desc: '财务角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/finance/aiConversation/index', permissions: ['ai:procurementConversation:financeUser'], exactRoles: ['finance_user'] },
+  { key: 'generalManagerAiConversation', group: 'ai', label: '总经理AI对话', desc: '总经理角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/generalManager/aiConversation/index', permissions: ['ai:procurementConversation:generalManager'], exactRoles: ['general_manager'] },
+  { key: 'supplierAiConversation', group: 'ai', label: '供应商AI对话', desc: '供应商驻场助手', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/supplier/residentAiConversation/index', permissions: ['ai:procurementConversation:supplier'], exactRoles: ['supplier'] },
+  { key: 'processorAiConversation', group: 'ai', label: '加工方AI对话', desc: '加工方角色会话', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/processor/aiConversation/index', permissions: ['ai:procurementConversation:processor'], exactRoles: ['processor'] },
   { key: 'message', group: 'workflow', label: '消息中心', desc: '审批和系统消息', icon: '消', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/message/index', permissions: ['system:message:list'] },
   { key: 'application', group: 'workflow', label: '我的申请', desc: '流程申请记录', icon: '申', bg: '#f0fdf4', color: '#16a34a', path: '/pages/workflow/application/index', permissions: ['workflow:application:list'] },
   { key: 'todo', group: 'workflow', label: '我的待办', desc: '流程待办处理', icon: '待', bg: '#fff1f2', color: '#e11d48', path: '/pages/workflow/todo/index', permissions: ['workflow:todo:list'] },
@@ -535,13 +542,19 @@ const quickRouteMappings = [
   routeMapping(['supplier/order', '供应商订单'], '/pages/supplier/order/index', '供应商接单处理', ['supplier:purchaseOrder:list', 'supplier:order:list'], '#eef4ff', '#2563eb'),
   routeMapping(['supplier/deliveryexception', '发货异常'], '/pages/supplier/deliveryException/index', '供应商异常处理', ['supplier:delivery:list'], '#fff1f2', '#e11d48'),
   routeMapping(['supplier/delivery', '发货管理'], '/pages/supplier/delivery/index', '供应商发货管理', ['supplier:delivery:list'], '#f0fdf4', '#16a34a'),
-  routeMapping(['production-leader/aiconversation', 'productionleader', '班组长ai', '班组长对话'], '/pages/production/teamLeaderAiConversation/index', '班组长常驻助手', ['ai:procurementConversation:productionLeader'], '#fff7ed', '#ea580c'),
-  routeMapping(['production/aiconversation', '排产人员ai'], '/pages/production/aiConversation/index', '排产业务助手', ['ai:productionConversation:list', 'production:aiConversation:list'], '#fff7ed', '#ea580c'),
-  routeMapping(['purchase/aiconversation', '采购人员ai'], '/pages/purchase/aiConversation/index', '采购角色会话', ['ai:procurementConversation:list', 'purchase:aiConversation:list'], '#fff7ed', '#ea580c'),
-  routeMapping(['design/aiconversation', '设计人员ai'], '/pages/design/aiConversation/index', '设计角色会话', ['ai:designConversation:list', 'design:aiConversation:list'], '#fff7ed', '#ea580c'),
-  routeMapping(['quality/aiconversation', '品质人员ai'], '/pages/quality/aiConversation/index', '品质角色会话', ['ai:qualityConversation:list', 'quality:aiConversation:list'], '#fff7ed', '#ea580c'),
-  routeMapping(['warehouse/aiconversation', '仓库人员ai'], '/pages/warehouse/aiConversation/index', '仓库角色会话', ['ai:warehouseConversation:list', 'warehouse:aiConversation:list'], '#fff7ed', '#ea580c'),
-  routeMapping(['supplier/residentaiconversation', '供应商ai'], '/pages/supplier/residentAiConversation/index', '供应商驻场助手', ['ai:supplierConversation:list', 'supplier:aiConversation:list'], '#fff7ed', '#ea580c'),
+  routeMapping(['production-leader/aiconversation', 'productionleader', '班组长ai', '班组长对话'], '/pages/production/teamLeaderAiConversation/index', '班组长常驻助手', ['ai:procurementConversation:productionLeader'], '#fff7ed', '#ea580c', ['production_leader']),
+  routeMapping(['production/aiconversation', '排产人员ai'], '/pages/production/aiConversation/index', '排产业务助手', ['ai:procurementConversation:productionPlanner'], '#fff7ed', '#ea580c', ['production_planner']),
+  routeMapping(['purchase/manageraiconversation', '采购主管ai'], '/pages/purchase/managerAiConversation/index', '采购主管角色会话', ['ai:procurementConversation:purchaseManager'], '#fff7ed', '#ea580c', ['purchase_manager']),
+  routeMapping(['purchase/aiconversation', '采购人员ai'], '/pages/purchase/aiConversation/index', '采购角色会话', ['ai:procurementConversation:purchaseUser'], '#fff7ed', '#ea580c', ['purchase_user']),
+  routeMapping(['design/manageraiconversation', '设计主管ai'], '/pages/design/managerAiConversation/index', '设计主管角色会话', ['ai:procurementConversation:designManager'], '#fff7ed', '#ea580c', ['design_manager']),
+  routeMapping(['design/aiconversation', '设计人员ai'], '/pages/design/aiConversation/index', '设计角色会话', ['ai:procurementConversation:designUser'], '#fff7ed', '#ea580c', ['design_user']),
+  routeMapping(['material/aiconversation', '物料人员ai'], '/pages/material/aiConversation/index', '物料业务助手', ['ai:procurementConversation:materialUser'], '#fff7ed', '#ea580c', ['material_user']),
+  routeMapping(['quality/aiconversation', '品质人员ai'], '/pages/quality/aiConversation/index', '品质角色会话', ['ai:procurementConversation:qualityUser'], '#fff7ed', '#ea580c', ['quality_user']),
+  routeMapping(['warehouse/aiconversation', '仓库人员ai'], '/pages/warehouse/aiConversation/index', '仓库角色会话', ['ai:procurementConversation:warehouseUser'], '#fff7ed', '#ea580c', ['warehouse_user']),
+  routeMapping(['finance/aiconversation', '财务人员ai'], '/pages/finance/aiConversation/index', '财务角色会话', ['ai:procurementConversation:financeUser'], '#fff7ed', '#ea580c', ['finance_user']),
+  routeMapping(['generalmanager/aiconversation', '总经理ai'], '/pages/generalManager/aiConversation/index', '总经理角色会话', ['ai:procurementConversation:generalManager'], '#fff7ed', '#2563eb', ['general_manager']),
+  routeMapping(['supplier/residentaiconversation', '供应商ai'], '/pages/supplier/residentAiConversation/index', '供应商驻场助手', ['ai:procurementConversation:supplier'], '#fff7ed', '#ea580c', ['supplier']),
+  routeMapping(['processor/aiconversation', '加工方ai', '加工商ai'], '/pages/processor/aiConversation/index', '加工方角色会话', ['ai:procurementConversation:processor'], '#fff7ed', '#ea580c', ['processor']),
 ]
 
 const toolEntries = [
@@ -555,7 +568,13 @@ const toolEntries = [
 ]
 
 const quickSource = computed(() => sidebarQuickLeaves.value.length ? sidebarQuickLeaves.value : defaultQuickSource)
-const visibleQuickSource = computed(() => quickSource.value.filter((item) => item.path && hasAnyPermission(item.permissions)))
+function hasQuickItemAccess(item = {}) {
+  if (!item.path || !hasAnyPermission(item.permissions || [])) return false
+  const requiredRoles = toArray(item.exactRoles?.length ? item.exactRoles : item.accessRoles)
+  return !requiredRoles.length || hasAnyRole(requiredRoles)
+}
+
+const visibleQuickSource = computed(() => quickSource.value.filter(hasQuickItemAccess))
 const quickEntries = computed(() => {
   const selected = selectedQuickKeys.value.filter((key) => visibleQuickSource.value.some((item) => item.key === key))
   const keys = selected.length ? selected : visibleQuickSource.value.slice(0, 12).map((item) => item.key)
@@ -914,12 +933,13 @@ function buildQuickMenuTree(routes = [], parentPath = '') {
     .filter(Boolean)
 }
 
-function routeMapping(keywords, path, desc, permissions, bg, color) {
+function routeMapping(keywords, path, desc, permissions, bg, color, exactRoles = []) {
   const words = toArray(keywords).map((item) => String(item).toLowerCase())
   return {
     path,
     desc,
     permissions,
+    exactRoles,
     bg,
     color,
     match: (text) => words.some((keyword) => text.includes(keyword)),
@@ -943,6 +963,7 @@ function normalizeQuickMenuNode(route = {}, parentPath = '', index = 0) {
     color: mobileTarget.color || '#64748b',
     path: mobileTarget.path,
     permissions: mobileTarget.permissions || [],
+    exactRoles: mobileTarget.exactRoles || [],
     disabled: !selectable,
     children: childNodes,
     entries: leafEntries,
@@ -985,6 +1006,7 @@ function resolveMobileQuickTarget(route = {}, webPath = '') {
     bg: matched.bg,
     color: matched.color,
     permissions: matched.permissions || permissions,
+    exactRoles: matched.exactRoles || [],
   }
 }
 

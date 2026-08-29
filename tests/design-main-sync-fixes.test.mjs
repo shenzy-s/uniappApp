@@ -28,8 +28,8 @@ test("design manager AI page guards the main branch role before loading data", (
   assert.match(managerPage, /import \{ authGuard \} from '\.\.\/router\/guard'/);
   assert.match(managerPage, /import \{ resolveUserRoleKeys \} from '\.\.\/\.\.\/\.\.\/utils\/userRole'/);
   assert.match(managerPage, /function roleKeyFromUserInfo\(userInfo = \{\}\)[\s\S]*?resolveUserRoleKeys\(userInfo\)[\s\S]*?role === 'mold_manager' \|\| role === 'design_manager'/);
-  assert.match(managerPage, /MOLD_MANAGER_ACCESS_ROLES\s*=\s*\['mold_manager', 'entrust_mold_manager'\]/);
-  assert.match(managerPage, /const ok = await authGuard\(\s*isMoldManager \? \[\] : \['ai:procurementConversation:designManager'\],\s*isMoldManager \? MOLD_MANAGER_ACCESS_ROLES : \[\]\s*\)/);
+  assert.doesNotMatch(managerPage, /MOLD_MANAGER_ACCESS_ROLES/);
+  assert.match(managerPage, /const ok = await authGuard\(\s*isMoldManager\s*\? \['ai:procurementConversation:generalManager'\]\s*:\s*\['ai:procurementConversation:designManager'\],\s*isMoldManager \? \['mold_manager'\] : \['design_manager'\]\s*\)/);
   assert.match(managerPage, /if \(!ok\) return\s*await loadTodoPage\(\)/);
 });
 

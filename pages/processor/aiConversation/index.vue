@@ -2335,12 +2335,10 @@ function stopPolling() {
 }
 
 async function initPage() {
-  const ok = await authGuard([
-    'ai:procurementConversation:processor',
-    'entrust:processor:view',
-    'entrust:processor:order',
-    'entrust:progress:list'
-  ], ['processor'])
+  const ok = await authGuard(
+    ['ai:procurementConversation:processor'],
+    ['processor']
+  )
   if (!ok) return
   initialized.value = true
   loadLocalSessions()

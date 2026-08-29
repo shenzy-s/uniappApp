@@ -360,6 +360,7 @@ import { materialAiConversationApi } from '../api/aiConversation'
 import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
 
 const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const expandedOutsourceTransferProcesses = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
+const pageAuthorized = ref(false)
 const expandedMaterialMoldKeys = ref([])
 const expandedPreparationProjects = ref({})
 const expandedPreparationMolds = ref({})
@@ -1210,7 +1211,24 @@ async function ensureSession() { if (sessionId.value) return true; const respons
 async function sendPrompt(prompt) { inputText.value = prompt; await sendMessage() }
 async function sendMessage() { const content = inputText.value.trim(); if (!content || sending.value || !(await ensureSession())) return; mode.value = 'chat'; inputText.value = ''; messages.value.push(normalizeAiMessage({ role: 'user', content })); sending.value = true; const response = await materialAiConversationApi.sendMessage(sessionId.value, content); sending.value = false; if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' }); const state = materialAiConversationApi.normalizeState(response); const rows = state.messages || state.history || []; messages.value = rows.length ? rows.map(normalizeAiMessage) : [...messages.value, normalizeAiMessage({ role: 'assistant', content: state.content || state.message || '已收到。' })]; await loadSessions(); scrollIntoView.value = `message-${messages.value.length - 1}` }
 async function deleteSession(session) { const response = await materialAiConversationApi.deleteSession(session.sessionId); if (response.code === 200) sessions.value = sessions.value.filter(item => item.sessionId !== session.sessionId) }
-onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:materialUser'], ['material_user']))) return; await Promise.all([loadTodo(), loadSessions()]); startTodoSync() }); onShow(() => { startTodoSync(); if (mode.value === 'todo') loadTodo(true, true); if (sessionId.value) loadSessions() }); onHide(stopTodoSync); onUnload(stopTodoSync)
+onLoad(async () => {
+  const ok = await authGuard(['ai:procurementConversation:materialUser'], ['material_user'])
+  if (!ok) return
+  pageAuthorized.value = true
+  await Promise.all([loadTodo(), loadSessions()])
+  startTodoSync()
+})
+onShow(() => {
+  if (!pageAuthorized.value) return
+  startTodoSync()
+  if (mode.value === 'todo') loadTodo(true, true)
+  if (sessionId.value) loadSessions()
+})
+onHide(stopTodoSync)
+onUnload(() => {
+  pageAuthorized.value = false
+  stopTodoSync()
+})
 </script>
 
 <style scoped>

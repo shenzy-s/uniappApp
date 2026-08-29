@@ -12677,7 +12677,7 @@ function setPageNavigationTitle() {
 }
 async function initPage() {
   setPageNavigationTitle()
-  const ok = await authGuard(['ai:procurementConversation:productionPlanner', 'scheduling:smart:list'], ['production_planner'])
+  const ok = await authGuard(['ai:procurementConversation:productionPlanner'], ['production_planner'])
   if (!ok) return
   initialized.value = true
   loadLocalSessions()
