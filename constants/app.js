@@ -4,10 +4,12 @@ export const ACTIVE_ENV = 'test'
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.60',
+    host: '192.168.3.56',
     ports: Object.freeze({
       erpApi: 9099,
-      caigouApi: 19080
+      caigouApi: 19080,
+      // The ERP Web scan page is served separately from the ERP API in test.
+      erpWeb: 18080
     }),
     services: Object.freeze({
       pressCollectionApi: Object.freeze({
