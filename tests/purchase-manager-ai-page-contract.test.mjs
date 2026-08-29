@@ -145,6 +145,13 @@ test('采购主管待办按网页端的工作台、审批和已处理记录顺�
   assert.ok(page.indexOf('<purchase-manager-exception-workbench') < approvalIndex)
 })
 
+test('采购主管页面实际导入的 API 提供已处理记录方法', () => {
+  const pageApi = read('pages/purchase/api/purchase/managerAiConversation.js')
+
+  assert.match(pageApi, /async listApprovalHistory\(limit = 50\)/)
+  assert.match(pageApi, /\/api\/sessions\/approval-history\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}/)
+})
+
 test('采购主管对账待办使用网页端正式预览和审批流程', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const api = read('api/purchase/managerAiConversation.js')
