@@ -11,6 +11,22 @@ test('planner approval groups expose a mold due-date editor for independent and 
   assert.match(page, /<uni-popup ref="preplanMoldDueDialog"[\s\S]*更改模具交期[\s\S]*确认并刷新建议/)
 })
 
+test('planner approval only displays shared-board parents while retaining all rows for submission', () => {
+  const boardGroups = page.slice(page.indexOf('function costSheetApprovalBoardType'), page.indexOf('function costSheetApprovalRowToggleKey'))
+  assert.match(boardGroups, /function costSheetApprovalIsSharedBoardChild\(row = \{\}, relatedRows = \[\]\)/)
+  assert.match(boardGroups, /\.filter\(\(row\) => !costSheetApprovalIsSharedBoardChild\(row, relatedRows\)\)/)
+  assert.match(page, /const activePreplanRows = computed\(\(\) => normalizeList\(activePreplanSection\.value\?\.rows\)\)/)
+  assert.match(page, /const rows = preplanActionableDueRows\(activePreplanRows\.value\)/)
+})
+
+test('planner approval only preselects mandatory outsource operations', () => {
+  const selection = page.slice(page.indexOf('function costSheetMatchingOutsourceItem'), page.indexOf('function costSheetSelectedOperationKeys'))
+  assert.match(selection, /function costSheetMandatoryOutsourceItem\(item = \{\}\)/)
+  assert.match(selection, /const mandatorySuggestions = costSheetOutsourceItems\(row\)\.filter\(costSheetMandatoryOutsourceItem\)/)
+  assert.match(selection, /costSheetOperationSuggested\(row, operation, mandatorySuggestions\)/)
+  assert.doesNotMatch(selection, /\.map\(\(operation, index\) => costSheetOperationSuggested\(row, operation\) \? costSheetOperationKey/)
+})
+
 test('planner refreshes the target mold suggestions and keeps the new due date for approval', () => {
   assert.match(page, /async function refreshPreplanMoldDueSuggestions\(\)[\s\S]*previewCostSheetOutsourceSuggestions\([\s\S]*moldDueOverrides/)
   assert.match(page, /preplanDueDateMap\.value = nextDueDateMap[\s\S]*activePreplanSection\.value = \{ \.\.\.activePreplanSection\.value, rows: nextRows \}/)

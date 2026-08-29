@@ -1518,6 +1518,7 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/purchase/aiConversation/index',
             permissions: ['ai:procurementConversation:purchaseUser'],
+            accessRoles: ['purchase_user'],
             exactRoles: ['purchase_user'],
             routeKeys: [
               'ai:purchaseUser',
@@ -1535,6 +1536,7 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/purchase/managerAiConversation/index',
             permissions: ['ai:procurementConversation:purchaseManager'],
+            accessRoles: ['purchase_manager'],
             exactRoles: ['purchase_manager'],
             routeKeys: ['ai:purchaseManager'],
             keepName: true,
@@ -2484,56 +2486,9 @@ export default {
       },
     ]
 
-    const menuGroupDisplayOrder = new Map([
-      ['dashboard', 0],
-      ['仪表盘', 0],
-      ['visualScreen', 0],
-      ['工单运营看板', 0],
-      ['device', 3],
-      ['设备管理', 3],
-      ['production', 4],
-      ['生产管理', 4],
-      ['processor', 5],
-      ['委外管理', 5],
-      ['outsource', 5],
-      ['scheduling', 6],
-      ['排产管理', 6],
-      ['supplier', 7],
-      ['purchase', 7],
-      ['采购管理', 7],
-      ['projectOrder', 8],
-      ['项目订单', 8],
-      ['dataManagement', 8],
-      ['数据管理', 8],
-      ['workflowSettings', 9],
-      ['workflow', 9],
-      ['工作流设置', 9],
-      ['审批管理', 9],
-      ['消息管理', 9],
-      ['supplyChainCollaboration', 10],
-      ['supplierCollaboration', 10],
-      ['供应链协同管理', 10],
-      ['供应商协同', 10],
-      ['加工商协同', 10],
-      ['erpNewMenu', 11],
-      ['ERP新增菜单', 11],
-    ])
-
+    // Static definitions are metadata only; visible menu order always comes from the API.
     function getMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
-      const title = normalizeMenuGroupTitle(group.title || getRouteTitle(group), group)
-      const candidates = [
-        group.key,
-        group.path,
-        group.name,
-        group.routeName,
-        title,
-        normalizeRoutePath(group.key),
-        normalizeRoutePath(group.path),
-      ].map(normalizeText).filter(Boolean)
-      const matchedOrder = candidates
-        .map((candidate) => menuGroupDisplayOrder.get(candidate))
-        .find((order) => Number.isFinite(order))
-      return matchedOrder ?? fallbackIndex
+      return fallbackIndex
     }
 
     function applyMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
@@ -3058,30 +3013,14 @@ export default {
       }
     }
 
-    function buildStaticGroups() {
-      return menuGroups
-        .map((group, groupIndex) => {
-          const displayOrder = getMenuGroupDisplayOrder(group, groupIndex)
-          return {
-            ...group,
-            order: displayOrder,
-            orderPath: createStaticOrderPath(displayOrder),
-            items: group.items.map((item, itemIndex) => ({ ...item, orderPath: createStaticOrderPath(displayOrder, itemIndex) })),
-          }
-        })
-        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-    }
-
     function buildBackendGroups() {
-      const groups = toArray(routerMenus.value)
+      return toArray(routerMenus.value)
         .filter(isMenuRoute)
         .map((route, index) => ({ route, index, orderPath: getRouteOrderPath(route, index) }))
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
         .map(({ route, index, orderPath }) => buildDynamicGroup(route, index, orderPath))
         .filter((group) => group.title && group.items.length > 0)
-        .map((group, index) => applyMenuGroupDisplayOrder(group, index))
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-      return mergeStaticFallbackItems(groups)
     }
 
     function catalogNodeOrder(node = {}, index = 0) {
@@ -3316,66 +3255,6 @@ export default {
         .sort((left, right) => compareOrderPath(left.orderPath, right.orderPath))
     }
 
-    function mergeStaticFallbackItems(groups = []) {
-      const backendOrderIndex = buildBackendOrderIndex()
-      const mergedGroups = groups.map((group) => ({
-        ...group,
-        items: [...group.items],
-      }))
-      const existingItemKeys = new Set(
-        mergedGroups.flatMap((group) => group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity))
-      )
-      const fallbackItems = menuGroups
-        .flatMap((group, groupIndex) => {
-          const staticGroupIndex = getMenuGroupDisplayOrder(group, groupIndex)
-          return group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex, staticItemIndex: itemIndex }))
-        })
-        .filter((item) => item.alwaysShowInHome && !existingItemKeys.has(getMenuItemIdentity(item)))
-      fallbackItems.forEach((item) => {
-        if (item.forceStaticGroup) {
-          const itemKey = getMenuItemIdentity(item)
-          mergedGroups.forEach((group) => {
-            if (group.key !== item.sourceGroupKey) {
-              group.items = group.items.filter((groupItem) => getMenuItemIdentity(groupItem) !== itemKey)
-            }
-          })
-        }
-        const targetGroup = mergedGroups.find((group) => group.key === item.sourceGroupKey || group.title === item.sourceGroupTitle)
-        const groupOrderPath = backendOrderIndex.groupOrderMap.get(item.sourceGroupKey) || createStaticOrderPath(item.staticGroupIndex)
-        const group = targetGroup || {
-          key: item.sourceGroupKey,
-          title: item.sourceGroupTitle,
-          order: getMenuGroupDisplayOrder(
-            menuGroups.find((sourceGroup) => sourceGroup.key === item.sourceGroupKey),
-            menuGroups.findIndex((sourceGroup) => sourceGroup.key === item.sourceGroupKey)
-          ),
-          orderPath: groupOrderPath,
-          items: [],
-        }
-        group.orderPath = group.orderPath && compareOrderPath(group.orderPath, groupOrderPath) <= 0 ? group.orderPath : groupOrderPath
-        if (!targetGroup) {
-          mergedGroups.push(group)
-        }
-        const fallbackOrderPath = backendOrderIndex.itemOrderMap.get(getMenuItemIdentity(item)) || createStaticOrderPath(item.staticGroupIndex, item.staticItemIndex)
-        const parentKey = normalizeText(item.parentName)
-        const parentOrderPath = item.parentName
-          ? (group.parentOrderMap?.get(parentKey) || backendOrderIndex.parentOrderMap.get(`${item.sourceGroupKey}:${parentKey}`) || fallbackOrderPath.slice(0, -2))
-          : []
-        pushUniqueItem(group.items, new Set(group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity)), {
-          ...item,
-          orderPath: fallbackOrderPath,
-          parentOrderPath,
-        })
-      })
-
-      return mergedGroups
-        .map((group, index) => applyMenuGroupDisplayOrder({
-          ...group,
-          items: [...group.items].sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
-        }, index))
-        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-    }
-
     function createDisplayItems(group = {}) {
       const entries = []
       const parentMap = new Map()
@@ -3461,56 +3340,20 @@ export default {
         && !isHiddenInDrawer(item)
         && hasMenuItemAccess(item)
         && hasExactRole(item.exactRoles || [])
-        && hasProcurementAiPageAccess(item)
-    }
-
-    function hasProcurementAiPageAccess(item = {}) {
-      if (item.path === '/pages/purchase/aiConversation/index') {
-        return hasAnyRole(['purchase_user'])
-      }
-      if (item.path === '/pages/purchase/managerAiConversation/index') {
-        return hasAnyRole(['purchase_manager'])
-      }
-      return true
     }
 
     function filterVisibleItems(group) {
       const items = group.items
         .filter(canDisplayMenuItem)
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-      const orderedItems = reorderProcessorItems(group, items)
       const nextGroup = {
         ...group,
-        items: orderedItems,
+        items,
       }
       return {
         ...nextGroup,
         displayItems: createDisplayItems(nextGroup),
       }
-    }
-
-    function reorderProcessorItems(group = {}, items = []) {
-      const groupKey = normalizeText(group.key)
-      const groupTitle = normalizeText(group.title)
-      if (!['processor', 'entrust', 'outsource'].includes(groupKey) && !['委外管理', '外协管理', '加工方管理'].includes(groupTitle)) {
-        return items
-      }
-      const next = [...items]
-      const reconcileIndex = next.reduce(
-        (lastIndex, item, index) => normalizeText(item.name) === '加工方对账' ? index : lastIndex,
-        -1
-      )
-      if (reconcileIndex < 0) return next
-      const reconcileItem = next.splice(reconcileIndex, 1)[0]
-      const workOrderIndex = next.findIndex((item) => ['委外工单', '我的工单'].includes(normalizeText(item.name)))
-      const materialReceiptIndex = next.findIndex((item) => normalizeText(item.name) === '原料收货')
-      const targetIndex = workOrderIndex >= 0
-        ? workOrderIndex + 1
-        : materialReceiptIndex >= 0
-          ? materialReceiptIndex
-          : next.length
-      next.splice(targetIndex, 0, reconcileItem)
-      return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1000, index) }))
     }
 
     function formatBadgeCount(value) {
@@ -3768,18 +3611,18 @@ export default {
       applicationCount.value
       if (!menuLoadedSuccessfully.value) return []
       if (navigationCatalogLoaded.value && navigationCatalog.value.length > 0) {
-        return mergeStaticFallbackItems(buildCatalogGroups())
+        return buildCatalogGroups()
           .map(filterVisibleItems)
           .map(withMenuBadges)
           .map((group) => ({ ...group, displayItems: createDisplayItems(group) }))
           .filter((group) => group.items.length > 0)
       }
       if (!toArray(routerMenus.value).length) return []
-      const groups = (routerMenusLoaded.value ? buildBackendGroups() : buildStaticGroups())
+      const groups = buildBackendGroups()
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureProcessorAiShortcut(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureBasicDataGroup(ensureTraceCenterGroup(ensureProjectOrderGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))))
+      return groups
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))

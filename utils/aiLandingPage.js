@@ -31,6 +31,7 @@ const PERMISSION_ROLE_MAP = Object.freeze({
   'ai:procurementConversation:productionPlanner': 'production_planner',
   'ai:procurementConversation:designUser': 'design_user',
   'ai:procurementConversation:purchaseUser': 'purchase_user',
+  'ai:agent:purchaseUser': 'purchase_user',
   'ai:procurementConversation:outsourceManager': 'outsource_manager',
   'ai:procurementConversation:supplier': 'supplier',
   'ai:procurementConversation:processor': 'processor',
@@ -99,10 +100,11 @@ export function isAiLandingPage(path = '') {
 }
 
 export function resolveDefaultAiConversationPage(userInfo = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}) {
-  const role = pickPreferredRole([
-    ...roleCandidatesOf(userInfo),
-    ...permissionCandidatesOf(userInfo),
-  ])
+  // An AI permission grants capability, not a second role identity. Prefer the
+  // user's assigned role so a buyer with inherited manager permissions still
+  // lands in the buyer workbench.
+  const role = pickPreferredRole(roleCandidatesOf(userInfo))
+    || pickPreferredRole(permissionCandidatesOf(userInfo))
   const page = ROLE_PAGE_MAP[role] || FALLBACK_PAGE
   syncAiLandingRoleState(page)
   return page

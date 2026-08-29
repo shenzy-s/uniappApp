@@ -2,34 +2,23 @@
   <view class="page">
     <workbench-reminder />
 
-    <view class="chat-head">
-      <button class="icon-btn back-btn" @click="goBack">
-        <uni-icons type="left" size="22" color="#334155" />
-      </button>
-      <button class="icon-btn" @click="openSessionDrawer">
-        <uni-icons type="bars" size="22" color="#334155" />
-      </button>
-      <view class="chat-title-wrap">
-        <text class="chat-title">{{ pageTitle }}</text>
-        <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
-      </view>
-      <agent-notification-bell :role-resident="roleKey" @open="handleNotificationOpen" />
-    </view>
-
-    <view class="mode-tabs">
-      <button :class="modeClass('todo')" @click="openTodo">
-        <uni-icons type="checkbox" size="16" color="#0f172a" />
-        <text>待办事项</text>
-      </button>
-      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
-        <uni-icons type="list" size="16" color="#0f172a" />
-        <text>订单中心</text>
-      </button>
-      <button :class="modeClass('chat')" @click="startNewChat">
-        <uni-icons type="plusempty" size="16" color="#0f172a" />
-        <text>新对话</text>
-      </button>
-    </view>
+    <role-ai-workbench-header
+      :title="pageTitle"
+      subtitle="采购协同工作台"
+      :active-mode="currentMode"
+      :mode-items="purchaseModeItems"
+      @open-drawer="openSessionDrawer"
+      @change-mode="changePurchaseMode"
+    >
+      <template #notification>
+        <agent-notification-bell
+          :role-resident="roleKey"
+          :role-notifications="roleNotifications"
+          :refresh-role-notification-list="refreshRoleNotifications"
+          @open="handleNotificationOpen"
+        />
+      </template>
+    </role-ai-workbench-header>
 
     <scroll-view
       class="content-scroll"
@@ -41,11 +30,38 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <text class="view-title">{{ roleLabelText }}待办事项</text>
 
-          <view v-if="procurementContextError" class="state-card error">
-            {{ procurementContextError }}，委外采购操作已关闭。
+          <view class="purchase-workbench-tabs" role="tablist">
+            <button
+              :class="['purchase-workbench-tab', { active: activeTodoTab === 'workbench' }]"
+              @click="activeTodoTab = 'workbench'"
+            >
+              <text>采购待办</text>
+              <text v-if="workbenchActionTodoCount" class="purchase-workbench-tab-count">{{ workbenchActionTodoCount }}</text>
+              <view v-if="activeTodoTab === 'workbench'" class="purchase-workbench-tab-underline" />
+            </button>
+            <button
+              :class="['purchase-workbench-tab', { active: activeTodoTab === 'exception' }]"
+              @click="activeTodoTab = 'exception'"
+            >
+              <text>异常协同</text>
+              <text v-if="exceptionTodoCount" class="purchase-workbench-tab-count">{{ exceptionTodoCount }}</text>
+              <view v-if="activeTodoTab === 'exception'" class="purchase-workbench-tab-underline" />
+            </button>
+            <button
+              :class="['purchase-workbench-tab', { active: activeTodoTab === 'drawing' }]"
+              @click="activeTodoTab = 'drawing'"
+            >
+              <text>图纸异常</text>
+              <text v-if="drawingAnomalyRows.length" class="purchase-workbench-tab-count">{{ drawingAnomalyRows.length }}</text>
+              <view v-if="activeTodoTab === 'drawing'" class="purchase-workbench-tab-underline" />
+            </button>
           </view>
 
-          <view class="supplier-exception-panel todo-sync-panel">
+          <view v-if="procurementContextError" class="state-card error">
+            {{ procurementContextError }}，采购工作台部分操作暂不可用。
+          </view>
+
+          <view v-if="activeTodoTab === 'exception'" class="supplier-exception-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">供应商/加工方异常协同</text>
@@ -235,7 +251,7 @@
             </view>
           </view>
 
-          <view v-if="qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel todo-sync-panel">
+          <view v-if="activeTodoTab === 'exception' && (qualityDispatchError || qualityDispatchRows.length)" class="quality-dispatch-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
@@ -303,7 +319,7 @@
             <view v-else class="state-card dashed">暂无品质分发待办</view>
           </view>
 
-          <view v-if="drawingAnomalyRows.length" class="drawing-anomaly-panel todo-sync-panel">
+          <view v-if="activeTodoTab === 'drawing'" class="drawing-anomaly-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">图纸型号异常待办</text>
@@ -375,6 +391,7 @@
             </view>
           </view>
 
+          <template v-if="activeTodoTab === 'workbench'">
           <view class="panel purchase-todo-lite-panel purchase-todo-normal-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
@@ -517,6 +534,8 @@
             <view v-else class="state-card dashed">没有符合当前筛选条件的委外采购待办。</view>
           </view>
 
+          </template>
+
           <view v-if="false" class="panel compact-panel">
             <view class="panel-head no-border">
               <view class="panel-head-main">
@@ -536,6 +555,7 @@
             <view class="workbench-search">
               <uni-icons type="search" size="17" color="#2563eb" />
               <input
+                class="workbench-search-input"
                 v-model="workbenchMoldNoSearchDraft"
                 confirm-type="search"
                 placeholder="输入模具号，搜索全部采购待办"
@@ -544,11 +564,26 @@
               <button
                 v-if="workbenchMoldNoSearchDraft"
                 class="workbench-search-clear"
+                plain
                 @click="clearWorkbenchMoldNoSearch"
               >
                 <uni-icons type="closeempty" size="16" color="#64748b" />
               </button>
             </view>
+
+            <picker
+              class="workbench-status-picker"
+              :range="workbenchStatusOptions"
+              range-key="label"
+              :value="workbenchStatusIndex"
+              @change="changeWorkbenchStatus"
+            >
+              <view class="workbench-status-picker-value">
+                <text class="workbench-status-picker-label">订单状态</text>
+                <text>{{ selectedWorkbenchStatus.label }}</text>
+                <uni-icons type="down" size="14" color="#475569" />
+              </view>
+            </picker>
 
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
             <view v-else-if="todoLoading && !erpTodoRows.length" class="state-card">
@@ -1828,7 +1863,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
-import { authGuard } from '../router/guard'
+import { procurementAiGuard } from '../router/guard'
 import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
 import {
@@ -2016,6 +2051,7 @@ const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 10000
 const toast = useToast()
 
 const currentMode = ref('todo')
+const activeTodoTab = ref('workbench')
 let workbenchRefreshTimer = null
 let workbenchRefreshInFlight = false
 let workbenchSearchTimer = null
@@ -2029,7 +2065,7 @@ const inputText = ref('')
 const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
-let redirectingToManager = false
+let purchasePageInitialization = null
 const pendingDeepLinkPrompt = ref('')
 const scrollIntoView = ref('')
 
@@ -2073,6 +2109,7 @@ const outsourceAwardRows = ref([])
 const todoError = ref('')
 const workbenchMoldNoSearchDraft = ref('')
 const workbenchMoldNoSearch = ref('')
+const workbenchStatusIndex = ref(0)
 const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
 const supplierExceptionLoading = ref(false)
@@ -2180,6 +2217,21 @@ const pageTitle = computed(() => {
   if (currentMode.value === 'orderCenter') return `${roleLabelText.value}订单中心`
   return `${roleLabelText.value}工作台`
 })
+const purchaseModeItems = computed(() => [
+  { key: 'todo', label: '待办事项', icon: 'checkbox', badge: workbenchActionTodoCount.value || undefined },
+  { key: 'orderCenter', label: '订单中心', icon: 'list' },
+  { key: 'chat', label: '新对话', icon: 'plusempty' }
+])
+const workbenchStatusOptions = [
+  { label: '全部', value: 'all' },
+  { label: '待领单', value: 'pending_claim' },
+  { label: '待拆单', value: 'pending_split' },
+  { label: '待报价', value: 'pending_quote' },
+  { label: '审批中', value: 'approving' },
+  { label: '进行中', value: 'processing' },
+  { label: '已完成', value: 'completed' }
+]
+const selectedWorkbenchStatus = computed(() => workbenchStatusOptions[workbenchStatusIndex.value] || workbenchStatusOptions[0])
 const supplierExceptionVisibleRows = computed(() => (
   supplierExceptionFilter.value === 'archived'
     ? supplierExceptionArchivedRows.value
@@ -2198,7 +2250,12 @@ const supplierExceptionDraftCalculatedAmount = computed(() => {
   return total === undefined ? '填写明细后自动计算' : `${supplierExceptionDraft.value.currency || 'CNY'} ${total.toFixed(2)}`
 })
 const supplierExceptionCanUseAi = computed(() => !['purchase_user', 'purchase_manager'].includes(roleKey.value))
-const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
+const workbenchRowsForStatus = computed(() => {
+  const selected = selectedWorkbenchStatus.value.value
+  if (selected === 'all') return erpTodoRows.value
+  return erpTodoRows.value.filter((row) => workbenchStatusMatches(row, selected))
+})
+const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(workbenchRowsForStatus.value))
 const purchaseTodoCards = computed(() => buildUnifiedPurchaseTodoCards(
   erpTodoRows.value,
   outsourcePendingRows.value,
@@ -2257,6 +2314,7 @@ const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((gr
 const workbenchActionTodoCount = computed(() => workbenchExecutionItems.value.filter((row) => (
   !['done', 'muted'].includes(workbenchRowTone(row))
 )).length)
+const exceptionTodoCount = computed(() => supplierExceptionRows.value.length + qualityDispatchRows.value.length)
 const workbenchFollowupCount = computed(() => workbenchExecutionItems.value.filter((row) => (
   isPurchaseOrderWorkbenchRow(row) && workbenchRowTone(row) === 'done'
 )).length)
@@ -2389,8 +2447,35 @@ const publishInquiryFlowLabel = computed(() => {
   return firstRecordText(records, ['routeStatusLabel', 'route_status_label']) || (publishInquiryIsSplitHandling.value ? '确认拆单后判定' : '发布后等待报价')
 })
 
+function changePurchaseMode(mode) {
+  if (mode === 'todo') return openTodo()
+  if (mode === 'orderCenter') return openOrderCenter()
+  return startNewChat()
+}
+
 function modeClass(mode) {
   return currentMode.value === mode ? 'mode-tab active' : 'mode-tab'
+}
+
+function workbenchStatusMatches(row = {}, selected = 'all') {
+  if (selected === 'all') return true
+  const status = `${workbenchRowStatus(row)} ${firstText(row.status, row.stage, row.stageLabel, row.stage_label)}`.toLowerCase()
+  if (selected === 'pending_claim') return status.includes('待领') || status.includes('待接') || status.includes('pending_claim')
+  if (selected === 'pending_split') return status.includes('待拆') || status.includes('pending_split')
+  if (selected === 'pending_quote') return status.includes('待报价') || status.includes('待询价') || status.includes('pending_quote')
+  if (selected === 'approving') return status.includes('审批') || status.includes('approv')
+  if (selected === 'processing') return status.includes('处理中') || status.includes('进行') || status.includes('processing')
+  if (selected === 'completed') return status.includes('已完成') || status.includes('完成') || status.includes('completed')
+  return true
+}
+
+function changeWorkbenchStatus(event = {}) {
+  const nextIndex = Number(event.detail?.value)
+  workbenchStatusIndex.value = Number.isInteger(nextIndex) && nextIndex >= 0 && nextIndex < workbenchStatusOptions.length
+    ? nextIndex
+    : 0
+  expandedWorkbenchGroups.value = {}
+  expandedWorkbenchRows.value = {}
 }
 
 function drawerModeClass(mode) {
@@ -9941,15 +10026,6 @@ function openSessionDrawer() {
   sessionDrawer.value?.open('left')
 }
 
-function goBack() {
-  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
-  if (pages.length > 1) {
-    uni.navigateBack({ delta: 1 })
-    return
-  }
-  uni.reLaunch({ url: '/pages/index/index' })
-}
-
 function closeSessionDrawer() {
   sessionDrawer.value?.close()
 }
@@ -10129,13 +10205,32 @@ function cleanRecord(value = {}) {
   return result
 }
 
+async function initializePurchaseAiPage() {
+  if (initialized.value) return
+  if (purchasePageInitialization) return purchasePageInitialization
+
+  purchasePageInitialization = (async () => {
+    const authorized = await procurementAiGuard(
+      ['ai:procurementConversation:purchaseUser'],
+      ['purchase_user']
+    )
+    if (!authorized) return
+    initialized.value = true
+    await loadProcurementContext()
+    await loadTodoPage()
+    startTodoAutoRefresh()
+    if (pendingDeepLinkPrompt.value) {
+      startNewChat()
+      inputText.value = pendingDeepLinkPrompt.value
+      pendingDeepLinkPrompt.value = ''
+    }
+  })().finally(() => {
+    purchasePageInitialization = null
+  })
+
+  return purchasePageInitialization
+}
 onLoad((options = {}) => {
-  const requestedRole = firstText(options.roleKey, options.role, options.roleResident).toLowerCase()
-  if (requestedRole === 'purchase_manager') {
-    redirectingToManager = true
-    uni.redirectTo({ url: '/pages/purchase/managerAiConversation/index' })
-    return
-  }
   roleKey.value = 'purchase_user'
   const supplierName = firstText(options.supplierName, options.supplier_name)
   const supplierId = firstText(options.supplier_id, options.supplierId)
@@ -10145,19 +10240,8 @@ onLoad((options = {}) => {
   loadLocalSessions()
 })
 
-onShow(async () => {
-  if (redirectingToManager || initialized.value) return
-  const authorized = await authGuard([], ['purchase_user'])
-  if (!authorized) return
-  initialized.value = true
-  await loadProcurementContext()
-  await loadTodoPage()
-  startTodoAutoRefresh()
-  if (pendingDeepLinkPrompt.value) {
-    startNewChat()
-    inputText.value = pendingDeepLinkPrompt.value
-    pendingDeepLinkPrompt.value = ''
-  }
+onShow(() => {
+  void initializePurchaseAiPage()
 })
 
 onHide(() => {
@@ -11361,7 +11445,7 @@ onUnload(() => {
   gap: 12rpx;
   box-sizing: border-box;
 }
-.workbench-search input {
+.workbench-search-input {
   flex: 1;
   min-width: 0;
   height: 66rpx;
@@ -11381,9 +11465,6 @@ onUnload(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.workbench-search-clear::after {
-  border: 0;
 }
 .workbench-group {
   border: 1rpx solid #d6e1ee;
@@ -12137,6 +12218,8 @@ onUnload(() => {
   border-style: dashed;
 }
 .panel-head-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 14rpx;
@@ -14071,35 +14154,89 @@ onUnload(() => {
 .bottom-anchor {
   height: 1rpx;
 }
-.back-btn {
-  position: fixed;
-  left: 16rpx;
-  top: 16rpx;
-  z-index: 1000;
-  width: 58rpx;
-  height: 58rpx;
-  min-width: 58rpx;
-  min-height: 58rpx;
+.page .agent-notification-bell { margin-left: 0; }
+.content-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
+.todo-page { max-width: 960rpx; margin: 0 auto; display: flex; flex-direction: column; gap: 18rpx; }
+.todo-page .view-title { order: -2; }
+.view-title { margin: 4rpx 0 0; font-size: 38rpx; letter-spacing: 0; }
+.purchase-workbench-primary { order: 0; margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
+.purchase-workbench-primary .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
+.purchase-workbench-primary .panel-icon { width: 56rpx; height: 56rpx; border-radius: 10rpx; background: #edf5ff; }
+.purchase-workbench-primary .workbench-search { margin: 0 20rpx 16rpx; min-height: 70rpx; border-radius: 10rpx; border-color: #d6e1ee; background: #fff; }
+.purchase-workbench-primary .workbench-tree { padding: 0 20rpx 20rpx; gap: 10rpx; }
+.purchase-workbench-primary .workbench-group { border-radius: 10rpx; border-color: #d6e1ee; box-shadow: none; }
+.purchase-workbench-primary .workbench-group-head { min-height: 84rpx; background: #fbfdff; }
+.purchase-workbench-primary .workbench-rows { padding: 10rpx 10rpx 12rpx 20rpx; background: #fff; }
+.purchase-workbench-primary .workbench-row { border-radius: 9rpx; }
+.purchase-workbench-primary .status-pill { border: 1rpx solid rgba(37, 99, 235, .18); background: #eff6ff; color: #1d4ed8; }
+.purchase-workbench-primary .status-pill.tone-pending { border-color: rgba(180, 83, 9, .22); background: #fff7ed; color: #b45309; }
+.state-card.dashed { border-style: dashed; border-color: #a8c2de; background: #f7fbff; }
+.purchase-workbench-tabs {
+  order: -1;
+  display: flex;
+  align-items: flex-end;
+  min-height: 72rpx;
+  border-bottom: 1rpx solid #dbe4ef;
+  gap: 28rpx;
+}
+.purchase-workbench-tab {
+  position: relative;
+  width: auto;
+  min-width: 132rpx;
+  height: 72rpx;
   margin: 0;
-  padding: 0;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  padding: 0 4rpx;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #64748b;
   display: flex;
   align-items: center;
   justify-content: center;
-  line-height: 1;
-  box-sizing: border-box;
-  overflow: visible;
-  -webkit-appearance: none;
-  appearance: none;
+  gap: 8rpx;
+  font-size: 24rpx;
+  font-weight: 800;
 }
-.back-btn::after {
-  border: 0;
+.purchase-workbench-tab.active {
+  color: #2563eb;
 }
-.back-btn :deep(uni-icons) {
+.purchase-workbench-tab-underline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1rpx;
+  height: 4rpx;
+  background: #2563eb;
+}
+.purchase-workbench-tab-count {
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 7rpx;
+  border-radius: 999rpx;
+  background: #ef4444;
+  color: #fff;
+  font-size: 18rpx;
+  line-height: 30rpx;
+  text-align: center;
+}
+.workbench-status-picker {
   display: block;
-  line-height: 1;
+  margin: 0 20rpx 16rpx;
+}
+.workbench-status-picker-value {
+  min-height: 62rpx;
+  padding: 0 18rpx;
+  border: 1rpx solid #d6e1ee;
+  border-radius: 10rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  color: #334155;
+  font-size: 22rpx;
+}
+.workbench-status-picker-label {
+  margin-right: auto;
+  color: #64748b;
 }
 </style>

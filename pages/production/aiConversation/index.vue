@@ -11313,15 +11313,34 @@ function costSheetApprovalBoardType(row = {}) {
     ? 'shared'
     : 'independent'
 }
+function costSheetApprovalIsSharedBoardChild(row = {}, relatedRows = []) {
+  const explicitChild = [row.isSharedBoardChild, row.is_shared_board_child].some(costSheetApprovalPositiveFlag)
+  const parentPartNo = firstText(row.sharedParentPartNo, row.shared_parent_part_no, row.sharedParentPartId, row.shared_parent_part_id)
+  if (explicitChild || parentPartNo) return true
+  const targetMold = normalizeMatchText(costSheetApprovalGroupMoldNo(row))
+  const targetPart = normalizeMatchText(firstText(row.partNo, row.part_no, row.partCode, row.part_code))
+  if (!targetPart) return false
+  return normalizeList(relatedRows).some((candidate) => {
+    if (normalizeMatchText(costSheetApprovalGroupMoldNo(candidate)) !== targetMold) return false
+    const candidatePart = normalizeMatchText(firstText(candidate.partNo, candidate.part_no, candidate.partCode, candidate.part_code))
+    if (!candidatePart || candidatePart === targetPart) return false
+    return normalizeList(candidate.sharedMembers || candidate.shared_members).some((member) => (
+      normalizeMatchText(firstText(member.partNo, member.part_no, member.partCode, member.part_code)) === targetPart
+    ))
+  })
+}
 function costSheetApprovalBoardGroups(rows = []) {
   const groups = new Map([
     ['independent', { key: 'approval-board-independent', rawKey: 'independent', label: '独料板', rows: [], moldGroups: [] }],
     ['shared', { key: 'approval-board-shared', rawKey: 'shared', label: '共料板', rows: [], moldGroups: [] }]
   ])
-  normalizeList(rows).forEach((row) => {
-    const type = costSheetApprovalBoardType(row)
-    groups.get(type).rows.push(row)
-  })
+  const relatedRows = normalizeList(rows)
+  relatedRows
+    .filter((row) => !costSheetApprovalIsSharedBoardChild(row, relatedRows))
+    .forEach((row) => {
+      const type = costSheetApprovalBoardType(row)
+      groups.get(type).rows.push(row)
+    })
   return Array.from(groups.values())
     .filter((group) => group.rows.length > 0)
     .map((group) => ({
@@ -11769,28 +11788,34 @@ function buildPreplanDueItems(rows = []) {
     const dueDate = effectivePreplanDueDate(row)
     const plannedDueTime = preplanDueTimeText(dueDate)
     const plannedDueDate = normalizeDateText(dueDate)
-    return selectedItems.map((item) => ({
-      ...item,
-      preplanOrderId,
-      preplan_order_id: preplanOrderId,
-      reason,
-      outsourceReason: reason,
-      outsource_reason: reason,
-      selectionSource: 'manual',
-      selection_source: 'manual',
-      manuallySelected: true,
-      manually_selected: true,
-      ...(plannedDueTime ? {
-        plannedDueTime,
-        planned_due_time: plannedDueTime,
-        plannedDueDate,
-        planned_due_date: plannedDueDate,
-        requiredReceiveDate: plannedDueDate,
-        required_receive_date: plannedDueDate,
-        dueDate: plannedDueDate,
-        due_date: plannedDueDate
-      } : {})
-    }))
+    return selectedItems.map((item) => {
+      const suggested = costSheetMatchingOutsourceItem(row, item)
+      const selectionSource = suggested
+        ? (costSheetMandatoryOutsourceItem(suggested) ? 'mandatory' : 'system_suggestion')
+        : 'manual'
+      return {
+        ...item,
+        preplanOrderId,
+        preplan_order_id: preplanOrderId,
+        reason,
+        outsourceReason: reason,
+        outsource_reason: reason,
+        selectionSource,
+        selection_source: selectionSource,
+        manuallySelected: selectionSource === 'manual',
+        manually_selected: selectionSource === 'manual',
+        ...(plannedDueTime ? {
+          plannedDueTime,
+          planned_due_time: plannedDueTime,
+          plannedDueDate,
+          planned_due_date: plannedDueDate,
+          requiredReceiveDate: plannedDueDate,
+          required_receive_date: plannedDueDate,
+          dueDate: plannedDueDate,
+          due_date: plannedDueDate
+        } : {})
+      }
+    })
   })
 }
 const PREPLAN_DUE_TASK_STAGE_RANK = {
@@ -12324,11 +12349,11 @@ function costSheetOperationKey(operation = {}, index = 0) {
     `operation-${index}`
   )
 }
-function costSheetMatchingOutsourceItem(row = {}, operation = {}) {
+function costSheetMatchingOutsourceItem(row = {}, operation = {}, items = costSheetOutsourceItems(row)) {
   const operationCode = normalizeMatchText(firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code))
   const operationName = normalizeMatchText(firstText(operation.operationName, operation.operation_name, operation.operation))
   const operationText = normalizeMatchText(costSheetOperationText(operation))
-  return costSheetOutsourceItems(row).find((item) => {
+  return normalizeList(items).find((item) => {
     const suggestionCode = normalizeMatchText(firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code))
     const suggestionName = normalizeMatchText(firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation))
     const suggestionText = normalizeMatchText(costSheetOutsourceItemText(item))
@@ -12340,6 +12365,16 @@ function costSheetMatchingOutsourceItem(row = {}, operation = {}) {
     )
   })
 }
+function costSheetMandatoryOutsourceItem(item = {}) {
+  const itemType = firstText(item.type, item.itemType, item.item_type, item.suggestionType, item.suggestion_type).toLowerCase()
+  const selectionSource = firstText(item.selectionSource, item.selection_source).toLowerCase()
+  const reason = firstText(item.reason, item.outsourceReason, item.outsource_reason)
+  return item.mandatoryOutsource === true ||
+    item.mandatory_outsource === true ||
+    ['mandatory', 'required', 'must_outsource'].includes(selectionSource) ||
+    ['mandatory_outsource', 'must_outsource', 'heat_treatment_mandatory_outsource'].includes(itemType) ||
+    /必定委外|必须委外/.test(reason)
+}
 function buildPreplanOperationSelectionMap(rows = []) {
   const selection = {}
   normalizeList(rows).forEach((row) => {
@@ -12347,8 +12382,9 @@ function buildPreplanOperationSelectionMap(rows = []) {
     if (!rowKey) return
     const operations = costSheetPreplanOperations(row)
     if (!operations.length) return
+    const mandatorySuggestions = costSheetOutsourceItems(row).filter(costSheetMandatoryOutsourceItem)
     selection[rowKey] = operations
-      .map((operation, index) => costSheetOperationSuggested(row, operation) ? costSheetOperationKey(operation, index) : '')
+      .map((operation, index) => costSheetOperationSuggested(row, operation, mandatorySuggestions) ? costSheetOperationKey(operation, index) : '')
       .filter(Boolean)
   })
   return selection
@@ -12504,8 +12540,8 @@ function costSheetOperationDeviceText(operation = {}) {
 function normalizeMatchText(value) {
   return String(value || '').replace(/\s+/g, '').toLowerCase()
 }
-function costSheetOperationSuggested(row = {}, operation = {}) {
-  return Boolean(costSheetMatchingOutsourceItem(row, operation))
+function costSheetOperationSuggested(row = {}, operation = {}, suggestions = costSheetOutsourceItems(row)) {
+  return Boolean(costSheetMatchingOutsourceItem(row, operation, suggestions))
 }
 function costSheetPreplanRowTitle(row = {}) {
   return [

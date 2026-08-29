@@ -107,6 +107,12 @@ test('采购待办页面渲染普通采购和委外采购两个独立面板', ()
   assert.match(page, /v-model="normalPurchaseTodoQuery"/)
   assert.match(page, /v-model="outsourcePurchaseTodoQuery"/)
   assert.doesNotMatch(page, /purchaseTodoDomain|purchaseTodoDomainFilters|filteredPurchaseTodoCards/)
+  assert.match(page, /<view v-if="false" class="panel compact-panel">/)
+  assert.match(page, /<text class="panel-title">\{\{ workbenchPanelTitle \}\}<\/text>/)
+  assert.match(page, /<text class="panel-subtitle">\{\{ workbenchPanelSubtitle \}\}<\/text>/)
+  assert.match(page, /class="workbench-tree"/)
+  assert.match(page, /v-for="group in workbenchGroups"/)
+  assert.match(page, /v-for="\(row, index\) in group\.rows"/)
 })
 
 test('采购 AI 页面样式不使用微信小程序不支持的子选择器', () => {

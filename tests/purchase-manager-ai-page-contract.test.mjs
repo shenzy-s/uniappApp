@@ -55,7 +55,7 @@ test('采购主管新对话仅保留网页端金额与费用查询入口', () =>
   assert.match(page, /ProcurementAmountTreePopup/)
 })
 
-test('采购主管待办使用网页端一致的审批、角色任务和对账接口', () => {
+test('采购主管待办使用网页端完整的工作台、审批历史和对账接口', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const api = read('api/purchase/managerAiConversation.js')
 
@@ -78,33 +78,44 @@ test('采购主管待办使用网页端一致的审批、角色任务和对账�
   assert.match(api, /\/procurement\/approval\/action/)
   assert.doesNotMatch(api, /\/api\/erp-approvals\//)
   assert.match(api, /\/api\/procurement\/purchase-orders/)
+  assert.match(api, /\/api\/sessions\/approval-history\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}/)
   assert.match(api, /res\.statusCode === API_CODE_TOKEN_EXPIRED/)
   assert.match(api, /semanticCode === 'ERP_APPROVAL_UNAUTHORIZED'/)
   assert.match(api, /redirectTo\(\{[\s\S]*?\/pages\/login\/login/)
-  assert.match(page, /Promise\.all\(\[loadApprovalInbox\(\), loadRoleTasks\(\), refreshReconcilePanel\(\)\]\)/)
-  assert.doesNotMatch(page, /Promise\.all\(\[loadPurchaseWorkbenchRows\(\), loadApprovalInbox\(\), loadRoleTasks\(\), refreshReconcilePanel\(\)\]\)/)
-  assert.doesNotMatch(page, /<text class="panel-title">采购待办工作台<\/text>/)
+  assert.match(page, /loadPurchaseWorkbenchRows\(\)/)
+  assert.match(page, /loadApprovalHistory\(\)/)
+  assert.match(page, /Promise\.all\(\[loadPurchaseWorkbenchRows\(\), loadApprovalInbox\(\), loadApprovalHistory\(\), loadRoleTasks\(\), refreshReconcilePanel\(\)\]\)/)
   assert.doesNotMatch(page, /正在同步采购工作台/)
   assert.match(page, /approvalError/)
   assert.match(page, /roleTaskError/)
   assert.match(page, /reconcileError/)
 })
 
-test('采购主管待办展示顺序与网页端保持一致', () => {
+test('采购主管待办按网页端的工作台、审批和已处理记录顺序展示', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
-  const workbenchIndex = page.indexOf('<text class="panel-title">采购待办工作台</text>')
-  const approvalIndex = page.indexOf('<text class="panel-title">审批工具</text>')
+  const workbenchIndex = page.indexOf('<text class="panel-title">模具采购待办</text>')
+  const approvalIndex = page.indexOf('<text class="panel-title">采购主管审批</text>')
+  const historyIndex = page.indexOf('<text class="panel-title">已处理记录</text>')
   const currentTaskIndex = page.indexOf('<text class="panel-title">当前待办任务</text>')
   const reconcileIndex = page.indexOf('<text class="panel-title">发起对账</text>')
 
-  assert.equal(workbenchIndex, -1)
-  assert.ok(approvalIndex >= 0)
-  assert.ok(approvalIndex < currentTaskIndex && currentTaskIndex < reconcileIndex)
+  assert.ok(workbenchIndex >= 0)
+  assert.ok(workbenchIndex < approvalIndex && approvalIndex < historyIndex && historyIndex < currentTaskIndex && currentTaskIndex < reconcileIndex)
   assert.match(page, /class="web-empty-state"/)
-  assert.match(page, /审批工具/)
+  assert.match(page, /采购主管审批/)
+  assert.match(page, /审批结果与处理意见/)
+  assert.match(page, /快速定位/)
+  assert.match(page, /开始日期/)
+  assert.match(page, /结束日期/)
+  assert.match(page, /输入模具号，搜索全部采购待办/)
+  assert.match(page, /待采购填报价/)
+  assert.match(page, /managerWorkbenchStatusItems/)
+  assert.match(page, /visiblePurchaseWorkbenchGroups/)
+  assert.match(page, /approvalHistoryRows/)
+  assert.match(page, /approvalHistoryActionLabel/)
   assert.match(page, /当前待办任务/)
   assert.match(page, /发起对账/)
-  assert.doesNotMatch(page, /class="workbench-tree"/)
+  assert.match(page, /class="manager-workbench-groups"/)
   assert.doesNotMatch(page, /class="workbench-execution-actions"/)
   assert.doesNotMatch(page, /handleManagerWorkbenchAction\(execution, action\.value\)/)
   assert.doesNotMatch(page, /function workbenchStatusLabel\(tone\)[\s\S]*?待处理/)
@@ -454,11 +465,10 @@ test('移动端采购管理同步网页端功能导航', () => {
   assert.match(index, /name: '收货异常处理'[\s\S]*?parentName: '收货单'[\s\S]*?path: '\/pages\/purchase\/supplierDeliveryException\/index'/)
   assert.match(index, /name: '退货单'[\s\S]*?badgeText: '建设中'[\s\S]*?disabled: true/)
   assert.match(index, /name: '供应商对账配置'[\s\S]*?parentName: '对账规则'[\s\S]*?path: '\/pages\/master\/reconcilePrice\/index\?type=config'/)
-  assert.match(index, /name: '采购人员AI对话'[\s\S]*?path: '\/pages\/purchase\/aiConversation\/index'[\s\S]*?exactRoles: \['purchase_user'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
-  assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'[\s\S]*?exactRoles: \['purchase_manager'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
-  assert.match(index, /function hasProcurementAiPageAccess\(item = \{\}\)/)
-  assert.match(index, /item\.path === '\/pages\/purchase\/aiConversation\/index'[\s\S]*?hasAnyRole\(\['purchase_user'\]\)/)
-  assert.match(index, /item\.path === '\/pages\/purchase\/managerAiConversation\/index'[\s\S]*?hasAnyRole\(\['purchase_manager'\]\)/)
+  assert.match(index, /name: '采购人员AI对话'[\s\S]*?path: '\/pages\/purchase\/aiConversation\/index'[\s\S]*?accessRoles: \['purchase_user'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
+  assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'[\s\S]*?accessRoles: \['purchase_manager'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
+  assert.match(index, /function hasMenuItemAccess\(item = \{\}\)[\s\S]*?hasAnyPermission\(permissions\)[\s\S]*?\|\|[\s\S]*?hasAnyRole\(accessRoles\)/)
+  assert.doesNotMatch(index, /function hasProcurementAiPageAccess\(item = \{\}\)/)
 })
 
 test('审批流程和历史使用中文结构化展示', () => {
@@ -800,12 +810,12 @@ test('聊天失败支持重试且业务状态不被聊天会话覆盖', () => {
   assert.doesNotMatch(page, /sessionState\.value = response\?\.state[\s\S]{0,300}approvalRows\.value/)
 })
 
-test('旧采购人员 URL 只向独立主管页面兼容跳转', () => {
-  const legacy = read('pages/purchase/aiConversation/index.vue')
+test('采购人员页面不接受主管角色参数并跳转到主管页面', () => {
+  const buyerPage = read('pages/purchase/aiConversation/index.vue')
 
-  assert.match(legacy, /requestedRole === 'purchase_manager'[\s\S]*?redirectTo\(\{ url: '\/pages\/purchase\/managerAiConversation\/index' \}\)/)
-  assert.match(legacy, /redirectingToManager = true/)
-  assert.match(legacy, /if \(redirectingToManager \|\| initialized\.value\) return/)
+  assert.doesNotMatch(buyerPage, /requestedRole === 'purchase_manager'/)
+  assert.doesNotMatch(buyerPage, /redirectingToManager/)
+  assert.doesNotMatch(buyerPage, /managerAiConversation\/index/)
 })
 
 test('采购人员工作台已派发询价同步 Web 端显示为待报价', () => {
@@ -1624,11 +1634,39 @@ test('设计主管移动端聊天态保留固定发送按钮', () => {
   assert.match(page, /function formatTime\(value\) \{[\s\S]*?new Date\(text\)[\s\S]*?getHours\(\)[\s\S]*?getMinutes\(\)/)
 })
 
-test('采购人员与采购主管页面初始化前执行角色权限双校验', () => {
+test('采购人员与采购主管页面初始化前执行权限或角色校验', () => {
   const buyer = read('pages/purchase/aiConversation/index.vue')
   const manager = read('pages/purchase/managerAiConversation/index.vue')
 
-  assert.match(buyer, /authGuard\([\s\S]*?\[\]\s*,\s*\['purchase_user'\]/)
-  assert.match(manager, /authGuard\([\s\S]*?\[\]\s*,\s*\['purchase_manager'\]/)
+  assert.match(buyer, /procurementAiGuard\([\s\S]*?\['ai:procurementConversation:purchaseUser'\][\s\S]*?\['purchase_user'\]/)
+  assert.match(manager, /procurementAiGuard\([\s\S]*?\['ai:procurementConversation:purchaseManager'\][\s\S]*?\['purchase_manager'\]/)
   assert.match(manager, /if \(!authorized\) return false/)
+})
+
+test('采购人员工作台首屏按 Web 采购待办顺序组织并隔离异常分类', () => {
+  const buyer = read('pages/purchase/aiConversation/index.vue')
+
+  assert.match(buyer, /const activeTodoTab = ref\('workbench'\)/)
+  assert.match(buyer, /采购待办/)
+  assert.match(buyer, /异常协同/)
+  assert.match(buyer, /图纸异常/)
+  assert.match(buyer, /class="purchase-workbench-tab-underline"/)
+  assert.match(buyer, /\.todo-page \.view-title \{ order: -2;/)
+  assert.match(buyer, /\.purchase-workbench-tabs \{[\s\S]*?order: -1;/)
+  assert.match(buyer, /\.purchase-workbench-primary \{ order: 0;/)
+  assert.match(buyer, /class="workbench-status-picker"/)
+  assert.match(buyer, /输入模具号，搜索全部采购待办/)
+  assert.match(buyer, /purchase-workbench-primary[\s\S]*?workbenchPanelTitle[\s\S]*?workbench-tree/)
+  assert.match(buyer, /activeTodoTab === 'exception'/)
+  assert.match(buyer, /activeTodoTab === 'drawing'/)
+  assert.match(buyer, /const workbenchGroups = computed\(\(\) => groupPurchaseWorkbenchRows\(workbenchRowsForStatus\.value\)\)/)
+})
+
+test('采购 AI 守卫进入页面前强制刷新角色身份', () => {
+  const guard = read('pages/purchase/router/guard.js')
+  const store = read('store/user.js')
+
+  assert.match(guard, /checkLoginStatus\(\{ allowCached: false \}\)/)
+  assert.match(store, /const allowCached = options\.allowCached !== false/)
+  assert.match(store, /allowCached && isTransientRequestError\(error\)/)
 })

@@ -94,11 +94,18 @@
                 </uni-forms-item>
 
                 <view class="agreement-row" @click="toggleAgreement">
-                    <checkbox
-                        class="agreement-checkbox"
-                        :checked="agreementAccepted"
-                        color="#2f7df6"
-                    />
+                    <checkbox-group
+                        class="agreement-checkbox-group"
+                        @change="handleAgreementChange"
+                        @click.stop
+                    >
+                        <checkbox
+                            class="agreement-checkbox"
+                            value="accepted"
+                            :checked="agreementAccepted"
+                            color="#2f7df6"
+                        />
+                    </checkbox-group>
                     <view class="agreement-copy">
                         <text>我已阅读并同意</text>
                         <text class="agreement-link" @click.stop="openLegalPage('/pages/legal/user-agreement')">《用户服务协议》</text>
@@ -206,6 +213,12 @@ export default {
             agreementAccepted.value = !agreementAccepted.value;
         };
 
+        const handleAgreementChange = (event = {}) => {
+            const values = event?.detail?.value || [];
+            agreementAccepted.value =
+                Array.isArray(values) && values.includes("accepted");
+        };
+
         const openLegalPage = (url) => {
             uni.navigateTo({ url });
         };
@@ -276,7 +289,7 @@ export default {
                 }
 
                 redirectingToHome.value = true;
-                const isLoggedIn = await userStore.checkLoginStatus();
+                const isLoggedIn = await userStore.checkLoginStatus({ allowCached: false });
                 if (!isLoggedIn) {
                     redirectingToHome.value = false;
                     return false;
@@ -332,11 +345,19 @@ export default {
                     userStore.token.value = token;
                     userStore.isLoggedIn.value = true;
                     uni.setStorageSync("Admin-Token", token);
+                    // Do not let a previous account's role decide this login's landing page.
+                    userStore.userInfo.value = null;
+                    uni.removeStorageSync(STORAGE_KEY_USER_INFO);
 
                     try {
-                        await userStore.getProfile();
+                        const refreshedProfile = await userStore.getProfile();
+                        if (!refreshedProfile) {
+                            throw new Error("登录成功但用户身份刷新失败，请重试");
+                        }
                     } catch (profileError) {
                         console.error("获取用户信息失败:", profileError);
+                        toast.showErrorToast(profileError.message || "用户身份刷新失败，请重试");
+                        return;
                     }
 
                     toast.showSuccessToast("登录成功");
@@ -405,6 +426,7 @@ export default {
             formRules,
             agreementAccepted,
             toggleAgreement,
+            handleAgreementChange,
             openLegalPage,
             refreshCaptcha,
             handleLogin,
@@ -604,6 +626,10 @@ export default {
     align-items: flex-start;
     margin-top: 30rpx;
     min-height: 38rpx;
+}
+
+.agreement-checkbox-group {
+    flex: 0 0 auto;
 }
 
 .agreement-checkbox {

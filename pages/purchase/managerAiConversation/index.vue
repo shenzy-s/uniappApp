@@ -20,6 +20,15 @@
             <text class="view-title">采购主管待办事项</text>
           </view>
 
+          <view class="manager-dashboard-toolbar">
+            <picker :range="managerQuickLocateOptions" range-key="label" :value="managerQuickLocateIndex" @change="changeManagerQuickLocate">
+              <view class="manager-toolbar-picker"><uni-icons type="location" size="15" color="#334155" /><text class="manager-toolbar-picker-label">快速定位：{{ selectedManagerQuickLocate.label }}</text><uni-icons class="manager-toolbar-caret" type="bottom" size="13" color="#64748b" /></view>
+            </picker>
+            <picker mode="date" :value="managerDateFrom" @change="changeManagerDateFrom"><view class="manager-toolbar-date"><uni-icons type="calendar" size="15" color="#334155" /><text>{{ managerDateFrom || '开始日期' }}</text></view></picker>
+            <picker mode="date" :value="managerDateTo" @change="changeManagerDateTo"><view class="manager-toolbar-date"><text>{{ managerDateTo || '结束日期' }}</text></view></picker>
+            <button class="manager-toolbar-refresh" :disabled="dashboardRefreshing" @click="refreshTodoPage"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ dashboardRefreshing ? '刷新中' : '刷新数据' }}</text></button>
+          </view>
+
           <scroll-view class="manager-summary-scroll" scroll-x :show-scrollbar="false">
             <view class="manager-summary-grid">
               <view v-for="item in managerSummaryCards" :key="item.key" :class="['manager-summary-card', `tone-${item.tone}`]">
@@ -30,7 +39,52 @@
             </view>
           </scroll-view>
 
+          <view id="manager-dashboard-workbench" class="panel manager-workbench-panel">
+            <view class="panel-head">
+              <view class="panel-heading-copy">
+                <text class="panel-title">模具采购待办</text>
+                <text class="panel-subtitle">{{ managerWorkbenchSubtitle }}</text>
+              </view>
+              <button class="panel-refresh" :disabled="workbenchLoading" @click="loadPurchaseWorkbenchRows">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+            <view class="manager-workbench-search-row">
+              <view class="manager-workbench-search"><uni-icons type="search" size="16" color="#2563eb" /><input v-model="managerWorkbenchKeyword" class="manager-workbench-search-input" confirm-type="search" placeholder="输入模具号，搜索全部采购待办" @confirm="applyManagerWorkbenchFilters" /><button v-if="managerWorkbenchKeyword" class="manager-workbench-clear" @click="clearManagerWorkbenchKeyword"><uni-icons type="clear" size="15" color="#64748b" /></button></view>
+              <picker :range="managerWorkbenchStatusItems" range-key="label" :value="managerWorkbenchStatusIndex" @change="changeManagerWorkbenchStatus"><view class="manager-workbench-status-picker"><text class="manager-workbench-status-label">任务状态</text><text class="manager-workbench-status-value">{{ selectedManagerWorkbenchStatus.label }}</text><uni-icons class="manager-workbench-status-caret" type="bottom" size="13" color="#64748b" /></view></picker>
+            </view>
+            <scroll-view class="manager-workbench-category-scroll" scroll-x :show-scrollbar="false"><view class="manager-workbench-category-row"><button v-for="item in managerWorkbenchStatusItems" :key="item.value" :class="['manager-workbench-category', { active: selectedManagerWorkbenchStatus.value === item.value }]" @click="selectManagerWorkbenchStatus(item.value)"><text class="manager-workbench-category-label">{{ item.label }}</text><text class="manager-workbench-category-count">{{ item.count }}</text></button></view></scroll-view>
+            <view v-if="workbenchError" class="state-card error"><text>{{ workbenchError }}</text><button @click="loadPurchaseWorkbenchRows">重试</button></view>
+            <view v-else-if="workbenchLoading && !purchaseWorkbenchGroups.length" class="state-card">正在读取采购主管待办...</view>
+            <view v-else-if="!visiblePurchaseWorkbenchGroups.length" class="manager-workbench-empty">
+              <text>当前没有待处理采购待办</text>
+              <text>{{ managerWorkbenchKeyword ? '没有找到匹配的模具号、采购任务或报价。' : '当前还没有可展示的订单、采购任务或报价。' }}</text>
+            </view>
+            <view v-else class="manager-workbench-groups">
+              <view v-for="group in visiblePurchaseWorkbenchGroups" :key="group.key" class="manager-workbench-group">
+                <button class="manager-workbench-group-head" @click="toggleWorkbenchGroup(group)">
+                  <uni-icons :type="workbenchGroupExpanded(group) ? 'bottom' : 'right'" size="16" color="#475569" />
+                  <view class="manager-workbench-group-copy">
+                    <text>{{ group.label }}</text>
+                    <text>{{ workbenchGroupProgress(group) }}</text>
+                  </view>
+                  <text :class="['status-pill', workbenchTone(group.tone)]">{{ group.status }}</text>
+                </button>
+                <view v-if="workbenchGroupExpanded(group)" class="manager-workbench-row-list">
+                  <button v-for="row in group.rows" :key="row.key" class="manager-workbench-row" @click="openWorkbenchOrder(row)">
+                    <view class="manager-workbench-row-copy">
+                      <text>{{ workbenchRequestNo(row) }}</text>
+                      <text>{{ row.workbenchTypeLabel || '采购任务' }} · {{ workbenchRowMeta(row) }}</text>
+                    </view>
+                    <text :class="['status-pill', workbenchTone(row.tone)]">{{ row.status }}</text>
+                  </button>
+                </view>
+              </view>
+            </view>
+          </view>
+
           <purchase-manager-exception-workbench
+            v-if="managerExceptionLoading || managerExceptionError || managerExceptionRows.length || managerExceptionArchivedRows.length"
             :items="managerExceptionRows"
             :archived-items="managerExceptionArchivedRows"
             :launch-orders="managerExceptionLaunchOrders"
@@ -42,19 +96,19 @@
             @submit="submitManagerExceptionApproval"
           />
 
-          <view class="panel web-todo-panel">
+          <view id="manager-dashboard-approval" class="panel web-todo-panel">
             <view class="panel-head">
-              <view class="panel-heading-copy"><text class="panel-title">审批工具</text><text class="panel-subtitle">{{ approvalRows.length ? `${approvalRows.length} 项待处理审批` : '采购主管审批暂无待处理审批' }}</text></view>
+              <view class="panel-heading-copy"><text class="panel-title">采购主管审批</text><text class="panel-subtitle">{{ visibleApprovalRows.length ? `采购主管审批待处理 ${visibleApprovalRows.length} / ${visibleApprovalRows.length}` : '采购主管审批暂无待处理审批' }}</text></view>
               <button class="panel-refresh" :disabled="approvalLoading" @click="loadApprovalInbox"><uni-icons type="refreshempty" size="15" color="#334155" /></button>
             </view>
-            <view v-if="approvalError" class="state-card error"><text>{{ approvalError }}</text><button @click="loadApprovalInbox">重试</button></view>
-            <view v-else-if="approvalLoading && !approvalRows.length" class="state-card">正在读取 ERP 审批任务...</view>
-            <view v-else-if="!approvalRows.length" class="web-empty-state">
+              <view v-if="approvalError" class="state-card error"><text>{{ approvalError }}</text><button @click="loadApprovalInbox">重试</button></view>
+              <view v-else-if="approvalLoading && !approvalRows.length" class="state-card">正在读取 ERP 审批任务...</view>
+              <view v-else-if="!visibleApprovalRows.length" class="web-empty-state">
               <uni-icons type="paperclip" size="19" color="#64748b" />
               <view><text>暂无待办任务</text><text>当前角色没有需要及时处理的审批任务。</text></view>
             </view>
             <view v-else class="card-list">
-              <button v-for="row in approvalRows" :key="approvalKey(row)" :class="['business-card', 'approval-card', { disabled: !canOpenApproval(row) }]" :disabled="!canOpenApproval(row)" @click="openApprovalDetail(row)">
+              <button v-for="row in visibleApprovalRows" :key="approvalKey(row)" :class="['business-card', 'approval-card', { disabled: !canOpenApproval(row) }]" :disabled="!canOpenApproval(row)" @click="openApprovalDetail(row)">
                 <view class="approval-card-head">
                   <view class="approval-no-wrap"><text class="approval-card-eyebrow">订单号</text><text class="business-no">{{ approvalNo(row) }}</text></view>
                   <text class="status-pill">{{ approvalStatus(row) }}</text>
@@ -64,7 +118,25 @@
             </view>
           </view>
 
-          <view class="panel web-todo-panel">
+          <view id="manager-dashboard-history" class="panel approval-history-panel-mobile">
+            <view class="panel-head">
+              <view class="panel-heading-copy"><text class="panel-title">已处理记录</text><text class="panel-subtitle">审批结果与处理意见</text></view>
+              <button class="small-outline-btn" :disabled="approvalHistoryLoading" @click="loadApprovalHistory"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
+            </view>
+            <view v-if="approvalHistoryError" class="state-card error"><text>{{ approvalHistoryError }}</text><button @click="loadApprovalHistory">重试</button></view>
+            <view v-else-if="approvalHistoryLoading && !approvalHistoryRows.length" class="state-card">正在读取审批已处理记录...</view>
+            <view v-else-if="!visibleApprovalHistoryRows.length" class="web-empty-state"><uni-icons type="reload" size="19" color="#64748b" /><view><text>暂时没有已处理的审批记录。</text><text>审批完成后会按当前采购主管身份同步到此处。</text></view></view>
+            <view v-else class="approval-history-list-mobile">
+              <view v-for="item in visibleApprovalHistoryRows" :key="approvalHistoryKey(item)" class="approval-history-card-mobile">
+                <view class="approval-history-card-head"><text :class="['approval-history-action', `tone-${approvalHistoryTone(item)}`]">{{ approvalHistoryActionLabel(item) }}</text><text>{{ formatDate(item.actionTime || item.action_time) }}</text></view>
+                <text class="approval-history-title">{{ approvalHistoryTitle(item) }}</text>
+                <text class="approval-history-meta">{{ approvalHistoryBusinessNo(item) }} · 节点：{{ approvalHistoryNode(item) }}</text>
+                <text :class="['approval-history-comment', { muted: !approvalHistoryComment(item) }]">{{ approvalHistoryComment(item) || '未填写审批意见' }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="roleTaskLoading || roleTaskError || activeRoleTasks.length" class="panel web-todo-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">当前待办任务</text><text class="panel-subtitle">{{ activeRoleTasks.length ? `${activeRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text></view>
               <button class="small-outline-btn" :disabled="roleTaskLoading" @click="loadRoleTasks"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
@@ -140,7 +212,7 @@
             </view>
           </view>
 
-          <view class="panel reconcile-launch-panel">
+          <view id="manager-dashboard-reconcile" class="panel reconcile-launch-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">发起对账</text><text class="panel-subtitle">选择日期范围和对账范围，查询候选单位后进入明细勾选流水、预览并生成对账单。</text></view>
               <view class="reconcile-head-actions">
@@ -593,7 +665,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
-import { authGuard } from '../router/guard'
+import { procurementAiGuard } from '../router/guard'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
 import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import {
@@ -774,6 +846,9 @@ const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
 const approvalErrorCode = ref('')
+const approvalHistoryRows = ref([])
+const approvalHistoryLoading = ref(false)
+const approvalHistoryError = ref('')
 const managerExceptionRows = ref([])
 const managerExceptionArchivedRows = ref([])
 const managerExceptionLaunchOrders = ref([])
@@ -826,6 +901,12 @@ const workbenchLoading = ref(false)
 const workbenchError = ref('')
 const expandedWorkbenchGroups = ref({})
 const expandedWorkbenchRows = ref({})
+const managerWorkbenchKeyword = ref('')
+const managerWorkbenchStatusIndex = ref(0)
+const managerQuickLocateIndex = ref(0)
+const managerDateFrom = ref('')
+const managerDateTo = ref('')
+const dashboardRefreshing = ref(false)
 const orderAllRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
@@ -902,16 +983,49 @@ const roleTaskStats = computed(() => {
   return stats
 })
 const managerModeItems = computed(() => [
-  { key: PAGE_MODE.TODO, label: '待办事项', icon: 'checkbox', badge: roleTaskStats.value.total + approvalRows.value.length || undefined },
+  { key: PAGE_MODE.TODO, label: '待办事项', icon: 'checkbox', badge: managerPendingCount.value || undefined },
   { key: PAGE_MODE.ORDER, label: '订单中心', icon: 'list' },
   { key: PAGE_MODE.CHAT, label: '新对话', icon: 'plusempty' }
 ])
+const managerQuickLocateOptions = [
+  { label: '当前待办', value: 'workbench' },
+  { label: '主管审批', value: 'approval' },
+  { label: '已处理记录', value: 'history' },
+  { label: '发起对账', value: 'reconcile' }
+]
+const selectedManagerQuickLocate = computed(() => managerQuickLocateOptions[managerQuickLocateIndex.value] || managerQuickLocateOptions[0])
+const managerWorkbenchStatusItems = computed(() => {
+  const executionRows = workbenchExecutionItems.value
+  const quoteCount = executionRows.filter((row) => managerWorkbenchTaskKind(row) === 'quote').length
+  const trackingCount = executionRows.filter((row) => managerWorkbenchTaskKind(row) === 'tracking').length
+  const exceptionCount = executionRows.filter((row) => managerWorkbenchTaskKind(row) === 'exception').length
+  return [
+    { label: '全部', value: 'all', count: executionRows.length },
+    { label: '待采购填报价', value: 'quote', count: quoteCount },
+    { label: '采购跟进', value: 'tracking', count: trackingCount },
+    { label: '异常待跟进', value: 'exception', count: exceptionCount }
+  ]
+})
+const selectedManagerWorkbenchStatus = computed(() => managerWorkbenchStatusItems.value[managerWorkbenchStatusIndex.value] || managerWorkbenchStatusItems.value[0])
+const visiblePurchaseWorkbenchGroups = computed(() => purchaseWorkbenchGroups.value
+  .map((group) => ({
+    ...group,
+    rows: group.rows.filter(managerWorkbenchRowMatchesFilters)
+  }))
+  .filter((group) => group.rows.length))
+const visibleApprovalRows = computed(() => approvalRows.value.filter((row) => managerDateMatches(approvalDate(row))))
+const visibleApprovalHistoryRows = computed(() => approvalHistoryRows.value.filter((row) => managerDateMatches(row.actionTime || row.action_time)))
+const managerPendingCount = computed(() => visiblePurchaseWorkbenchGroups.value
+  .flatMap((group) => group.rows)
+  .flatMap(workbenchFlattenExecutionRows)
+  .filter((row) => ['pending', 'active', 'accepting', 'danger'].includes(row.tone || orderGroupKey(row))).length + visibleApprovalRows.value.length)
+const managerDrawingAnomalyCount = computed(() => activeRoleTasks.value.filter((task) => /drawing|图纸/.test(`${roleTaskKind(task)} ${roleTaskTitle(task)} ${roleTaskSummary(task)}`.toLowerCase())).length)
 const managerSummaryCards = computed(() => [
-  { key: 'pending', label: '待处理', subtitle: '需要处理的采购任务', count: roleTaskStats.value.pending + approvalRows.value.length, tone: 'active' },
-  { key: 'approval', label: '价格审批', subtitle: '采购价格与成交审批', count: approvalRows.value.length, tone: 'warning' },
-  { key: 'exception', label: '异常跟进', subtitle: '供应商与加工方异常', count: managerExceptionRows.value.length, tone: 'danger' },
+  { key: 'pending', label: '待处理', subtitle: '需要处理的采购任务', count: managerPendingCount.value, tone: 'active' },
+  { key: 'exception', label: '异常待跟进', subtitle: '供应商或加工方异常', count: managerExceptionRows.value.length, tone: 'danger' },
+  { key: 'drawing', label: '图纸异常', subtitle: '型号与图纸待核对', count: managerDrawingAnomalyCount.value, tone: 'warning' },
   { key: 'reconcile', label: '发起对账', subtitle: '可进入对账流程的项目', count: reconcileCandidates.value.length, tone: 'teal' },
-  { key: 'progress', label: '处理中', subtitle: '正在推进的业务任务', count: roleTaskStats.value.inProgress, tone: 'success' }
+  { key: 'archive', label: '已处理记录', subtitle: '审批结果与处理意见', count: visibleApprovalHistoryRows.value.length, tone: 'success' }
 ])
 const selectedReconcileStatus = computed(() => reconcileStatusOptions[reconcileStatusIndex.value] || reconcileStatusOptions[0])
 const selectedReconcileMonth = computed(() => {
@@ -1202,6 +1316,9 @@ const workbenchRequestCount = computed(() => workbenchExecutionItems.value.lengt
 const workbenchMaterialGroupCount = computed(() => purchaseWorkbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
 const workbenchPendingCount = computed(() => workbenchExecutionItems.value.filter((row) => ['pending', 'active', 'accepting', 'danger'].includes(row.tone || orderGroupKey(row))).length)
 const workbenchTrackingCount = computed(() => workbenchExecutionItems.value.filter((row) => ['tracking', 'done'].includes(row.tone || orderGroupKey(row))).length)
+const managerWorkbenchSubtitle = computed(() => workbenchRequestCount.value
+  ? `${workbenchRequestCount.value} 项采购待办 · ${workbenchMaterialGroupCount.value} 个物料组`
+  : '采购主管统一查看采购申请、订单与报价')
 const orderFilterBaseRows = computed(() => orderAllRows.value.filter(orderMatchesQueryAndDates))
 const orderRows = computed(() => orderFilterBaseRows.value.filter((row) => orderGroup.value === 'all' || orderGroupKey(row) === orderGroup.value))
 const orderMoldCount = computed(() => new Set(orderRows.value.map(orderMoldNo).filter(Boolean)).size)
@@ -1622,6 +1739,71 @@ function workbenchGroupProgress(group = {}) {
   const rows = normalizeList(group.rows)
   const orderCount = rows.reduce((sum, row) => sum + normalizeList(row.executionRows).length, 0)
   return `${rows.length}个申请 · ${orderCount}个订单`
+}
+function managerWorkbenchTaskKind(row = {}) {
+  const sources = [row, ...workbenchFlattenExecutionRows(row)]
+  const text = sources.map((item) => `${managerWorkbenchIsQuoteRow(item) ? 'quote' : ''} ${firstText(item.status, item.statusLabel, item.currentStatusLabel)} ${workbenchTone(item.tone)} ${workbenchMaterialType(item)}`).join(' ').toLowerCase()
+  if (/异常|exception|danger/.test(text)) return 'exception'
+  if (sources.some(managerWorkbenchIsQuoteRow) || /报价|quote|询价/.test(text)) return 'quote'
+  return 'tracking'
+}
+function managerDateMatches(value) {
+  const date = firstText(value).slice(0, 10)
+  if (!date) return true
+  if (managerDateFrom.value && date < managerDateFrom.value) return false
+  if (managerDateTo.value && date > managerDateTo.value) return false
+  return true
+}
+function approvalDate(row = {}) {
+  return firstText(row.updatedAt, row.updated_at, row.createdAt, row.created_at, row.taskCreatedAt, row.task_created_at, row.actionTime, row.action_time)
+}
+function managerWorkbenchRowDate(row = {}) {
+  const executions = workbenchFlattenExecutionRows(row)
+  return firstText(orderUpdatedAt(executions[0] || row), row.updatedAt, row.updated_at, row.createdAt, row.created_at)
+}
+function managerWorkbenchRowMatchesFilters(row = {}) {
+  const keyword = managerWorkbenchKeyword.value.trim().toLowerCase()
+  const searchable = [
+    workbenchProjectLabel(row),
+    workbenchRequestNo(row),
+    workbenchMaterialType(row),
+    workbenchRowMeta(row),
+    ...workbenchFlattenExecutionRows(row).map((item) => `${orderNo(item)} ${orderMoldNo(item)} ${orderSupplier(item)}`)
+  ].join(' ').toLowerCase()
+  if (keyword && !searchable.includes(keyword)) return false
+  if (selectedManagerWorkbenchStatus.value.value !== 'all' && managerWorkbenchTaskKind(row) !== selectedManagerWorkbenchStatus.value.value) return false
+  if (!managerDateMatches(managerWorkbenchRowDate(row))) return false
+  return true
+}
+function applyManagerWorkbenchFilters() {
+  syncWorkbenchGroupExpansion()
+}
+function clearManagerWorkbenchKeyword() {
+  managerWorkbenchKeyword.value = ''
+  applyManagerWorkbenchFilters()
+}
+function changeManagerWorkbenchStatus(event) {
+  managerWorkbenchStatusIndex.value = Number(event.detail.value) || 0
+  applyManagerWorkbenchFilters()
+}
+function selectManagerWorkbenchStatus(value) {
+  const index = managerWorkbenchStatusItems.value.findIndex((item) => item.value === value)
+  managerWorkbenchStatusIndex.value = index >= 0 ? index : 0
+  applyManagerWorkbenchFilters()
+}
+function changeManagerDateFrom(event) {
+  managerDateFrom.value = firstText(event?.detail?.value)
+  if (managerDateTo.value && managerDateFrom.value > managerDateTo.value) managerDateTo.value = ''
+}
+function changeManagerDateTo(event) {
+  managerDateTo.value = firstText(event?.detail?.value)
+  if (managerDateFrom.value && managerDateTo.value < managerDateFrom.value) managerDateFrom.value = ''
+}
+function changeManagerQuickLocate(event) {
+  managerQuickLocateIndex.value = Number(event.detail.value) || 0
+  const target = selectedManagerQuickLocate.value.value
+  scrollIntoView.value = `manager-dashboard-${target}`
+  setTimeout(() => { scrollIntoView.value = '' }, 400)
 }
 function workbenchGroupExpanded(group = {}) { return expandedWorkbenchGroups.value[firstText(group.key, group)] === true }
 function toggleWorkbenchGroup(group = {}) {
@@ -2156,6 +2338,43 @@ async function loadApprovalInbox() {
     return false
   } finally {
     approvalLoading.value = false
+  }
+}
+function approvalHistoryKey(item = {}) { return firstText(item.id, item.instanceId, item.instance_id, `${approvalHistoryBusinessNo(item)}:${item.actionTime || item.action_time}`) }
+function approvalHistoryBusinessNo(item = {}) { return firstText(item.businessNo, item.business_no, item.title, '审批记录') }
+function approvalHistoryTitle(item = {}) { return firstText(item.title, item.businessNo, item.business_no, '审批记录') }
+function approvalHistoryNode(item = {}) { return firstText(item.nodeName, item.node_name, '审批节点') }
+function approvalHistoryComment(item = {}) { return firstText(item.comment) }
+function approvalHistoryActionLabel(item = {}) {
+  const action = firstText(item.action).toLowerCase()
+  if (['approve', 'approved', 'agree', 'pass', 'passed'].includes(action)) return '已通过'
+  if (['reject', 'rejected', 'refuse', 'refused'].includes(action)) return '已驳回'
+  if (['submit', 'submitted'].includes(action)) return '已提交'
+  if (['return', 'returned'].includes(action)) return '已退回'
+  if (['cancel', 'cancelled'].includes(action)) return '已撤回'
+  if (['complete', 'completed'].includes(action)) return '已完成'
+  return '已处理'
+}
+function approvalHistoryTone(item = {}) {
+  const action = firstText(item.action).toLowerCase()
+  if (['reject', 'rejected', 'refuse', 'refused'].includes(action)) return 'danger'
+  if (['approve', 'approved', 'agree', 'pass', 'passed'].includes(action)) return 'success'
+  return 'active'
+}
+async function loadApprovalHistory() {
+  approvalHistoryLoading.value = true
+  approvalHistoryError.value = ''
+  try {
+    const result = await purchaseManagerAiConversationApi.listApprovalHistory(50)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '审批记录读取失败，请稍后重试。')
+    approvalHistoryRows.value = normalizeList(result.data?.items || result.data)
+    return true
+  } catch (error) {
+    approvalHistoryRows.value = []
+    approvalHistoryError.value = error?.message || '审批记录读取失败，请重试。'
+    return false
+  } finally {
+    approvalHistoryLoading.value = false
   }
 }
 function roleTaskStatus(task = {}) {
@@ -3609,12 +3828,19 @@ function startManagerExceptionPolling() {
   }, MANAGER_EXCEPTION_REFRESH_INTERVAL)
 }
 async function refreshTodoPage() {
-  await Promise.all([
-    loadManagerExceptionTodos(),
-    loadApprovalInbox(),
-    loadRoleTasks(),
-    refreshReconcilePanel()
-  ])
+  dashboardRefreshing.value = true
+  try {
+    await Promise.all([
+      loadPurchaseWorkbenchRows(),
+      loadManagerExceptionTodos(),
+      loadApprovalInbox(),
+      loadApprovalHistory(),
+      loadRoleTasks(),
+      refreshReconcilePanel()
+    ])
+  } finally {
+    dashboardRefreshing.value = false
+  }
 }
 async function loadOrders() {
   orderLoading.value = true
@@ -3802,7 +4028,7 @@ function changeMode(mode) {
   if (mode === PAGE_MODE.TODO) {
     void loadManagerExceptionTodos({ silent: true })
     startManagerExceptionPolling()
-    void Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+    void Promise.all([loadPurchaseWorkbenchRows(), loadApprovalInbox(), loadApprovalHistory(), loadRoleTasks(), refreshReconcilePanel()])
   } else {
     stopManagerExceptionPolling()
   }
@@ -3891,7 +4117,10 @@ async function deleteHistorySession(session) { if (!session.id) return; const re
 function initialize() {
   if (!initializePromise) {
     initializePromise = (async () => {
-      const authorized = await authGuard([], ['purchase_manager'])
+      const authorized = await procurementAiGuard(
+        ['ai:procurementConversation:purchaseManager'],
+        ['purchase_manager']
+      )
       if (!authorized) return false
       managerExceptionAuthorized = true
       await Promise.all([refreshTodoPage(), loadLocalSessions()])
@@ -3982,6 +4211,23 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .manager-summary-card.tone-danger text:last-child { color: #d14343; }
 .manager-summary-card.tone-teal text:last-child { color: #176b4d; }
 .manager-summary-card.tone-success text:last-child { color: #25845c; }
+.manager-workbench-panel { padding: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
+.manager-workbench-panel .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
+.manager-workbench-panel .state-card, .manager-workbench-panel .manager-workbench-empty, .manager-workbench-panel .manager-workbench-groups { margin-right: 20rpx; margin-bottom: 20rpx; margin-left: 20rpx; }
+.manager-workbench-empty { min-height: 104rpx; padding: 18rpx 20rpx; border: 1rpx dashed #a8c2de; border-radius: 10rpx; background: #f7fbff; display: grid; gap: 6rpx; }
+.manager-workbench-empty text { color: #64748b; font-size: 20rpx; line-height: 1.5; }
+.manager-workbench-empty text:first-child { color: #334155; font-size: 23rpx; font-weight: 800; }
+.manager-workbench-groups { display: grid; gap: 12rpx; }
+.manager-workbench-group { overflow: hidden; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; }
+.manager-workbench-group-head { width: 100%; min-height: 74rpx; margin: 0; padding: 14rpx; border: 0; background: #f8fafc; display: flex; align-items: center; gap: 10rpx; text-align: left; }
+.manager-workbench-group-copy { min-width: 0; flex: 1; display: grid; gap: 3rpx; }
+.manager-workbench-group-copy text:first-child { overflow: hidden; color: #0f172a; font-size: 23rpx; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.manager-workbench-group-copy text:last-child { color: #64748b; font-size: 19rpx; }
+.manager-workbench-row-list { padding: 10rpx; display: grid; gap: 8rpx; }
+.manager-workbench-row { width: 100%; min-height: 66rpx; margin: 0; padding: 12rpx; border: 1rpx solid #e2e8f0; border-radius: 9rpx; background: #fff; display: flex; align-items: center; gap: 10rpx; text-align: left; }
+.manager-workbench-row-copy { min-width: 0; flex: 1; display: grid; gap: 3rpx; }
+.manager-workbench-row-copy text:first-child { overflow: hidden; color: #334155; font-size: 21rpx; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.manager-workbench-row-copy text:last-child { overflow: hidden; color: #64748b; font-size: 18rpx; text-overflow: ellipsis; white-space: nowrap; }
 .web-todo-panel, .reconcile-launch-panel, .archive-panel { padding: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
 .web-todo-panel .panel-head, .reconcile-launch-panel .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
 .web-todo-panel .state-card, .web-todo-panel .web-empty-state, .web-todo-panel .role-task-stats, .web-todo-panel .card-list, .web-todo-panel .role-task-groups, .reconcile-launch-panel .state-card, .reconcile-launch-panel .reconcile-filter-grid, .reconcile-launch-panel .reconcile-candidate-section, .reconcile-launch-panel .reconcile-status-results { margin-right: 20rpx; margin-left: 20rpx; }
@@ -3991,4 +4237,36 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .role-task-stats .role-task-stat { border: 1rpx solid #e1eaf4; border-radius: 9rpx; background: #fbfdff; }
 .business-card { border-radius: 10rpx; box-shadow: none; }
 .state-card { border-radius: 10rpx; }
+.manager-dashboard-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10rpx; }
+.manager-toolbar-picker, .manager-toolbar-date { min-height: 62rpx; padding: 0 14rpx; border: 1rpx solid #cbd8e7; border-radius: 9rpx; background: #fff; color: #334155; display: flex; align-items: center; gap: 7rpx; box-sizing: border-box; }
+.manager-toolbar-picker-label, .manager-toolbar-date text { min-width: 0; overflow: hidden; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
+.manager-toolbar-caret { margin-left: auto; }
+.manager-toolbar-refresh { grid-column: 1 / -1; width: 100%; min-height: 62rpx; margin: 0; padding: 0 16rpx; border: 1rpx solid #cbd8e7; border-radius: 9rpx; background: #fff; color: #334155; font-size: 21rpx; display: flex; align-items: center; justify-content: center; gap: 8rpx; }
+.manager-toolbar-refresh[disabled] { opacity: .55; }
+.manager-workbench-search-row { margin: 0 20rpx 12rpx; display: grid; grid-template-columns: minmax(0, 1fr) 170rpx; gap: 10rpx; }
+.manager-workbench-search { min-width: 0; min-height: 66rpx; padding: 0 13rpx; border: 1rpx solid #8db0db; border-radius: 9rpx; background: #fff; display: flex; align-items: center; gap: 8rpx; box-sizing: border-box; }
+.manager-workbench-search-input { min-width: 0; flex: 1; font-size: 21rpx; }
+.manager-workbench-clear { flex: 0 0 32rpx; width: 32rpx; height: 32rpx; min-height: 32rpx; margin: 0; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
+.manager-workbench-status-picker { min-height: 66rpx; padding: 0 11rpx; border: 1rpx solid #d6e1ee; border-radius: 9rpx; background: #fff; display: flex; align-items: center; gap: 5rpx; box-sizing: border-box; }
+.manager-workbench-status-label, .manager-workbench-status-value { min-width: 0; overflow: hidden; color: #334155; font-size: 18rpx; text-overflow: ellipsis; white-space: nowrap; }
+.manager-workbench-status-label { color: #64748b; }
+.manager-workbench-status-caret { margin-left: auto; }
+.manager-workbench-category-scroll { width: auto; margin: 0 20rpx 14rpx; white-space: nowrap; }
+.manager-workbench-category-row { display: inline-flex; gap: 8rpx; }
+.manager-workbench-category { width: auto; min-height: 50rpx; margin: 0; padding: 0 12rpx; border: 1rpx solid #d6e1ee; border-radius: 999rpx; background: #fff; color: #475569; font-size: 19rpx; display: inline-flex; align-items: center; gap: 6rpx; }
+.manager-workbench-category-count { min-width: 26rpx; padding: 1rpx 5rpx; border-radius: 999rpx; background: #f1f5f9; color: #64748b; text-align: center; }
+.manager-workbench-category.active { border-color: #7ca8db; background: #eef5ff; color: #1d4ed8; }
+.manager-workbench-category.active .manager-workbench-category-count { background: #dbeafe; color: #1d4ed8; }
+.approval-history-panel-mobile { padding: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
+.approval-history-panel-mobile .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
+.approval-history-panel-mobile .state-card, .approval-history-panel-mobile .web-empty-state, .approval-history-list-mobile { margin-right: 20rpx; margin-bottom: 20rpx; margin-left: 20rpx; }
+.approval-history-list-mobile { display: grid; gap: 10rpx; }
+.approval-history-card-mobile { padding: 15rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: grid; gap: 7rpx; }
+.approval-history-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; color: #64748b; font-size: 18rpx; }
+.approval-history-action { padding: 4rpx 9rpx; border-radius: 999rpx; background: #dbeafe; color: #1d4ed8; font-size: 18rpx; font-weight: 800; }
+.approval-history-action.tone-success { background: #dcfce7; color: #15803d; }
+.approval-history-action.tone-danger { background: #fee2e2; color: #b91c1c; }
+.approval-history-title { overflow: hidden; color: #0f172a; font-size: 23rpx; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.approval-history-meta, .approval-history-comment { color: #64748b; font-size: 19rpx; line-height: 1.45; }
+.approval-history-comment.muted { color: #94a3b8; }
 </style>
