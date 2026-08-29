@@ -94,15 +94,19 @@ test('列表按责任筛选且不暴露未知英文状态', () => {
   assert.deepEqual(model.filterPurchaseTodoCards(cards, { responsibility: 'mine' }).map((item) => item.key), ['1'])
 })
 
-test('采购待办页面默认使用完整工作台树', () => {
+test('采购待办页面渲染普通采购和委外采购两个独立面板', () => {
   const page = read('pages/purchase/aiConversation/index.vue')
-  assert.match(page, /<view v-if="false" class="panel purchase-todo-lite-panel">/)
-  assert.match(page, /<view class="panel compact-panel purchase-workbench-primary">/)
-  assert.match(page, /<text class="panel-title">\{\{ workbenchPanelTitle \}\}<\/text>/)
-  assert.match(page, /<text class="panel-subtitle">\{\{ workbenchPanelSubtitle \}\}<\/text>/)
-  assert.match(page, /class="workbench-tree"/)
-  assert.match(page, /v-for="group in workbenchGroups"/)
-  assert.match(page, /v-for="\(row, index\) in group\.rows"/)
+  const normalPanel = page.indexOf('class="panel purchase-todo-lite-panel purchase-todo-normal-panel"')
+  const outsourcePanel = page.indexOf('class="panel purchase-todo-lite-panel purchase-todo-outsource-panel"')
+  assert.ok(normalPanel >= 0)
+  assert.ok(outsourcePanel > normalPanel)
+  assert.match(page, /\{\{ normalPurchaseTodoCount \}\} 个普通采购待办/)
+  assert.match(page, /\{\{ outsourcePurchaseTodoCount \}\} 个委外采购待办/)
+  assert.match(page, /v-for="card in filteredNormalPurchaseTodoCards"/)
+  assert.match(page, /v-for="card in filteredOutsourcePurchaseTodoCards"/)
+  assert.match(page, /v-model="normalPurchaseTodoQuery"/)
+  assert.match(page, /v-model="outsourcePurchaseTodoQuery"/)
+  assert.doesNotMatch(page, /purchaseTodoDomain|purchaseTodoDomainFilters|filteredPurchaseTodoCards/)
 })
 
 test('采购 AI 页面样式不使用微信小程序不支持的子选择器', () => {
