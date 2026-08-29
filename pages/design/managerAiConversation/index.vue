@@ -1318,8 +1318,6 @@ import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 const toast = useToast()
 const managerRoleKey = ref('design_manager')
 const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具主管' : '设计主管')
-const MOLD_MANAGER_ACCESS_ROLES = ['mold_manager', 'entrust_mold_manager']
-
 function roleKeyFromUserInfo(userInfo = {}) {
   return resolveUserRoleKeys(userInfo)
     .find((role) => role === 'mold_manager' || role === 'design_manager') || ''
@@ -6083,8 +6081,10 @@ onLoad(async (options = {}) => {
   })
   const isMoldManager = activeRole.key === 'mold_manager'
   const ok = await authGuard(
-    isMoldManager ? [] : ['ai:procurementConversation:designManager'],
-    isMoldManager ? MOLD_MANAGER_ACCESS_ROLES : []
+    isMoldManager
+      ? ['ai:procurementConversation:generalManager']
+      : ['ai:procurementConversation:designManager'],
+    isMoldManager ? ['mold_manager'] : ['design_manager']
   )
   if (!ok) return
   await loadTodoPage()

@@ -678,6 +678,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { authGuard } from '../../../router/guard'
 import { financeAiConversationApi } from '../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
@@ -2801,15 +2802,19 @@ function scrollToBottom() {
   })
 }
 
-onLoad(() => {
+onLoad(async () => {
+  const authorized = await authGuard(
+    ['ai:procurementConversation:financeUser'],
+    ['finance_user']
+  )
+  if (!authorized) return
+  initialized.value = true
+  loadTodo()
   loadHistory()
 })
 
 onShow(() => {
-  if (!initialized.value) {
-    initialized.value = true
-    loadTodo()
-  }
+  if (!initialized.value) return
   if (activeFinanceReconcileConversation.value) {
     void loadFinanceReconcileConversation(true, { background: Boolean(financeReconcileConversationDetail.value) })
   }

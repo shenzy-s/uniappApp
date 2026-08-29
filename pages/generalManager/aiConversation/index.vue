@@ -1021,6 +1021,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { authGuard } from '../../../router/guard'
 import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
@@ -4852,16 +4853,20 @@ function scrollToBottom() {
   })
 }
 
-onLoad(() => {
+onLoad(async () => {
+  const authorized = await authGuard(
+    ['ai:procurementConversation:generalManager'],
+    ['general_manager']
+  )
+  if (!authorized) return
+  initialized.value = true
+  loadTodo()
   loadHistory()
   loadProjectSidebarTree()
 })
 
 onShow(() => {
-  if (!initialized.value) {
-    initialized.value = true
-    loadTodo()
-  }
+  if (!initialized.value) return
   if (activeGeneralManagerReconcileConversation.value) {
     void loadGeneralManagerReconcileConversation(true, { background: Boolean(generalManagerReconcileConversationDetail.value) })
   }

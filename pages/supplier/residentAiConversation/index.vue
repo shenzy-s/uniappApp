@@ -6663,11 +6663,10 @@ async function initPage() {
   if (initializePromise) return initializePromise
   initializePromise = (async () => {
     loadPinnedSessionIds()
-    const authorized = await authGuard([
-      'ai:procurementConversation:supplier',
-      'supplier:aiConversation:list',
-      'supplier:purchaseOrder:list'
-    ], ['supplier'])
+    const authorized = await authGuard(
+      ['ai:procurementConversation:supplier'],
+      ['supplier']
+    )
     if (!authorized) return false
     initialized.value = true
     await Promise.all([loadRoleQueue(), loadSupplierExceptions(), loadArchivedReconcileRows(), loadHistory(), loadProjectSidebarTree()])

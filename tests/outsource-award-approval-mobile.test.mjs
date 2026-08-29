@@ -142,7 +142,7 @@ test('独立委外 AI 入口和可执行角色已退役，旧路径仅安全跳�
   assert.doesNotMatch(index, /name: '采购 AI 会话'/)
   assert.match(index, /name: '采购人员AI对话'[\s\S]*?accessRoles: \['purchase_user'\]/)
   assert.match(index, /name: '采购主管AI页面'[\s\S]*?accessRoles: \['purchase_manager'\]/)
-  assert.match(index, /\['outsource_manager', '\/pages\/purchase\/aiConversation\/index'\]/)
+  assert.doesNotMatch(index, /\['outsource_manager', '\/pages\/purchase\/aiConversation\/index'\]/)
   assert.match(legacy, /procurementRoleContextApi\.get\('purchase_user'\)/)
   assert.match(legacy, /entrustLogApi\.recordClientMigrationEvent/)
   assert.match(legacy, /legacy_outsource_ai_route_hit/)

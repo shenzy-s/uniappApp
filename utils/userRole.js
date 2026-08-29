@@ -1,10 +1,40 @@
 const ROLE_ALIASES = Object.freeze({
+  buyer: 'purchase_user',
+  purchase: 'purchase_user',
+  general: 'general_manager',
   supplier_user: 'supplier',
   entrust_supplier: 'supplier',
-  entrust_supplier_user: 'supplier',
+  entrust_supplier_user: 'processor',
   outsource_processor: 'processor',
   machining_vendor: 'processor',
   entrust_processor: 'processor',
+  entrust_mold_manager: 'mold_manager',
+  purchase_supervisor: 'purchase_manager',
+  purchase_director: 'purchase_manager',
+  entrust_purchase_manager: 'purchase_manager',
+  finance: 'finance_user',
+  finance_manager: 'finance_user',
+  vice_general_manager: 'general_manager',
+  deputy_general_manager: 'general_manager',
+  entrust_general_manager: 'general_manager',
+  quality: 'quality_user',
+  warehouse: 'warehouse_user',
+})
+
+const LEGACY_AI_AGENT_PERMISSION_MAP = Object.freeze({
+  'ai:agent:designUser': 'ai:procurementConversation:designUser',
+  'ai:agent:purchaseManager': 'ai:procurementConversation:purchaseManager',
+  'ai:agent:purchaseUser': 'ai:procurementConversation:purchaseUser',
+  'ai:agent:productionPlanner': 'ai:procurementConversation:productionPlanner',
+  'ai:agent:productionLeader': 'ai:procurementConversation:productionLeader',
+  'ai:agent:designManager': 'ai:procurementConversation:designManager',
+  'ai:agent:warehouseUser': 'ai:procurementConversation:warehouseUser',
+  'ai:agent:processor': 'ai:procurementConversation:processor',
+  'ai:agent:qualityUser': 'ai:procurementConversation:qualityUser',
+  'ai:agent:generalManager': 'ai:procurementConversation:generalManager',
+  'ai:agent:supplier': 'ai:procurementConversation:supplier',
+  'ai:agent:financeUser': 'ai:procurementConversation:financeUser',
+  'ai:agent:materialUser': 'ai:procurementConversation:materialUser',
 })
 
 function toArray(value) {
@@ -46,13 +76,26 @@ function appendPermissionKeys(target, value) {
   toArray(value).forEach((item) => {
     const permission = String(item || '').trim()
     if (permission && !target.includes(permission)) target.push(permission)
+    const canonicalPermission = LEGACY_AI_AGENT_PERMISSION_MAP[permission]
+    if (canonicalPermission && !target.includes(canonicalPermission)) target.push(canonicalPermission)
   })
 }
 
 function profileContainers(userInfo = {}) {
   const root = record(userInfo)
-  return [root, record(root.user), record(root.profile), record(root.data)]
-    .filter((item, index, list) => Object.keys(item).length && list.indexOf(item) === index)
+  const containers = []
+  const pending = [root]
+  const visited = new Set()
+  while (pending.length) {
+    const current = record(pending.shift())
+    if (!Object.keys(current).length || visited.has(current)) continue
+    visited.add(current)
+    containers.push(current)
+    ;['user', 'profile', 'data'].forEach((key) => {
+      if (current[key] && typeof current[key] === 'object') pending.push(current[key])
+    })
+  }
+  return containers
 }
 
 export function resolveUserRoleKeys(userInfo = {}) {

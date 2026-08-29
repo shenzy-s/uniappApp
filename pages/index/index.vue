@@ -149,7 +149,7 @@ import {
   RECONCILE_SUPPLIER_ROLE_KEYS,
   resolveReconcileActorType,
 } from '../../utils/reconcileRole'
-import { resolveUserRoleKeys } from '../../utils/userRole'
+import { resolveUserPermissionKeys, resolveUserRoleKeys } from '../../utils/userRole'
 import pagesConfig from '../../pages.json'
 
 function toArray(value) {
@@ -229,10 +229,11 @@ function getRouteKey(route = {}) {
   if (isAiConversation && query.includes('design_manager')) return 'ai:designManager'
   if (isAiConversation && query.includes('purchase_user')) return 'ai:purchaseUser'
   if (isAiConversation && query.includes('purchase_manager')) return 'ai:purchaseManager'
-  if (isAiConversation && query.includes('outsource_manager')) return 'ai:purchaseUser'
+  if (isAiConversation && query.includes('outsource_manager')) return 'ai:outsourceManager'
   if (isAiConversation && query.includes('general_manager')) return 'ai:generalManager'
   if (isAiConversation && query.includes('warehouse_user')) return 'ai:warehouseUser'
   if (isAiConversation && query.includes('material_user')) return 'ai:materialUser'
+  if (isAiConversation && query.includes('production_leader')) return 'ai:productionLeader'
   if (isAiConversation && query.includes('production_planner')) return 'ai:productionPlanner'
   if (isAiConversation && query.includes('supplier')) return 'ai:supplier'
   if (isAiConversation && query.includes('processor')) return 'ai:processor'
@@ -300,7 +301,7 @@ export default {
 
     const userInfo = computed(() => userStore.userInfo.value || {})
     const roleKeys = computed(() => resolveUserRoleKeys(userInfo.value))
-    const permissionKeys = computed(() => toArray(userInfo.value.permissions).filter(Boolean))
+    const permissionKeys = computed(() => resolveUserPermissionKeys(userInfo.value))
     const isAdmin = computed(() => roleKeys.value.includes(ADMIN_ROLE_KEY) || permissionKeys.value.includes(ALL_PERMISSION_KEY))
     const isSupplier = computed(() => roleKeys.value.some((role) => RECONCILE_SUPPLIER_ROLE_KEYS.includes(role)))
     const isProcessor = computed(() => roleKeys.value.some((role) => RECONCILE_PROCESSOR_ROLE_KEYS.includes(role)))
@@ -1241,11 +1242,8 @@ export default {
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
             path: '/pages/supplier/residentAiConversation/index?entry=supply-chain-ai',
-            permissions: [
-              'ai:procurementConversation:supplier',
-              'supplier:aiConversation:list',
-              'supplier:purchaseOrder:list',
-            ],
+            permissions: ['ai:procurementConversation:supplier'],
+            accessRoles: [SUPPLIER_ROLE_KEY],
             exactRoles: [SUPPLIER_ROLE_KEY],
             routeKeys: ['ai:supplier'],
             alwaysShowInHome: true,
@@ -1489,6 +1487,8 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/design/aiConversation/index',
             permissions: ['ai:procurementConversation:designUser'],
+            accessRoles: ['design_user'],
+            exactRoles: ['design_user'],
             routeKeys: ['ai:designUser'],
           },
           {
@@ -1498,6 +1498,8 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/design/managerAiConversation/index',
             permissions: ['ai:procurementConversation:designManager'],
+            accessRoles: ['design_manager'],
+            exactRoles: ['design_manager'],
             routeKeys: ['ai:designManager'],
           },
           {
@@ -1506,8 +1508,9 @@ export default {
             iconBg: '#f0fdf4',
             iconColor: '#16a34a',
             path: '/pages/design/moldManagerAiConversation/index',
-            permissions: [],
+            permissions: ['ai:procurementConversation:generalManager'],
             accessRoles: ['mold_manager'],
+            exactRoles: ['mold_manager'],
             routeKeys: ['ai:moldManager'],
             alwaysShowInHome: true,
           },
@@ -1550,7 +1553,20 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/warehouse/aiConversation/index',
             permissions: ['ai:procurementConversation:warehouseUser'],
+            accessRoles: ['warehouse_user'],
+            exactRoles: ['warehouse_user'],
             routeKeys: ['ai:warehouseUser'],
+          },
+          {
+            name: '物料人员AI对话',
+            icon: '物',
+            iconBg: '#eefaf4',
+            iconColor: '#16a34a',
+            path: '/pages/material/aiConversation/index',
+            permissions: ['ai:procurementConversation:materialUser'],
+            accessRoles: ['material_user'],
+            exactRoles: ['material_user'],
+            routeKeys: ['ai:materialUser'],
           },
           {
             name: '班组长AI对话',
@@ -1560,6 +1576,7 @@ export default {
             path: '/pages/production/teamLeaderAiConversation/index',
             routeKeys: ['ai:productionLeader'],
             permissions: ['ai:procurementConversation:productionLeader'],
+            accessRoles: ['production_leader'],
             exactRoles: ['production_leader'],
           },
           {
@@ -1569,13 +1586,9 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/production/aiConversation/index',
             routeKeys: ['ai:productionPlanner'],
-            permissions: [
-              'ai:procurementConversation:productionPlanner',
-              'scheduling:smart:list',
-              'scheduling:gantt:list',
-              'production:workReport:list',
-              'production:procedureWorkReport:list',
-            ],
+            permissions: ['ai:procurementConversation:productionPlanner'],
+            accessRoles: ['production_planner'],
+            exactRoles: ['production_planner'],
           },
           {
             name: '供应商AI对话',
@@ -1584,13 +1597,8 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/supplier/residentAiConversation/index',
             routeKeys: ['ai:supplier'],
-            permissions: [
-              'ai:procurementConversation:supplier',
-              'supplier:aiConversation:list',
-              'supplier:purchaseOrder:list',
-              'supplier:delivery:list',
-              'supplier:deliveryException:list',
-            ],
+            permissions: ['ai:procurementConversation:supplier'],
+            accessRoles: [SUPPLIER_ROLE_KEY],
             exactRoles: [SUPPLIER_ROLE_KEY],
           },
           {
@@ -1600,14 +1608,8 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/processor/aiConversation/index',
             routeKeys: ['ai:processor'],
-            permissions: [
-              'ai:procurementConversation:processor',
-              'entrust:processor:view',
-              'entrust:processor:order',
-              'entrust:progress:list',
-              'entrust:fulfillment:product:ship',
-              'entrust:fulfillment:material:receipt',
-            ],
+            permissions: ['ai:procurementConversation:processor'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
             exactRoles: [PROCESSOR_ROLE_KEY],
           },
           {
@@ -1617,6 +1619,8 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/quality/aiConversation/index',
             permissions: ['ai:procurementConversation:qualityUser'],
+            accessRoles: ['quality_user'],
+            exactRoles: ['quality_user'],
             routeKeys: ['ai:qualityUser'],
           },
           {
@@ -1626,6 +1630,8 @@ export default {
             iconColor: '#047857',
             path: '/pages/finance/aiConversation/index',
             permissions: ['ai:procurementConversation:financeUser'],
+            accessRoles: ['finance_user'],
+            exactRoles: ['finance_user'],
             routeKeys: ['ai:financeUser'],
           },
           {
@@ -1635,6 +1641,8 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/generalManager/aiConversation/index',
             permissions: ['ai:procurementConversation:generalManager'],
+            accessRoles: ['general_manager'],
+            exactRoles: ['general_manager'],
             routeKeys: ['ai:generalManager'],
           },
         ],
@@ -2292,10 +2300,7 @@ export default {
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
             path: '/pages/processor/aiConversation/index?entry=outsourcing-ai',
-            permissions: [
-              'ai:procurementConversation:processor',
-              'entrust:processor:view',
-            ],
+            permissions: ['ai:procurementConversation:processor'],
             exactRoles: [PROCESSOR_ROLE_KEY],
             routeKeys: ['ai:processor'],
             alwaysShowInHome: true,
@@ -2474,10 +2479,9 @@ export default {
             iconBg: '#ecfdf5',
             iconColor: '#047857',
             path: '/pages/finance/aiConversation/index',
-            permissions: [
-              'ai:procurementConversation:financeUser',
-              'reconcile:statement:approve:finance',
-            ],
+            permissions: ['ai:procurementConversation:financeUser'],
+            accessRoles: ['finance_user'],
+            exactRoles: ['finance_user'],
             routeKeys: ['ai:financeUser'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
@@ -2700,7 +2704,6 @@ export default {
       ['mold_manager', '/pages/design/moldManagerAiConversation/index'],
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
-      ['outsource_manager', '/pages/purchase/aiConversation/index'],
       ['finance_user', '/pages/finance/aiConversation/index'],
       ['general_manager', '/pages/generalManager/aiConversation/index'],
       ['warehouse_user', '/pages/warehouse/aiConversation/index'],
@@ -3326,6 +3329,12 @@ export default {
       const accessRoles = toArray(item.accessRoles)
       if (!permissions.length && !accessRoles.length) {
         return true
+      }
+      // Role-specific AI entries require both the canonical permission and
+      // the matching role; a business permission cannot substitute for AI access.
+      if (item.exactRoles?.length && permissions.length > 0 && accessRoles.length > 0) {
+        return (permissions.length > 0 && hasAnyPermission(permissions))
+          && (accessRoles.length > 0 && hasAnyRole(accessRoles))
       }
       return (permissions.length > 0 && hasAnyPermission(permissions))
         || (accessRoles.length > 0 && hasAnyRole(accessRoles))

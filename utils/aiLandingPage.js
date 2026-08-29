@@ -1,5 +1,5 @@
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
-import { normalizeUserRoleKey, resolveUserRoleKeys } from './userRole'
+import { normalizeUserRoleKey, resolveUserPermissionKeys, resolveUserRoleKeys } from './userRole'
 
 const FALLBACK_PAGE = '/pages/index/index'
 export const AI_LANDING_STACK_TARGET_KEY = 'ai_landing_stack_target'
@@ -12,27 +12,27 @@ const ROLE_PAGE_MAP = Object.freeze({
   finance_user: '/pages/finance/aiConversation/index',
   quality_user: '/pages/quality/aiConversation/index',
   warehouse_user: '/pages/warehouse/aiConversation/index',
+  material_user: '/pages/material/aiConversation/index',
+  production_leader: '/pages/production/teamLeaderAiConversation/index',
   production_planner: '/pages/production/aiConversation/index',
   design_user: '/pages/design/aiConversation/index',
   purchase_user: '/pages/purchase/aiConversation/index',
-  outsource_manager: '/pages/purchase/aiConversation/index',
   supplier: '/pages/supplier/residentAiConversation/index',
   processor: '/pages/processor/aiConversation/index',
 })
 
 const PERMISSION_ROLE_MAP = Object.freeze({
-  'ai:procurementConversation:moldManager': 'mold_manager',
   'ai:procurementConversation:designManager': 'design_manager',
   'ai:procurementConversation:purchaseManager': 'purchase_manager',
   'ai:procurementConversation:generalManager': 'general_manager',
   'ai:procurementConversation:financeUser': 'finance_user',
   'ai:procurementConversation:qualityUser': 'quality_user',
   'ai:procurementConversation:warehouseUser': 'warehouse_user',
+  'ai:procurementConversation:materialUser': 'material_user',
+  'ai:procurementConversation:productionLeader': 'production_leader',
   'ai:procurementConversation:productionPlanner': 'production_planner',
   'ai:procurementConversation:designUser': 'design_user',
   'ai:procurementConversation:purchaseUser': 'purchase_user',
-  'ai:agent:purchaseUser': 'purchase_user',
-  'ai:procurementConversation:outsourceManager': 'outsource_manager',
   'ai:procurementConversation:supplier': 'supplier',
   'ai:procurementConversation:processor': 'processor',
 })
@@ -45,35 +45,23 @@ const ROLE_PRIORITY = Object.freeze([
   'finance_user',
   'quality_user',
   'warehouse_user',
+  'material_user',
+  'production_leader',
   'production_planner',
   'design_user',
   'purchase_user',
-  'outsource_manager',
   'supplier',
   'processor',
 ])
 
 const AI_LANDING_PAGE_SET = new Set(Object.values(ROLE_PAGE_MAP))
 
-function toArray(value) {
-  return Array.isArray(value) ? value : value ? [value] : []
-}
-
-function profileOf(userInfo = {}) {
-  if (userInfo?.user && !userInfo?.roles && !userInfo?.permissions) {
-    return userInfo.user
-  }
-  return userInfo || {}
-}
-
 function roleCandidatesOf(userInfo = {}) {
   return resolveUserRoleKeys(userInfo)
 }
 
 function permissionCandidatesOf(userInfo = {}) {
-  const profile = profileOf(userInfo)
-  const permissions = toArray(userInfo.permissions || profile.permissions).map((item) => String(item || '').trim())
-  return permissions
+  return resolveUserPermissionKeys(userInfo)
     .map((permission) => PERMISSION_ROLE_MAP[permission])
     .filter(Boolean)
 }

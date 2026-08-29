@@ -391,15 +391,16 @@
             </view>
           </view>
 
-          <view v-if="false" class="panel purchase-todo-lite-panel">
+          <template v-if="activeTodoTab === 'workbench'">
+          <view class="panel purchase-todo-lite-panel purchase-todo-normal-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
                 <view class="panel-icon">
                   <uni-icons type="list" size="18" color="#2563eb" />
                 </view>
                 <view>
-                  <text class="panel-title">{{ purchaseTodoCards.length }} 个采购待办</text>
-                  <text class="panel-subtitle">我处理 {{ purchaseTodoMineCount }} 项 · 异常 {{ purchaseTodoExceptionCount }} 项</text>
+                  <text class="panel-title">{{ normalPurchaseTodoCount }} 个普通采购待办</text>
+                  <text class="panel-subtitle">我处理 {{ normalPurchaseTodoMineCount }} 项 · 异常 {{ normalPurchaseTodoExceptionCount }} 项</text>
                 </view>
               </view>
               <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
@@ -410,11 +411,11 @@
             <view class="purchase-todo-search">
               <uni-icons type="search" size="17" color="#64748b" />
               <input
-                v-model="purchaseTodoQuery"
+                v-model="normalPurchaseTodoQuery"
                 confirm-type="search"
-                placeholder="搜索项目、零件、申请、订单或供应商"
+                placeholder="搜索普通采购项目、零件、申请、订单或供应商"
               />
-              <button v-if="purchaseTodoQuery" @click="purchaseTodoQuery = ''">
+              <button v-if="normalPurchaseTodoQuery" @click="normalPurchaseTodoQuery = ''">
                 <uni-icons type="clear" size="16" color="#94a3b8" />
               </button>
             </view>
@@ -422,31 +423,21 @@
             <scroll-view scroll-x class="purchase-todo-filter-scroll" :show-scrollbar="false">
               <view class="purchase-todo-filters">
                 <button
-                  v-for="filter in purchaseTodoResponsibilityFilters"
+                  v-for="filter in normalPurchaseTodoResponsibilityFilters"
                   :key="filter.value"
-                  :class="{ active: purchaseTodoResponsibility === filter.value }"
-                  @click="purchaseTodoResponsibility = filter.value"
+                  :class="{ active: normalPurchaseTodoResponsibility === filter.value }"
+                  @click="normalPurchaseTodoResponsibility = filter.value"
                 >
                   {{ filter.label }} {{ filter.count }}
                 </button>
               </view>
             </scroll-view>
-            <view class="purchase-todo-domain-filters">
-              <button
-                v-for="filter in purchaseTodoDomainFilters"
-                :key="filter.value"
-                :class="{ active: purchaseTodoDomain === filter.value }"
-                @click="purchaseTodoDomain = filter.value"
-              >
-                {{ filter.label }} {{ filter.count }}
-              </button>
-            </view>
 
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
-            <view v-else-if="todoLoading && !purchaseTodoCards.length" class="state-card">正在同步采购工作台...</view>
-            <view v-else-if="filteredPurchaseTodoCards.length" class="purchase-todo-card-list">
+            <view v-else-if="todoLoading && !normalPurchaseTodoCards.length" class="state-card">正在同步普通采购待办...</view>
+            <view v-else-if="filteredNormalPurchaseTodoCards.length" class="purchase-todo-card-list">
               <button
-                v-for="card in filteredPurchaseTodoCards"
+                v-for="card in filteredNormalPurchaseTodoCards"
                 :key="card.key"
                 :class="['purchase-todo-lite-card', `domain-${card.domain}`, `tone-${card.tone}`]"
                 @click="openPurchaseTodoDetail(card)"
@@ -469,10 +460,83 @@
                 </view>
               </button>
             </view>
-            <view v-else class="state-card dashed">没有符合当前筛选条件的采购待办。</view>
+            <view v-else class="state-card dashed">没有符合当前筛选条件的普通采购待办。</view>
           </view>
 
-          <view v-if="activeTodoTab === 'workbench'" class="panel compact-panel purchase-workbench-primary">
+          <view class="panel purchase-todo-lite-panel purchase-todo-outsource-panel">
+            <view class="panel-head no-border purchase-todo-lite-head">
+              <view class="panel-head-main">
+                <view class="panel-icon outsource-panel-icon">
+                  <uni-icons type="list" size="18" color="#7c3aed" />
+                </view>
+                <view>
+                  <text class="panel-title">{{ outsourcePurchaseTodoCount }} 个委外采购待办</text>
+                  <text class="panel-subtitle">我处理 {{ outsourcePurchaseTodoMineCount }} 项 · 异常 {{ outsourcePurchaseTodoExceptionCount }} 项</text>
+                </view>
+              </view>
+              <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+
+            <view class="purchase-todo-search">
+              <uni-icons type="search" size="17" color="#7c3aed" />
+              <input
+                v-model="outsourcePurchaseTodoQuery"
+                confirm-type="search"
+                placeholder="搜索委外项目、询价单、零件或加工商"
+              />
+              <button v-if="outsourcePurchaseTodoQuery" @click="outsourcePurchaseTodoQuery = ''">
+                <uni-icons type="clear" size="16" color="#94a3b8" />
+              </button>
+            </view>
+
+            <scroll-view scroll-x class="purchase-todo-filter-scroll" :show-scrollbar="false">
+              <view class="purchase-todo-filters">
+                <button
+                  v-for="filter in outsourcePurchaseTodoResponsibilityFilters"
+                  :key="filter.value"
+                  :class="{ active: outsourcePurchaseTodoResponsibility === filter.value }"
+                  @click="outsourcePurchaseTodoResponsibility = filter.value"
+                >
+                  {{ filter.label }} {{ filter.count }}
+                </button>
+              </view>
+            </scroll-view>
+
+            <view v-if="todoError" class="state-card error">{{ todoError }}</view>
+            <view v-else-if="todoLoading && !outsourcePurchaseTodoCards.length" class="state-card">正在同步委外采购待办...</view>
+            <view v-else-if="filteredOutsourcePurchaseTodoCards.length" class="purchase-todo-card-list">
+              <button
+                v-for="card in filteredOutsourcePurchaseTodoCards"
+                :key="card.key"
+                :class="['purchase-todo-lite-card', `domain-${card.domain}`, `tone-${card.tone}`]"
+                @click="openPurchaseTodoDetail(card)"
+              >
+                <view class="purchase-todo-card-topline">
+                  <text class="purchase-todo-type-chip">{{ card.domainLabel }}·{{ card.typeLabel }}</text>
+                  <text :class="['purchase-todo-status-chip', `tone-${card.tone}`]">{{ card.statusLabel }}·{{ card.responsibilityLabel }}</text>
+                </view>
+                <text class="purchase-todo-card-title">{{ card.title }}</text>
+                <view class="purchase-todo-business-no">
+                  <text>{{ card.compactBusinessNo || '业务单号同步中' }}</text>
+                  <uni-icons type="right" size="15" color="#94a3b8" />
+                </view>
+                <view v-if="card.metrics.length" class="purchase-todo-metrics">
+                  <text v-for="metric in card.metrics" :key="metric.label">{{ metric.label }} {{ metric.value }}</text>
+                </view>
+                <view class="purchase-todo-next-action">
+                  <text>下一步</text>
+                  <text>{{ card.nextActionLabel }}</text>
+                </view>
+              </button>
+            </view>
+            <view v-else class="state-card dashed">没有符合当前筛选条件的委外采购待办。</view>
+          </view>
+
+          </template>
+
+          <view v-if="false" class="panel compact-panel">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -622,7 +686,7 @@
                           </button>
                         </view>
                         <view v-if="todoDetailExpanded(purchaseOrder)" class="purchase-todo-detail-panel">
-                          <view v-if="shouldShowAcceptanceQueue(purchaseOrder)" class="purchase-acceptance-queue">
+                          <view v-if="isAcceptanceQueueWorkbenchRow(purchaseOrder)" class="purchase-acceptance-queue">
                             <view class="purchase-acceptance-head">
                               <view class="purchase-acceptance-title">
                                 <uni-icons type="list" size="17" color="#334155" />
@@ -648,24 +712,6 @@
                                   <text>{{ candidate.amountLabel }}</text>
                                   <text>{{ candidate.deliveryLabel }}</text>
                                 </view>
-                                <view v-if="acceptanceQueueCandidateCanFollowup(purchaseOrder, candidate)" class="purchase-acceptance-actions">
-                                  <button
-                                    :disabled="isTodoActionBusy(purchaseOrder, 'followup')"
-                                    @click.stop="handleTodoAction(purchaseOrder, 'followup')"
-                                  >
-                                    <uni-icons type="paperplane" size="13" color="#1d4ed8" />
-                                    <text>{{ isTodoActionBusy(purchaseOrder, 'followup') ? '处理中' : '跟单' }}</text>
-                                  </button>
-                                  <button
-                                    class="danger"
-                                    :disabled="isTodoActionBusy(purchaseOrder, 'exception')"
-                                    @click.stop="handleTodoAction(purchaseOrder, 'exception')"
-                                  >
-                                    <uni-icons type="info" size="13" color="#dc2626" />
-                                    <text>{{ isTodoActionBusy(purchaseOrder, 'exception') ? '处理中' : '异常上报' }}</text>
-                                  </button>
-                                </view>
-                                <text v-else class="purchase-acceptance-placeholder">-</text>
                               </view>
                             </view>
                             <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
@@ -705,19 +751,12 @@
                               <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
                             </view>
                           </view>
-                          <view v-else-if="purchaseOrderAuthoritativeLoading(purchaseOrder)" class="purchase-order-detail-loading">
-                            <uni-icons type="refreshempty" size="17" color="#2563eb" />
-                            <text>正在读取最新采购明细...</text>
-                          </view>
                           <purchase-agent-quote-status
                             v-else-if="isQuoteWorkbenchRow(purchaseOrder)"
                             :candidates="todoQuoteCandidates(purchaseOrder)"
                             :detail-count="workbenchDetailRows(purchaseOrder).length"
                             :approval-required="todoNeedsPriceApprovalSubmission(purchaseOrder)"
-                            :compare-visible="todoCompareButtonState(purchaseOrder).visible"
-                            :compare-enabled="todoCompareButtonState(purchaseOrder).enabled"
-                            :compare-label="todoCompareButtonState(purchaseOrder).label"
-                            @compare="openPriceApprovalPopup(purchaseOrder, $event, row)"
+                            @compare="openPriceApprovalPopup(purchaseOrder, $event)"
                           />
                           <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
                             <view
@@ -808,7 +847,7 @@
                       </button>
                     </view>
                     <view v-if="todoDetailExpanded(row)" class="purchase-todo-detail-panel">
-                      <view v-if="shouldShowAcceptanceQueue(row)" class="purchase-acceptance-queue">
+                      <view v-if="isAcceptanceQueueWorkbenchRow(row)" class="purchase-acceptance-queue">
                         <view class="purchase-acceptance-head">
                           <view class="purchase-acceptance-title">
                             <uni-icons type="list" size="17" color="#334155" />
@@ -834,24 +873,6 @@
                               <text>{{ candidate.amountLabel }}</text>
                               <text>{{ candidate.deliveryLabel }}</text>
                             </view>
-                            <view v-if="acceptanceQueueCandidateCanFollowup(row, candidate)" class="purchase-acceptance-actions">
-                              <button
-                                :disabled="isTodoActionBusy(row, 'followup')"
-                                @click.stop="handleTodoAction(row, 'followup')"
-                              >
-                                <uni-icons type="paperplane" size="13" color="#1d4ed8" />
-                                <text>{{ isTodoActionBusy(row, 'followup') ? '处理中' : '跟单' }}</text>
-                              </button>
-                              <button
-                                class="danger"
-                                :disabled="isTodoActionBusy(row, 'exception')"
-                                @click.stop="handleTodoAction(row, 'exception')"
-                              >
-                                <uni-icons type="info" size="13" color="#dc2626" />
-                                <text>{{ isTodoActionBusy(row, 'exception') ? '处理中' : '异常上报' }}</text>
-                              </button>
-                            </view>
-                            <text v-else class="purchase-acceptance-placeholder">-</text>
                           </view>
                         </view>
                         <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
@@ -891,18 +912,11 @@
                           <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
                         </view>
                       </view>
-                      <view v-else-if="purchaseOrderAuthoritativeLoading(row)" class="purchase-order-detail-loading">
-                        <uni-icons type="refreshempty" size="17" color="#2563eb" />
-                        <text>正在读取最新采购明细...</text>
-                      </view>
                       <purchase-agent-quote-status
                         v-else-if="isQuoteWorkbenchRow(row)"
                         :candidates="todoQuoteCandidates(row)"
                         :detail-count="workbenchDetailRows(row).length"
                         :approval-required="todoNeedsPriceApprovalSubmission(row)"
-                        :compare-visible="todoCompareButtonState(row).visible"
-                        :compare-enabled="todoCompareButtonState(row).enabled"
-                        :compare-label="todoCompareButtonState(row).label"
                         @compare="openPriceApprovalPopup(row, $event, row)"
                       />
                       <view v-else-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
@@ -995,7 +1009,6 @@
             collector
             :enabled="outsourceOperationsEnabled && !procurementContextError"
             @completed="handleOutsourceTodoCompleted"
-            @open-row="openOutsourceQuoteSheet"
             @rows-change="handleOutsourcePendingRows"
           />
 
@@ -1127,21 +1140,18 @@
         </view>
 
         <view v-else-if="currentMode === 'orderCenter'" class="order-page">
-          <outsource-order-center v-if="isOutsourceOnlyBuyer" :role-key="roleKey" />
-
-          <template v-else>
           <view class="order-search">
             <uni-icons type="search" size="17" color="#2563eb" />
             <input
               v-model="traceQueryDraft"
               confirm-type="search"
-              placeholder="查询设计单、模号、采购申请、订单、零件、供应商"
+              :placeholder="isOutsourceOnlyBuyer ? '查询项目号、模号、项目名称或委外工单' : '查询设计单、模号、采购申请、订单、零件、供应商'"
               @confirm="applyTraceQuery"
             />
             <button class="query-btn" :disabled="traceLoading" @click="applyTraceQuery">查询</button>
           </view>
 
-          <view class="trace-filters">
+          <view v-if="!isOutsourceOnlyBuyer" class="trace-filters">
             <view class="filter-row">
               <button
                 v-for="option in traceViewOptions"
@@ -1167,7 +1177,7 @@
           <view class="trace-panel">
             <view class="trace-title-row">
               <view>
-                <text class="panel-title">订单流程追踪</text>
+                <text class="panel-title">{{ isOutsourceOnlyBuyer ? '委外流程追踪' : '订单流程追踪' }}</text>
                 <text class="panel-subtitle">{{ traceSummaryText }}</text>
               </view>
               <button class="icon-refresh" :disabled="traceLoading" @click="loadTraces">
@@ -1265,7 +1275,6 @@
               </view>
             </view>
           </view>
-          </template>
         </view>
 
         <view v-else class="chat-page">
@@ -1416,8 +1425,6 @@
     </view>
 
     <procurement-amount-tree-popup ref="amountTreePopup" />
-    <part-status-timeline-popup ref="partStatusPopup" />
-    <procurement-s10-status-popup ref="s10StatusPopup" />
 
     <uni-popup ref="sessionDrawer" type="left">
       <view class="session-drawer">
@@ -1591,24 +1598,9 @@
             <text>模具号</text>
             <input v-model="exceptionForm.moldNo" placeholder="可选" />
           </label>
-          <label class="form-wide exception-detail-field">
-            <text>零件号/物料号（可多选）</text>
-            <view v-if="exceptionDetailOptions(exceptionForm).length" class="exception-detail-options">
-              <button
-                v-for="option in exceptionDetailOptions(exceptionForm)"
-                :key="option.value"
-                :class="['exception-detail-option', { selected: exceptionDetailSelected(exceptionForm, option.value) }]"
-                @click.stop="toggleExceptionDetail(option.value)"
-              >
-                <uni-icons
-                  :type="exceptionDetailSelected(exceptionForm, option.value) ? 'checkbox-filled' : 'circle'"
-                  size="15"
-                  :color="exceptionDetailSelected(exceptionForm, option.value) ? '#2563eb' : '#94a3b8'"
-                />
-                <text>{{ option.label }}</text>
-              </button>
-            </view>
-            <input v-else v-model="exceptionForm.partNo" placeholder="可选" />
+          <label>
+            <text>零件号</text>
+            <input v-model="exceptionForm.partNo" placeholder="可选" />
           </label>
           <label>
             <text>影响范围</text>
@@ -1649,7 +1641,7 @@
             <uni-icons type="closeempty" size="22" color="#64748b" />
           </button>
         </view>
-        <view class="approval-target" v-if="priceApprovalIsSubmissionMode">
+        <view class="approval-target" v-if="priceApprovalTarget">
           <text>价格比价审批</text>
           <text>报价价格需要提交审批后才能下单。</text>
         </view>
@@ -1678,7 +1670,7 @@
             </view>
           </view>
         </view>
-        <label v-if="priceApprovalIsSubmissionMode" class="form-field price-approval-approver-field">
+        <label class="form-field price-approval-approver-field">
           <text>价格审批人 *</text>
           <picker
             :disabled="priceApprovalApproversLoading"
@@ -1730,7 +1722,7 @@
             </view>
           </view>
         </view>
-        <label v-if="priceApprovalIsSubmissionMode" class="form-field">
+        <label class="form-field">
           <text>审批备注</text>
           <textarea
             v-model="priceApprovalReason"
@@ -1739,7 +1731,7 @@
             placeholder="可补充价格审批说明"
           />
         </label>
-        <button v-if="priceApprovalIsSubmissionMode" class="primary-wide-btn" :disabled="!priceApprovalCanSubmit" @click="submitPriceApprovalConfirm">
+        <button class="primary-wide-btn" :disabled="!priceApprovalCanSubmit" @click="submitPriceApprovalConfirm">
           {{ priceApprovalSubmitting ? '提交中...' : '提交价格审批' }}
         </button>
       </view>
@@ -1858,26 +1850,6 @@
       </view>
     </uni-popup>
 
-    <view v-if="activeOutsourceQuoteRow" class="outsource-quote-layer" @touchmove.stop.prevent>
-      <view class="outsource-quote-mask"></view>
-      <view class="outsource-quote-content">
-        <outsource-final-price-sheet
-          v-if="activeOutsourceQuoteRow.mode === 'final_price'"
-          :inquiry-id="activeOutsourceQuoteRow.inquiryId"
-          @close="closeOutsourceQuoteSheet"
-          @completed="handleOutsourceFinalPriceCompleted"
-        />
-        <outsource-buyer-quote-sheet
-          v-else
-          :inquiry-id="activeOutsourceQuoteRow.inquiryId"
-          :project-id="activeOutsourceQuoteRow.projectId"
-          :initial-mode="activeOutsourceQuoteRow.mode"
-          @close="closeOutsourceQuoteSheet"
-          @completed="handleOutsourceQuoteSheetCompleted"
-        />
-      </view>
-    </view>
-
     <purchase-manual-dispatch-sheet
       :order-id="manualDispatchTargetOrderId"
       :open-request="manualDispatchOpenRequest"
@@ -1900,6 +1872,7 @@ import {
 } from '../api/purchase/procurementProjectTree'
 import { procurementRoleContextApi } from '../api/purchase/procurementRoleContext'
 import { outsourceScopeApi } from '../api/purchase/outsourceScope'
+import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
 import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
 import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../services/aiActionRouter'
@@ -1913,24 +1886,11 @@ import {
   splitGroupDisplayName as splitGroupDisplayLabel,
   splitGroupPriceStatus as splitGroupPricePresentation
 } from '../api/purchase/splitGroupDisplayAdapter'
-import {
-  buildQuoteCompareButtonState,
-  formalQuoteDispatchForCandidate,
-  formalQuoteDispatches,
-  hasCompleteFormalQuoteCandidate,
-  quoteReplySummaryCount
-} from '../utils/purchaseQuoteCompare'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
-import OutsourceOrderCenter from '../../../components/purchase/OutsourceOrderCenter.vue'
-import OutsourceBuyerQuoteSheet from '../../../components/entrust/OutsourceBuyerQuoteSheet.vue'
-import OutsourceFinalPriceSheet from '../../../components/entrust/OutsourceFinalPriceSheet.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
-import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
-import ProcurementS10StatusPopup from '../../../components/ai/ProcurementS10StatusPopup.vue'
-import RoleAiWorkbenchHeader from '../../../components/ai/RoleAiWorkbenchHeader.vue'
 import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
@@ -1960,10 +1920,8 @@ import {
 
 const roleKey = ref('purchase_user')
 const drawingPreviewDialog = ref(null)
-// PO 列表明细先用于即时展示，权威订单详情只在后台补图纸和缺失字段。
-// 该缓存不能随待办轮询清空，否则已展开的 PO 会反复回退到 loading。
-const purchaseOrderAuthoritativeCache = new Map()
-const purchaseOrderAuthoritativeVersion = ref(0)
+const drawingOrderDetailCache = new Map()
+const drawingOrderDetailVersion = ref(0)
 const {
   projectTree,
   projectTreeLoading,
@@ -2085,26 +2043,11 @@ const OUTSOURCE_TODO_ACTIONS = {
 }
 const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   pageNum: 1,
-  pageSize: 100,
-  todoOnly: true
+  pageSize: 100
 })
-const PURCHASE_WORKBENCH_MAX_PAGE_COUNT = 10
 const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
 const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 30000
-const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 5000
-const PROCUREMENT_WORKBENCH_DETAIL_ARRAY_KEYS = Object.freeze([
-  'details',
-  'splitGroups',
-  'split_groups',
-  'childOrders',
-  'child_orders',
-  'candidateSuppliers',
-  'candidate_suppliers',
-  'dispatches',
-  'messages',
-  'unmatchedDetails',
-  'unmatched_details'
-])
+const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 10000
 const toast = useToast()
 
 const currentMode = ref('todo')
@@ -2113,10 +2056,6 @@ let workbenchRefreshTimer = null
 let workbenchRefreshInFlight = false
 let workbenchSearchTimer = null
 const splitWorkbenchDetailCache = new Map()
-const splitWorkbenchDetailVersion = ref(0)
-const procurementWorkbenchOrderCache = new Map()
-const procurementWorkbenchOrderDetailInflight = new Map()
-const procurementWorkbenchOrderVersion = ref(0)
 const sessionId = ref('')
 const residentSessionId = ref('')
 const sessionState = ref({})
@@ -2142,8 +2081,6 @@ const supplierExceptionConfirmTitle = ref('')
 const supplierExceptionConfirmContent = ref('')
 let supplierExceptionConfirmResolver = null
 const amountTreePopup = ref(null)
-const partStatusPopup = ref(null)
-const s10StatusPopup = ref(null)
 
 const statusQuery = ref('')
 const statusShipmentIndex = ref(0)
@@ -2161,10 +2098,10 @@ const todoLoading = ref(false)
 const awardTodoPanel = ref(null)
 const buyerQuoteTodoPanel = ref(null)
 const purchaseTodoDetailPopup = ref(null)
-const activeOutsourceQuoteRow = ref(null)
-const purchaseTodoQuery = ref('')
-const purchaseTodoDomain = ref('all')
-const purchaseTodoResponsibility = ref('all')
+const normalPurchaseTodoQuery = ref('')
+const normalPurchaseTodoResponsibility = ref('all')
+const outsourcePurchaseTodoQuery = ref('')
+const outsourcePurchaseTodoResponsibility = ref('all')
 const purchaseTodoDetailTab = ref('overview')
 const activePurchaseTodoCard = ref(null)
 const outsourcePendingRows = ref([])
@@ -2218,9 +2155,6 @@ const priceApprovalOwner = ref(null)
 const priceApprovalPreview = ref(null)
 const priceApprovalPreviewLoading = ref(false)
 const priceApprovalPreviewError = ref('')
-const quoteApprovalPreviewCache = ref({})
-const quoteApprovalPreviewLoadingKeys = ref({})
-const quoteApprovalPreviewVersion = ref(0)
 const priceApprovalOrder = ref(null)
 const priceApprovalOrderError = ref('')
 const priceApprovalReason = ref('')
@@ -2322,40 +2256,47 @@ const workbenchRowsForStatus = computed(() => {
   return erpTodoRows.value.filter((row) => workbenchStatusMatches(row, selected))
 })
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(workbenchRowsForStatus.value))
-const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
-  group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
-)))
-const workbenchTodoCount = computed(() => workbenchExecutionItems.value.length)
 const purchaseTodoCards = computed(() => buildUnifiedPurchaseTodoCards(
   erpTodoRows.value,
   outsourcePendingRows.value,
   outsourceAwardRows.value
 ))
-const filteredPurchaseTodoCards = computed(() => sortPurchaseTodoCards(filterPurchaseTodoCards(purchaseTodoCards.value, {
-  query: purchaseTodoQuery.value,
-  domain: purchaseTodoDomain.value,
-  responsibility: purchaseTodoResponsibility.value
+const normalPurchaseTodoCards = computed(() => purchaseTodoCards.value.filter((card) => card.domain === 'purchase'))
+const outsourcePurchaseTodoCards = computed(() => purchaseTodoCards.value.filter((card) => card.domain === 'outsource'))
+const filteredNormalPurchaseTodoCards = computed(() => sortPurchaseTodoCards(filterPurchaseTodoCards(normalPurchaseTodoCards.value, {
+  query: normalPurchaseTodoQuery.value,
+  responsibility: normalPurchaseTodoResponsibility.value
 })))
-const purchaseTodoMineCount = computed(() => purchaseTodoCards.value.filter((card) => card.responsibilityKey === 'mine').length)
-const purchaseTodoExceptionCount = computed(() => purchaseTodoCards.value.filter((card) => card.responsibilityKey === 'exception').length)
-const purchaseTodoResponsibilityFilters = computed(() => [
-  { value: 'all', label: '全部', count: purchaseTodoCards.value.length },
-  { value: 'mine', label: '我处理', count: purchaseTodoMineCount.value },
-  { value: 'waiting', label: '等待他人', count: purchaseTodoCards.value.filter((card) => card.responsibilityKey === 'waiting').length },
-  { value: 'exception', label: '异常', count: purchaseTodoExceptionCount.value }
+const filteredOutsourcePurchaseTodoCards = computed(() => sortPurchaseTodoCards(filterPurchaseTodoCards(outsourcePurchaseTodoCards.value, {
+  query: outsourcePurchaseTodoQuery.value,
+  responsibility: outsourcePurchaseTodoResponsibility.value
+})))
+const normalPurchaseTodoMineCount = computed(() => normalPurchaseTodoCards.value.filter((card) => card.responsibilityKey === 'mine').length)
+const normalPurchaseTodoExceptionCount = computed(() => normalPurchaseTodoCards.value.filter((card) => card.responsibilityKey === 'exception').length)
+const normalPurchaseTodoResponsibilityFilters = computed(() => [
+  { value: 'all', label: '全部', count: normalPurchaseTodoCards.value.length },
+  { value: 'mine', label: '我处理', count: normalPurchaseTodoMineCount.value },
+  { value: 'waiting', label: '等待他人', count: normalPurchaseTodoCards.value.filter((card) => card.responsibilityKey === 'waiting').length },
+  { value: 'exception', label: '异常', count: normalPurchaseTodoExceptionCount.value }
 ])
-const purchaseTodoDomainFilters = computed(() => [
-  { value: 'all', label: '全部类型', count: purchaseTodoCards.value.length },
-  { value: 'purchase', label: '常规采购', count: purchaseTodoCards.value.filter((card) => card.domain === 'purchase').length },
-  { value: 'outsource', label: '委外采购', count: purchaseTodoCards.value.filter((card) => card.domain === 'outsource').length }
+const outsourcePurchaseTodoMineCount = computed(() => outsourcePurchaseTodoCards.value.filter((card) => card.responsibilityKey === 'mine').length)
+const outsourcePurchaseTodoExceptionCount = computed(() => outsourcePurchaseTodoCards.value.filter((card) => card.responsibilityKey === 'exception').length)
+const outsourcePurchaseTodoResponsibilityFilters = computed(() => [
+  { value: 'all', label: '全部', count: outsourcePurchaseTodoCards.value.length },
+  { value: 'mine', label: '我处理', count: outsourcePurchaseTodoMineCount.value },
+  { value: 'waiting', label: '等待他人', count: outsourcePurchaseTodoCards.value.filter((card) => card.responsibilityKey === 'waiting').length },
+  { value: 'exception', label: '异常', count: outsourcePurchaseTodoExceptionCount.value }
 ])
+const normalPurchaseTodoCount = computed(() => normalPurchaseTodoCards.value.length)
+const outsourcePurchaseTodoCount = computed(() => outsourcePurchaseTodoCards.value.length)
 const activePurchaseTodoRaw = computed(() => activePurchaseTodoCard.value?.raw || null)
 const activePurchaseTodoDetailRows = computed(() => purchaseTodoDetailRows(activePurchaseTodoCard.value))
 const activePurchaseTodoOverview = computed(() => purchaseTodoOverviewEntries(activePurchaseTodoCard.value))
 const activePurchaseTodoFlowSteps = computed(() => purchaseTodoFlowSteps(activePurchaseTodoCard.value))
 const activePurchaseTodoActions = computed(() => purchaseTodoDetailActions(activePurchaseTodoCard.value))
+const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
-const workbenchRequestCount = computed(() => workbenchExecutionItems.value.length)
+const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const hasWorkbenchMoldNoSearch = computed(() => Boolean(workbenchMoldNoSearch.value))
 const workbenchPanelTitle = computed(() => (
   hasWorkbenchMoldNoSearch.value
@@ -2367,6 +2308,9 @@ const workbenchPanelSubtitle = computed(() => (
     ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${workbenchRequestCount.value} 个 · ${workbenchMaterialGroupCount.value} 个物料组`
     : `共 ${workbenchRequestCount.value} 个采购待办 · 当前 ${workbenchMaterialGroupCount.value} 个物料组`
 ))
+const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
+  group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
+)))
 const workbenchActionTodoCount = computed(() => workbenchExecutionItems.value.filter((row) => (
   !['done', 'muted'].includes(workbenchRowTone(row))
 )).length)
@@ -2404,11 +2348,6 @@ const priceApprovalLowestPrice = computed(() => preferredQuoteCandidate(priceApp
 const priceApprovalDocumentNo = computed(() => firstText(
   workbenchExecutionDocumentNo(priceApprovalTarget.value || {}),
   todoTitle(priceApprovalTarget.value || {})
-))
-const priceApprovalIsSubmissionMode = computed(() => (
-  todoNeedsPriceApprovalSubmission(priceApprovalTarget.value || {}) ||
-  workbenchActionValues(priceApprovalTarget.value || {}).includes('submit_price_approval') ||
-  priceApprovalPreviewCanSubmit(priceApprovalPreview.value)
 ))
 const priceApprovalApproverLabels = computed(() => priceApprovalApprovers.value.map((item) => {
   const nickName = firstText(item.nickName, item.nick_name, item.name, item.userName, item.user_name)
@@ -2514,6 +2453,10 @@ function changePurchaseMode(mode) {
   return startNewChat()
 }
 
+function modeClass(mode) {
+  return currentMode.value === mode ? 'mode-tab active' : 'mode-tab'
+}
+
 function workbenchStatusMatches(row = {}, selected = 'all') {
   if (selected === 'all') return true
   const status = `${workbenchRowStatus(row)} ${firstText(row.status, row.stage, row.stageLabel, row.stage_label)}`.toLowerCase()
@@ -2592,14 +2535,11 @@ function record(value) {
 
 function normalizeList(value) {
   if (Array.isArray(value)) return value
-  let current = value
-  for (let depth = 0; depth < 3 && current && typeof current === 'object'; depth += 1) {
-    for (const key of ['items', 'tasks', 'rows', 'records', 'list', 'results', 'stats']) {
-      if (Array.isArray(current[key])) return current[key]
-    }
-    if (Array.isArray(current.data)) return current.data
-    current = current.data
-  }
+  if (Array.isArray(value?.data)) return value.data
+  if (Array.isArray(value?.items)) return value.items
+  if (Array.isArray(value?.tasks)) return value.tasks
+  if (Array.isArray(value?.rows)) return value.rows
+  if (Array.isArray(value?.stats)) return value.stats
   return []
 }
 
@@ -3425,72 +3365,14 @@ function todoPurchaseOrderId(todo = {}) {
       erpPayload.sourceOrder ||
       erpPayload.source_order
   )
-  const documentNo = firstText(
-    todo.purchaseOrderNo,
-    todo.purchase_order_no,
-    todo.orderNo,
-    todo.order_no,
-    payload.purchaseOrderNo,
-    payload.purchase_order_no,
-    payload.orderNo,
-    payload.order_no,
-    orderPayload.purchaseOrderNo,
-    orderPayload.purchase_order_no,
-    orderPayload.orderNo,
-    orderPayload.order_no,
-    sourceOrder.purchaseOrderNo,
-    sourceOrder.purchase_order_no,
-    sourceOrder.orderNo,
-    sourceOrder.order_no
-  )
-  const entityType = firstText(
-    todo.entityType,
-    todo.entity_type,
-    payload.entityType,
-    payload.entity_type,
-    orderPayload.entityType,
-    orderPayload.entity_type,
-    sourceOrder.entityType,
-    sourceOrder.entity_type
-  ).toLowerCase().replace(/[-\s]/g, '_')
-  const itemKey = firstText(todo.itemKey, todo.item_key, payload.itemKey, payload.item_key)
-  const isPurchaseOrder = (
-    entityType === 'purchase_order' ||
-    entityType === 'purchaseorder' ||
-    /^PO\d+/i.test(documentNo) ||
-    /^(?:order|purchase-order|purchase_order):/i.test(itemKey)
-  )
-  const directPurchaseOrderId = firstPurchaseOrderId(
-    itemKey,
-    todo.orderKey,
-    todo.order_key,
+  return firstPurchaseOrderId(
     todo.purchaseOrderId,
     todo.purchase_order_id,
     todo.externalOrderId,
     todo.external_order_id,
     todo.externalPurchaseOrderId,
     todo.external_purchase_order_id,
-    purchaseOrder.id,
-    purchaseOrder.orderId,
-    purchaseOrder.order_id,
-    purchaseOrder.purchaseOrderId,
-    purchaseOrder.purchase_order_id,
-    sourceOrder.id,
-    sourceOrder.orderId,
-    sourceOrder.order_id,
-    sourceOrder.purchaseOrderId,
-    sourceOrder.purchase_order_id,
-    payload.orderId,
-    payload.order_id,
-    orderPayload.orderId,
-    orderPayload.order_id
-  )
-  if (directPurchaseOrderId) return directPurchaseOrderId
-  // A PO row must never fall back to its parent PG/group key. The Web detail
-  // endpoint treats those as different resources and returns the wrong shape.
-  if (isPurchaseOrder) return ''
-  return firstPurchaseOrderId(
-    !isPurchaseOrder && splitGroupKey ? `group:${splitGroupKey}` : '',
+    splitGroupKey ? `group:${splitGroupKey}` : '',
     todo.sourceOrderId,
     todo.source_order_id,
     todo.sourcePurchaseOrderId,
@@ -3682,121 +3564,21 @@ function priceApprovalExecutionItemKey(todo = {}, owner = {}, preview = {}) {
   )
 }
 
-function priceApprovalTargetCandidates(todo = {}, owner = {}) {
-  const rows = []
-  const seen = new Set()
-  const pushRow = (row = {}) => {
-    const item = record(row)
-    if (!recordHasValues(item)) return
-    const key = firstText(todoKey(item, rows.length), workbenchExecutionDocumentNo(item), `row:${rows.length}`)
-    if (!seen.has(key)) {
-      seen.add(key)
-      rows.push(item)
-    }
-    workbenchExecutionRows(item).forEach(pushRow)
-  }
-  pushRow(todo)
-  if (owner && owner !== todo) pushRow(owner)
-  return rows
-}
-
-function priceApprovalTargetScore(row = {}, owner = {}) {
-  if (!todoNeedsPriceApprovalSubmission(row) && !workbenchActionValues(row).includes('submit_price_approval')) return -1
-  const documentNo = workbenchExecutionDocumentNo(row)
-  const hasGroupId = Boolean(todoGroupId(row) || todoGroupId(owner))
-  const hasExecutionKey = Boolean(priceApprovalExecutionItemKey(row, owner))
-  if (!hasGroupId && !hasExecutionKey) return -1
-  let score = 0
-  if (hasGroupId) score += 20
-  if (hasExecutionKey) score += 10
-  if (/^PG/i.test(documentNo)) score += 8
-  if (/^PO/i.test(documentNo)) score += 6
-  if (/^PR/i.test(documentNo)) score -= 8
-  if (workbenchExecutionRows(row).length) score -= 4
-  return score
-}
-
-function resolvePriceApprovalTarget(todo = {}, owner = {}) {
-  const candidates = priceApprovalTargetCandidates(todo, owner)
-    .map((row) => ({ row, score: priceApprovalTargetScore(row, owner) }))
-    .filter((item) => item.score > 0)
-    .sort((left, right) => right.score - left.score)
-  const target = candidates[0]?.row
-  if (!recordHasValues(target)) return null
-  return {
-    target,
-    owner: recordHasValues(owner) ? owner : todo
-  }
-}
-
-function quoteCompareTargetScore(row = {}, owner = {}) {
-  const compareState = todoCompareButtonState(row)
-  if (!compareState.visible || !compareState.enabled) return -1
-  const documentNo = workbenchExecutionDocumentNo(row)
-  const hasGroupId = Boolean(todoGroupId(row) || todoGroupId(owner))
-  const hasQuoteEvidence = todoHasQuotedCandidate(row) || todoHasFormalQuoteEvidence(row) || todoHasQuoteReplySummary(row)
-  if (!hasGroupId && !hasQuoteEvidence) return -1
-  let score = 0
-  if (hasGroupId) score += 20
-  if (hasQuoteEvidence) score += 10
-  if (/^PG/i.test(documentNo)) score += 8
-  if (/^PR/i.test(documentNo)) score -= 5
-  if (workbenchExecutionRows(row).length) score -= 4
-  return score
-}
-
-function resolveQuoteCompareTarget(todo = {}, owner = {}) {
-  const approvalTarget = resolvePriceApprovalTarget(todo, owner)
-  if (approvalTarget) return approvalTarget
-  const candidates = priceApprovalTargetCandidates(todo, owner)
-    .map((row) => ({ row, score: quoteCompareTargetScore(row, owner) }))
-    .filter((item) => item.score > 0)
-    .sort((left, right) => right.score - left.score)
-  const target = candidates[0]?.row
-  if (!recordHasValues(target)) return null
-  return {
-    target,
-    owner: recordHasValues(owner) ? owner : todo
-  }
-}
-
 function priceApprovalGroupIdForSubmission(value) {
   const groupId = firstText(value)
   if (!groupId) return ''
   return numericIdFromItemKey(groupId, 'group') || groupId
 }
 
-function isProcurementExecutionItemKey(value, kinds = ['group', 'order', 'request']) {
-  const text = firstText(value)
-  if (!text) return false
-  return new RegExp(`^(?:${kinds.join('|')}):[1-9]\\d*$`, 'i').test(text)
-}
-
 function priceApprovalPurchaseOrderIdForSubmission() {
-  const order = record(priceApprovalOrder.value)
-  const orderPayload = payloadOf(order)
-  const authoritativeKey = [
-    order.id,
-    order.requestKey,
-    order.request_key,
-    order.itemKey,
-    order.item_key,
-    orderPayload.itemKey,
-    orderPayload.item_key,
-    orderPayload.requestKey,
-    orderPayload.request_key
-  ].map((value) => firstText(value)).find((value) => isProcurementExecutionItemKey(value, ['group', 'order']))
-  if (authoritativeKey) return authoritativeKey
-  const executionKey = firstText(priceApprovalSubmissionPurchaseOrderId.value)
-  if (isProcurementExecutionItemKey(executionKey, ['group', 'order'])) return executionKey
   const groupId = priceApprovalSubmissionGroupId.value
   const orderId = firstText(
-    order.purchaseOrderId,
-    order.purchase_order_id
+    priceApprovalOrder.value?.id,
+    priceApprovalOrder.value?.purchaseOrderId,
+    priceApprovalOrder.value?.purchase_order_id
   )
   if (orderId && groupId && orderId === groupId) return `group:${groupId}`
-  if (groupId) return `group:${groupId}`
-  return firstText(orderId, executionKey)
+  return firstText(orderId, priceApprovalSubmissionPurchaseOrderId.value)
 }
 
 function todoRequestId(todo = {}) {
@@ -3822,38 +3604,14 @@ function todoGroupId(todo = {}) {
   return firstText(
     todo.groupId,
     todo.group_id,
-    todo.splitGroupId,
-    todo.split_group_id,
-    todo.targetGroupKey,
-    todo.target_group_key,
-    todo.erpGroupKey,
-    todo.erp_group_key,
-    todo.groupNo,
-    todo.group_no,
     payload.groupId,
     payload.group_id,
-    payload.splitGroupId,
-    payload.split_group_id,
-    payload.targetGroupKey,
-    payload.target_group_key,
-    payload.erpGroupKey,
-    payload.erp_group_key,
-    payload.groupNo,
-    payload.group_no,
     quote.groupId,
     quote.group_id,
     quote.inquiryGroupId,
     quote.inquiry_group_id,
     orderPayload.groupId,
-    orderPayload.group_id,
-    orderPayload.splitGroupId,
-    orderPayload.split_group_id,
-    orderPayload.targetGroupKey,
-    orderPayload.target_group_key,
-    orderPayload.erpGroupKey,
-    orderPayload.erp_group_key,
-    orderPayload.groupNo,
-    orderPayload.group_no
+    orderPayload.group_id
   )
 }
 
@@ -3974,17 +3732,6 @@ function firstBoolean(records = [], keys = [], fallback = false) {
   return fallback
 }
 
-function firstNullableBoolean(records = [], keys = []) {
-  for (const item of records) {
-    const source = record(item)
-    for (const key of keys) {
-      const value = booleanValue(source[key])
-      if (value !== null) return value
-    }
-  }
-  return null
-}
-
 function firstPositiveNumber(records = [], keys = []) {
   const number = firstNumber(records, keys)
   return number !== null && number > 0 ? number : null
@@ -4033,17 +3780,6 @@ function workbenchSourceRecords(row = {}) {
     return executions.flatMap((item) => workbenchSourceRecords(item))
   }
   const { payload, order, orderPayload, erpPayload } = todoSource(row)
-  const sourceOrder = record(
-    row.sourceOrder ||
-      row.source_order ||
-      payload.sourceOrder ||
-      payload.source_order ||
-      order.sourceOrder ||
-      order.source_order ||
-      orderPayload.sourceOrder ||
-      orderPayload.source_order
-  )
-  const sourceOrderPayload = payloadOf(sourceOrder)
   const erpProgress = record(payload.erpProgress || payload.erp_progress || order.erpProgress || order.erp_progress || erpPayload.erpProgress || erpPayload.erp_progress)
   const erpItem = record(
     payload.erpExecutionItem ||
@@ -4052,49 +3788,41 @@ function workbenchSourceRecords(row = {}) {
       orderPayload.erp_execution_item ||
       order.erpExecutionItem ||
       order.erp_execution_item ||
-      sourceOrderPayload.erpExecutionItem ||
-      sourceOrderPayload.erp_execution_item ||
-      sourceOrder.erpExecutionItem ||
-      sourceOrder.erp_execution_item ||
       erpPayload.erpExecutionItem ||
       erpPayload.erp_execution_item
   )
   const erpDetail = record(
-      payload.erpExecutionDetail ||
+    payload.erpExecutionDetail ||
       payload.erp_execution_detail ||
       orderPayload.erpExecutionDetail ||
       orderPayload.erp_execution_detail ||
       order.erpExecutionDetail ||
       order.erp_execution_detail ||
-      sourceOrderPayload.erpExecutionDetail ||
-      sourceOrderPayload.erp_execution_detail ||
-      sourceOrder.erpExecutionDetail ||
-      sourceOrder.erp_execution_detail ||
       erpPayload.erpExecutionDetail ||
       erpPayload.erp_execution_detail
   )
-  return [row, payload, order, orderPayload, sourceOrder, sourceOrderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(sourceOrderPayload.group), record(erpPayload.group)]
+  return [row, payload, order, orderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(erpPayload.group)]
     .filter(recordHasValues)
 }
 
 function todoClaimStatus(todo = {}) {
-  return firstRecordText(todoClaimSourceRecords(todo), ['claimStatus', 'claim_status']).toLowerCase() || 'not_required'
+  return firstRecordText(workbenchSourceRecords(todo), ['claimStatus', 'claim_status']).toLowerCase() || 'not_required'
 }
 
 function todoClaimVersion(todo = {}) {
-  return firstNumber(todoClaimSourceRecords(todo), ['claimVersion', 'claim_version']) || 0
+  return firstNumber(workbenchSourceRecords(todo), ['claimVersion', 'claim_version']) || 0
 }
 
 function todoCanClaim(todo = {}) {
-  return firstBoolean(todoClaimSourceRecords(todo), ['canClaim', 'can_claim'])
+  return firstBoolean(workbenchSourceRecords(todo), ['canClaim', 'can_claim'])
 }
 
 function todoCanProcess(todo = {}) {
-  return firstBoolean(todoClaimSourceRecords(todo), ['canProcess', 'can_process'])
+  return firstBoolean(workbenchSourceRecords(todo), ['canProcess', 'can_process'])
 }
 
 function todoClaimedBuyerName(todo = {}) {
-  return firstRecordText(todoClaimSourceRecords(todo), ['buyerName', 'buyer_name'])
+  return firstRecordText(workbenchSourceRecords(todo), ['buyerName', 'buyer_name'])
 }
 
 function manualDispatchSourceRecords(row = {}) {
@@ -4220,21 +3948,9 @@ function workbenchSplitGroupRecords(row = {}) {
 }
 
 function workbenchDetailRows(row = {}) {
-  const snapshotDetails = workbenchDetailRowsFromSnapshot(row)
   const authoritativeDetails = cachedAuthoritativePurchaseOrderDetails(row)
-  if (!authoritativeDetails.length) return snapshotDetails
-  if (!snapshotDetails.length) return authoritativeDetails
-  const matchedAuthoritative = new Set()
-  const merged = snapshotDetails.map((detail) => {
-    const matched = matchAuthoritativeTodoDetail(detail, authoritativeDetails)
-    if (!matched) return detail
-    matchedAuthoritative.add(matched)
-    return { ...record(detail), ...record(matched) }
-  })
-  return uniqueRecordRows([
-    ...merged,
-    ...authoritativeDetails.filter((detail) => !matchedAuthoritative.has(detail))
-  ])
+  if (authoritativeDetails.length) return authoritativeDetails
+  return workbenchDetailRowsFromSnapshot(row)
 }
 
 function workbenchDetailRowsFromSnapshot(row = {}) {
@@ -4269,32 +3985,11 @@ function cachedAuthoritativePurchaseOrderDetails(row = {}) {
 }
 
 function cachedAuthoritativePurchaseOrder(row = {}) {
-  void purchaseOrderAuthoritativeVersion.value
+  void drawingOrderDetailVersion.value
   const purchaseOrderId = todoPurchaseOrderId(row)
   if (!purchaseOrderId) return null
-  const cached = purchaseOrderAuthoritativeCache.get(purchaseOrderId)
+  const cached = drawingOrderDetailCache.get(purchaseOrderId)
   return cached && typeof cached.then !== 'function' ? record(cached) : null
-}
-
-function purchaseOrderAuthoritativeState(row = {}) {
-  void purchaseOrderAuthoritativeVersion.value
-  if (!isPurchaseOrderWorkbenchRow(row)) return 'ready'
-  const purchaseOrderId = todoPurchaseOrderId(row)
-  if (!purchaseOrderId) return 'ready'
-  if (!purchaseOrderAuthoritativeCache.has(purchaseOrderId)) return 'idle'
-  const cached = purchaseOrderAuthoritativeCache.get(purchaseOrderId)
-  return cached && typeof cached.then === 'function' ? 'loading' : 'ready'
-}
-
-function purchaseOrderAuthoritativeLoading(row = {}) {
-  if (workbenchDetailRows(row).length) return false
-  // 展开本身不代表已经发起了权威详情请求。没有有效 order key 时，
-  // idle 状态不能渲染成永久 loading，否则 PO 会一直卡在“正在读取”。
-  return purchaseOrderAuthoritativeState(row) === 'loading'
-}
-
-function purchaseOrderAuthoritativeReady(row = {}) {
-  return purchaseOrderAuthoritativeState(row) === 'ready'
 }
 
 function workbenchMaterialLabel(source = {}, details = []) {
@@ -4423,155 +4118,13 @@ function workbenchCompletedCount(row = {}, tone = '') {
   return 0
 }
 
-function workbenchDirectSourceRecords(row = {}) {
-  const source = record(row)
-  const payload = payloadOf(source)
-  const order = record(payload.order || source.order)
-  const orderPayload = payloadOf(order)
-  const erpPayload = record(payload.erpPayload || payload.erp_payload || order.erpPayload || order.erp_payload)
-  const sourceOrder = record(source.sourceOrder || source.source_order || payload.sourceOrder || payload.source_order || order.sourceOrder || order.source_order)
-  const sourceOrderPayload = payloadOf(sourceOrder)
-  return [source, payload, order, orderPayload, erpPayload, sourceOrder, sourceOrderPayload]
-    .filter(recordHasValues)
-}
-
-function normalizeWorkbenchChildOrder(row = {}, parent = {}, index = 0) {
-  const source = record(row)
-  if (!recordHasValues(source)) return {}
-  const sourceOrder = record(source.sourceOrder || source.source_order)
-  const sourceOrderPayload = payloadOf(sourceOrder)
-  const payload = payloadOf(source)
-  const nestedOrder = record(payload.order || source.order)
-  const order = recordHasValues(sourceOrder) ? sourceOrder : nestedOrder
-  const orderPayload = payloadOf(order)
-  const documentNo = procurementDocumentLabel([
-    source.label,
-    source.workbenchDisplayTitle,
-    source.purchaseOrderNoDisplay,
-    source.orderNo,
-    source.order_no,
-    payload.orderNo,
-    payload.order_no,
-    order.orderNo,
-    order.order_no,
-    sourceOrderPayload.orderNo,
-    sourceOrderPayload.order_no,
-    source.externalOrderNo,
-    source.external_order_no,
-    payload.externalOrderNo,
-    payload.external_order_no,
-    order.externalOrderNo,
-    order.external_order_no,
-    source.purchaseOrderNo,
-    source.purchase_order_no,
-    payload.purchaseOrderNo,
-    payload.purchase_order_no,
-    order.purchaseOrderNo,
-    order.purchase_order_no
-  ], `采购订单 ${index + 1}`)
-  return {
-    ...source,
-    id: firstText(source.id, order.id, payload.id, `${todoKey(parent)}:child:${documentNo}:${index}`),
-    kind: source.kind || 'purchase_execution',
-    workbenchProjectLabel: firstText(source.workbenchProjectLabel, workbenchProjectLabel(parent)),
-    workbenchDisplayTitle: documentNo,
-    purchaseOrderNoDisplay: documentNo,
-    payload: {
-      ...payload,
-      ...sourceOrderPayload,
-      order: recordHasValues(order) ? order : source
-    }
-  }
-}
-
-function workbenchChildOrderRows(row = {}) {
-  const directRecords = workbenchDirectSourceRecords(row)
-  return uniqueWorkbenchPurchaseRows(directRecords.flatMap((source) => [
-    ...normalizeList(source.childOrders),
-    ...normalizeList(source.child_orders),
-    ...normalizeList(record(source.sourceOrder).childOrders),
-    ...normalizeList(record(source.sourceOrder).child_orders),
-    ...normalizeList(record(source.source_order).childOrders),
-    ...normalizeList(record(source.source_order).child_orders)
-  ]).map((item, index) => normalizeWorkbenchChildOrder(item, row, index)))
-}
-
-function uniqueWorkbenchPurchaseRows(rows = []) {
-  const seen = new Set()
-  return rows
-    .map((item) => record(item))
-    .filter(recordHasValues)
-    .filter((item, index) => {
-      const key = firstText(
-        workbenchExecutionDocumentNo(item),
-        item.id,
-        record(item.sourceOrder || item.source_order).id,
-        todoKey(item, index),
-        `row:${index}`
-      )
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-}
-
 function extractMoldLabel(value) {
   const text = firstText(value)
   const match = text.match(/M\d{4,}(?:[.-]?P\d+)?/i)
   return match ? match[0] : ''
 }
 
-function normalizedProcurementDocumentNo(value) {
-  const text = firstText(value)
-  if (!text || /^\d+$/.test(text)) return ''
-  if (/^(purchase-approval|auto-route|erp-decision-group|erp-purchase-order|debug):/i.test(text)) return ''
-  return text
-}
-
-function procurementDocumentLabel(values = [], fallback = '') {
-  const labels = values.map(normalizedProcurementDocumentNo).filter(Boolean)
-  return labels.find((value) => /^PO/i.test(value)) ||
-    labels.find((value) => /^PG/i.test(value)) ||
-    labels.find((value) => /^PR/i.test(value)) ||
-    labels.find((value) => /^(OUT-BATCH|OUT-|OO-|ENT-BATCH|ENT-)/i.test(value)) ||
-    fallback
-}
-
-function procurementDocumentNumberLabel(value) {
-  const text = firstText(value, '未识别单号')
-  if (/^PG(?=[-_]?\d)/i.test(text)) return `拆单组号：${text}`
-  if (/^PR(?=[-_]?\d)/i.test(text)) return `采购申请号：${text}`
-  if (/^PO(?=[-_]?\d)/i.test(text)) return `采购订单号：${text}`
-  return text
-}
-
-function workbenchOrderDisplayLabel(order = {}) {
-  const payload = payloadOf(order)
-  return procurementDocumentLabel([
-    order.orderNo,
-    order.order_no,
-    payload.orderNo,
-    payload.order_no,
-    payload.externalOrderNo,
-    payload.external_order_no,
-    payload.purchaseOrderNo,
-    payload.purchase_order_no,
-    order.requestNo,
-    order.request_no,
-    payload.requestNo,
-    payload.request_no
-  ], '当前订单')
-}
-
-function workbenchDesignOrderLabel(row = {}) {
-  const label = firstText(todoRequestNo(row))
-  if (label) return label
-  const orderLabel = workbenchOrderDisplayLabel(row)
-  return /^PR/i.test(orderLabel) ? orderLabel : '未关联设计订单'
-}
-
 function workbenchProjectLabel(row = {}) {
-  if (row.workbenchProjectLabel) return row.workbenchProjectLabel
   const records = workbenchSourceRecords(row)
   const direct = firstRecordText(records, [
     'moldNo',
@@ -4594,7 +4147,6 @@ function workbenchProjectLabel(row = {}) {
 }
 
 function workbenchRowTitle(row = {}) {
-  if (row.workbenchDisplayTitle) return row.workbenchDisplayTitle
   const records = workbenchSourceRecords(row)
   return displayValue(firstRecordText(records, [
     'requestNo',
@@ -4618,7 +4170,6 @@ function workbenchRowTitle(row = {}) {
 }
 
 function workbenchRowType(row = {}) {
-  if (row.workbenchTypeLabel) return row.workbenchTypeLabel
   const records = workbenchSourceRecords(row)
   const raw = firstRecordText(records, [
     'materialTypeLabel', 'material_type_label', 'materialType', 'material_type',
@@ -4732,7 +4283,8 @@ function isPendingAcceptanceText(value = '') {
     'pending_supplier_acceptance',
     'awaiting_acceptance',
     'waiting_supplier_acceptance',
-    'order_pending_acceptance'
+    'order_pending_acceptance',
+    'quote_submitted_to_erp'
   ].includes(normalized) || /待接单|待供应商接单|待供应商确认|待确认接单|已下单/.test(firstText(value))
 }
 
@@ -4803,225 +4355,6 @@ function hasPendingAcceptanceEvidence(row = {}) {
   return hasSupplierAcceptanceStatusEvidence(row, isPendingAcceptanceText)
 }
 
-function purchaseWorkbenchIsPriceApprovalPendingStateLocal({
-  values = [],
-  pricingModeValues = [],
-} = {}) {
-  const normalizedValues = values
-    .map((value) => firstText(value).toLowerCase())
-    .filter(Boolean)
-  const normalizedModes = pricingModeValues
-    .map((value) => firstText(value).toLowerCase())
-    .filter(Boolean)
-  if (normalizedValues.includes('price_approval_required')) {
-    return false
-  }
-  if (normalizedValues.some((value) => ['price_approval', 'price_approval_pending', 'pending_price_approval'].includes(value))) {
-    return true
-  }
-  if (normalizedValues.some((value) => ['价格审批', '待总经理审批', '待审批'].includes(value))) {
-    return true
-  }
-  return (
-    normalizedValues.some((value) => ['pending_pricing_confirm'].includes(value)) &&
-    normalizedModes.some((value) => ['hardware_quote'].includes(value))
-  )
-}
-
-function purchaseStatusFromRawLocal(
-  status,
-  options = {}
-) {
-  const normalized = firstText(status).toLowerCase()
-  const stage = firstText(options.businessStage).toLowerCase()
-  const priceStatus = firstText(options.priceStatus).toLowerCase()
-  const assignmentStatuses = options.assignmentStatuses || []
-  const stateValues = (options.stateValues || [])
-    .map((value) => firstText(value).toLowerCase())
-    .filter(Boolean)
-  const hasAssignmentStatus = (targets) => assignmentStatuses.some((item) => targets.includes(item.toLowerCase()))
-  const hasStateValue = (targets) => stateValues.some((item) => targets.includes(item))
-
-  if (
-    ['outsource_todo', 'pending_match', 'internal_outsource_todo', '委外待匹配加工商'].includes(normalized) ||
-    stage === 'outsource_todo' ||
-    priceStatus === '委外待匹配加工商' ||
-    hasStateValue(['outsource_todo', 'pending_match', 'internal_outsource_todo', '委外待匹配加工商'])
-  ) {
-    return { label: '委外待匹配加工商', tone: 'active' }
-  }
-
-  const pendingSplitStatuses = [
-    'pending_split',
-    'split_pending',
-    'pending_receive_site',
-    'split_grouped',
-    'pending',
-    'draft',
-    'created'
-  ]
-  const acceptedStatuses = [
-    'accepted',
-    'order_accepted',
-    'supplier_order_accepted',
-    'delivery_created',
-    'supplier_delivery_created',
-    'shipment_created',
-    'shipping',
-    'delivering',
-    'arrival_pending',
-    '已接单',
-    '接单'
-  ]
-  const waitingAcceptanceStatuses = [
-    'awaiting_supplier_acceptance',
-    'supplier_acceptance_published',
-    'accept_pending',
-    'pending_acceptance',
-    'pending_supplier_acceptance',
-    'awaiting_acceptance',
-    'waiting_supplier_acceptance',
-    'order_pending_acceptance',
-    '已下单',
-    '待接单',
-    '待供应商接单',
-    '待供应商确认',
-    '待确认接单'
-  ]
-  const completedStatuses = ['closed', 'completed', 'done']
-  const manualRequiredStatuses = ['manual_required', '待人工处理']
-  const rejectedStatuses = ['rejected', 'order_rejected', 'supplier_rejected', '已拒单', '拒单']
-  const exceptionStatuses = [
-    'exception',
-    'exception_reported',
-    'supplier_exception_reported',
-    'purchase_exception_reported',
-    'delivery_exception_reported'
-  ]
-
-  const hasWaitingAcceptanceAssignment = hasAssignmentStatus([
-    'published',
-    'accept_pending',
-    'awaiting_supplier_acceptance',
-    'pending_acceptance'
-  ])
-  const hasAcceptedAssignment = hasAssignmentStatus([
-    'accepted',
-    'order_accepted',
-    'supplier_order_accepted',
-    'delivery_created',
-    'supplier_delivery_created',
-    'shipment_created',
-    'shipping',
-    'delivering',
-    'arrival_pending'
-  ])
-  const hasRejectedAssignment = hasAssignmentStatus(rejectedStatuses)
-  const hasAcceptanceStateValue =
-    hasStateValue(acceptedStatuses) ||
-    hasStateValue(waitingAcceptanceStatuses) ||
-    hasStateValue(rejectedStatuses)
-  const acceptanceAllowed =
-    options.enforceAuthoritativeOrder !== true || options.hasAuthoritativeOrder === true
-
-  if (
-    !acceptanceAllowed &&
-    (
-      acceptedStatuses.includes(normalized) ||
-      waitingAcceptanceStatuses.includes(normalized) ||
-      rejectedStatuses.includes(normalized) ||
-      hasWaitingAcceptanceAssignment ||
-      hasAcceptedAssignment ||
-      hasRejectedAssignment ||
-      hasAcceptanceStateValue
-    )
-  ) {
-    return { label: '待确认供应商', tone: 'active' }
-  }
-  if (exceptionStatuses.includes(normalized)) {
-    return { label: '跟单中', tone: 'done' }
-  }
-  if (manualRequiredStatuses.includes(normalized) || hasStateValue(manualRequiredStatuses)) {
-    return { label: '待人工处理', tone: 'danger' }
-  }
-  if (acceptanceAllowed && (rejectedStatuses.includes(normalized) || hasStateValue(rejectedStatuses))) {
-    return { label: '已拒绝', tone: 'muted' }
-  }
-  if (
-    ['price_maintenance', 'price_maintenance_required', 'draft_price_maintenance'].some((value) =>
-      [normalized, stage, priceStatus, ...stateValues].includes(value)
-    )
-  ) {
-    return { label: '待维护价格', tone: 'active' }
-  }
-
-  if (purchaseWorkbenchIsPriceApprovalPendingStateLocal({
-    values: [status, options.businessStage, options.priceStatus, ...stateValues],
-    pricingModeValues: [options.pricingMode, ...(options.pricingModeValues || [])]
-  })) {
-    return { label: '待审批', tone: 'active' }
-  }
-
-  if (
-    ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(normalized) ||
-    priceStatus === 'quote_replied'
-  ) {
-    return { label: '价格待审批', tone: 'active' }
-  }
-  if (
-    ['quote_pending', 'quote_collecting', 'published', 'awaiting_quote', 'inquiry_sent'].includes(normalized) ||
-    priceStatus === 'quote_pending' ||
-    hasAssignmentStatus(['published', 'quote_pending'])
-  ) {
-    return { label: '待报价', tone: 'active' }
-  }
-  if (normalized === 'requires_quote' || ['requires_quote', 'unpriced'].includes(priceStatus)) {
-    return { label: '待询价', tone: 'active' }
-  }
-
-  if (
-    (acceptanceAllowed && (acceptedStatuses.includes(normalized) || hasAcceptedAssignment)) ||
-    completedStatuses.includes(normalized)
-  ) {
-    return { label: '跟单中', tone: 'done' }
-  }
-  if (acceptanceAllowed && waitingAcceptanceStatuses.includes(normalized)) {
-    return { label: '待接单', tone: 'accepting' }
-  }
-  if (
-    ['pending_supplier_decision', 'pending_supplier_confirm', 'supplier_decision'].includes(normalized)
-  ) {
-    return { label: '待确认供应商', tone: 'active' }
-  }
-  if (
-    ['pending_order', 'awaiting_backend_order', '待下单'].includes(normalized)
-  ) {
-    return { label: '待下单', tone: 'success' }
-  }
-  if (['route_failed', 'route_partially_failed'].includes(normalized)) {
-    return { label: '路由异常', tone: 'danger' }
-  }
-  if (
-    [
-      'pending_decision',
-      'decision_pending',
-      'quote_rejected_pending_backend_decision',
-      'supplier_timeout_pending_backend_decision',
-      'no_supplier_accepted',
-      '待决策'
-    ].includes(normalized)
-  ) {
-    return { label: '待决策', tone: 'active' }
-  }
-  if (pendingSplitStatuses.includes(normalized)) {
-    return { label: '待拆单', tone: 'pending' }
-  }
-  if (!normalized) {
-    return { label: '待拆单', tone: 'pending' }
-  }
-  return { label: displayValue(status, '待拆单'), tone: 'muted' }
-}
-
 function workbenchStatusFromRow(row = {}) {
   row = record(row)
   if (!Object.keys(row).length) return { label: '暂无状态', tone: 'muted' }
@@ -5040,6 +4373,9 @@ function workbenchStatusFromRow(row = {}) {
   const assignmentStatuses = normalizeList(row.assignments || payloadOf(row).assignments)
     .map((item) => firstText(record(item).status).toLowerCase())
     .filter(Boolean)
+  const hasAssignmentStatus = (targets) => assignmentStatuses.some((item) => targets.includes(item))
+  const hasStateValue = (targets) => normalizedValues.some((item) => targets.includes(item))
+  const exactValues = values.map((value) => value.trim())
   const splitStage = stage === 'split' || normalizedValues.some((value) => ['pending_split', 'split_pending'].includes(value))
   const claimStatus = todoClaimStatus(row)
 
@@ -5059,15 +4395,79 @@ function workbenchStatusFromRow(row = {}) {
     if (dispatchStatus === 'executing') return { label: '正在落单', tone: 'active' }
     return { label: '待人工处理', tone: 'active' }
   }
-  return purchaseStatusFromRawLocal(status, {
-    businessStage: stage,
-    priceStatus,
-    pricingModeValues: pricingModes,
-    stateValues: values,
-    assignmentStatuses,
-    enforceAuthoritativeOrder: true,
-    hasAuthoritativeOrder: purchaseOrderAuthoritativeReady(row)
-  })
+
+  if (['exception', 'exception_reported', 'supplier_exception_reported', 'purchase_exception_reported', 'delivery_exception_reported'].includes(normalized)) {
+    return { label: '跟单中', tone: 'done' }
+  }
+  if (['transferred', 'reject_transfer_ordered', 'reject_transfer_done', 'reject_transfer_completed', '已转单', '供应商拒单已转单'].includes(normalized) || hasStateValue(['transferred', 'reject_transfer_ordered', 'reject_transfer_done', 'reject_transfer_completed'])) {
+    return { label: '已转单', tone: 'danger' }
+  }
+  if (['pending_reject_transfer', 'reject_transfer_pending', 'pending_transfer', 'manual_required', 'supplier_rejected_pending_transfer', 'supplier_rejected_pending_backend_decision', 'rejected', 'order_rejected', 'supplier_rejected', '已拒单', '拒单', '待转单', '供应商拒绝', '供应商拒单', '供应商拒单待转单'].includes(normalized)) {
+    return { label: '待转单', tone: 'danger' }
+  }
+  if (hasPendingAcceptanceEvidence(row)) {
+    return { label: '待接单', tone: 'accepting' }
+  }
+  if (normalized === 'price_approval_required' || priceStatus === 'price_approval_required') {
+    return { label: '待提交价格审批', tone: 'active' }
+  }
+  if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批')) {
+    return { label: '待总经理审批', tone: 'active' }
+  }
+  if (exactValues.some((value) => value.includes('已报价'))) {
+    return { label: '报价已齐，待确认报价', tone: 'active' }
+  }
+  if (
+    ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(normalized) ||
+    priceStatus === 'quote_replied' ||
+    hasStateValue(['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'])
+  ) {
+    return { label: '报价已齐，待确认报价', tone: 'active' }
+  }
+  if (
+    ['price_approval'].includes(normalized) ||
+    ['price_approval'].includes(priceStatus) ||
+    exactValues.some((value) => ['价格审批', '待审批'].includes(value))
+  ) {
+    return { label: '待审批', tone: 'active' }
+  }
+  if (
+    ['quote_pending', 'quote_collecting', 'published', 'awaiting_quote', 'inquiry_sent', '已询价'].includes(normalized) ||
+    ['quote_pending'].includes(priceStatus) ||
+    hasAssignmentStatus(['published', 'quote_pending'])
+  ) {
+    return { label: '已询价', tone: 'active' }
+  }
+  if (
+    ['requires_quote', '询价中', '待询价'].includes(normalized) ||
+    ['requires_quote', 'unpriced'].includes(priceStatus)
+  ) {
+    return { label: '待询价', tone: 'active' }
+  }
+  if (
+    ['accepted', 'order_accepted', 'supplier_order_accepted', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', 'submitted_to_erp', 'quote_submitted_to_erp', 'closed', 'completed', 'done', '已接单', '接单', '跟单中'].includes(normalized) ||
+    hasAssignmentStatus(['accepted', 'order_accepted', 'supplier_order_accepted', 'submitted_to_erp', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending'])
+  ) {
+    return { label: '跟单中', tone: 'done' }
+  }
+  if (
+    ['awaiting_supplier_acceptance', 'supplier_acceptance_published', 'accept_pending', 'pending_acceptance', 'pending_supplier_acceptance', 'awaiting_acceptance', 'waiting_supplier_acceptance', 'order_pending_acceptance', '已下单', '待接单', '待供应商接单', '待供应商确认', '待确认接单'].includes(normalized) ||
+    (stage === 'purchase' && (hasAssignmentStatus(['published', 'accept_pending', 'awaiting_supplier_acceptance', 'pending_acceptance']) || !['rejected', 'order_rejected', 'supplier_rejected'].includes(normalized)))
+  ) {
+    return { label: '待接单', tone: 'accepting' }
+  }
+  if (
+    ['pending_order', 'pending_decision', 'decision_pending', 'route_failed', 'route_partially_failed', 'awaiting_backend_order', 'quote_rejected_pending_backend_decision', 'supplier_timeout_pending_backend_decision', 'no_supplier_accepted', '待决策', '待下单'].includes(normalized)
+  ) {
+    return { label: '待下单', tone: 'success' }
+  }
+  if (['pending_split', 'split_pending', 'pending_receive_site', 'split_grouped', 'pending', 'draft', 'created'].includes(normalized) || !normalized) {
+    return { label: '待拆单', tone: 'pending' }
+  }
+  if (pricingModes.includes('hardware_quote') && ['pending_pricing_confirm'].includes(normalized)) {
+    return { label: '待审批', tone: 'active' }
+  }
+  return { label: status || '待拆单', tone: 'muted' }
 }
 
 function workbenchStatusRank(tone) {
@@ -5078,40 +4478,21 @@ function aggregateWorkbenchStatus(rows = []) {
   const statuses = rows.map(workbenchStatusFromRow)
   if (!statuses.length) return { label: '暂无状态', tone: 'muted' }
   if (statuses.some((item) => item.tone === 'danger')) {
-    return { label: '待人工处理', tone: 'danger' }
+    const transferPending = statuses.find((item) => item.tone === 'danger' && item.label === '待转单')
+    return transferPending || { label: '已转单', tone: 'danger' }
   }
   if (statuses.some((item) => item.tone === 'pending')) return { label: '待拆单', tone: 'pending' }
   if (statuses.some((item) => item.tone === 'active')) {
     const active = statuses.filter((item) => item.tone === 'active')
-    const priceMaintenanceGroup = active.find((item) => item.label === '待维护价格')
-    if (priceMaintenanceGroup) {
-      return { label: priceMaintenanceGroup.label, tone: 'active' }
-    }
-    const approvalGroup = active.find((item) => item.label === '待审批')
-    if (approvalGroup) {
-      return { label: approvalGroup.label, tone: 'active' }
-    }
-    const submitApprovalGroup = active.find((item) => item.label === '价格待审批')
-    if (submitApprovalGroup) {
-      return { label: submitApprovalGroup.label, tone: 'active' }
-    }
-    const quoteGroups = active.filter((item) => item.label === '待报价')
-    const quotedCount = quoteGroups.reduce((sum, group) => sum + group.completedCount, 0)
-    const supplierCount = quoteGroups.reduce((sum, group) => sum + group.totalCount, 0)
-    if (quotedCount > 0) {
-      return {
-        label: supplierCount > 0 && quotedCount >= supplierCount ? '已报价' : '部分已报价',
-        tone: 'active'
-      }
-    }
-    if (quoteGroups.length > 0) {
-      return { label: '待报价', tone: 'active' }
-    }
-    const inquiryGroup = active.find((item) => item.label === '待询价')
-    if (inquiryGroup) {
-      return { label: '待询价', tone: 'active' }
-    }
-    return { label: active[0].label, tone: 'active' }
+    return active.find((item) => item.label === '待总经理审批') ||
+      active.find((item) => item.label === '待审批') ||
+      active.find((item) => item.label === '退回修改') ||
+      active.find((item) => item.label === '正在落单') ||
+      active.find((item) => item.label === '待人工处理') ||
+      active.find((item) => item.label === '待提交价格审批') ||
+      active.find((item) => item.label === '报价已齐，待确认报价') ||
+      active.find((item) => item.label === '已询价') ||
+      { label: '待询价', tone: 'active' }
   }
   if (statuses.some((item) => item.tone === 'success')) return { label: '待下单', tone: 'success' }
   if (statuses.some((item) => item.tone === 'accepting')) return { label: '待接单', tone: 'accepting' }
@@ -5128,159 +4509,16 @@ function workbenchProgressLabel(completedCount, totalCount, tone = 'done') {
   return `发货进度 ${completedCount}/${totalCount}件`
 }
 
-function workbenchWebSourceRecords(row = {}) {
-  const executions = workbenchExecutionRows(row)
-  if (executions.length) {
-    return executions.flatMap((item) => workbenchSourceRecords(item))
-  }
-  return workbenchSourceRecords(row)
-}
-
-function workbenchWebStatusTone(label = '') {
-  const value = firstText(label).toLowerCase()
-  if (/待拆单|待领单/.test(value)) return 'pending'
-  if (/待接单/.test(value)) return 'accepting'
-  if (/跟单中|已接单|发货中|已发货/.test(value)) return 'done'
-  if (/异常|人工处理|路由异常/.test(value)) return 'danger'
-  if (/待下单/.test(value)) return 'success'
-  if (value) return 'active'
-  return 'muted'
-}
-
-// The procurement API already returns the same label used by the Web workbench.
-// Keep it intact; only derive a tone for the mobile badge styling.
-function workbenchWebStatus(row = {}) {
-  if (workbenchExecutionRows(row).length > 1) return null
-  const records = workbenchWebSourceRecords(row)
-  const stage = firstRecordText(records, ['erpStage', 'erp_stage', 'businessStage', 'business_stage', 'stage'])
-  const rawStatus = firstRecordText(records, [
-    'erpStatus',
-    'erp_status',
-    'status',
-    'state'
-  ])
-  const rawStatusLabel = firstRecordText(records, [
-    'erpStatusLabel',
-    'erp_status_label',
-    'statusLabel',
-    'status_label',
-    'stageLabel',
-    'stage_label'
-  ])
-  const stateValues = workbenchStateValues(row)
-  const normalizedValues = [stage, rawStatus, rawStatusLabel, ...stateValues]
-    .map((value) => firstText(value).toLowerCase())
-    .filter(Boolean)
-  const splitStage = normalizedValues.some((value) => ['split', 'pending_split', 'split_pending', 'pending_receive_site', 'split_grouped'].includes(value))
-  if (splitStage) {
-    const claimStatus = todoClaimStatus(row)
-    if (claimStatus === 'pending') return { label: '待领单', tone: 'pending' }
-    if (claimStatus === 'claimed' && !todoCanProcess(row)) {
-      const buyerName = todoClaimedBuyerName(row)
-      return { label: buyerName ? `已由${buyerName}领取` : '已被领取', tone: 'muted' }
-    }
-    return { label: '待拆单', tone: 'pending' }
-  }
-  const status = purchaseStatusFromRawLocal(rawStatus || rawStatusLabel, {
-    businessStage: stage,
-    priceStatus: firstRecordText(records, ['erpStatusLabel', 'erp_status_label', 'priceStatus', 'price_status']),
-    pricingMode: firstRecordText(records, ['pricingMode', 'pricing_mode']),
-    stateValues: [rawStatus, rawStatusLabel].filter(Boolean),
-    assignmentStatuses: normalizeList(records[0]?.assignments).map((item) => firstText(record(item).status).toLowerCase()),
-    enforceAuthoritativeOrder: true,
-    hasAuthoritativeOrder: purchaseOrderAuthoritativeReady(row)
-  })
-  return status?.label ? status : (rawStatusLabel ? { label: rawStatusLabel, tone: workbenchWebStatusTone(rawStatusLabel) } : null)
-}
-
-function workbenchWebProgress(row = {}) {
-  if (workbenchExecutionRows(row).length > 1) return ''
-  const records = workbenchWebSourceRecords(row)
-  const explicit = firstRecordText(records, [
-    'progressLabel',
-    'progress_label',
-    'progressText',
-    'progress_text'
-  ])
-  if (explicit) return explicit
-
-  const progress = records
-    .map((item) => record(item.progress || item.progress_info || item.progressInfo))
-    .find(recordHasValues) || {}
-  const isPurchaseOrder = isPurchaseOrderWorkbenchRow(row)
-  const total = isPurchaseOrder
-    ? firstNumber([progress, ...records], [
-        'orderedQuantity',
-        'ordered_quantity',
-        'totalQuantity',
-        'total_quantity',
-        'itemCount',
-        'item_count',
-        'detailCount',
-        'detail_count'
-      ])
-    : firstNumber(records, [
-        'itemCount',
-        'item_count',
-        'detailCount',
-        'detail_count',
-        'materialCount',
-        'material_count',
-        'lineCount',
-        'line_count'
-      ])
-  if (total === null) return ''
-
-  const label = workbenchWebStatus(row)?.label || ''
-  if (/待接单/.test(label)) {
-    const completed = firstNumber([progress, ...records], [
-      'acceptedQuantity',
-      'accepted_quantity',
-      'confirmedQuantity',
-      'confirmed_quantity',
-      'acceptedCount',
-      'accepted_count',
-      'confirmedCount',
-      'confirmed_count'
-    ])
-    return `接单进度 ${formatTodoQuantity(completed === null ? 0 : completed)}/${formatTodoQuantity(total)}件`
-  }
-  if (/跟单中|已接单|发货中|已发货/.test(label)) {
-    const completed = firstNumber([progress, ...records], [
-      'deliveryQuantity',
-      'delivery_quantity',
-      'deliveredQuantity',
-      'delivered_quantity',
-      'shippedQuantity',
-      'shipped_quantity',
-      'deliveredCount',
-      'delivered_count',
-      'shippedCount',
-      'shipped_count'
-    ])
-    return `发货进度 ${formatTodoQuantity(completed === null ? 0 : completed)}/${formatTodoQuantity(total)}件`
-  }
-  if (/待报价|询价/.test(label)) return `询价明细 ${formatTodoQuantity(total)}条`
-  if (/待下单/.test(label)) return `待下单 ${formatTodoQuantity(total)}条`
-  return ''
-}
-
 function workbenchRowStatus(row = {}) {
-  return workbenchWebStatus(row)?.label || workbenchStatusFromRow(row).label
+  return workbenchStatusFromRow(row).label
 }
 
 function workbenchRowTone(row = {}) {
-  return workbenchWebStatus(row)?.tone || workbenchStatusFromRow(row).tone
+  return workbenchStatusFromRow(row).tone
 }
 
 function workbenchRowProgress(row = {}) {
-  const webProgress = workbenchWebProgress(row)
-  if (webProgress) return webProgress
   const status = workbenchStatusFromRow(row)
-  if (isPurchaseOrderWorkbenchRow(row)) {
-    const explicitProgress = firstRecordText(workbenchSourceRecords(row), ['progressLabel', 'progress_label'])
-    if (explicitProgress) return explicitProgress
-  }
   if (isPurchaseOrderWorkbenchRow(row)) {
     const details = workbenchDetailRows(row)
     const total = sumTodoDetailQuantity(details, ['quantity', 'qty', 'orderQuantity', 'order_quantity', 'totalQuantity', 'total_quantity'])
@@ -5289,7 +4527,7 @@ function workbenchRowProgress(row = {}) {
       return workbenchProgressLabel(completed, total || workbenchDetailCount(row), status.tone)
     }
     const shipped = sumTodoDetailQuantity(details, ['deliveryQuantity', 'delivery_quantity', 'deliveryQty', 'delivery_qty', 'deliveredQuantity', 'delivered_quantity', 'supplierDeliveryQuantity', 'supplier_delivery_quantity'])
-    return `发货进度 ${formatTodoQuantity(shipped)}/${formatTodoQuantity(total)}件`
+    return `发货 ${formatTodoQuantity(shipped)}/${formatTodoQuantity(total)}`
   }
   const total = workbenchDetailCount(row)
   const completed = workbenchCompletedCount(row, status.tone)
@@ -5302,18 +4540,11 @@ function workbenchExecutionRows(row = {}) {
 }
 
 function workbenchPurchaseOrderRows(row = {}) {
-  // The list response is the Web workbench snapshot. Cached detail records are
-  // only enrichment data and must not create extra rows or cross-link another mold.
-  const executionRows = workbenchExecutionRows(row)
-  return uniqueWorkbenchPurchaseRows([
-    ...executionRows,
-    ...executionRows.flatMap((item) => workbenchChildOrderRows(item)),
-    ...workbenchChildOrderRows(row),
-  ])
+  return workbenchExecutionRows(row)
 }
 
 function workbenchPurchaseOrderLabel(row = {}, index = 0) {
-  const label = displayValue(firstText(
+  return displayValue(firstText(
     row.purchaseOrderNoDisplay,
     todoPurchaseOrderNo(row),
     firstRecordText(workbenchSourceRecords(row), [
@@ -5325,56 +4556,30 @@ function workbenchPurchaseOrderLabel(row = {}, index = 0) {
       'purchase_order_no'
     ])
   ), `采购订单 ${index + 1}`)
-  return procurementDocumentNumberLabel(label)
 }
 
 function workbenchExecutionDocumentNo(row = {}) {
-  const records = workbenchSourceRecords(row)
-  const entityType = firstRecordText(records, [
-    'entityType',
-    'entity_type',
-    'erpEntityType',
-    'erp_entity_type'
-  ]).toLowerCase().replace(/[-\s]/g, '_')
-  const itemKey = firstRecordText(records, ['itemKey', 'item_key', 'requestKey', 'request_key']).toLowerCase()
-  const orderNo = firstRecordText(records, [
-    'orderNo',
-    'order_no',
-    'purchaseOrderNo',
-    'purchase_order_no',
-    'externalOrderNo',
-    'external_order_no'
-  ])
-  const groupNo = firstRecordText(records, [
-    'groupNo',
-    'group_no',
-    'splitGroupNo',
-    'split_group_no',
-    'erpSplitGroupNo',
-    'erp_split_group_no'
-  ])
-  const explicitDocumentNo = firstText(row.purchaseOrderNoDisplay)
-  const isPurchaseOrder = entityType === 'purchase_order' || entityType === 'purchaseorder' || /^(?:order|purchase-order|purchase_order):/.test(itemKey) || /^PO\d+/i.test(orderNo)
-  const isSplitGroup = entityType === 'split_group' || entityType === 'splitgroup' || /^(?:group|split-group|split_group):/.test(itemKey) || /^PG\d+/i.test(groupNo)
-  if (isPurchaseOrder) return firstText(/^PO\d+/i.test(explicitDocumentNo) ? explicitDocumentNo : '', orderNo, explicitDocumentNo, groupNo, todoPurchaseOrderNo(row))
-  if (isSplitGroup) return firstText(/^PG\d+/i.test(explicitDocumentNo) ? explicitDocumentNo : '', groupNo, orderNo, explicitDocumentNo, todoPurchaseOrderNo(row))
-  return firstText(explicitDocumentNo, orderNo, groupNo, todoPurchaseOrderNo(row))
+  return firstText(
+    row.purchaseOrderNoDisplay,
+    todoPurchaseOrderNo(row),
+    firstRecordText(workbenchSourceRecords(row), [
+      'groupNo',
+      'group_no',
+      'orderNo',
+      'order_no',
+      'externalOrderNo',
+      'external_order_no',
+      'purchaseOrderNo',
+      'purchase_order_no'
+    ])
+  )
 }
 
 function isPurchaseOrderWorkbenchRow(row = {}) {
-  const records = workbenchSourceRecords(row)
-  const entityType = firstRecordText(records, [
-    'entityType',
-    'entity_type',
-    'erpEntityType',
-    'erp_entity_type'
-  ]).toLowerCase().replace(/[-\s]/g, '_')
-  const itemKey = firstRecordText(records, ['itemKey', 'item_key', 'requestKey', 'request_key']).toLowerCase()
-  if (entityType === 'purchase_order' || entityType === 'purchaseorder' || /^(?:order|purchase-order|purchase_order):/.test(itemKey)) return true
   const documentNo = workbenchExecutionDocumentNo(row)
   if (/^PO\d+/i.test(documentNo)) return true
   if (/^PG\d+/i.test(documentNo)) return false
-  const stages = records
+  const stages = workbenchSourceRecords(row)
     .flatMap((item) => [item.stage, item.businessStage, item.business_stage, item.orderType, item.order_type])
     .map((value) => firstText(value).toLowerCase())
   return stages.some((value) => ['order', 'purchase', 'followup'].includes(value))
@@ -5388,18 +4593,8 @@ function isPurchaseOrderAcceptingRow(row = {}) {
   return isAcceptanceQueueWorkbenchRow(row)
 }
 
-function shouldShowAcceptanceQueue(row = {}) {
-  return isAcceptanceQueueWorkbenchRow(row) || isPurchaseOrderFollowupRow(row)
-}
-
-function acceptanceQueueCandidateCanFollowup(row = {}, candidate = {}) {
-  return Boolean(record(candidate).accepted) && isPurchaseOrderFollowupRow(row)
-}
-
 function isPurchaseOrderFollowupRow(row = {}) {
-  const documentNo = workbenchExecutionDocumentNo(row)
-  if (!/^PO\d+/i.test(documentNo)) return false
-  if (!isPurchaseOrderWorkbenchRow(row) || !purchaseOrderAuthoritativeReady(row) || workbenchRowTone(row) !== 'done') return false
+  if (!isPurchaseOrderWorkbenchRow(row) || workbenchRowTone(row) !== 'done') return false
   const details = workbenchDetailRows(row)
   if (details.length && details.every((detail) => purchaseWorkbenchDetailInboundComplete(detail))) {
     return false
@@ -5417,38 +4612,11 @@ function isPurchaseOrderFollowupRow(row = {}) {
   const assignmentStatuses = records
     .flatMap((item) => normalizeList(item.assignments))
     .map((item) => firstText(record(item).status).toLowerCase())
-  const blockedStates = [
-    ...stages,
-    ...statuses,
-    ...priceStatuses,
-    ...assignmentStatuses
-  ]
-  if (blockedStates.some((value) => [
-    'price_approval_required',
-    'price_approval',
-    'price_approval_pending',
-    'pending_price_approval',
-    'quote_pending',
-    'quote_collecting',
-    'published',
-    'awaiting_quote',
-    'inquiry_sent',
-    'requires_quote',
-    'awaiting_supplier_acceptance',
-    'supplier_acceptance_published',
-    'accept_pending',
-    'pending_acceptance',
-    'pending_supplier_acceptance',
-    'awaiting_acceptance',
-    'waiting_supplier_acceptance',
-    'order_pending_acceptance'
-  ].includes(value) || /待报价|询价中|报价|待审批|价格审批|待接单|待供应商/.test(value))) {
-    return false
-  }
   return (
-    stages.includes('followup') ||
+    stages.some((value) => ['purchase', 'followup'].includes(value)) ||
+    priceStatuses.includes('priced') ||
     [...statuses, ...assignmentStatuses].some((value) =>
-      ['accepted', 'order_accepted', 'supplier_order_accepted', 'followup', 'followup_active', 'supplier_order_followup_active', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', '已接单', '跟单中', '发货中', '已发货'].includes(value)
+      ['accepted', 'order_accepted', 'supplier_order_accepted', 'followup', 'followup_active', 'supplier_order_followup_active', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', '已接单', '跟单中'].includes(value)
     )
   )
 }
@@ -5473,9 +4641,15 @@ function workbenchExecutionMeta(row = {}) {
 
 function workbenchPurchaseOrderIdentity(row = {}, index = 0) {
   return firstText(
-    workbenchExecutionDocumentNo(row),
     todoPurchaseOrderNo(row),
-    firstRecordText(workbenchSourceRecords(row), ['orderNo', 'order_no', 'purchaseOrderNo', 'purchase_order_no', 'externalOrderNo', 'external_order_no']),
+    firstRecordText(workbenchSourceRecords(row), [
+      'orderNo',
+      'order_no',
+      'externalOrderNo',
+      'external_order_no',
+      'purchaseOrderNo',
+      'purchase_order_no'
+    ]),
     todoKey(row, index)
   )
 }
@@ -5486,13 +4660,9 @@ function workbenchRowExpanded(row = {}) {
 
 function toggleWorkbenchRow(row = {}) {
   const key = todoKey(row)
-  const expanded = !workbenchRowExpanded(row)
   expandedWorkbenchRows.value = {
     ...expandedWorkbenchRows.value,
-    [key]: expanded
-  }
-  if (expanded) {
-    void loadInlineSupplierStatusData(row)
+    [key]: !workbenchRowExpanded(row)
   }
 }
 
@@ -5939,24 +5109,6 @@ async function handleOutsourceTodoCompleted(event = {}) {
   return event
 }
 
-function openOutsourceQuoteSheet(row = {}) {
-  activeOutsourceQuoteRow.value = row
-}
-
-function closeOutsourceQuoteSheet() {
-  activeOutsourceQuoteRow.value = null
-}
-
-async function handleOutsourceQuoteSheetCompleted(event = {}) {
-  await handleOutsourceTodoCompleted(event)
-  if (event.action === 'inquiry_sent') closeOutsourceQuoteSheet()
-}
-
-async function handleOutsourceFinalPriceCompleted(event = {}) {
-  await handleOutsourceTodoCompleted(event)
-  closeOutsourceQuoteSheet()
-}
-
 async function handleOutsourceAwardCompleted(event = {}) {
   closePurchaseTodoDetail()
   await loadTodoPage({ preserveExpansion: true })
@@ -6193,6 +5345,11 @@ function groupPurchaseWorkbenchRows(rows = []) {
     groups.set(key, current)
   })
   return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      rows: group.rows.sort((left, right) => workbenchRowTitle(left).localeCompare(workbenchRowTitle(right), 'zh-CN'))
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
 }
 
 function workbenchGroupStatus(group = {}) {
@@ -6211,11 +5368,6 @@ function workbenchGroupProgress(group = {}) {
 }
 
 function workbenchVisibleGroupCount(row = {}) {
-  // Web 工作台会保留采购订单节点，即使订单已经全部入库；
-  // 完成状态通过订单行的进度和状态展示，不应在树构建阶段把 PO 过滤掉。
-  if (isPurchaseOrderWorkbenchRow(row)) {
-    return Math.max(workbenchGroupCount(row), 1)
-  }
   const details = workbenchDetailRows(row)
   if (details.length) {
     const visibleLabels = uniqueTexts(details
@@ -6380,285 +5532,11 @@ function todoPublishGroups(todo = {}) {
 
 function todoBuyerTaskRecords(todo = {}) {
   const { payload, order, orderPayload, erpPayload } = todoSource(todo)
-  const sourceOrder = record(
-    todo.sourceOrder ||
-      todo.source_order ||
-      payload.sourceOrder ||
-      payload.source_order ||
-      order.sourceOrder ||
-      order.source_order ||
-      orderPayload.sourceOrder ||
-      orderPayload.source_order
-  )
-  const sourceOrderPayload = payloadOf(sourceOrder)
-  const sourceOrderErpPayload = record(sourceOrderPayload.erpPayload || sourceOrderPayload.erp_payload || sourceOrder.erpPayload || sourceOrder.erp_payload)
-  const roots = [todo, payload, order, orderPayload, sourceOrder, sourceOrderPayload, sourceOrderErpPayload, erpPayload].map(record).filter(recordHasValues)
+  const roots = [todo, payload, order, orderPayload, erpPayload].map(record).filter(recordHasValues)
   const nestedKeys = ['buyerTask', 'buyer_task', 'procurementTask', 'procurement_task', 'task', 'taskProjection', 'task_projection']
   return [
     ...roots.flatMap((root) => nestedKeys.map((key) => record(root[key])).filter(recordHasValues)),
     ...roots
-  ]
-}
-
-function requestBuyerTaskMatches(todo = {}, candidate = {}) {
-  const source = record(candidate)
-  if (!recordHasValues(source)) return false
-  const payload = payloadOf(source)
-  const requestId = todoRequestId(todo)
-  const requestNo = todoRequestNo(todo)
-  const candidateId = firstRecordText([source, payload], [
-    'requestId',
-    'request_id',
-    'externalRequestId',
-    'external_request_id'
-  ])
-  const candidateNo = firstRecordText([source, payload], [
-    'requestNo',
-    'request_no',
-    'purchaseRequestNo',
-    'purchase_request_no'
-  ])
-  return Boolean(
-    (requestId && candidateId && requestId === candidateId) ||
-    (requestNo && candidateNo && requestNo === candidateNo)
-  )
-}
-
-function requestBuyerTaskDirectRecords(candidate = {}) {
-  const source = record(candidate)
-  const payload = payloadOf(source)
-  const sourceOrder = record(
-    source.sourceOrder ||
-      source.source_order ||
-      payload.sourceOrder ||
-      payload.source_order
-  )
-  const sourceOrderPayload = payloadOf(sourceOrder)
-  return [source, payload, sourceOrder, sourceOrderPayload]
-    .map(record)
-    .filter(recordHasValues)
-}
-
-function isRequestBuyerTaskOwner(candidate = {}) {
-  const records = requestBuyerTaskDirectRecords(candidate)
-  if (!records.length) return false
-  const entityType = firstRecordText(records, [
-    'entityType',
-    'entity_type',
-    'erpEntityType',
-    'erp_entity_type'
-  ]).toLowerCase().replace(/[-\s]/g, '_')
-  const itemKey = firstRecordText(records, ['itemKey', 'item_key', 'requestKey', 'request_key'])
-  const orderNo = firstRecordText(records, [
-    'orderNo',
-    'order_no',
-    'purchaseOrderNo',
-    'purchase_order_no',
-    'externalOrderNo',
-    'external_order_no'
-  ])
-  const groupNo = firstRecordText(records, [
-    'groupNo',
-    'group_no',
-    'splitGroupNo',
-    'split_group_no',
-    'erpSplitGroupNo',
-    'erp_split_group_no'
-  ])
-  if (
-    entityType === 'purchase_order' ||
-    entityType === 'purchaseorder' ||
-    entityType === 'split_group' ||
-    entityType === 'splitgroup' ||
-    /^(?:order|purchase-order|purchase_order|group|split-group|split_group):/i.test(itemKey) ||
-    /^PO\d+/i.test(orderNo) ||
-    /^PG\d+/i.test(groupNo)
-  ) {
-    return false
-  }
-  const requestNo = firstRecordText(records, [
-    'requestNo',
-    'request_no',
-    'purchaseRequestNo',
-    'purchase_request_no'
-  ])
-  return (
-    entityType.includes('request') ||
-    /^PR\d+/i.test(orderNo) ||
-    /^PR\d+/i.test(requestNo) ||
-    /^request:/i.test(itemKey) ||
-    Boolean(requestNo)
-  )
-}
-
-function requestBuyerTaskOwnerScore(candidate = {}, explicit = false) {
-  if (!isRequestBuyerTaskOwner(candidate)) return -1
-  const records = requestBuyerTaskDirectRecords(candidate)
-  const entityType = firstRecordText(records, [
-    'entityType',
-    'entity_type',
-    'erpEntityType',
-    'erp_entity_type'
-  ]).toLowerCase()
-  const requestNo = firstRecordText(records, [
-    'requestNo',
-    'request_no',
-    'purchaseRequestNo',
-    'purchase_request_no'
-  ])
-  const orderNo = firstRecordText(records, ['orderNo', 'order_no'])
-  const hasTask = records.some((item) => ['buyerTask', 'buyer_task', 'procurementTask', 'procurement_task', 'task'].some((key) => recordHasValues(item[key])))
-  return (
-    (explicit ? 1000 : 0) +
-    (entityType.includes('request') ? 100 : 0) +
-    (/^PR\d+/i.test(requestNo) || /^PR\d+/i.test(orderNo) ? 80 : 0) +
-    (hasTask ? 20 : 0)
-  )
-}
-
-// The visible row can be a PG/PO child even though the claim belongs to its
-// purchase request. Resolve that request owner before reading any claim flag.
-function resolveRequestBuyerTaskOwner(todo = {}) {
-  const source = record(todo)
-  if (!recordHasValues(source)) return {}
-  const explicitCandidates = [
-    source.__requestOwner,
-    source.requestOwner,
-    source.request_owner,
-    source.parentRequest,
-    source.parent_request,
-    source.requestRow,
-    source.request_row,
-    source.__owner
-  ].map(record).filter(recordHasValues)
-  const cachedCandidates = typeof cachedProcurementWorkbenchOrdersForTodo === 'function'
-    ? cachedProcurementWorkbenchOrdersForTodo(source)
-    : []
-  const candidates = [
-    ...explicitCandidates,
-    source,
-    ...requestBuyerTaskDirectRecords(source),
-    ...cachedCandidates,
-    ...cachedCandidates.flatMap(requestBuyerTaskDirectRecords)
-  ]
-  const seen = new Set()
-  const ranked = candidates
-    .map((candidate, index) => {
-      const item = record(candidate)
-      const key = firstText(
-        item.itemKey,
-        item.item_key,
-        item.requestKey,
-        item.request_key,
-        item.id,
-        item.requestId,
-        item.request_id,
-        `candidate:${index}`
-      )
-      if (seen.has(key)) return null
-      seen.add(key)
-      return {
-        item,
-        score: requestBuyerTaskOwnerScore(item, explicitCandidates.includes(candidate)) +
-          (requestBuyerTaskMatches(source, item) ? 500 : 0)
-      }
-    })
-    .filter((entry) => entry && entry.score >= 0)
-    .sort((left, right) => right.score - left.score)
-  return ranked[0]?.item || source
-}
-
-// Claim fields belong to the purchase-request task. Do not inspect PG/PO child
-// nodes here: their canClaim/canProcess values describe a different workflow.
-function todoRequestBuyerTaskRecords(todo = {}) {
-  const source = record(todo)
-  const owner = resolveRequestBuyerTaskOwner(source)
-  // Web 的 pendingSplitTaskFromOrder 只从当前 request order/payload 取
-  // claimStatus/canClaim/canProcess。不要把 sourceOrder、childOrders 或下级
-  // PG/PO 的权限字段并入同一数组，否则 PO 的 canClaim=false 会覆盖请求级 true。
-  const ownerRecord = record(owner)
-  const ownerPayload = payloadOf(ownerRecord)
-  const requestRoots = [ownerRecord, ownerPayload]
-    .map(record)
-    .filter(recordHasValues)
-  const requestOwnerDirectRecords = requestBuyerTaskDirectRecords(owner)
-    .filter((candidate) => isRequestBuyerTaskOwner(candidate))
-  const taskKeys = ['buyerTask', 'buyer_task', 'procurementTask', 'procurement_task', 'task', 'taskProjection', 'task_projection']
-  const requestRecords = [
-    ...[...requestRoots, ...requestOwnerDirectRecords]
-      .flatMap((root) => taskKeys.map((key) => record(root[key])).filter(recordHasValues)),
-    ...requestRoots
-  ]
-  return [
-    ...requestRecords
-  ]
-}
-
-function normalizedBuyerTask(todo = {}) {
-  const source = record(todo)
-  if (!recordHasValues(source)) return {}
-  const taskRecords = todoRequestBuyerTaskRecords(source)
-  const requestOwner = resolveRequestBuyerTaskOwner(source)
-  const ownerRecords = [record(requestOwner), payloadOf(requestOwner)]
-    .filter(recordHasValues)
-  // Web pendingSplitTaskFromOrder reads the exact request order first and
-  // payload second. Nested buyerTask is only a fallback; child PG/PO rows are
-  // never allowed to override request-level claim permissions.
-  const claimStatus = firstRecordText(ownerRecords, ['claimStatus', 'claim_status']).toLowerCase()
-    || firstRecordText(taskRecords, ['claimStatus', 'claim_status']).toLowerCase()
-    || 'not_required'
-  const claimVersion = firstNumber(ownerRecords, ['claimVersion', 'claim_version'])
-    ?? firstNumber(taskRecords, ['claimVersion', 'claim_version'])
-    ?? 0
-  const canClaim = firstNullableBoolean(ownerRecords, ['canClaim', 'can_claim'])
-    ?? firstNullableBoolean(taskRecords, ['canClaim', 'can_claim'])
-  const canProcess = firstNullableBoolean(ownerRecords, ['canProcess', 'can_process'])
-    ?? firstNullableBoolean(taskRecords, ['canProcess', 'can_process'])
-  const buyerName = firstRecordText(ownerRecords, ['buyerName', 'buyer_name'])
-    || firstRecordText(taskRecords, ['buyerName', 'buyer_name'])
-  const requestId = firstText(
-    todoRequestId(source),
-    firstRecordText(taskRecords, ['requestId', 'request_id', 'externalRequestId', 'external_request_id', 'externalOrderId', 'external_order_id'])
-  )
-  const requestNo = firstText(
-    todoRequestNo(source),
-    firstRecordText(taskRecords, ['requestNo', 'request_no', 'purchaseRequestNo', 'purchase_request_no'])
-  )
-  const details = todoTaskDetails(source)
-  const splitGroups = todoPublishGroups(source)
-  return {
-    ...source,
-    requestId: source.requestId ?? source.request_id ?? requestId,
-    requestNo: source.requestNo ?? source.request_no ?? requestNo,
-    details: details.length ? details : source.details,
-    splitGroups: splitGroups.length ? splitGroups : source.splitGroups,
-    __requestOwner: recordHasValues(requestOwner) ? requestOwner : undefined,
-    claimStatus,
-    claimVersion,
-    ...(canClaim === null ? {} : { canClaim }),
-    ...(canProcess === null ? {} : { canProcess }),
-    ...(buyerName ? { buyerName } : {}),
-    buyerTask: {
-      ...record(taskRecords[0]),
-      claimStatus,
-      claimVersion,
-      ...(canClaim === null ? {} : { canClaim }),
-      ...(canProcess === null ? {} : { canProcess }),
-      ...(buyerName ? { buyerName } : {}),
-      requestId,
-      requestNo,
-      details,
-      splitGroups
-    }
-  }
-}
-
-function todoClaimSourceRecords(todo = {}) {
-  const normalizedTask = normalizedBuyerTask(todo)
-  return [
-    normalizedTask,
-    record(normalizedTask.buyerTask),
-    ...todoRequestBuyerTaskRecords(todo)
   ]
 }
 
@@ -6964,10 +5842,7 @@ async function loadPublishSplitDetail(todo = {}, options = {}) {
     detail = record(res.data)
   }
   const { groups, pendingDetails } = splitGroupsFromSplitWorkbenchDetail(detail)
-  if (cacheKey && groups.length) {
-    splitWorkbenchDetailCache.set(cacheKey, detail)
-    splitWorkbenchDetailVersion.value += 1
-  }
+  if (cacheKey && groups.length) splitWorkbenchDetailCache.set(cacheKey, detail)
   return { detail, groups, pendingDetails }
 }
 
@@ -7103,7 +5978,7 @@ async function syncPublishSplitDetailFromErp(todo = {}, options = {}) {
     const lockedMode = normalizeSteelSplitMode(splitDetailSteelMode(detail))
     steelSplitMode.value = lockedMode
     if (lockedMode === 'no_split') steelNoSplitReceiveSiteId.value = firstText(detail.receiveSiteId, detail.receive_site_id, steelNoSplitReceiveSiteId.value)
-    if (publishInquiryCanProcess.value) await loadSteelSplitModePreview(lockedMode)
+    await loadSteelSplitModePreview(lockedMode)
   }
   if (!groups.length) return false
   const target = todoWithRemoteSplitDetail(
@@ -7539,14 +6414,14 @@ function matchAuthoritativeTodoDetail(detail = {}, details = []) {
 async function loadAuthoritativeDrawingOrder(owner = {}) {
   const purchaseOrderId = todoPurchaseOrderId(owner)
   if (!purchaseOrderId) return null
-  if (purchaseOrderAuthoritativeCache.has(purchaseOrderId)) return purchaseOrderAuthoritativeCache.get(purchaseOrderId)
+  if (drawingOrderDetailCache.has(purchaseOrderId)) return drawingOrderDetailCache.get(purchaseOrderId)
   const promise = purchaseAiWorkbenchApi.getPurchaseOrder(purchaseOrderId)
     .then((res) => (res.code === API_CODE_SUCCESS && res.data ? record(res.data) : null))
     .catch(() => null)
-  purchaseOrderAuthoritativeCache.set(purchaseOrderId, promise)
+  drawingOrderDetailCache.set(purchaseOrderId, promise)
   const order = await promise
-  purchaseOrderAuthoritativeCache.set(purchaseOrderId, order)
-  purchaseOrderAuthoritativeVersion.value += 1
+  drawingOrderDetailCache.set(purchaseOrderId, order)
+  drawingOrderDetailVersion.value += 1
   return order
 }
 
@@ -7726,9 +6601,6 @@ function toggleTodoDetails(todo = {}) {
   if (expanded && isPurchaseOrderWorkbenchRow(todo)) {
     void loadAuthoritativeDrawingOrder(todo)
   }
-  if (expanded) {
-    void loadInlineSupplierStatusData(todo)
-  }
 }
 
 function todoDetailGroupExpansionKey(todo = {}, group = {}, index = 0) {
@@ -7741,13 +6613,9 @@ function todoDetailGroupExpanded(todo = {}, group = {}, index = 0) {
 
 function toggleTodoDetailGroup(todo = {}, group = {}, index = 0) {
   const key = todoDetailGroupExpansionKey(todo, group, index)
-  const expanded = !todoDetailGroupExpanded(todo, group, index)
   expandedTodoDetailGroups.value = {
     ...expandedTodoDetailGroups.value,
-    [key]: expanded
-  }
-  if (expanded) {
-    void loadInlineSupplierStatusData({ ...record(group), __owner: todo })
+    [key]: !todoDetailGroupExpanded(todo, group, index)
   }
 }
 
@@ -7780,41 +6648,44 @@ function isQuoteWorkbenchRow(todo = {}) {
   return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
 }
 
-function todoFormalQuoteSourceRecords(todo = {}) {
-  const owner = record(todo.__owner)
-  return uniqueRecordRows([
-    ...webWorkbenchSourceOrderRecords(todo),
-    ...(recordHasValues(owner) ? webWorkbenchSourceOrderRecords(owner) : [])
-  ])
-}
-
-function todoFormalQuoteDispatches(todo = {}) {
-  const dispatches = todoFormalQuoteSourceRecords(todo).flatMap((source) => {
-    const payload = record(source.payload)
-    return normalizeList(payload.dispatches)
-  })
-  return uniqueRecordRows(dispatches)
-}
-
 function todoHasQuotedCandidate(todo = {}) {
-  return hasCompleteFormalQuoteCandidate(todoFormalQuoteDispatches(todo), workbenchDetailRows(todo))
-}
-
-function todoHasFormalQuoteEvidence(todo = {}) {
-  return formalQuoteDispatches(todoFormalQuoteDispatches(todo)).length > 0
-}
-
-function todoQuoteReplySummaryCount(todo = {}) {
-  const records = todoFormalQuoteSourceRecords(todo).flatMap((source) => {
-    const payload = record(source.payload)
-    const erpExecutionItem = record(payload.erpExecutionItem)
-    return [source, payload, erpExecutionItem]
-  })
-  return quoteReplySummaryCount(records)
+  return todoQuoteCandidates(todo).some((candidate) => candidate.hasQuote)
 }
 
 function todoHasQuoteReplySummary(todo = {}) {
-  return todoQuoteReplySummaryCount(todo) > 0
+  const records = workbenchSourceRecords(todo)
+  if (firstPositiveNumber(records, [
+    'quotedCount',
+    'quoted_count',
+    'replyCount',
+    'reply_count',
+    'submittedQuoteCount',
+    'submitted_quote_count',
+    'supplierQuotedCount',
+    'supplier_quoted_count'
+  ])) {
+    return true
+  }
+  if (firstRecordText(records, [
+    'replySummary',
+    'reply_summary',
+    'quoteReplySummary',
+    'quote_reply_summary',
+    'supplierReplySummary',
+    'supplier_reply_summary',
+    'quoteSummary',
+    'quote_summary'
+  ])) {
+    return true
+  }
+  return recordArrayByKeys(records, [
+    'quoteReplies',
+    'quote_replies',
+    'replySummaries',
+    'reply_summaries',
+    'quoteSummaryRows',
+    'quote_summary_rows'
+  ]).length > 0
 }
 
 function todoInQuoteCompareStage(todo = {}) {
@@ -7826,46 +6697,37 @@ function todoInQuoteCompareStage(todo = {}) {
       'quote_collecting',
       'awaiting_backend_order',
       'quote_expired',
-      'quote_replied'
+      'quote_replied',
+      'quote_submitted',
+      'quoted',
+      'submitted_to_erp',
+      'quote_submitted_to_erp'
     ].includes(value) ||
     value.includes('待报价') ||
     value.includes('已报价') ||
-    value.includes('询价')
+    value.includes('询价') ||
+    value.includes('报价')
   ))
 }
 
 function todoQuoteReadyForConfirmation(todo = {}) {
-  const compareState = todoCompareButtonState(todo)
-  return compareState.visible && compareState.enabled && compareState.label === '比价'
-}
-
-function todoCompareButtonState(todo = {}) {
-  if (!recordHasValues(record(todo))) {
-    return { visible: false, enabled: false, label: '比价', title: '', requiresDetail: false }
-  }
-  return buildQuoteCompareButtonState({
-    approvalPending: todoAwaitingPriceApproval(todo),
-    approvalRequired: todoNeedsPriceApprovalSubmission(todo),
-    groupId: todoGroupId(todo),
-    hasCandidate: todoHasQuotedCandidate(todo),
-    hasEvidence: todoHasFormalQuoteEvidence(todo),
-    inCompareStage: todoInQuoteCompareStage(todo),
-    replySummaryCount: todoQuoteReplySummaryCount(todo)
-  })
+  return todoInQuoteCompareStage(todo) && (todoHasQuotedCandidate(todo) || todoHasQuoteReplySummary(todo))
 }
 
 function todoNeedsPriceApprovalSubmission(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
   const actions = workbenchActionValues(todo)
   return states.includes('price_approval_required') ||
+    states.includes('price_approval') ||
     states.includes('待提交价格审批') ||
+    states.includes('价格待审批') ||
     states.includes('需提交价格审批') ||
     actions.includes('submit_price_approval')
 }
 
 function todoAwaitingPriceApproval(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
-  return states.some((value) => ['price_approval', 'price_approval_pending', 'pending_price_approval', '待审批', '待总经理审批'].includes(value))
+  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批'].includes(value))
 }
 
 function todoActions(todo = {}) {
@@ -7874,6 +6736,10 @@ function todoActions(todo = {}) {
     actions.push({ value: 'detail', label: isQuoteWorkbenchRow(todo) ? '报价详情' : '明细' })
   }
   if (isPurchaseOrderWorkbenchRow(todo)) {
+    if (isPurchaseOrderFollowupRow(todo)) {
+      actions.push({ value: 'followup', label: '跟单' })
+      actions.push({ value: 'exception', label: '异常上报' })
+    }
     return actions
   }
   if (isPendingSplitTodo(todo)) {
@@ -7891,13 +6757,12 @@ function todoActions(todo = {}) {
   if (quoteReminderPayload(todo)) {
     actions.push({ value: 'remind_quote', label: '提醒报价' })
   }
-  const compareState = todoCompareButtonState(todo)
-  if (!compareState.visible || !compareState.enabled) {
+  if (todoAwaitingPriceApproval(todo)) {
     return actions
   }
-  if (compareState.label === '提交审批') {
+  if (todoNeedsPriceApprovalSubmission(todo)) {
     actions.push({ value: 'price_approval', label: '提交审批' })
-  } else {
+  } else if (todoQuoteReadyForConfirmation(todo)) {
     actions.push({ value: 'submit_quotes', label: '比价' })
   }
   return actions
@@ -7930,350 +6795,6 @@ function todoBuyerTaskId(todo = {}) {
     nestedTask.taskId,
     nestedTask.task_id
   )
-}
-
-function procurementWorkbenchOrderSourceRecords(order = {}) {
-  const source = record(order)
-  const payload = payloadOf(source)
-  const sourceOrder = record(source.sourceOrder || source.source_order || payload.sourceOrder || payload.source_order)
-  const sourceOrderPayload = payloadOf(sourceOrder)
-  return uniqueRecordRows([
-    sourceOrder,
-    sourceOrderPayload,
-    source,
-    payload,
-    record(payload.order),
-    record(payload.purchaseOrder || payload.purchase_order)
-  ])
-}
-
-function procurementWorkbenchOrderStrongIdentityTexts(source = {}) {
-  const records = procurementWorkbenchOrderSourceRecords(source)
-  return uniqueTexts(records.flatMap((item) => [
-    item.itemKey,
-    item.item_key,
-    item.requestKey,
-    item.request_key,
-    item.orderKey,
-    item.order_key,
-    item.groupKey,
-    item.group_key,
-    item.targetGroupKey,
-    item.target_group_key,
-    item.erpGroupKey,
-    item.erp_group_key,
-    item.erpSplitGroupKey,
-    item.erp_split_group_key,
-    item.orderNo,
-    item.order_no,
-    item.externalOrderNo,
-    item.external_order_no,
-    item.purchaseOrderNo,
-    item.purchase_order_no,
-    item.purchaseOrderId,
-    item.purchase_order_id,
-    item.externalOrderId,
-    item.external_order_id,
-    item.id
-  ]).map((value) => firstText(value).toUpperCase()).filter((value) => (
-    /^(PG|PR|PO)\d+/i.test(value) ||
-    /^(GROUP|REQUEST|ORDER):\d+$/i.test(value) ||
-    /^\d+$/.test(value)
-  )))
-}
-
-function procurementWorkbenchOrderRelationTexts(source = {}) {
-  const records = procurementWorkbenchOrderSourceRecords(source)
-  return uniqueTexts(records.flatMap((item) => [
-    item.requestNo,
-    item.request_no,
-    item.purchaseRequestNo,
-    item.purchase_request_no,
-    item.requestId,
-    item.request_id,
-    item.purchaseRequestId,
-    item.purchase_request_id
-  ]).map((value) => firstText(value).toUpperCase()).filter(Boolean))
-}
-
-function procurementWorkbenchTodoStrongIdentityTexts(todo = {}) {
-  const owner = record(todo.__owner)
-  return uniqueTexts([
-    ...procurementWorkbenchOrderStrongIdentityTexts(todo),
-    ...(recordHasValues(owner) ? procurementWorkbenchOrderStrongIdentityTexts(owner) : []),
-    workbenchExecutionDocumentNo(todo),
-    todoGroupId(todo),
-    todoRequestId(todo),
-    todoRequestNo(todo),
-    todoPurchaseOrderNo(todo),
-    ...(recordHasValues(owner)
-      ? [workbenchExecutionDocumentNo(owner), todoGroupId(owner), todoRequestId(owner), todoRequestNo(owner), todoPurchaseOrderNo(owner)]
-      : [])
-  ].map((value) => firstText(value).toUpperCase()).filter((value) => (
-    /^(PG|PR|PO)\d+/i.test(value) ||
-    /^(GROUP|REQUEST|ORDER):\d+$/i.test(value) ||
-    /^\d+$/.test(value)
-  )))
-}
-
-function procurementWorkbenchOrderDetailKey(order = {}) {
-  const records = procurementWorkbenchOrderSourceRecords(order)
-  return firstText(...records.flatMap((item) => [
-    item.itemKey,
-    item.item_key,
-    item.requestKey,
-    item.request_key,
-    item.orderKey,
-    item.order_key,
-    item.orderNo,
-    item.order_no,
-    item.externalOrderNo,
-    item.external_order_no,
-    item.purchaseOrderNo,
-    item.purchase_order_no,
-    item.groupKey,
-    item.group_key,
-    item.targetGroupKey,
-    item.target_group_key,
-    item.erpGroupKey,
-    item.erp_group_key,
-    item.groupNo,
-    item.group_no,
-    item.id
-  ]))
-}
-
-function procurementWorkbenchPayloadHasArray(source = {}, key = '') {
-  return normalizeList(record(source)[key]).length > 0
-}
-
-function mergeProcurementWorkbenchPayloadArrays(existing = {}, incoming = {}) {
-  const next = { ...record(existing), ...record(incoming) }
-  PROCUREMENT_WORKBENCH_DETAIL_ARRAY_KEYS.forEach((key) => {
-    if (procurementWorkbenchPayloadHasArray(existing, key) && !procurementWorkbenchPayloadHasArray(incoming, key)) {
-      next[key] = existing[key]
-    }
-  })
-  return next
-}
-
-function mergeProcurementWorkbenchOrder(existing = {}, incoming = {}, depth = 0) {
-  const previous = record(existing)
-  const next = record(incoming)
-  const previousPayload = payloadOf(previous)
-  const nextPayload = payloadOf(next)
-  const previousSourceOrder = record(previous.sourceOrder || previous.source_order || previousPayload.sourceOrder || previousPayload.source_order)
-  const nextSourceOrder = record(next.sourceOrder || next.source_order || nextPayload.sourceOrder || nextPayload.source_order)
-  const mergedSourceOrder = depth < 2 && (recordHasValues(previousSourceOrder) || recordHasValues(nextSourceOrder))
-    ? mergeProcurementWorkbenchOrder(previousSourceOrder, nextSourceOrder, depth + 1)
-    : {}
-  const mergedPayload = mergeProcurementWorkbenchPayloadArrays(previousPayload, nextPayload)
-  if (recordHasValues(mergedSourceOrder)) {
-    mergedPayload.sourceOrder = mergedSourceOrder
-    mergedPayload.source_order = mergedSourceOrder
-  }
-  const merged = {
-    ...previous,
-    ...next,
-    payload: mergedPayload,
-    assignments:
-      normalizeList(previous.assignments).length > 0 && normalizeList(next.assignments).length === 0
-        ? previous.assignments
-        : next.assignments
-  }
-  for (const key of ['details', 'splitGroups', 'split_groups', 'childOrders', 'child_orders', 'candidateSuppliers', 'candidate_suppliers', 'dispatches']) {
-    if (normalizeList(previous[key]).length > 0 && normalizeList(next[key]).length === 0) {
-      merged[key] = previous[key]
-    }
-  }
-  if (recordHasValues(mergedSourceOrder)) {
-    merged.sourceOrder = mergedSourceOrder
-    merged.source_order = mergedSourceOrder
-  }
-  if (previous.__workbenchDetailLoaded || next.__workbenchDetailLoaded) {
-    merged.__workbenchDetailLoaded = true
-  }
-  return merged
-}
-
-function cacheProcurementWorkbenchOrder(order = {}, options = {}) {
-  const source = record(order)
-  if (!recordHasValues(source)) return null
-  const keys = procurementWorkbenchOrderStrongIdentityTexts(source)
-  if (!keys.length) return null
-  const existing = keys.map((key) => procurementWorkbenchOrderCache.get(key)).find(recordHasValues) || {}
-  const merged = mergeProcurementWorkbenchOrder(existing, {
-    ...source,
-    __workbenchDetailLoaded: Boolean(options.detail || source.__workbenchDetailLoaded || existing.__workbenchDetailLoaded)
-  })
-  const allKeys = uniqueTexts([
-    ...keys,
-    ...procurementWorkbenchOrderStrongIdentityTexts(merged)
-  ])
-  allKeys.forEach((key) => procurementWorkbenchOrderCache.set(key, merged))
-  procurementWorkbenchOrderVersion.value += 1
-  return merged
-}
-
-function cacheProcurementWorkbenchOrders(orders = []) {
-  const before = procurementWorkbenchOrderVersion.value
-  orders.forEach((order) => cacheProcurementWorkbenchOrder(order))
-  if (procurementWorkbenchOrderVersion.value !== before) {
-    procurementWorkbenchOrderVersion.value += 1
-  }
-}
-
-function cachedProcurementWorkbenchOrdersForTodo(todo = {}) {
-  void procurementWorkbenchOrderVersion.value
-  const keys = new Set(procurementWorkbenchTodoStrongIdentityTexts(todo))
-  const relationKeys = new Set(procurementWorkbenchOrderRelationTexts(todo))
-  const seen = new Set()
-  return Array.from(new Set(procurementWorkbenchOrderCache.values()))
-    .filter((order) => {
-      const strongKeys = procurementWorkbenchOrderStrongIdentityTexts(order)
-      const orderRelationKeys = procurementWorkbenchOrderRelationTexts(order)
-      return strongKeys.some((key) => keys.has(key)) || orderRelationKeys.some((key) => relationKeys.has(key))
-    })
-    .filter((order) => {
-      const key = firstText(procurementWorkbenchOrderDetailKey(order), procurementWorkbenchOrderStrongIdentityTexts(order)[0])
-      if (!key || seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-}
-
-function procurementWorkbenchOrderHasSupplierEvidence(order = {}) {
-  return procurementWorkbenchOrderSourceRecords(order).some((source) => (
-    webWorkbenchCandidateSupplierSources(source).length > 0 ||
-    webWorkbenchAssignmentSupplierSources(source).length > 0
-  ))
-}
-
-async function loadProcurementWorkbenchOrderDetail(order = {}) {
-  const key = procurementWorkbenchOrderDetailKey(order)
-  if (!key) return
-  const cached = cacheProcurementWorkbenchOrder(order)
-  if (cached?.__workbenchDetailLoaded && procurementWorkbenchOrderHasSupplierEvidence(cached)) return
-  if (procurementWorkbenchOrderDetailInflight.has(key)) {
-    await procurementWorkbenchOrderDetailInflight.get(key)
-    return
-  }
-  const promise = purchaseAiWorkbenchApi.getPurchaseOrder(key, { includeAuthoritative: false })
-    .then((res) => {
-      if (res.code === API_CODE_SUCCESS && res.data) {
-        cacheProcurementWorkbenchOrder(res.data, { detail: true })
-      }
-    })
-    .finally(() => {
-      procurementWorkbenchOrderDetailInflight.delete(key)
-    })
-  procurementWorkbenchOrderDetailInflight.set(key, promise)
-  await promise
-}
-
-async function loadProcurementWorkbenchOrdersForTodo(todo = {}) {
-  const matchedOrders = cachedProcurementWorkbenchOrdersForTodo(todo)
-  await Promise.all(matchedOrders.map((order) => loadProcurementWorkbenchOrderDetail(order)))
-  if (matchedOrders.length) return
-
-  const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS }
-  const moldNo = firstText(todoMold(todo), todoMold(record(todo.__owner)))
-  const requestNo = firstText(todoRequestNo(todo), todoRequestNo(record(todo.__owner)))
-  if (moldNo) params.moldNo = moldNo
-  if (requestNo) params.requestNo = requestNo
-  if (!moldNo && !requestNo) return
-  const res = await purchaseAiWorkbenchApi.listProcurementPurchaseOrders(params, {
-    timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT
-  })
-  if (res.code !== API_CODE_SUCCESS) return
-  cacheProcurementWorkbenchOrders(normalizeList(res.data))
-  await Promise.all(cachedProcurementWorkbenchOrdersForTodo(todo).map((order) => loadProcurementWorkbenchOrderDetail(order)))
-}
-
-function webWorkbenchSourceOrderRecords(todo = {}) {
-  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
-  return uniqueRecordRows([
-    ...cachedProcurementWorkbenchOrdersForTodo(todo).flatMap((item) => procurementWorkbenchOrderSourceRecords(item)),
-    ...workbenchSourceRecords(todo),
-    ...workbenchSplitGroupRecords(todo),
-    payload.sourceOrder,
-    payload.source_order,
-    payload.purchaseOrder,
-    payload.purchase_order,
-    order.sourceOrder,
-    order.source_order,
-    orderPayload.sourceOrder,
-    orderPayload.source_order,
-    erpPayload.sourceOrder,
-    erpPayload.source_order,
-    payload,
-    order,
-    orderPayload,
-    erpPayload
-  ])
-}
-
-function webWorkbenchCandidateSupplierSources(source = {}) {
-  const payload = payloadOf(source)
-  return normalizeList(payload.candidateSuppliers || payload.candidate_suppliers || source.candidateSuppliers || source.candidate_suppliers)
-    .map((candidate) => {
-      const item = record(candidate)
-      const candidatePayload = record(item.payload)
-      const reply = record(item.reply || item.quoteResult || item.quote_result)
-      return {
-        ...candidatePayload,
-        ...reply,
-        ...item,
-        supplierId: firstText(item.supplierId, item.supplier_id, candidatePayload.supplierId, candidatePayload.supplier_id, item.partnerId, item.partner_id),
-        supplierName: firstText(item.supplierName, item.supplier_name, candidatePayload.supplierName, candidatePayload.supplier_name, item.partnerName, item.partner_name, reply.submittedBy),
-        supplierCode: firstText(item.supplierCode, item.supplier_code, candidatePayload.supplierCode, candidatePayload.supplier_code, item.partnerCode, item.partner_code),
-        status: firstText(item.status, item.statusCode, item.status_code, candidatePayload.status, candidatePayload.statusCode, candidatePayload.status_code, reply.status, 'quote_pending'),
-        statusLabel: firstText(item.statusLabel, item.status_label, candidatePayload.statusLabel, candidatePayload.status_label, reply.statusLabel, reply.status_label),
-        linePrices: normalizeList(reply.linePrices || reply.line_prices || item.linePrices || item.line_prices || candidatePayload.linePrices || candidatePayload.line_prices),
-        totalPrice: firstText(reply.finalConfirmedPrice, reply.final_confirmed_price, reply.totalPrice, reply.total_price, item.finalConfirmedPrice, item.final_confirmed_price, item.totalPrice, item.total_price, candidatePayload.finalConfirmedPrice, candidatePayload.final_confirmed_price),
-        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, item.deliveryDate, item.delivery_date, candidatePayload.deliveryDate, candidatePayload.delivery_date),
-        submittedAt: firstText(item.submittedAt, item.submitted_at, candidatePayload.submittedAt, candidatePayload.submitted_at, item.dispatchAt, item.dispatch_at, item.sentAt, item.sent_at),
-        quotedAt: firstText(item.quotedAt, item.quoted_at, item.repliedAt, item.replied_at, reply.submittedAt, reply.submitted_at, reply.quotedAt, reply.quoted_at),
-        deadlineAt: firstText(item.deadlineAt, item.deadline_at, item.replyDeadlineAt, item.reply_deadline_at, candidatePayload.deadlineAt, candidatePayload.deadline_at, candidatePayload.replyDeadlineAt, candidatePayload.reply_deadline_at),
-        priorityIndex: firstText(item.priorityIndex, item.priority_index, item.rank, item.rankNo, item.rank_no, candidatePayload.priorityIndex, candidatePayload.priority_index),
-        dispatchId: firstText(item.dispatchId, item.dispatch_id, item.erpDispatchId, item.erp_dispatch_id, candidatePayload.dispatchId, candidatePayload.dispatch_id, candidatePayload.erpDispatchId, candidatePayload.erp_dispatch_id)
-      }
-    })
-}
-
-function webWorkbenchAssignmentSupplierSources(source = {}) {
-  const payload = payloadOf(source)
-  return normalizeList(source.assignments || source.supplierAssignments || source.supplier_assignments || payload.assignments || payload.supplierAssignments || payload.supplier_assignments)
-    .map((assignment) => {
-      const item = record(assignment)
-      const assignmentPayload = record(item.payload)
-      const reply = record(item.reply || item.quoteResult || item.quote_result)
-      return {
-        ...assignmentPayload,
-        ...reply,
-        ...item,
-        supplierId: firstText(item.supplierId, item.supplier_id, assignmentPayload.supplierId, assignmentPayload.supplier_id, item.partnerId, item.partner_id),
-        supplierName: firstText(item.supplierName, item.supplier_name, assignmentPayload.supplierName, assignmentPayload.supplier_name, item.partnerName, item.partner_name, reply.submittedBy),
-        supplierCode: firstText(item.supplierCode, item.supplier_code, assignmentPayload.supplierCode, assignmentPayload.supplier_code, item.partnerCode, item.partner_code),
-        status: firstText(reply.status, item.status, item.statusCode, item.status_code, assignmentPayload.status, assignmentPayload.statusCode, assignmentPayload.status_code, 'quote_pending'),
-        statusLabel: firstText(reply.statusLabel, reply.status_label, item.statusLabel, item.status_label, assignmentPayload.statusLabel, assignmentPayload.status_label),
-        linePrices: normalizeList(reply.linePrices || reply.line_prices || item.linePrices || item.line_prices || assignmentPayload.linePrices || assignmentPayload.line_prices),
-        totalPrice: firstText(reply.finalConfirmedPrice, reply.final_confirmed_price, reply.totalPrice, reply.total_price, item.finalConfirmedPrice, item.final_confirmed_price, item.totalPrice, item.total_price, assignmentPayload.finalConfirmedPrice, assignmentPayload.final_confirmed_price),
-        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, item.deliveryDate, item.delivery_date, assignmentPayload.deliveryDate, assignmentPayload.delivery_date),
-        submittedAt: firstText(item.submittedAt, item.submitted_at, assignmentPayload.submittedAt, assignmentPayload.submitted_at, item.dispatchAt, item.dispatch_at, item.sentAt, item.sent_at),
-        quotedAt: firstText(item.quotedAt, item.quoted_at, item.repliedAt, item.replied_at, reply.submittedAt, reply.submitted_at, reply.quotedAt, reply.quoted_at),
-        deadlineAt: firstText(item.deadlineAt, item.deadline_at, item.replyDeadlineAt, item.reply_deadline_at, assignmentPayload.deadlineAt, assignmentPayload.deadline_at, assignmentPayload.replyDeadlineAt, assignmentPayload.reply_deadline_at),
-        priorityIndex: firstText(item.priorityIndex, item.priority_index, item.rank, item.rankNo, item.rank_no, assignmentPayload.priorityIndex, assignmentPayload.priority_index),
-        dispatchId: firstText(item.dispatchId, item.dispatch_id, item.erpDispatchId, item.erp_dispatch_id, assignmentPayload.dispatchId, assignmentPayload.dispatch_id, assignmentPayload.erpDispatchId, assignmentPayload.erp_dispatch_id, item.id)
-      }
-    })
-}
-
-function webPurchaseWorkbenchSupplierTaskSources(todo = {}) {
-  return uniqueRecordRows(webWorkbenchSourceOrderRecords(todo).flatMap((source) => [
-    ...webWorkbenchCandidateSupplierSources(source),
-    ...webWorkbenchAssignmentSupplierSources(source)
-  ]))
 }
 
 function todoQuoteCandidateSources(todo = {}) {
@@ -8318,10 +6839,6 @@ function todoQuoteCandidateSources(todo = {}) {
     ...normalizeList(order.quoteResults || order.quote_results || order.supplierQuotes || order.supplier_quotes || order.quotes),
     ...normalizeList(orderPayload.quoteResults || orderPayload.quote_results || orderPayload.supplierQuotes || orderPayload.supplier_quotes || orderPayload.quotes),
     ...normalizeList(erpPayload.quoteResults || erpPayload.quote_results || erpPayload.supplierQuotes || erpPayload.supplier_quotes || erpPayload.quotes),
-    ...todoFormalQuoteDispatches(todo),
-    ...quoteApprovalPreviewCandidates(todo),
-    ...splitWorkbenchSupplierTaskSources(todo),
-    ...webPurchaseWorkbenchSupplierTaskSources(todo),
     ...progressCandidates,
     ...(Object.keys(quote).length ? [quote] : [])
   ].map(record).filter((item) => Object.keys(item).length)
@@ -8415,28 +6932,22 @@ function todoQuoteCandidates(todo = {}) {
   const source = record(todo)
   if (!Object.keys(source).length) return []
   const seen = new Set()
-  const formalDispatchRows = todoFormalQuoteDispatches(source)
   return todoQuoteCandidateSources(source).map((candidate, index) => {
-    const formalDispatch = formalQuoteDispatchForCandidate(formalDispatchRows, candidate)
-    const formalReply = record(formalDispatch?.reply)
-    const quoteSource = formalDispatch
-      ? { ...candidate, ...record(formalDispatch.payload), ...formalReply, ...formalDispatch }
-      : candidate
-    const supplierId = firstText(quoteSource.supplierId, quoteSource.supplier_id, quoteSource.partnerId, quoteSource.partner_id, quoteSource.vendorId, quoteSource.vendor_id)
-    const supplierName = displayValue(firstText(quoteSource.supplierName, quoteSource.supplier_name, quoteSource.partnerName, quoteSource.partner_name, quoteSource.vendorName, quoteSource.vendor_name), '未命名供应商')
-    const supplierCode = firstText(quoteSource.supplierCode, quoteSource.supplier_code, quoteSource.partnerCode, quoteSource.partner_code, quoteSource.vendorCode, quoteSource.vendor_code)
-    const price = formalDispatch ? quoteCandidatePrice(quoteSource) : null
-    const deliveryDate = firstText(quoteSource.deliveryDate, quoteSource.delivery_date, quoteSource.promisedDeliveryDate, quoteSource.promised_delivery_date, quoteSource.quoteDeliveryDate, quoteSource.quote_delivery_date)
-    const lines = formalDispatch ? quoteCandidateLines(quoteSource) : []
-    const status = firstText(quoteSource.status, quoteSource.statusCode, quoteSource.status_code).toLowerCase()
-    const quotedAt = formalDispatch
-      ? firstText(formalReply.quotedAt, formalReply.quoted_at, formalReply.submittedAt, formalReply.submitted_at, formalDispatch.quotedAt, formalDispatch.quoted_at, formalDispatch.repliedAt, formalDispatch.replied_at)
-      : ''
+    const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
+    const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
+    const supplierCode = firstText(candidate.supplierCode, candidate.supplier_code, candidate.partnerCode, candidate.partner_code, candidate.vendorCode, candidate.vendor_code)
+    const price = quoteCandidatePrice(candidate)
+    const deliveryDate = firstText(candidate.deliveryDate, candidate.delivery_date, candidate.promisedDeliveryDate, candidate.promised_delivery_date, candidate.quoteDeliveryDate, candidate.quote_delivery_date)
+    const lines = quoteCandidateLines(candidate)
+    const status = firstText(candidate.status, candidate.statusCode, candidate.status_code).toLowerCase()
+    const quotedAt = firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at, candidate.replyAt, candidate.reply_at)
     const submittedAt = firstText(candidate.submittedAt, candidate.submitted_at, candidate.dispatchAt, candidate.dispatch_at, candidate.sentAt, candidate.sent_at)
     const deadlineAt = firstText(candidate.deadlineAt, candidate.deadline_at, candidate.replyDeadlineAt, candidate.reply_deadline_at, candidate.quoteExpiresAt, candidate.quote_expires_at)
-    const taxInfo = quoteCandidateTaxInfo(quoteSource)
-    const remark = firstText(quoteSource.remark, quoteSource.note, quoteSource.memo, quoteSource.quoteRemark, quoteSource.quote_remark)
-    const hasQuote = Boolean(formalDispatch)
+    const taxInfo = quoteCandidateTaxInfo(candidate)
+    const remark = firstText(candidate.remark, candidate.note, candidate.memo, candidate.quoteRemark, candidate.quote_remark)
+    const hasQuotedState = ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(status)
+    const hasLinePrice = lines.some((line) => Number(quoteLinePriceValue(line) || 0) > 0)
+    const hasQuote = hasQuotedState || Number(price || 0) > 0 || hasLinePrice || Boolean(quotedAt)
     const inquiryDispatched = Boolean(
       firstText(candidate.dispatchId, candidate.dispatch_id, candidate.erpDispatchId, candidate.erp_dispatch_id, submittedAt) ||
       ['published', 'quote_pending', 'quote_collecting', 'pending_quote', 'inquiry_sent'].includes(status)
@@ -8444,14 +6955,16 @@ function todoQuoteCandidates(todo = {}) {
     const key = firstText(supplierId, supplierCode, supplierName, candidate.id, candidate.orderSupplierId, candidate.order_supplier_id, `supplier:${index}`)
     if (seen.has(key)) return null
     seen.add(key)
-      const statusLabel = hasQuote
-        ? '已报价'
+    const statusLabel = hasQuote
+      ? '已报价'
+      : inquiryDispatched
+        ? '已询价'
         : displayValue(firstText(candidate.statusLabel, candidate.status_label), '待报价')
-      const priorityIndex = Number(firstText(candidate.priorityIndex, candidate.priority_index, candidate.rank, candidate.rankNo, candidate.rank_no))
-      return {
-        ...candidate,
-        key,
-        supplierId,
+    const priorityIndex = Number(firstText(candidate.priorityIndex, candidate.priority_index, candidate.rank, candidate.rankNo, candidate.rank_no))
+    return {
+      ...candidate,
+      key,
+      supplierId,
       supplierCode,
       supplierName,
       price,
@@ -8461,7 +6974,7 @@ function todoQuoteCandidates(todo = {}) {
       remark,
       ...taxInfo,
       statusLabel,
-      statusTone: hasQuote ? 'quoted' : 'pending',
+      statusTone: hasQuote ? 'quoted' : inquiryDispatched ? 'inquired' : 'pending',
       priorityIndex: Number.isFinite(priorityIndex) && priorityIndex > 0 ? priorityIndex : index + 1,
       replyLabel: hasQuote
         ? (quotedAt ? `报价 ${formatQuoteDateTime(quotedAt)}` : '正式报价已返回')
@@ -8696,14 +7209,6 @@ function quoteCandidatesFromApprovalPreview(preview = {}) {
     const totalPrice = quoteNumber(firstText(supplier.totalAmount, supplier.total_amount)) ?? (calculatedTotal || null)
     const taxIncluded = supplier.taxIncluded ?? supplier.tax_included ?? true
     const taxRate = quoteNumber(firstText(supplier.taxRate, supplier.tax_rate))
-    const status = firstText(supplier.status, supplier.statusCode, supplier.status_code).toLowerCase()
-    const quotedAt = firstText(supplier.quotedAt, supplier.quoted_at, supplier.repliedAt, supplier.replied_at, supplier.replyAt, supplier.reply_at)
-    const submittedAt = firstText(supplier.submittedAt, supplier.submitted_at, supplier.publishedAt, supplier.published_at, supplier.dispatchAt, supplier.dispatch_at)
-    const hasLinePrice = lines.some((line) => Number(quoteLinePriceValue(line) || 0) > 0)
-    const hasQuote = ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(status) ||
-      totalPrice !== null ||
-      hasLinePrice ||
-      Boolean(quotedAt)
     return {
       ...supplier,
       key: supplierId || `supplier:${index}`,
@@ -8716,131 +7221,15 @@ function quoteCandidatesFromApprovalPreview(preview = {}) {
       taxRate,
       taxLabel: taxIncluded ? `含税${taxRate === null ? '' : ` ${formatTodoQuantity(taxRate)}%`}` : '未税',
       deliveryDate: firstText(supplier.deliveryDate, supplier.delivery_date),
-      submittedAt,
-      quotedAt,
-      status: hasQuote ? firstText(status, 'quoted') : firstText(status, 'quote_pending'),
+      quotedAt: firstText(supplier.publishedAt, supplier.published_at),
       lines,
       linePrices: lines,
-      hasQuote,
-      statusLabel: hasQuote ? '已报价' : '待报价',
-      statusTone: hasQuote ? 'quoted' : 'pending',
+      hasQuote: true,
+      statusLabel: '已报价',
+      statusTone: 'quoted',
       detailCount: lines.length
     }
   })
-}
-
-function quoteApprovalPreviewGroupIds(todo = {}) {
-  const owner = record(todo.__owner)
-  const records = [
-    todo,
-    owner,
-    ...workbenchSourceRecords(todo),
-    ...workbenchSplitGroupRecords(todo),
-    ...(recordHasValues(owner) ? workbenchSourceRecords(owner) : []),
-    ...(recordHasValues(owner) ? workbenchSplitGroupRecords(owner) : [])
-  ].map(record).filter(recordHasValues)
-  return uniqueTexts(records.flatMap((item) => [
-    todoGroupId(item),
-    item.groupId,
-    item.group_id,
-    item.splitGroupId,
-    item.split_group_id,
-    item.targetGroupKey,
-    item.target_group_key,
-    item.erpGroupKey,
-    item.erp_group_key,
-    item.groupNo,
-    item.group_no
-  ]).map((value) => priceApprovalGroupIdForSubmission(firstText(value))).filter(Boolean))
-}
-
-function quoteApprovalPreviewCandidates(todo = {}) {
-  void quoteApprovalPreviewVersion.value
-  return quoteApprovalPreviewGroupIds(todo).flatMap((groupId) => {
-    const cached = record(quoteApprovalPreviewCache.value[groupId])
-    return cached.data ? quoteCandidatesFromApprovalPreview(cached.data) : []
-  })
-}
-
-function splitWorkbenchDetailLookupValues(todo = {}) {
-  const owner = record(todo.__owner)
-  return uniqueTexts([
-    publishSplitDetailLookupValue(todo),
-    recordHasValues(owner) ? publishSplitDetailLookupValue(owner) : ''
-  ])
-}
-
-function splitWorkbenchDetailGroupsForTodo(todo = {}) {
-  void splitWorkbenchDetailVersion.value
-  const groupIds = new Set(quoteApprovalPreviewGroupIds(todo).map((value) => firstText(value).toUpperCase()))
-  return splitWorkbenchDetailLookupValues(todo).flatMap((lookup) => {
-    const detail = splitWorkbenchDetailCache.get(splitWorkbenchDetailCacheKey(lookup))
-    if (!detail) return []
-    const { groups } = splitGroupsFromSplitWorkbenchDetail(detail)
-    if (!groupIds.size) return groups
-    return groups.filter((group) => {
-      const keys = quoteApprovalPreviewGroupIds(group).map((value) => firstText(value).toUpperCase())
-      return keys.some((key) => groupIds.has(key))
-    })
-  })
-}
-
-function splitWorkbenchSupplierTaskSources(todo = {}) {
-  return uniqueRecordRows(splitWorkbenchDetailGroupsForTodo(todo).flatMap((group) => [
-    ...webWorkbenchCandidateSupplierSources(group),
-    ...webWorkbenchAssignmentSupplierSources(group)
-  ]))
-}
-
-async function loadQuoteApprovalPreviewByGroupId(groupId) {
-  const key = firstText(groupId)
-  if (!key || quoteApprovalPreviewCache.value[key]?.data || quoteApprovalPreviewLoadingKeys.value[key]) return
-  quoteApprovalPreviewLoadingKeys.value = { ...quoteApprovalPreviewLoadingKeys.value, [key]: true }
-  try {
-    const res = await purchaseAiWorkbenchApi.getQuoteApprovalPreview(key)
-    if (res.code === API_CODE_SUCCESS && res.data) {
-      quoteApprovalPreviewCache.value = {
-        ...quoteApprovalPreviewCache.value,
-        [key]: { data: record(res.data), error: '' }
-      }
-      quoteApprovalPreviewVersion.value += 1
-    } else {
-      quoteApprovalPreviewCache.value = {
-        ...quoteApprovalPreviewCache.value,
-        [key]: { data: null, error: res.message || '报价预览读取失败' }
-      }
-      quoteApprovalPreviewVersion.value += 1
-    }
-  } finally {
-    const next = { ...quoteApprovalPreviewLoadingKeys.value }
-    delete next[key]
-    quoteApprovalPreviewLoadingKeys.value = next
-  }
-}
-
-async function loadInlineQuoteApprovalPreviews(todo = {}) {
-  const groupIds = quoteApprovalPreviewGroupIds(todo)
-  if (!groupIds.length) return
-  await Promise.all(groupIds.map((groupId) => loadQuoteApprovalPreviewByGroupId(groupId)))
-}
-
-async function loadInlineSplitSupplierStatus(todo = {}) {
-  const lookups = splitWorkbenchDetailLookupValues(todo)
-  if (!lookups.length) return
-  await Promise.all(lookups.map(async (lookup) => {
-    try {
-      await loadPublishSplitDetail({ ...record(todo), requestId: lookup, requestNo: lookup })
-    } catch (error) {
-      // 内联状态补数失败不阻塞待办树，用户仍可点击报价详情手动刷新。
-    }
-  }))
-}
-
-async function loadInlineSupplierStatusData(todo = {}) {
-  await Promise.all([
-    loadProcurementWorkbenchOrdersForTodo(todo),
-    loadInlineSplitSupplierStatus(todo)
-  ])
 }
 
 function priceApprovalOrderDetails(order = {}) {
@@ -9129,31 +7518,13 @@ function buildPriceApprovalPayload(todo = {}) {
   })
 }
 
-function showPriceApprovalSubmitError(error) {
-  const message = firstText(error?.message, '提交价格审批失败')
-  if (message.length > 16 || message.includes('ERP')) {
-    uni.showModal({
-      title: '价格审批提交失败',
-      content: message,
-      showCancel: false,
-      confirmText: '知道了'
-    })
-    return
-  }
-  toast.showErrorToast(message)
-}
-
 async function handleTodoAction(todo, action) {
   if (action === 'detail') {
     if (todoSplitExpanded(todo)) closePublishInquiryPopup()
     toggleTodoDetails(todo)
     return
   }
-  if (action === 'exception') {
-    openExceptionPopup(todo)
-    return
-  }
-  if (action === 'followup') {
+  if (action === 'followup' || action === 'exception') {
     const key = todoActionKey(todo, action)
     actionBusyKey.value = key
     try {
@@ -9248,20 +7619,8 @@ async function loadPriceApprovalApprovers() {
 }
 
 async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = null) {
-  const compareState = todoCompareButtonState(todo)
-  if (!compareState.visible || !compareState.enabled) {
-    toast.showErrorToast('当前采购订单尚未进入比价或价格审批阶段。')
-    return
-  }
-  const resolved = resolveQuoteCompareTarget(todo, owner || {})
-  if (!resolved?.target) {
-    toast.showErrorToast('缺少拆单组或供应商报价数据，无法打开比价。')
-    return
-  }
-  const approvalTodo = resolved.target
-  const approvalOwner = resolved.owner || owner || todo
-  priceApprovalTarget.value = approvalTodo
-  priceApprovalOwner.value = approvalOwner
+  priceApprovalTarget.value = todo
+  priceApprovalOwner.value = owner || todo
   priceApprovalPreview.value = null
   priceApprovalPreviewLoading.value = true
   priceApprovalPreviewError.value = ''
@@ -9275,11 +7634,8 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
   priceApprovalPopup.value?.open('bottom')
   let previewLoaded = false
   try {
-    const groupId = priceApprovalGroupIdForSubmission(firstText(
-      todoGroupId(approvalTodo),
-      todoGroupId(approvalOwner)
-    ))
-    let purchaseOrderId = priceApprovalExecutionItemKey(approvalTodo, approvalOwner)
+    const groupId = todoGroupId(todo)
+    let purchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {})
     const [previewRes, orderRes] = await Promise.all([
       groupId
         ? purchaseAiWorkbenchApi.getQuoteApprovalPreview(groupId)
@@ -9296,7 +7652,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
     if (groupId) {
       if (previewRes.code === API_CODE_SUCCESS && previewRes.data) {
         priceApprovalPreview.value = record(previewRes.data)
-        const previewPurchaseOrderId = priceApprovalExecutionItemKey(approvalTodo, approvalOwner, priceApprovalPreview.value)
+        const previewPurchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {}, priceApprovalPreview.value)
         if (!priceApprovalOrder.value && previewPurchaseOrderId) {
           purchaseOrderId = previewPurchaseOrderId
           const previewOrderRes = await purchaseAiWorkbenchApi.getPurchaseOrder(previewPurchaseOrderId)
@@ -9324,19 +7680,16 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
       priceApprovalPreviewError.value = previewRes.message
     }
     if (!previewLoaded) {
-      const candidates = todoQuoteCandidates(approvalTodo)
+      const candidates = todoQuoteCandidates(todo)
       const preferred = requestedCandidate || preferredQuoteCandidate(candidates)
       priceApprovalSelectedQuoteKey.value = preferred?.key || ''
-      priceApprovalFormLines.value = buildLowestPriceApprovalFormLines(approvalTodo, candidates)
+      priceApprovalFormLines.value = buildLowestPriceApprovalFormLines(todo, candidates)
       if (!priceApprovalFormLines.value.length) {
-        priceApprovalFormLines.value = buildPriceApprovalFormLines(approvalTodo, preferred || {})
+        priceApprovalFormLines.value = buildPriceApprovalFormLines(todo, preferred || {})
       }
       priceApprovalFormLines.value = mergePriceApprovalLinesWithOrder(priceApprovalFormLines.value, priceApprovalOrder.value)
     }
-    const shouldLoadApprovers = todoNeedsPriceApprovalSubmission(approvalTodo) ||
-      workbenchActionValues(approvalTodo).includes('submit_price_approval') ||
-      priceApprovalPreviewCanSubmit(priceApprovalPreview.value)
-    if (shouldLoadApprovers && (!priceApprovalApprovers.value.length || !previewLoaded)) await loadPriceApprovalApprovers()
+    if (!priceApprovalApprovers.value.length || !previewLoaded) await loadPriceApprovalApprovers()
   } finally {
     priceApprovalPreviewLoading.value = false
   }
@@ -9489,28 +7842,27 @@ async function openPublishInquiryPopup(todo) {
     closePublishInquiryPopup()
     return
   }
-  const target = normalizedBuyerTask(todo)
   resetSteelSplitModeState()
   splitAdjustmentId.value = ''
   splitAdjustmentStatus.value = ''
-  publishInquiryTarget.value = target
-  const key = todoKey(target)
+  publishInquiryTarget.value = todo
+  const key = todoKey(todo)
   expandedTodoDetails.value = { ...expandedTodoDetails.value, [key]: false }
-  const directGroups = todoPublishGroups(target)
-  const sourceGroups = directGroups.length ? directGroups : workbenchSplitGroupRecords(target)
-  publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, target, index))
+  const directGroups = todoPublishGroups(todo)
+  const sourceGroups = directGroups.length ? directGroups : workbenchSplitGroupRecords(todo)
+  publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
   resetExpandedPublishGroups()
-  const canProcess = todoClaimStatus(target) === 'not_required' || todoCanProcess(target)
-  const shouldLoadRemoteSplitDetail = Boolean(publishSplitDetailLookupValue(target))
-  publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail && !publishInquiryGroups.value.length
+  const canProcess = todoClaimStatus(todo) === 'not_required' || todoCanProcess(todo)
+  const shouldLoadRemoteSplitDetail = canProcess && Boolean(publishSplitDetailLookupValue(todo))
+  publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail
   try {
     if (canProcess) await loadReceiveSites()
     if (shouldLoadRemoteSplitDetail) {
-      await syncPublishSplitDetailFromErp(target, { preferRemote: true })
+      await syncPublishSplitDetailFromErp(todo, { preferRemote: true, force: true })
       resetExpandedPublishGroups()
     }
-    if (canProcess) await refreshSplitAdjustmentState(todoRequestId(publishInquiryTarget.value || target))
-    if (publishInquiryIsSteel.value && canProcess && !steelSplitModePreviewLoading.value && !steelSplitModePreview.value?.groups?.length) {
+    await refreshSplitAdjustmentState(todoRequestId(todo))
+    if (publishInquiryIsSteel.value && !steelSplitModePreviewLoading.value && !steelSplitModePreview.value?.groups?.length) {
       await loadSteelSplitModePreview(steelSplitMode.value)
     }
     if (canProcess) applyDefaultPublishReceiveSites()
@@ -9833,7 +8185,7 @@ async function submitPriceApprovalConfirm() {
     toast.showSuccessToast('价格审批已提交')
     await loadTodoPage()
   } catch (error) {
-    showPriceApprovalSubmitError(error)
+    toast.showErrorToast(error?.message || '提交价格审批失败')
   } finally {
     priceApprovalSubmitting.value = false
   }
@@ -10237,6 +8589,8 @@ async function loadProcurementContext() {
 
 async function loadTodoPage(options = {}) {
   await ensureResidentSession()
+  drawingOrderDetailCache.clear()
+  drawingOrderDetailVersion.value += 1
   todoLoading.value = true
   todoError.value = ''
   if (!options.preserveExpansion) {
@@ -10253,7 +8607,7 @@ async function loadTodoPage(options = {}) {
       awardTodoPanel.value?.load?.() || Promise.resolve(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows
+    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
   } catch (error) {
     todoError.value = workbenchRequestErrorMessage(error, '采购待办读取失败')
@@ -10317,30 +8671,27 @@ async function loadQualityDispatchTodos() {
   }
 }
 
-async function refreshRoleNotifications() {
-  const sessionIdValue = residentSessionId.value || await ensureResidentSession()
-  if (!sessionIdValue) return { code: 500, message: '当前会话未就绪' }
-  const res = await purchaseAiWorkbenchApi.getSession(sessionIdValue)
-  if (res.code === API_CODE_SUCCESS) {
-    sessionState.value = record(res.state || res.data?.state || res.data?.session?.state)
-  }
-  return res
-}
-
 async function loadDrawingAnomalyTodos() {
   drawingAnomalyLoading.value = true
   drawingAnomalyError.value = ''
   try {
-    if (residentSessionId.value) {
-      const sessionRes = await purchaseAiWorkbenchApi.getSession(residentSessionId.value)
-      if (sessionRes?.code === API_CODE_SUCCESS) {
-        sessionState.value = record(sessionRes.state || sessionRes.data?.state || sessionRes.data?.session?.state)
-      }
+    const [res, sessionRes] = await Promise.all([
+      agentNotificationApi.listUnread({ roleResident: roleKey.value, limit: 30 }),
+      residentSessionId.value
+        ? purchaseAiWorkbenchApi.getSession(residentSessionId.value)
+        : Promise.resolve(null)
+    ])
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '图纸型号异常读取失败')
+    if (sessionRes?.code === API_CODE_SUCCESS) {
+      sessionState.value = record(sessionRes.state || sessionRes.data?.state || sessionRes.data?.session?.state)
     }
     roleNotifications.value = [
-      ...normalizeList(sessionState.value.role_notifications || sessionState.value.roleNotifications)
+      ...normalizeList(sessionState.value.role_notifications || sessionState.value.roleNotifications),
+      ...normalizeList(res.data)
     ]
-    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications(roleNotifications.value)
+    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications([
+      ...roleNotifications.value
+    ])
     if (qualityDispatchSignalVisible.value) {
       void loadQualityDispatchTodos()
     } else {
@@ -10350,8 +8701,7 @@ async function loadDrawingAnomalyTodos() {
     roleNotifications.value = []
     clearQualityDispatchTodos()
     drawingAnomalyRows.value = []
-    // 角色提醒是待办页的可选数据源，读取失败不能阻断采购待办树。
-    drawingAnomalyError.value = ''
+    drawingAnomalyError.value = error?.message || '图纸型号异常读取失败'
   } finally {
     drawingAnomalyLoading.value = false
   }
@@ -10741,32 +9091,18 @@ watch(workbenchMoldNoSearchDraft, (value) => {
 })
 
 async function loadPurchaseWorkbenchRows() {
-  const orders = []
-  const seen = new Set()
-  for (let pageNum = 1; pageNum <= PURCHASE_WORKBENCH_MAX_PAGE_COUNT; pageNum += 1) {
-    const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS, pageNum }
-    if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
-    const res = await purchaseAiWorkbenchApi.listProcurementPurchaseOrders(
-      params,
-      { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
-    )
-    if (res.code !== API_CODE_SUCCESS) {
-      const error = new Error(res.message || '采购订单读取失败')
-      error.statusCode = Number(res.statusCode || res.code) || 500
-      throw error
-    }
-    const pageRows = normalizeList(res.data)
-    cacheProcurementWorkbenchOrders(pageRows)
-    pageRows.forEach((order, index) => {
-      const row = record(order)
-      const key = purchaseWorkbenchRawOrderKey(row, orders.length + index)
-      if (!key || seen.has(key)) return
-      seen.add(key)
-      orders.push(row)
-    })
-    if (pageRows.length < PURCHASE_WORKBENCH_LIST_PARAMS.pageSize) break
+  const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS }
+  if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
+  const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
+    params,
+    { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
+  )
+  if (res.code !== API_CODE_SUCCESS) {
+    const error = new Error(res.message || '采购订单读取失败')
+    error.statusCode = Number(res.statusCode || res.code) || 500
+    throw error
   }
-  return buildPurchaseWorkbenchRows(orders)
+  return buildPurchaseWorkbenchRows(normalizeList(res.data))
 }
 
 function workbenchRequestErrorMessage(error, fallback = '采购待办读取失败') {
@@ -10780,108 +9116,45 @@ function workbenchRequestErrorMessage(error, fallback = '采购待办读取失�
 function buildPurchaseWorkbenchRows(orders = []) {
   const executionRows = orders
     .map((order, index) => {
-      const normalizedOrder = normalizePurchaseWorkbenchFlatOrder(order, index)
-      const payload = payloadOf(normalizedOrder)
+      const payload = payloadOf(order)
       return {
-        ...normalizedOrder,
-        id: firstText(normalizedOrder.id, payload.id, payload.itemKey, payload.item_key, `purchase-workbench:${index}`),
+        ...order,
+        id: firstText(order.id, payload.id, payload.itemKey, payload.item_key, `purchase-workbench:${index}`),
         kind: 'purchase_execution',
         payload: {
           ...payload,
-          order: normalizedOrder
+          order
         }
       }
     })
     .filter((row) => workbenchGroupCount(row) > 0 || workbenchDetailCount(row) > 0 || workbenchRowTitle(row))
 
-  // Keep the request-level claim owner on every visible PG/PO row. The Web
-  // workbench derives the tree from the same flat rows, but claim permissions
-  // belong to the request task rather than to a child execution item.
-  executionRows.forEach((row) => {
-    const owner = resolveRequestBuyerTaskOwner(row)
-    if (recordHasValues(owner) && owner !== row && isRequestBuyerTaskOwner(owner)) {
-      row.__requestOwner = owner
-    }
-  })
-
-  const designNodes = new Map()
+  const summaries = new Map()
   executionRows.forEach((row, index) => {
-    const projectLabel = workbenchProjectLabel(row)
-    const designOrderLabel = workbenchDesignOrderLabel(row)
-    const designKey = `${projectLabel}:${designOrderLabel}`
-    const designNode = designNodes.get(designKey) || {
-      id: `purchase-design-order:${designKey}`,
-      kind: 'purchase_design_order',
-      workbenchProjectLabel: projectLabel,
-      workbenchDisplayTitle: designOrderLabel,
-      purchaseOrderNoDisplay: designOrderLabel,
-      executionRows: []
+    const key = purchaseWorkbenchRowIdentity(row, index)
+    const current = summaries.get(key)
+    if (current) {
+      current.executionRows.push(row)
+      return
     }
-    designNode.executionRows = buildPurchaseOrderTreeRows([
-      ...designNode.executionRows.flatMap((item) => normalizeList(item.executionRows).length ? item.executionRows : [item]),
-      row
-    ], designNode.id)
-    designNodes.set(designKey, designNode)
+    summaries.set(key, {
+      ...row,
+      id: `purchase-summary:${key}`,
+      kind: 'purchase_request_summary',
+      executionRows: [row]
+    })
   })
-  return Array.from(designNodes.values())
+  return Array.from(summaries.values()).map((summary) => ({
+    ...summary,
+    executionRows: buildPurchaseOrderRows(summary.executionRows, summary.id)
+  }))
 }
 
-function normalizePurchaseWorkbenchFlatOrder(order = {}, index = 0) {
-  const source = record(order)
-  const payload = payloadOf(source)
-  const sourceOrder = record(source.sourceOrder || source.source_order || payload.sourceOrder || payload.source_order)
-  const sourceOrderPayload = payloadOf(sourceOrder)
-  const records = [source, payload, sourceOrder, sourceOrderPayload].filter(recordHasValues)
-  const entityType = firstRecordText(records, [
-    'entityType',
-    'entity_type',
-    'erpEntityType',
-    'erp_entity_type'
-  ]).toLowerCase().replace(/[-\s]/g, '_')
-  const itemKey = firstRecordText(records, ['itemKey', 'item_key', 'requestKey', 'request_key'])
-  const orderNo = firstRecordText(records, [
-    'orderNo',
-    'order_no',
-    'purchaseOrderNo',
-    'purchase_order_no',
-    'externalOrderNo',
-    'external_order_no'
-  ])
-  const groupNo = firstRecordText(records, [
-    'groupNo',
-    'group_no',
-    'splitGroupNo',
-    'split_group_no',
-    'erpSplitGroupNo',
-    'erp_split_group_no'
-  ])
-  const isPurchaseOrder = entityType === 'purchase_order' ||
-    entityType === 'purchaseorder' ||
-    /^(?:order|purchase-order|purchase_order):/i.test(itemKey) ||
-    /^PO\d+/i.test(orderNo)
-  const isSplitGroup = entityType === 'split_group' ||
-    entityType === 'splitgroup' ||
-    /^(?:group|split-group|split_group):/i.test(itemKey) ||
-    /^PG\d+/i.test(groupNo)
-  const documentNo = isPurchaseOrder
-    ? firstText(orderNo, groupNo, source.id, `PO-${index + 1}`)
-    : isSplitGroup
-      ? firstText(groupNo, orderNo, source.id, `PG-${index + 1}`)
-      : firstText(orderNo, groupNo, source.requestNo, source.request_no, source.id, `采购待办-${index + 1}`)
-  return {
-    ...source,
-    workbenchEntityType: isPurchaseOrder ? 'purchase_order' : isSplitGroup ? 'split_group' : entityType,
-    workbenchDisplayTitle: documentNo,
-    purchaseOrderNoDisplay: documentNo
-  }
-}
-
-function buildPurchaseOrderTreeRows(rows = [], requestKey = '') {
+function buildPurchaseOrderRows(rows = [], requestKey = '') {
   const summaries = new Map()
   rows.forEach((row, index) => {
     const orderNo = workbenchPurchaseOrderIdentity(row, index)
-    const stableKey = purchaseWorkbenchStableRowKey(row, index)
-    const key = `${requestKey}:${stableKey || orderNo}`
+    const key = `${requestKey}:${orderNo}`
     const current = summaries.get(key)
     if (current) {
       current.executionRows.push(row)
@@ -10891,66 +9164,11 @@ function buildPurchaseOrderTreeRows(rows = [], requestKey = '') {
       ...row,
       id: `purchase-order-summary:${key}`,
       kind: 'purchase_order_summary',
-      workbenchProjectLabel: workbenchProjectLabel(row),
-      workbenchDisplayTitle: orderNo,
       purchaseOrderNoDisplay: orderNo,
       executionRows: [row]
     })
   })
   return Array.from(summaries.values())
-}
-
-function purchaseWorkbenchStableRowKey(row = {}, index = 0) {
-  const nestedRows = workbenchExecutionRows(row)
-  const records = [
-    ...nestedRows,
-    record(row),
-    payloadOf(row),
-    record(record(payloadOf(row)).sourceOrder || record(payloadOf(row)).source_order)
-  ].filter(recordHasValues)
-  return firstRecordText(records, [
-    'itemKey',
-    'item_key',
-    'requestKey',
-    'request_key',
-    'id',
-    'orderId',
-    'order_id',
-    'orderNo',
-    'order_no',
-    'groupNo',
-    'group_no'
-  ]) || `row:${index}`
-}
-
-function purchaseWorkbenchRawOrderKey(order = {}, index = 0) {
-  const payload = payloadOf(order)
-  const entityType = firstText(
-    order.entityType,
-    order.entity_type,
-    order.erpEntityType,
-    order.erp_entity_type,
-    payload.entityType,
-    payload.entity_type,
-    payload.erpEntityType,
-    payload.erp_entity_type,
-    'execution'
-  ).toLowerCase()
-  return firstText(
-    order.itemKey,
-    order.item_key,
-    payload.itemKey,
-    payload.item_key,
-    order.id,
-    payload.id,
-    order.orderNo,
-    order.order_no,
-    payload.orderNo,
-    payload.order_no,
-    order.externalOrderId,
-    order.external_order_id,
-    `${entityType}:${index}`
-  )
 }
 
 function normalizeScopedOutsourceTrace(raw = {}, index = 0) {
@@ -11009,15 +9227,17 @@ async function refreshPurchaseWorkbench() {
   }
   if (workbenchRefreshInFlight || todoLoading.value || currentMode.value !== 'todo') return
   workbenchRefreshInFlight = true
+  drawingOrderDetailCache.clear()
+  drawingOrderDetailVersion.value += 1
   try {
-    const rows = await loadPurchaseWorkbenchRows()
-    await Promise.all([
+    const [rows] = await Promise.all([
+      loadPurchaseWorkbenchRows(),
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows
+    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
     todoError.value = ''
   } catch (error) {
@@ -11356,7 +9576,7 @@ function openOrderCenter() {
   currentMode.value = 'orderCenter'
   sessionId.value = ''
   messages.value = []
-  if (!isOutsourceOnlyBuyer.value && !traceRows.value.length) loadTraces()
+  if (!traceRows.value.length) loadTraces()
 }
 
 function startNewChat() {
@@ -11433,20 +9653,7 @@ function closeInventoryPopup() {
   inventoryPopup.value?.close()
 }
 
-function openExceptionPopup(source = null) {
-  if (source) {
-    const prefill = exceptionFormPrefillFromWorkbench(source)
-    const detailOptions = exceptionDetailOptions(prefill)
-    const nextForm = detailOptions.length && !exceptionSelectedDetailIds(prefill).length
-      ? selectExceptionDetails(prefill, [detailOptions[0].value])
-      : prefill
-    exceptionTypeIndex.value = optionIndex(exceptionTypeOptions, prefill.type, exceptionTypeIndex.value)
-    exceptionLevelIndex.value = optionIndex(exceptionLevelOptions, prefill.level, exceptionLevelIndex.value)
-    exceptionForm.value = {
-      ...defaultExceptionForm(),
-      ...nextForm
-    }
-  }
+function openExceptionPopup() {
   exceptionPopup.value?.open('center')
 }
 
@@ -11501,14 +9708,7 @@ function onExceptionLevelChange(event) {
 }
 
 async function submitExceptionReport() {
-  const normalizedForm = selectExceptionDetails(exceptionForm.value, exceptionSelectedDetailIds(exceptionForm.value))
-  const bindingError = procurementExceptionBindingError(normalizedForm)
-  if (bindingError) {
-    toast.showErrorToast(bindingError)
-    return
-  }
-  exceptionForm.value = normalizedForm
-  const payload = buildExceptionPayload(normalizedForm)
+  const payload = buildExceptionPayload(exceptionForm.value)
   if (!payload.type || !payload.description) {
     toast.showErrorToast('异常类型和异常描述不能为空。')
     return
@@ -11538,332 +9738,23 @@ function defaultExceptionForm() {
     affectedResource: '',
     affectedQty: '',
     unit: '件',
-    exceptionDetailOptions: [],
-    purchaseOrderDetailIds: [],
     description: ''
   }
 }
 
-function positiveErpId(value) {
-  const number = Number(value)
-  return Number.isInteger(number) && number > 0
-}
-
-function canonicalPositiveId(value) {
-  const text = firstText(value)
-  return positiveErpId(text) ? text : ''
-}
-
-function exceptionDetailOptions(values = {}) {
-  const seen = new Set()
-  return normalizeList(values.exceptionDetailOptions).map((item) => record(item)).flatMap((item) => {
-    const value = canonicalPositiveId(item.value || item.purchaseOrderDetailId || item.purchase_order_detail_id)
-    if (!value || seen.has(value)) return []
-    seen.add(value)
-    return [{
-      ...item,
-      value,
-      purchaseOrderDetailId: value,
-      relatedDocLineId: canonicalPositiveId(item.relatedDocLineId || item.related_doc_line_id) || value,
-      label: firstText(item.label, item.partNo, item.part_no, `订单明细 ${value}`),
-      partNo: firstText(item.partNo, item.part_no),
-      affectedResource: firstText(item.affectedResource, item.affected_resource, item.label),
-      affectedQty: firstText(item.affectedQty, item.affected_qty),
-      unit: firstText(item.unit, '件')
-    }]
-  })
-}
-
-function exceptionSelectedDetailIds(values = {}) {
-  const raw = Array.isArray(values.purchaseOrderDetailIds)
-    ? values.purchaseOrderDetailIds
-    : [values.purchaseOrderDetailId]
-  const options = new Set(exceptionDetailOptions(values).map((item) => item.value))
-  const seen = new Set()
-  return raw.map(canonicalPositiveId).filter((value) => {
-    if (!value || !options.has(value) || seen.has(value)) return false
-    seen.add(value)
-    return true
-  })
-}
-
-function exceptionSelectedDetails(values = {}) {
-  const selected = new Set(exceptionSelectedDetailIds(values))
-  return exceptionDetailOptions(values).filter((item) => selected.has(item.value))
-}
-
-function exceptionDetailSelected(values = {}, value = '') {
-  return exceptionSelectedDetailIds(values).includes(canonicalPositiveId(value))
-}
-
-function selectExceptionDetails(values = {}, detailIds = []) {
-  const options = exceptionDetailOptions(values)
-  const selectedIds = Array.from(new Set(detailIds.map(canonicalPositiveId))).filter((value) =>
-    options.some((item) => item.value === value)
-  )
-  if (!selectedIds.length) {
-    return {
-      ...values,
-      purchaseOrderDetailIds: [],
-      purchaseOrderDetailId: '',
-      relatedDocLineId: ''
-    }
-  }
-  const selected = options.filter((item) => selectedIds.includes(item.value))
-  const primary = selected[0]
-  const quantities = selected.map((item) => Number(item.affectedQty)).filter(Number.isFinite)
-  const partNos = selected.map((item) => firstText(item.partNo)).filter(Boolean)
-  const resources = selected.map((item) => firstText(item.affectedResource, item.partNo, item.label)).filter(Boolean)
-  return {
-    ...values,
-    purchaseOrderDetailIds: selectedIds,
-    purchaseOrderDetailId: primary.purchaseOrderDetailId,
-    relatedDocLineId: primary.relatedDocLineId,
-    requestNo: firstText(primary.requestNo, values.requestNo),
-    projectNo: firstText(primary.projectNo, values.projectNo),
-    moldNo: firstText(primary.moldNo, values.moldNo),
-    partNo: partNos.join(', '),
-    affectedResource: resources.join(', '),
-    affectedQty: quantities.length ? String(quantities.reduce((sum, value) => sum + value, 0)) : '',
-    unit: firstText(primary.unit, values.unit, '件')
-  }
-}
-
-function toggleExceptionDetail(value = '') {
-  const normalized = canonicalPositiveId(value)
-  if (!normalized) return
-  const selected = exceptionSelectedDetailIds(exceptionForm.value)
-  const next = selected.includes(normalized)
-    ? selected.filter((item) => item !== normalized)
-    : [...selected, normalized]
-  exceptionForm.value = selectExceptionDetails(exceptionForm.value, next)
-}
-
-function procurementExceptionBindingError(values = {}) {
-  const purchaseOrderId = canonicalPositiveId(
-    values.purchaseOrderId ||
-      values.purchase_order_id ||
-      values.relatedDocId ||
-      values.related_doc_id ||
-      values.orderId ||
-      values.order_id
-  )
-  const supplierId = canonicalPositiveId(
-    values.supplierId ||
-      values.supplier_id ||
-      values.erpPartnerId ||
-      values.erp_partner_id ||
-      values.externalSupplierId ||
-      values.external_supplier_id ||
-      values.partnerId ||
-      values.partner_id ||
-      values.vendorId ||
-      values.vendor_id
-  )
-  if (!purchaseOrderId) {
-    return '缺少 ERP 采购订单ID，不能提交无订单归属的采购异常。请刷新待办后重试。'
-  }
-  if (!supplierId) {
-    return '缺少 ERP 供应商ID，不能提交无责任方归属的采购异常。请刷新待办后重试。'
-  }
-  const options = exceptionDetailOptions(values)
-  if (values.exceptionDetailSelectionRequired === true && !options.length) {
-    return 'ERP 采购订单明细缺少有效主键，不能建立异常明细归属。请刷新待办后重试。'
-  }
-  if (options.length && !exceptionSelectedDetailIds(values).length) {
-    return '请选择本次异常对应的零件号/物料明细。'
-  }
-  return ''
-}
-
-function exceptionFormPrefillFromWorkbench(row = {}) {
-  const records = workbenchSourceRecords(row)
-  const purchaseOrderNo = isPurchaseOrderWorkbenchRow(row) ? workbenchExecutionDocumentNo(row) : todoPurchaseOrderNo(row)
-  const requestNo = todoRequestNo(row)
-  const supplierName = purchaseWorkbenchActionSupplierName(row)
-  const supplierId = firstRecordText(records, [
-    'supplierId',
-    'supplier_id',
-    'erpPartnerId',
-    'erp_partner_id',
-    'externalSupplierId',
-    'external_supplier_id',
-    'partnerId',
-    'partner_id',
-    'vendorId',
-    'vendor_id'
-  ])
-  const supplierCode = firstRecordText(records, ['supplierCode', 'supplier_code', 'partnerCode', 'partner_code'])
-  const purchaseOrderId = firstRecordText(records, [
-    'purchaseOrderId',
-    'purchase_order_id',
-    'erpOrderId',
-    'erp_order_id',
-    'erpPurchaseOrderId',
-    'erp_purchase_order_id',
-    'orderId',
-    'order_id',
-    'relatedDocId',
-    'related_doc_id',
-    'id'
-  ])
-  const projectNo = firstRecordText(records, [
-    'projectNo',
-    'project_no',
-    'projectCode',
-    'project_code'
-  ])
-  const moldNo = firstText(
-    extractMoldLabel(workbenchProjectLabel(row)),
-    firstRecordText(records, ['moldNo', 'mold_no', 'moldCode', 'mold_code'])
-  )
-  const partNo = firstRecordText([
-    ...workbenchDetailRows(row),
-    ...records
-  ], [
-    'partNo',
-    'part_no',
-    'partCode',
-    'part_code',
-    'boardPartCode',
-    'board_part_code',
-    'materialNo',
-    'material_no'
-  ])
-  const detailOptions = exceptionDetailOptionsFromWorkbench(row)
-  const detail = detailOptions.length === 1 ? detailOptions[0] : {}
-  const idempotencyKey = [
-    'purchase_workbench_exception',
-    purchaseOrderId || purchaseOrderNo,
-    supplierId || supplierCode || 'supplier',
-    todoKey(row, 0),
-    Date.now()
-  ].join(':')
-  return {
-    sourceType: 'purchase',
-    sourceModule: '采购工作台',
-    relatedDocType: 'purchase_order',
-    purchaseOrderNo,
-    relatedDocNo: purchaseOrderNo,
-    purchaseOrderId,
-    relatedDocId: purchaseOrderId,
-    supplierId,
-    counterpartyType: supplierId ? 'supplier' : undefined,
-    counterpartyId: supplierId,
-    supplierCode,
-    supplierName,
-    requestNo,
-    projectNo: firstText(detail.projectNo, projectNo),
-    moldNo: firstText(detail.moldNo, moldNo),
-    partNo: detail.partNo || partNo,
-    affectedResource: firstText(detail.affectedResource, supplierName, workbenchExecutionMeta(row), workbenchRowTitle(row)),
-    affectedQty: detail.affectedQty,
-    unit: firstText(detail.unit, '件'),
-    purchaseOrderDetailId: detail.purchaseOrderDetailId,
-    relatedDocLineId: detail.purchaseOrderDetailId,
-    exceptionDetailOptions: detailOptions,
-    exceptionDetailSelectionRequired: workbenchDetailRows(row).length > 0,
-    type: 'purchase_delay',
-    level: 'normal',
-    ownerDept: supplierName || '采购',
-    sourceEventId: idempotencyKey,
-    idempotencyKey,
-    description: `采购订单 ${purchaseOrderNo || '当前订单'} 的供应商「${supplierName || '当前供应商'}」存在交付异常，请采购协同处理。`
-  }
-}
-
-function exceptionDetailOptionsFromWorkbench(row = {}) {
-  const seen = new Set()
-  return workbenchDetailRows(row).map((detail, index) => {
-    const purchaseOrderDetailId = firstText(
-      detail.purchaseOrderDetailId,
-      detail.purchase_order_detail_id,
-      detail.orderDetailId,
-      detail.order_detail_id,
-      detail.id
-    )
-    if (!purchaseOrderDetailId || seen.has(purchaseOrderDetailId)) return null
-    seen.add(purchaseOrderDetailId)
-    const partNo = firstText(
-      detail.partNo,
-      detail.part_no,
-      detail.partCode,
-      detail.part_code,
-      detail.boardPartCode,
-      detail.board_part_code,
-      detail.materialNo,
-      detail.material_no
-    )
-    const itemName = firstText(detail.itemName, detail.item_name, detail.materialName, detail.material_name, detail.partName, detail.part_name)
-    return cleanRecord({
-      value: purchaseOrderDetailId,
-      label: [partNo, itemName && itemName !== partNo ? itemName : ''].filter(Boolean).join(' / ') || `订单明细 ${index + 1}`,
-      purchaseOrderDetailId,
-      relatedDocLineId: purchaseOrderDetailId,
-      requestNo: firstText(detail.requestNo, detail.request_no),
-      projectNo: firstText(detail.projectNo, detail.project_no),
-      moldNo: firstText(detail.moldNo, detail.mold_no),
-      partNo,
-      affectedResource: itemName || partNo,
-      affectedQty: firstText(detail.orderQuantity, detail.order_quantity, detail.quantity, detail.qty),
-      unit: firstText(detail.unit, '件')
-    })
-  }).filter(Boolean)
-}
-
 function buildExceptionPayload(values = {}) {
-  const selectedDetails = exceptionSelectedDetails(values)
-  const selectedDetailIds = exceptionSelectedDetailIds(values)
-  const primaryDetail = selectedDetails[0] || {}
   const relatedDocNo = firstText(values.purchaseOrderNo, values.relatedDocNo)
   const requestNo = firstText(values.requestNo, values.request_no)
   const moldNo = firstText(values.moldNo, values.mold_no)
-  const partNo = firstText(primaryDetail.partNo, values.partNo, values.part_no)
-  const purchaseOrderId = canonicalPositiveId(values.purchaseOrderId || values.purchase_order_id || values.relatedDocId || values.related_doc_id)
-  const supplierId = canonicalPositiveId(
-    values.supplierId ||
-      values.supplier_id ||
-      values.erpPartnerId ||
-      values.erp_partner_id ||
-      values.externalSupplierId ||
-      values.external_supplier_id ||
-      values.partnerId ||
-      values.partner_id ||
-      values.vendorId ||
-      values.vendor_id
-  )
-  const purchaseOrderDetailId = canonicalPositiveId(
-    primaryDetail.purchaseOrderDetailId ||
-      values.purchaseOrderDetailId ||
-      values.purchase_order_detail_id ||
-      values.orderDetailId ||
-      values.order_detail_id
-  )
-  const relatedDocLineId = canonicalPositiveId(
-    primaryDetail.relatedDocLineId ||
-      values.relatedDocLineId ||
-      values.related_doc_line_id ||
-      purchaseOrderDetailId
-  )
+  const partNo = firstText(values.partNo, values.part_no)
   return cleanRecord({
-    sourceType: firstText(values.sourceType, 'purchase'),
-    sourceModule: firstText(values.sourceModule, '采购执行'),
-    type: firstText(values.type, selectedExceptionType.value.value),
-    level: firstText(values.level, selectedExceptionLevel.value.value),
+    sourceType: 'purchase',
+    sourceModule: '采购执行',
+    type: selectedExceptionType.value.value,
+    level: selectedExceptionLevel.value.value,
     handleType: 'manual_followup',
-    relatedDocType: firstText(values.relatedDocType, relatedDocNo ? 'purchase_order' : 'manual_record'),
-    purchaseOrderNo: relatedDocNo,
-    purchaseOrderId,
-    relatedDocId: purchaseOrderId,
-    supplierId,
-    counterpartyType: supplierId ? 'supplier' : undefined,
-    counterpartyId: supplierId,
-    supplierCode: firstText(values.supplierCode, values.supplier_code),
-    supplierName: firstText(values.supplierName, values.supplier_name),
+    relatedDocType: relatedDocNo ? 'purchase_order' : 'manual_record',
     relatedDocNo,
-    relatedDocLineId,
-    purchaseOrderDetailIds: selectedDetailIds,
-    purchaseOrderDetailId,
     requestNo,
     projectNo: firstText(values.projectNo),
     moldNo,
@@ -11874,9 +9765,7 @@ function buildExceptionPayload(values = {}) {
     affectedQty: numberValue(values.affectedQty),
     unit: firstText(values.unit, '件'),
     affectedResource: firstText(values.affectedResource),
-    ownerDept: firstText(values.ownerDept, '采购'),
-    sourceEventId: firstText(values.sourceEventId, values.source_event_id),
-    idempotencyKey: firstText(values.idempotencyKey, values.idempotency_key),
+    ownerDept: '采购',
     description: firstText(values.description),
     needRepair: 0,
     needRemold: 0,
@@ -11975,18 +9864,8 @@ function isProcurementAmountTreeWidget(widget = {}) {
   return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree'
 }
 
-function isPartStatusTimelineWidget(widget = {}) {
-  return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 's14.mold_full_chain.part_status'
-}
-
-function isProcurementS10StatusWidget(widget = {}) {
-  return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.s10.status'
-}
-
 function widgetActionLabel(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) return '查看明细'
-  if (isProcurementS10StatusWidget(widget)) return '查看明细'
-  if (isPartStatusTimelineWidget(widget)) return '查看流程'
   const action = widgetActionValue(widget)
   if (action === 'publish_inquiry') return '发布询价'
   if (action === 'remind_quote') return '提醒报价'
@@ -12010,14 +9889,6 @@ function widgetTodoTarget(widget = {}) {
 function handleWidgetAction(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) {
     amountTreePopup.value?.open(widget)
-    return
-  }
-  if (isPartStatusTimelineWidget(widget)) {
-    partStatusPopup.value?.open(widget)
-    return
-  }
-  if (isProcurementS10StatusWidget(widget)) {
-    s10StatusPopup.value?.open(widget)
     return
   }
   const target = widgetTodoTarget(widget)
@@ -12347,11 +10218,6 @@ function optionLabel(options, value) {
   return options.find((option) => option.value === value)?.label || firstText(value)
 }
 
-function optionIndex(options = [], value = '', fallback = 0) {
-  const index = (options || []).findIndex((option) => option.value === value)
-  return index >= 0 ? index : fallback
-}
-
 function numberValue(value) {
   const text = firstText(value)
   if (!text) return undefined
@@ -12394,7 +10260,6 @@ async function initializePurchaseAiPage() {
 
   return purchasePageInitialization
 }
-
 onLoad((options = {}) => {
   roleKey.value = 'purchase_user'
   const supplierName = firstText(options.supplierName, options.supplier_name)
@@ -12406,7 +10271,6 @@ onLoad((options = {}) => {
 })
 
 onShow(() => {
-  // Keep the lifecycle synchronous so mini-program navigation can complete.
   void initializePurchaseAiPage()
 })
 
@@ -12454,9 +10318,6 @@ onUnload(() => {
   width: 50rpx;
   height: 50rpx;
   background: transparent;
-}
-.chat-head .agent-notification-bell {
-  margin-left: 0;
 }
 .chat-title-wrap {
   flex: 1;
@@ -12540,15 +10401,15 @@ onUnload(() => {
 .manager-approval-popup-head {
   justify-content: space-between;
 }
-.manager-approval-head view,
+.manager-approval-head > view,
 .manager-approval-card-main,
-.manager-approval-popup-head view {
+.manager-approval-popup-head > view {
   flex: 1;
   min-width: 0;
 }
 .manager-approval-title,
 .manager-approval-subtitle,
-.manager-approval-card-main text,
+.manager-approval-card-main > text,
 .manager-approval-popup-head text,
 .manager-approval-detail-grid text {
   display: block;
@@ -12603,7 +10464,7 @@ onUnload(() => {
   color: #92400e;
   font-size: 18rpx;
 }
-.manager-approval-card-main text {
+.manager-approval-card-main > text {
   margin-top: 7rpx;
   color: #334155;
   font-size: 21rpx;
@@ -12670,6 +10531,10 @@ onUnload(() => {
   display: block;
   color: #64748b;
   font-size: 21rpx;
+}
+.panel-head > view:first-child {
+  flex: 1;
+  min-width: 0;
 }
 .panel-actions {
   display: flex;
@@ -12815,8 +10680,8 @@ onUnload(() => {
   box-sizing: border-box;
   overflow: hidden;
 }
-.supplier-exception-card-body view,
-.supplier-exception-card-body label {
+.supplier-exception-card-body > view,
+.supplier-exception-card-body > label {
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -12848,7 +10713,7 @@ onUnload(() => {
   gap: 16rpx;
   box-sizing: border-box;
 }
-.supplier-exception-popup-head view {
+.supplier-exception-popup-head > view {
   min-width: 0;
   display: grid;
   gap: 4rpx;
@@ -12950,14 +10815,14 @@ onUnload(() => {
   gap: 8rpx;
   box-sizing: border-box;
 }
-.supplier-exception-detail-section text:first-child,
-.supplier-exception-line-list text:first-child,
-.supplier-exception-archive-field text {
+.supplier-exception-detail-section > text:first-child,
+.supplier-exception-line-list > text:first-child,
+.supplier-exception-archive-field > text {
   color: #334155;
   font-size: 22rpx;
   font-weight: 900;
 }
-.supplier-exception-detail-section text:last-child {
+.supplier-exception-detail-section > text:last-child {
   display: block;
   width: 100%;
   max-width: 100%;
@@ -12981,7 +10846,7 @@ onUnload(() => {
   box-sizing: border-box;
   overflow: hidden;
 }
-.supplier-exception-line-list text:first-child {
+.supplier-exception-line-list > text:first-child {
   display: block;
   padding: 14rpx;
   background: #f8fafc;
@@ -13064,10 +10929,10 @@ onUnload(() => {
   color: #475569;
   font-size: 21rpx;
 }
-.supplier-exception-form-row text:first-child {
+.supplier-exception-form-row > text:first-child {
   flex: 0 0 150rpx;
 }
-.supplier-exception-form textarea,
+.supplier-exception-form > textarea,
 .supplier-exception-form-row textarea {
   display: block;
   width: 100%;
@@ -13162,7 +11027,7 @@ onUnload(() => {
   gap: 10rpx;
   box-sizing: border-box;
 }
-.supplier-exception-approved-result view {
+.supplier-exception-approved-result > view {
   min-width: 0;
   display: grid;
   grid-template-columns: 132rpx minmax(0, 1fr);
@@ -13170,11 +11035,11 @@ onUnload(() => {
   color: #334155;
   font-size: 21rpx;
 }
-.supplier-exception-approved-result view text:first-child {
+.supplier-exception-approved-result > view text:first-child {
   color: #166534;
   font-weight: 900;
 }
-.supplier-exception-approved-result view text:last-child {
+.supplier-exception-approved-result > view text:last-child {
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -13546,14 +11411,14 @@ onUnload(() => {
   display: grid;
   gap: 6rpx;
 }
-.todo-card-main text:first-child,
+.todo-card-main > text:first-child,
 .role-queue-card view text:first-child {
   font-size: 27rpx;
   font-weight: 900;
 }
-.todo-card-main text:nth-child(2),
+.todo-card-main > text:nth-child(2),
 .role-queue-card view text:last-child,
-.todo-card text {
+.todo-card > text {
   color: #64748b;
   font-size: 22rpx;
 }
@@ -13726,7 +11591,7 @@ onUnload(() => {
   text-align: left;
   box-sizing: border-box;
 }
-.workbench-execution-row text:first-child {
+.workbench-execution-row > text:first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13735,20 +11600,20 @@ onUnload(() => {
   font-size: 22rpx;
   font-weight: 900;
 }
-.workbench-execution-row text:nth-child(2) {
+.workbench-execution-row > text:nth-child(2) {
   grid-column: 1;
   color: #64748b;
   font-size: 20rpx;
   white-space: nowrap;
 }
-.workbench-execution-row text:nth-child(3) {
+.workbench-execution-row > text:nth-child(3) {
   grid-column: 2;
   grid-row: 1 / span 2;
   color: #64748b;
   font-size: 20rpx;
   white-space: nowrap;
 }
-.workbench-execution-row text:nth-child(4) {
+.workbench-execution-row > text:nth-child(4) {
   grid-column: 3;
   grid-row: 1 / span 2;
 }
@@ -13768,7 +11633,7 @@ onUnload(() => {
   flex-direction: column;
   gap: 8rpx;
 }
-.manual-dispatch-copy text {
+.manual-dispatch-copy > text {
   color: #6b4307;
   font-size: 21rpx;
   font-weight: 700;
@@ -13878,7 +11743,7 @@ onUnload(() => {
   font-size: 22rpx;
   font-weight: 900;
 }
-.purchase-acceptance-head text {
+.purchase-acceptance-head > text {
   flex: none;
   color: #475569;
   font-size: 20rpx;
@@ -13889,11 +11754,11 @@ onUnload(() => {
   display: grid;
 }
 .purchase-acceptance-row {
-  min-height: 104rpx;
+  min-height: 92rpx;
   padding: 12rpx 14rpx;
   border-top: 1rpx solid #f1f5f9;
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.9fr) minmax(80rpx, 0.72fr) auto;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.86fr) minmax(88rpx, 0.72fr);
   align-items: center;
   gap: 10rpx;
   box-sizing: border-box;
@@ -13903,14 +11768,12 @@ onUnload(() => {
 }
 .purchase-acceptance-supplier,
 .purchase-acceptance-state,
-.purchase-acceptance-amount,
-.purchase-acceptance-actions {
+.purchase-acceptance-amount {
   min-width: 0;
 }
 .purchase-acceptance-supplier text,
 .purchase-acceptance-state text,
-.purchase-acceptance-amount text,
-.purchase-acceptance-placeholder {
+.purchase-acceptance-amount text {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13950,67 +11813,11 @@ onUnload(() => {
   font-size: 23rpx;
   font-weight: 900;
 }
-.purchase-acceptance-actions {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8rpx;
-}
-.purchase-acceptance-actions button {
-  min-width: 82rpx;
-  height: 44rpx;
-  margin: 0;
-  padding: 0 10rpx;
-  border: 1rpx solid #bfdbfe;
-  border-radius: 999rpx;
-  background: #eff6ff;
-  color: #1d4ed8;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5rpx;
-  font-size: 19rpx;
-  font-weight: 800;
-  line-height: 1;
-  box-sizing: border-box;
-}
-.purchase-acceptance-actions button.danger {
-  border-color: #fecaca;
-  background: #fffafa;
-  color: #dc2626;
-}
-.purchase-acceptance-actions button[disabled] {
-  opacity: 0.55;
-}
-.purchase-acceptance-actions button::after {
-  border: 0;
-}
-.purchase-acceptance-placeholder {
-  max-width: 44rpx;
-  color: #94a3b8;
-  font-size: 20rpx;
-  text-align: right;
-}
 .purchase-order-fulfillment-table {
   overflow: hidden;
   border: 1rpx solid #e2e8f0;
   border-radius: 10rpx;
   background: #fff;
-}
-.purchase-order-detail-loading {
-  min-height: 92rpx;
-  padding: 18rpx 20rpx;
-  border: 1rpx dashed #cbd5e1;
-  border-radius: 12rpx;
-  background: #f8fbff;
-  color: #475569;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-  font-size: 23rpx;
-  box-sizing: border-box;
 }
 .purchase-order-fulfillment-row {
   min-height: 66rpx;
@@ -14129,8 +11936,8 @@ onUnload(() => {
   padding: 14rpx;
   background: #eff6ff;
 }
-.mobile-quote-supplier-head view,
-.mobile-quote-line view:first-child {
+.mobile-quote-supplier-head > view,
+.mobile-quote-line > view:first-child {
   flex: 1;
   min-width: 0;
 }
@@ -14138,18 +11945,18 @@ onUnload(() => {
 .mobile-quote-line text {
   display: block;
 }
-.mobile-quote-supplier-head view text:first-child {
+.mobile-quote-supplier-head > view text:first-child {
   color: #0f172a;
   font-size: 22rpx;
   font-weight: 900;
 }
-.mobile-quote-supplier-head view text:last-child,
+.mobile-quote-supplier-head > view text:last-child,
 .mobile-quote-summary,
-.mobile-quote-line view text:last-child {
+.mobile-quote-line > view text:last-child {
   color: #64748b;
   font-size: 18rpx;
 }
-.mobile-quote-supplier-head text {
+.mobile-quote-supplier-head > text {
   margin-left: 12rpx;
   color: #1d4ed8;
   font-size: 24rpx;
@@ -14163,17 +11970,17 @@ onUnload(() => {
   padding: 12rpx 14rpx;
   border-top: 1rpx solid #f1f5f9;
 }
-.mobile-quote-line view:first-child text:first-child {
+.mobile-quote-line > view:first-child text:first-child {
   color: #0f172a;
   font-size: 21rpx;
   font-weight: 800;
 }
-.mobile-quote-line view:last-child {
+.mobile-quote-line > view:last-child {
   flex: 0 0 auto;
   margin-left: 12rpx;
   text-align: right;
 }
-.mobile-quote-line view:last-child text:last-child {
+.mobile-quote-line > view:last-child text:last-child {
   color: #1d4ed8;
   font-weight: 900;
 }
@@ -14220,7 +12027,7 @@ onUnload(() => {
   flex-direction: row;
   flex-wrap: wrap;
 }
-.manager-approval-detail-grid view {
+.manager-approval-detail-grid > view {
   width: calc(50% - 8rpx);
   margin: 0 8rpx 12rpx 0;
   padding: 14rpx;
@@ -14247,7 +12054,7 @@ onUnload(() => {
   font-size: 25rpx;
   font-weight: 900;
 }
-.manager-approval-detail-rows view {
+.manager-approval-detail-rows > view {
   margin-bottom: 9rpx;
   padding: 13rpx;
   border-radius: 9rpx;
@@ -14354,7 +12161,7 @@ onUnload(() => {
   background: #effaf4;
   color: #187354;
 }
-.purchase-todo-detail-row view:first-child text:first-child {
+.purchase-todo-detail-row > view:first-child text:first-child {
   color: #0f172a;
   font-size: 22rpx;
   font-weight: 900;
@@ -14368,12 +12175,12 @@ onUnload(() => {
   padding: 12rpx 14rpx;
   border-top: 1rpx solid #f1f5f9;
 }
-.purchase-todo-detail-row view {
+.purchase-todo-detail-row > view {
   min-width: 0;
   display: grid;
   gap: 4rpx;
 }
-.purchase-todo-detail-row view:last-child {
+.purchase-todo-detail-row > view:last-child {
   justify-items: end;
   text-align: right;
 }
@@ -14599,7 +12406,7 @@ onUnload(() => {
   font-weight: 900;
 }
 .trace-order view text:last-child,
-.trace-order text {
+.trace-order > text {
   color: #64748b;
   font-size: 20rpx;
 }
@@ -15142,12 +12949,12 @@ onUnload(() => {
   display: grid;
   gap: 4rpx;
 }
-.quote-compare-title text:first-child {
+.quote-compare-title > text:first-child {
   color: #15803d;
   font-size: 20rpx;
   font-weight: 800;
 }
-.quote-compare-title text:last-child {
+.quote-compare-title > text:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -15183,7 +12990,7 @@ onUnload(() => {
 .price-approval-approver-field {
   margin: 16rpx 0;
 }
-.price-approval-approver-field text:first-child {
+.price-approval-approver-field > text:first-child {
   display: block;
   margin-bottom: 8rpx;
   color: #334155;
@@ -15587,7 +13394,7 @@ onUnload(() => {
   background: #f1f5f9;
 }
 .status-query-summary text:first-child,
-.status-order-card text {
+.status-order-card > text {
   color: #64748b;
   font-size: 20rpx;
 }
@@ -15652,51 +13459,6 @@ onUnload(() => {
   font-size: 24rpx;
   font-weight: 500;
 }
-.exception-detail-field {
-  min-width: 0;
-}
-.exception-detail-options {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 10rpx;
-  padding: 10rpx;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 10rpx;
-  background: #f8fafc;
-}
-.exception-detail-option {
-  min-width: 0;
-  max-width: 100%;
-  height: 52rpx;
-  margin: 0;
-  padding: 0 14rpx;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8rpx;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 999rpx;
-  background: #fff;
-  color: #334155;
-  font-size: 20rpx;
-  font-weight: 800;
-  line-height: 50rpx;
-}
-.exception-detail-option text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.exception-detail-option.selected {
-  border-color: #93c5fd;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-.exception-detail-option::after {
-  border: 0;
-}
 .form-error-text {
   color: #dc2626;
   font-size: 19rpx;
@@ -15712,7 +13474,7 @@ onUnload(() => {
   border-radius: 12rpx;
   background: #eff6ff;
 }
-.price-approval-route-hint view {
+.price-approval-route-hint > view {
   display: grid;
   gap: 4rpx;
 }
@@ -15743,7 +13505,7 @@ onUnload(() => {
   align-items: center;
   justify-content: space-between;
 }
-.mobile-price-approval-line-head view {
+.mobile-price-approval-line-head > view {
   flex: 1;
   min-width: 0;
 }
@@ -15751,13 +13513,13 @@ onUnload(() => {
 .mobile-price-approval-reference text {
   display: block;
 }
-.mobile-price-approval-line-head view text:first-child {
+.mobile-price-approval-line-head > view text:first-child {
   color: #0f172a;
   font-size: 23rpx;
   font-weight: 900;
 }
-.mobile-price-approval-line-head view text:last-child,
-.mobile-price-approval-line-head text,
+.mobile-price-approval-line-head > view text:last-child,
+.mobile-price-approval-line-head > text,
 .mobile-price-approval-reference {
   color: #64748b;
   font-size: 19rpx;
@@ -15903,12 +13665,12 @@ onUnload(() => {
   border-color: #2563eb;
   background: #eff6ff;
 }
-.quote-candidate view {
+.quote-candidate > view {
   min-width: 0;
   display: grid;
   gap: 4rpx;
 }
-.quote-candidate view text:first-child {
+.quote-candidate > view text:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -15916,12 +13678,12 @@ onUnload(() => {
   font-size: 24rpx;
   font-weight: 900;
 }
-.quote-candidate view text:last-child,
+.quote-candidate > view text:last-child,
 .quote-candidate-price text:last-child {
   color: #64748b;
   font-size: 20rpx;
 }
-.quote-candidate text,
+.quote-candidate > text,
 .quote-candidate-price text:first-child {
   color: #1d4ed8;
   font-size: 24rpx;
@@ -15940,16 +13702,16 @@ onUnload(() => {
   display: grid;
   gap: 10rpx;
 }
-.receive-site-card view:first-child {
+.receive-site-card > view:first-child {
   display: grid;
   gap: 4rpx;
 }
-.receive-site-card view:first-child text:first-child {
+.receive-site-card > view:first-child text:first-child {
   color: #0f172a;
   font-size: 24rpx;
   font-weight: 900;
 }
-.receive-site-card view:first-child text:last-child {
+.receive-site-card > view:first-child text:last-child {
   color: #64748b;
   font-size: 20rpx;
 }
@@ -15986,33 +13748,14 @@ onUnload(() => {
 .purchase-todo-lite-panel {
   overflow: hidden;
 }
-.outsource-quote-layer {
-  position: fixed;
-  z-index: 10000;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  align-items: flex-end;
+.purchase-todo-normal-panel {
+  border-top: 3rpx solid #3b82f6;
 }
-.outsource-quote-mask {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background: rgba(0, 0, 0, .4);
+.purchase-todo-outsource-panel {
+  border-top: 3rpx solid #8b5cf6;
 }
-.outsource-quote-content {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  animation: outsource-quote-slide-up .24s ease-out;
-}
-@keyframes outsource-quote-slide-up {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
+.outsource-panel-icon {
+  background: #f5f3ff;
 }
 .purchase-todo-lite-head {
   padding-bottom: 12rpx;
@@ -16051,7 +13794,6 @@ onUnload(() => {
 .purchase-todo-detail-identity button::after,
 .purchase-todo-lite-card::after,
 .purchase-todo-filters button::after,
-.purchase-todo-domain-filters button::after,
 .purchase-todo-detail-tabs button::after,
 .purchase-todo-detail-footer button::after {
   border: 0;
@@ -16065,8 +13807,7 @@ onUnload(() => {
   display: inline-flex;
   gap: 10rpx;
 }
-.purchase-todo-filters button,
-.purchase-todo-domain-filters button {
+.purchase-todo-filters button {
   width: auto;
   height: 56rpx;
   margin: 0;
@@ -16078,22 +13819,16 @@ onUnload(() => {
   font-size: 21rpx;
   line-height: 54rpx;
 }
-.purchase-todo-filters button.active,
-.purchase-todo-domain-filters button.active {
+.purchase-todo-filters button.active {
   border-color: #93c5fd;
   background: #eff6ff;
   color: #1d4ed8;
   font-weight: 800;
 }
-.purchase-todo-domain-filters {
-  padding: 0 18rpx 16rpx;
-  display: flex;
-  gap: 10rpx;
-}
-.purchase-todo-domain-filters button {
-  flex: 1;
-  padding: 0 8rpx;
-  border-radius: 10rpx;
+.purchase-todo-outsource-panel .purchase-todo-filters button.active {
+  border-color: #c4b5fd;
+  background: #f5f3ff;
+  color: #6d28d9;
 }
 .purchase-todo-card-list {
   padding: 0 18rpx 18rpx;
@@ -16102,7 +13837,6 @@ onUnload(() => {
 }
 .purchase-todo-lite-card {
   position: relative;
-  display: block;
   width: 100%;
   margin: 0;
   padding: 18rpx;
@@ -16215,12 +13949,12 @@ onUnload(() => {
   align-items: flex-start;
   gap: 20rpx;
 }
-.purchase-todo-detail-head view {
+.purchase-todo-detail-head > view {
   min-width: 0;
   display: grid;
   gap: 6rpx;
 }
-.purchase-todo-detail-head view text:first-child {
+.purchase-todo-detail-head > view text:first-child {
   color: #0f172a;
   font-size: 29rpx;
   font-weight: 900;
@@ -16228,7 +13962,7 @@ onUnload(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.purchase-todo-detail-head view text:last-child {
+.purchase-todo-detail-head > view text:last-child {
   color: #64748b;
   font-size: 20rpx;
 }
@@ -16244,16 +13978,16 @@ onUnload(() => {
   align-items: center;
   gap: 16rpx;
 }
-.purchase-todo-detail-identity view {
+.purchase-todo-detail-identity > view {
   min-width: 0;
   display: grid;
   gap: 4rpx;
 }
-.purchase-todo-detail-identity view text:first-child {
+.purchase-todo-detail-identity > view text:first-child {
   color: #94a3b8;
   font-size: 18rpx;
 }
-.purchase-todo-detail-identity view text:last-child {
+.purchase-todo-detail-identity > view text:last-child {
   color: #334155;
   font-size: 21rpx;
   word-break: break-all;
@@ -16331,7 +14065,7 @@ onUnload(() => {
   border-radius: 14rpx;
   background: #fff;
 }
-.purchase-todo-overview-grid view {
+.purchase-todo-overview-grid > view {
   padding: 15rpx 0;
   border-bottom: 1rpx solid #eef2f7;
   display: flex;
@@ -16339,9 +14073,9 @@ onUnload(() => {
   gap: 22rpx;
   font-size: 21rpx;
 }
-.purchase-todo-overview-grid view:last-child { border-bottom: 0; }
-.purchase-todo-overview-grid view text:first-child { color: #64748b; }
-.purchase-todo-overview-grid view text:last-child { color: #0f172a; font-weight: 700; text-align: right; }
+.purchase-todo-overview-grid > view:last-child { border-bottom: 0; }
+.purchase-todo-overview-grid > view text:first-child { color: #64748b; }
+.purchase-todo-overview-grid > view text:last-child { color: #0f172a; font-weight: 700; text-align: right; }
 .purchase-todo-detail-rows {
   display: grid;
   gap: 12rpx;
@@ -16361,7 +14095,7 @@ onUnload(() => {
 }
 .purchase-todo-detail-row-head text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
 .purchase-todo-detail-row-head text:last-child,
-.purchase-todo-detail-row-card text { color: #64748b; font-size: 19rpx; }
+.purchase-todo-detail-row-card > text { color: #64748b; font-size: 19rpx; }
 .purchase-todo-detail-row-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -16376,7 +14110,7 @@ onUnload(() => {
   align-items: center;
   gap: 10rpx;
 }
-.purchase-todo-detail-drawing text {
+.purchase-todo-detail-drawing > text {
   flex: 1;
   color: #475569;
   font-size: 19rpx;
@@ -16424,10 +14158,10 @@ onUnload(() => {
 }
 .purchase-todo-flow-step.done .purchase-todo-flow-dot { border-color: #10b981; background: #10b981; }
 .purchase-todo-flow-step.current .purchase-todo-flow-dot { border-color: #2563eb; background: #dbeafe; }
-.purchase-todo-flow-step view { display: grid; gap: 5rpx; }
-.purchase-todo-flow-step view text:first-child { color: #334155; font-size: 22rpx; font-weight: 900; }
-.purchase-todo-flow-step view text:last-child { color: #64748b; font-size: 19rpx; }
-.purchase-todo-flow-step.pending view { opacity: .62; }
+.purchase-todo-flow-step > view { display: grid; gap: 5rpx; }
+.purchase-todo-flow-step > view text:first-child { color: #334155; font-size: 22rpx; font-weight: 900; }
+.purchase-todo-flow-step > view text:last-child { color: #64748b; font-size: 19rpx; }
+.purchase-todo-flow-step.pending > view { opacity: .62; }
 .purchase-todo-detail-footer {
   padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
   border-top: 1rpx solid #e2e8f0;

@@ -15,8 +15,8 @@ export function useUserStore() {
     if (user) {
       return {
         ...user,
-        permissions: profile.permissions || [],
-        roles: profile.roles || [],
+        permissions: profile.permissions ?? profile.perms ?? user.permissions ?? user.perms ?? [],
+        roles: profile.roles ?? user.roles ?? [],
       }
     }
     return profile
