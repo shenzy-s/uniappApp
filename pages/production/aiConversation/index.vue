@@ -2748,6 +2748,7 @@ const awardForm = ref({ note: '' })
 let costSheetDueResolver = null
 let preplanDuePollToken = 0
 const costSheetProgressTimers = new Map()
+let costSheetPreplanPollToken = 0
 const ganttLoading = ref(false)
 const ganttBarsLoading = ref(false)
 const ganttPlanRows = ref([])
@@ -4755,7 +4756,8 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
     progressMessageIds.push(appendCostSheetMainPreplanProgressMessage(taskId, fileName, progressStartedAt))
     startCostSheetProgressTimer(progressMessageIds[0], { startedAt: progressStartedAt })
   }
-  for (let attempt = 0; attempt < 45; attempt += 1) {
+  const pollToken = ++costSheetPreplanPollToken
+  for (let attempt = 0; pollToken === costSheetPreplanPollToken; attempt += 1) {
     if (attempt > 0) await wait(1200)
     const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(uploadSessionId, taskId)
     if (res.code !== API_CODE_SUCCESS) continue
@@ -4780,7 +4782,14 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
       return await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
     }
   }
-  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+  if (pollToken !== costSheetPreplanPollToken) {
+    progressMessageIds.forEach((messageId) => {
+      clearCostSheetProgressTimer(messageId)
+      removeLocalMessage(messageId)
+    })
+    return false
+  }
+  if (pollToken === costSheetPreplanPollToken && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
     progressMessageIds.forEach((messageId) => {
       clearCostSheetProgressTimer(messageId)
       updateCostSheetProgressMessage(messageId, { percent: 96, status: 'processing', statusText: '后台仍在处理中', currentStageText: '后台仍在处理中', stepIndex: 4 })
@@ -12691,6 +12700,7 @@ onShow(() => {
 })
 onUnload(() => {
   preplanDuePollToken += 1
+  costSheetPreplanPollToken += 1
   preplanDuePolling.value = false
   clearAllCostSheetProgressTimers()
 })
