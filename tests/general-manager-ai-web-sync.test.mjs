@@ -44,7 +44,9 @@ test("general manager mobile uses the shared workbench header instead of the leg
 test("general manager mobile renders the workbench summary and processed records from existing queues", () => {
   assert.match(pageSource, /generalManagerSummaryCards/, "todo page should render the five summary cards");
   assert.match(pageSource, /待处理[\s\S]*?价格审批[\s\S]*?定标审批[\s\S]*?对账确认[\s\S]*?已处理记录/, "summary cards should match the web workbench categories");
-  assert.match(pageSource, /general-manager-summary-scroll/, "summary cards should scroll horizontally on mobile");
+  assert.match(pageSource, /<view class="general-manager-summary-scroll">/, "mobile summary cards should not use a horizontal scroll-view");
+  assert.match(pageSource, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/, "mobile summary cards should fit inside three columns");
+  assert.match(pageSource, /\.general-manager-summary-scroll \{\s*overflow-x: hidden;/, "mobile summary cards should not leak horizontally");
   assert.match(pageSource, /readonlyRoleTasks/, "processed records should come from the returned readonly queue");
   assert.match(pageSource, /processed-record-panel/, "processed records should have a dedicated workbench panel");
   assert.match(pageSource, /isGeneralManagerAwardApproval/, "award approvals must use explicit award evidence");

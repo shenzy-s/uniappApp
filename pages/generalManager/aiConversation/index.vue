@@ -19,7 +19,7 @@
             <button class="refresh-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
           </view>
 
-          <scroll-view class="general-manager-summary-scroll" scroll-x :show-scrollbar="false">
+          <view class="general-manager-summary-scroll">
             <view class="general-manager-summary-grid">
               <view v-for="item in generalManagerSummaryCards" :key="item.key" :class="['general-manager-summary-card', `tone-${item.tone}`]">
                 <text>{{ item.label }}</text>
@@ -27,7 +27,7 @@
                 <text>{{ item.count }}</text>
               </view>
             </view>
-          </scroll-view>
+          </view>
 
           <view class="panel approval-tool-panel">
             <view class="approval-tool-head">
@@ -147,27 +147,20 @@
                 </view>
               </view>
               <view v-for="item in generalManagerOtherTasks" :key="todoKey(item)" class="todo-row-block">
-                <view v-if="isErpPriceApprovalRoleTask(item)" class="approval-task-card">
+                <view v-if="isErpPriceApprovalRoleTask(item)" class="approval-task-card" @click="openPriceApproval(item)">
                   <view class="approval-task-head">
                     <view class="approval-task-tags">
                       <text class="approval-task-status">{{ todoStatus(item) }}</text>
                       <text class="approval-task-role">总经理价格审批</text>
                     </view>
-                    <text class="todo-date">{{ todoDate(item) }}</text>
+                    <view class="approval-task-entry">
+                      <text>去审批</text>
+                      <uni-icons type="right" size="14" color="#2563eb" />
+                    </view>
                   </view>
                   <text class="approval-task-kind">价格审批</text>
                   <text class="approval-task-title">{{ todoTitle(item) }}</text>
                   <text class="approval-task-subtitle">{{ todoSubtitle(item) }}</text>
-                  <view class="approval-task-actions">
-                    <button class="approval-detail-btn" @click="openPriceApproval(item)">
-                      <uni-icons type="eye" size="15" color="#fff" />
-                      <text>查看明细</text>
-                    </button>
-                    <button class="task-refresh-btn" :disabled="todoLoading" @click="loadTodo">
-                      <uni-icons type="refreshempty" size="15" color="#334155" />
-                      <text>刷新</text>
-                    </button>
-                  </view>
                 </view>
                 <view v-else class="todo-card" @click="toggleTodo(item)">
                   <view class="todo-main">
@@ -1168,10 +1161,10 @@ const isPriceApprovalTodoDetail = computed(() => (
   && Object.keys(record(record(priceApprovalDetail.value).todo)).length > 0
 ))
 const priceApprovalTodoPending = computed(() => (
-  firstText(
+  isOpenPriceApprovalStatus(firstText(
     record(priceApprovalDetail.value).todo?.status,
     normalizedPriceApprovalDetail.value.summary.status
-  ).toLowerCase() === 'pending'
+  ))
 ))
 const erpApprovalWorkflowRows = computed(() => approvalWorkflowRows(priceApprovalDetail.value))
 const erpApprovalHistoryRows = computed(() => approvalHistoryRows(priceApprovalDetail.value))
@@ -1902,14 +1895,17 @@ function priceApprovalTodoId(row = {}) {
   const payload = record(item.payload)
   const route = record(payload.routeQuery || payload.route_query || item.routeQuery || item.route_query)
   return firstText(
+    item.id,
     item.taskId,
     item.task_id,
     item.todoId,
     item.todo_id,
+    payload.id,
     payload.taskId,
     payload.task_id,
     payload.todoId,
     payload.todo_id,
+    route.id,
     route.taskId,
     route.task_id,
     route.todoId,
@@ -1925,7 +1921,7 @@ function isValidPriceApprovalTodoId(value) {
 function isGeneralManagerPriceApprovalTodo(row = {}) {
   const todoId = priceApprovalTodoId(row)
   return isGeneralManagerPriceApproval(row)
-    && priceApprovalSourceMode(row) === PRICE_APPROVAL_TODO_SOURCE_MODE
+    && (priceApprovalSourceMode(row) === PRICE_APPROVAL_TODO_SOURCE_MODE || isErpPriceApprovalRoleTask(row))
     && isValidPriceApprovalTodoId(todoId)
 }
 
@@ -2515,6 +2511,34 @@ function approvalStatusText(value) {
   }[normalized] || raw
 }
 
+function isOpenPriceApprovalStatus(value) {
+  const status = firstText(value, 'pending').toLowerCase()
+  if (
+    status.includes('reject')
+    || status.includes('驳回')
+    || status === 'approved'
+    || status === 'approve'
+    || status.includes('已通过')
+    || status === 'completed'
+    || status === 'complete'
+    || status.includes('已完成')
+    || status === 'cancelled'
+    || status === 'canceled'
+    || status.includes('已撤销')
+    || status === 'submitted'
+    || status === 'submit'
+    || status.includes('已提交')
+  ) return false
+  return status === 'pending'
+    || status.includes('pending')
+    || status.includes('待审批')
+    || status.includes('待处理')
+    || status.includes('审批中')
+    || status.includes('处理中')
+    || status.includes('waiting')
+    || status.includes('待流转')
+}
+
 function approvalWorkflowKey(node = {}, index = 0) {
   return firstText(node.nodeCode, node.node_code, node.id, node.nodeName, node.node_name, `${index}`)
 }
@@ -2780,7 +2804,7 @@ function buildPriceApprovalDetailPayload(row = {}) {
   const sourceMode = priceApprovalSourceMode(row)
   if (
     businessType === 'purchase_price_approval'
-    && sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE
+    && (sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE || isErpPriceApprovalRoleTask(row))
   ) {
     return cleanRecord({
       requestId: todoId,
@@ -3001,10 +3025,18 @@ function isApprovalWorkbenchCoveredTask(task = {}) {
 
 function isErpPriceApprovalRoleTask(task = {}) {
   const payload = taskPayload(task)
-  return firstText(task?.sourceSystem, task?.source_system).toLowerCase() === 'erp'
-    && firstText(task?.taskType, task?.task_type).toLowerCase() === 'approval_todo'
-    && firstText(task?.sourceBizType, task?.source_biz_type).toLowerCase() === 'purchase_price_approval'
-    && firstText(payload.businessType, payload.business_type).toLowerCase() === 'purchase_price_approval'
+  return firstText(task?.sourceSystem, task?.source_system, payload.sourceSystem, payload.source_system).toLowerCase() === 'erp'
+    && firstText(task?.taskType, task?.task_type, payload.taskType, payload.task_type).toLowerCase() === 'approval_todo'
+    && firstText(
+      task?.sourceBizType,
+      task?.source_biz_type,
+      task?.businessType,
+      task?.business_type,
+      payload.sourceBizType,
+      payload.source_biz_type,
+      payload.businessType,
+      payload.business_type
+    ).toLowerCase() === 'purchase_price_approval'
 }
 
 function isGeneralManagerVisibleTask(task = {}) {
@@ -5169,6 +5201,259 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .processed-record-row > view:first-child text:last-child, .processed-record-row > view:last-child text:last-child { overflow: hidden; color: #64748b; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
 .processed-record-row > view:last-child { flex: 0 0 auto; justify-items: end; }
 .processed-status { padding: 3rpx 9rpx; border: 1rpx solid #9ce0bd; border-radius: 999rpx; background: #ecfdf3; color: #25845c; font-size: 18rpx; font-weight: 900; }
+
+@media (max-width: 767px) {
+  .finance-page .body-inner {
+    padding: 12rpx 14rpx calc(84rpx + env(safe-area-inset-bottom));
+  }
+  .todo-view {
+    gap: 12rpx;
+  }
+  .title-row {
+    min-height: 44rpx;
+  }
+  .page-title {
+    font-size: 32rpx;
+  }
+  .refresh-btn,
+  .small-btn {
+    height: 48rpx;
+    padding: 0 12rpx;
+    border-radius: 9rpx;
+    font-size: 20rpx;
+  }
+  .general-manager-summary-grid {
+    gap: 8rpx;
+  }
+  .general-manager-summary-card {
+    width: 210rpx;
+    min-height: 92rpx;
+    padding: 12rpx 14rpx;
+    gap: 3rpx 8rpx;
+  }
+  .general-manager-summary-card text:first-child {
+    font-size: 21rpx;
+  }
+  .general-manager-summary-card text:nth-child(2) {
+    font-size: 18rpx;
+  }
+  .general-manager-summary-card text:last-child {
+    font-size: 32rpx;
+  }
+  .approval-tool-panel > .approval-tool-head,
+  .todo-view > .panel > .panel-head,
+  .archive-panel > .archive-head {
+    min-height: 76rpx;
+    padding: 12rpx 14rpx;
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .approval-tool-panel > view,
+  .approval-tool-panel > scroll-view,
+  .approval-tool-panel > button,
+  .todo-view > .panel > view,
+  .todo-view > .panel > scroll-view,
+  .todo-view > .panel > button,
+  .archive-panel > view,
+  .archive-panel > scroll-view,
+  .archive-panel > button {
+    margin-right: 14rpx;
+    margin-left: 14rpx;
+  }
+  .panel-title {
+    font-size: 25rpx;
+  }
+  .panel-subtitle {
+    font-size: 19rpx;
+  }
+  .todo-list {
+    padding: 12rpx 14rpx;
+    gap: 10rpx;
+  }
+  .todo-stats > view {
+    padding: 11rpx 12rpx;
+  }
+  .todo-stats text:last-child {
+    font-size: 27rpx;
+  }
+  .approval-task-card {
+    padding: 13rpx;
+    gap: 7rpx;
+    border-radius: 10rpx;
+  }
+  .approval-task-title {
+    font-size: 24rpx;
+  }
+  .approval-task-subtitle,
+  .price-approval-supplier {
+    font-size: 20rpx;
+  }
+  .approval-task-actions {
+    margin-top: 2rpx;
+  }
+  .approval-task-actions button {
+    height: 50rpx;
+    padding: 0 12rpx;
+    border-radius: 8rpx;
+    font-size: 20rpx;
+  }
+  .price-approval-list {
+    padding: 0 14rpx 14rpx;
+    gap: 10rpx;
+  }
+  .price-approval-card {
+    min-height: 144rpx;
+    padding: 14rpx;
+    gap: 8rpx;
+  }
+  .price-approval-card-title {
+    font-size: 24rpx !important;
+  }
+  .price-approval-detail-popup {
+    height: 86vh;
+    max-height: 86vh;
+    border-radius: 16rpx 16rpx 0 0;
+  }
+  .price-approval-popup-head {
+    min-height: 76rpx;
+    padding: 12rpx 14rpx;
+  }
+  .price-approval-popup-head > view > text:first-child {
+    font-size: 26rpx;
+  }
+  .price-approval-detail-content {
+    padding: 14rpx 14rpx 20rpx;
+    gap: 12rpx;
+  }
+  .price-approval-detail-hero {
+    padding: 14rpx;
+  }
+  .price-approval-detail-hero > view > text:first-child {
+    font-size: 25rpx;
+  }
+  .price-approval-detail-row {
+    padding: 14rpx;
+    gap: 10rpx;
+  }
+  .price-approval-actions {
+    gap: 10rpx;
+    padding: 11rpx 14rpx calc(11rpx + env(safe-area-inset-bottom));
+  }
+  .price-approval-actions button {
+    height: 62rpx;
+    font-size: 24rpx;
+  }
+}
+
+.approval-task-card {
+  cursor: pointer;
+}
+.approval-task-entry {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2rpx;
+  color: #2563eb;
+  font-size: 20rpx;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .finance-page,
+  .finance-page .body-scroll,
+  .finance-page .body-inner,
+  .todo-view,
+  .todo-view > .panel {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+  .general-manager-summary-scroll {
+    width: 100%;
+    white-space: normal;
+  }
+  .general-manager-summary-grid {
+    min-width: 0;
+    padding-bottom: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6rpx;
+  }
+  .general-manager-summary-card {
+    width: auto;
+    min-width: 0;
+    min-height: 64rpx;
+    padding: 8rpx 9rpx;
+    gap: 2rpx 6rpx;
+  }
+  .general-manager-summary-card text:first-child {
+    overflow: hidden;
+    font-size: 18rpx;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .general-manager-summary-card text:nth-child(2) {
+    display: none;
+  }
+  .general-manager-summary-card text:last-child {
+    font-size: 27rpx;
+  }
+  .todo-stats {
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    box-sizing: border-box;
+  }
+  .todo-stats > view {
+    min-width: 0;
+    overflow: hidden;
+    padding: 9rpx 10rpx;
+  }
+  .todo-stats text:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .approval-task-card {
+    min-height: 0;
+    padding: 10rpx 12rpx;
+    gap: 4rpx;
+  }
+  .approval-task-status,
+  .approval-task-role {
+    padding: 3rpx 8rpx;
+    font-size: 17rpx;
+  }
+  .approval-task-kind,
+  .approval-task-entry {
+    font-size: 18rpx;
+  }
+  .approval-task-title {
+    font-size: 22rpx;
+    line-height: 1.28;
+  }
+  .approval-task-subtitle {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 18rpx;
+    line-height: 1.3;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+}
+
+.general-manager-summary-scroll {
+  overflow-x: auto;
+}
+
+@media (max-width: 767px) {
+  .general-manager-summary-scroll {
+    overflow-x: hidden;
+  }
+}
 </style>
 
 

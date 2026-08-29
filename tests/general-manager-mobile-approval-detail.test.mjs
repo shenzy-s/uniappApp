@@ -131,7 +131,7 @@ test('总经理委外下单审批不会被强制路由成价格审批', () => {
 
   assert.match(page, /function approvalBusinessTypeFromRow/)
   assert.match(page, /function approvalRequestId/)
-  assert.match(page, /businessType === 'purchase_price_approval'\s*&& sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE/)
+  assert.match(page, /businessType === 'purchase_price_approval'[\s\S]*sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE \|\| isErpPriceApprovalRoleTask\(row\)/)
   assert.match(page, /requestId: approvalRequestId\(row\)/)
   assert.match(page, /sourceMode: sourceMode \|\| 'workflow'/)
   assert.match(page, /businessType,\s*processCode: approvalProcessCode\(row\)/)
@@ -142,4 +142,20 @@ test('总经理委外下单审批不会被强制路由成价格审批', () => {
     assert.match(page, new RegExp(field))
   }
   assert.match(page, /outsourceApprovalPricingReady/)
+})
+
+test('总经理角色队列价格审批兼容缺少 sourceMode 的待办并保留移动端操作入口', () => {
+  const page = read('pages/generalManager/aiConversation/index.vue')
+
+  assert.match(page, /item\.id,\s*\n\s*item\.taskId/)
+  assert.match(page, /priceApprovalSourceMode\(row\) === PRICE_APPROVAL_TODO_SOURCE_MODE \|\| isErpPriceApprovalRoleTask\(row\)/)
+  assert.match(page, /businessType === 'purchase_price_approval'[\s\S]*sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE \|\| isErpPriceApprovalRoleTask\(row\)/)
+  assert.match(page, /class="approval-task-card" @click="openPriceApproval\(item\)"/)
+  assert.match(page, /class="approval-task-entry"/)
+  assert.match(page, />去审批</)
+  assert.doesNotMatch(page, /class="approval-task-actions"/)
+  assert.match(page, /function isOpenPriceApprovalStatus/)
+  assert.match(page, /@media \(max-width: 767px\)/)
+  assert.match(page, /\.price-approval-detail-popup \{[\s\S]*height: 86vh/)
+  assert.match(page, /\.approval-task-subtitle \{[\s\S]*-webkit-line-clamp: 1/)
 })

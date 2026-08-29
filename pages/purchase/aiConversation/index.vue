@@ -7244,10 +7244,11 @@ function todoDetailDrawingInfo(detail = {}) {
   const status = firstRecordText(records, ['imageStatus', 'image_status', 'drawingStatus', 'drawing_status'])
   const statusLabel = firstRecordText(records, ['imageStatusLabel', 'image_status_label', 'drawingStatusLabel', 'drawing_status_label'])
   const fileName = firstRecordText(records, ['imageFileName', 'image_file_name', 'drawingFileName', 'drawing_file_name', 'fileName', 'file_name'])
+  const drawingId = firstRecordText(records, ['drawingId', 'drawing_id'])
   const source = firstRecordText(records, ['drawingSource', 'drawing_source'])
   const normalizedStatus = firstText(status, statusLabel).toLowerCase()
   const explicitNoDrawing = ['no_drawing', '无图', '无', 'false', '0', 'none', '-'].includes(normalizedStatus)
-  const hasEvidence = Boolean(previewUrl || downloadUrl || fileName || source)
+  const hasEvidence = Boolean(previewUrl || downloadUrl || fileName || source || drawingId)
   if (!status && !statusLabel && !hasEvidence) return null
   const rawLabel = firstText(statusLabel, status)
   const normalizedLabel = rawLabel.toLowerCase()
@@ -7258,6 +7259,7 @@ function todoDetailDrawingInfo(detail = {}) {
     previewUrl: explicitNoDrawing ? '' : previewUrl,
     downloadUrl: explicitNoDrawing ? '' : downloadUrl,
     fileName: explicitNoDrawing ? '' : fileName,
+    drawingId: explicitNoDrawing ? '' : drawingId,
     source: explicitNoDrawing ? '' : source,
     statusLabel: explicitNoDrawing ? '无图' : (effectiveLabel || (hasEvidence ? '有图' : '未标记'))
   }
@@ -7290,10 +7292,19 @@ function todoDetailRemark(detail = {}) {
   return displayValue(firstText(detail.remark, detail.note, detail.memo, todoDetailIdentity(detail), detail.__detailKey), '-')
 }
 
+function normalizedDrawingId(value = '') {
+  const text = firstText(value)
+  return /^\d+$/.test(text) && Number(text) > 0 ? String(Number(text)) : ''
+}
+
 function todoDetailDrawingUrl(detail = {}, preferred = 'preview') {
   const info = todoDetailDrawingInfo(detail)
   const raw = preferred === 'download' ? firstText(info?.downloadUrl) : firstText(info?.previewUrl)
-  return resolveDrawingFileUrl(raw)
+  const drawingId = normalizedDrawingId(info?.drawingId)
+  const fallbackPath = drawingId
+    ? `/entrust/drawing/${preferred === 'download' ? 'download' : 'preview-file'}/${drawingId}`
+    : ''
+  return resolveDrawingFileUrl(raw || fallbackPath, { transport: 'agent' })
 }
 
 function todoDetailDrawingCanPreview(detail = {}) {
@@ -7489,6 +7500,7 @@ function authoritativeTodoDrawingInfo(detail = {}) {
     previewUrl: explicitNoDrawing ? '' : firstText(source.drawingPreviewUrl, source.drawing_preview_url),
     downloadUrl: explicitNoDrawing ? '' : firstText(source.drawingDownloadUrl, source.drawing_download_url),
     fileName: explicitNoDrawing ? '' : firstText(source.drawingFileName, source.drawing_file_name),
+    drawingId: explicitNoDrawing ? '' : firstText(source.drawingId, source.drawing_id),
     source: explicitNoDrawing ? '' : firstText(source.drawingSource, source.drawing_source),
     statusLabel: explicitNoDrawing ? '无图' : (statusLabel || '有图')
   }
@@ -7570,13 +7582,27 @@ function saveDownloadedDrawingInBrowser(filePath = '', fileName = '') {
   return true
 }
 
-async function previewTodoDetailDrawing(detail = {}, owner = null) {
+async function confirmDrawingPreviewRetry(message = '') {
+  if (typeof uni.showModal !== 'function') return false
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '图纸预览失败',
+      content: firstText(message, '请检查网络后重试。'),
+      confirmText: '重试',
+      cancelText: '关闭',
+      success: (result) => resolve(Boolean(result?.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+}
+
+async function previewTodoDetailDrawing(detail = {}, owner = null, options = {}) {
   const drawingDetail = await authoritativeTodoDetailForDrawing(detail, owner)
   const url = todoDetailDrawingUrl(drawingDetail, 'preview')
   if (!url) return toast.showToast('当前图纸缺少可预览地址')
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
-    const res = await fetchDrawingPreviewResource(url, { label: '图纸预览失败' })
+    const res = await fetchDrawingPreviewResource(url, { label: '图纸预览失败', transport: 'agent' })
     const resource = res
     const info = todoDetailDrawingInfo(drawingDetail) || {}
     const fileName = drawingFileNameFromDisposition(resource, info.fileName || todoDetailName(drawingDetail) || 'drawing-file')
@@ -7643,7 +7669,11 @@ async function previewTodoDetailDrawing(detail = {}, owner = null) {
     })
   } catch (error) {
     uni.hideLoading()
-    toast.showErrorToast(error?.message || '图纸预览失败')
+    const message = error?.message || '图纸预览失败'
+    if (options.allowRetry !== false && await confirmDrawingPreviewRetry(message)) {
+      return previewTodoDetailDrawing(detail, owner, { allowRetry: false })
+    }
+    toast.showErrorToast(message)
   }
 }
 
