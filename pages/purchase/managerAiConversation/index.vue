@@ -761,6 +761,7 @@ import {
 } from '../../../utils/reconcileRoleTask'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
+import { isOutsourceLumpSumPricing } from '@/utils/entrustBuyerQuote'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [
@@ -1382,6 +1383,7 @@ const approvalMaterialSubtitle = computed(() => {
   return [orderNo, moldNo ? `模具 ${moldNo}` : ''].filter(Boolean).join(' · ')
 })
 const approvalPurchaseSummaryEntries = computed(() => purchaseContextSummaryEntries())
+const outsourceApprovalLumpSum = computed(() => isOutsourceLumpSumPricing(outsourceApprovalPricing.value))
 const approvalNodes = computed(() => normalizeList(approvalDetail.value.nodes || approvalDetail.value.workflow?.nodes))
 const approvalRecords = computed(() => normalizeList(approvalDetail.value.records || approvalDetail.value.workflow?.records))
 const commentRequired = computed(() => Boolean(approvalInteraction.value.commentRequired || approvalInteraction.value.comment_required))
@@ -2132,7 +2134,18 @@ function materialColumnKey(column = {}) { return firstText(column.key, column.pr
 function materialColumnLabel(column = {}) { return firstText(column.label, column.title, materialColumnKey(column), '字段') }
 function materialDetailColumns(section = {}) {
   const hidden = new Set(['seq', 'materialNo', 'materialName', 'statusLabel', 'supplierName'])
-  return materialSectionColumns(section).filter((column) => !hidden.has(materialColumnKey(column)))
+  return materialSectionColumns(section).filter((column) => {
+    const key = materialColumnKey(column)
+    if (hidden.has(key)) return false
+    if (outsourceApprovalLumpSum.value && isOutsourceSupplierQuoteColumn(column)) return false
+    return true
+  })
+}
+function isOutsourceSupplierQuoteColumn(column = {}) {
+  const key = materialColumnKey(column)
+  const label = materialColumnLabel(column)
+  return ['quoteTotalPrice', 'quote_total_price', 'supplierQuoteAmount', 'supplier_quote_amount', 'processorQuoteAmount', 'processor_quote_amount'].includes(key)
+    || /加工商报价|供应商报价/.test(label)
 }
 function materialCellRawValue(row = {}, column = {}) {
   const key = materialColumnKey(column)
