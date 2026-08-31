@@ -1,4 +1,4 @@
-import { STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http, request } from '../request'
 import { designOrderApi } from './order'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
@@ -546,7 +546,9 @@ export const designManagerAiConversationApi = {
   async listDesignOrders(params = {}) {
     try {
       const data = await designOrderApi.list(params)
-      return success(normalizeList(data.rows || data), { total: data.total ?? normalizeList(data.rows || data).length })
+      if (data && data.code !== undefined && Number(data.code) !== API_CODE_SUCCESS) return data
+      const rows = normalizeList(data)
+      return success(rows, { total: data?.total ?? data?.data?.total ?? rows.length })
     } catch (error) {
       return failure(error, '设计订单读取失败', { data: [], total: 0 })
     }
@@ -554,8 +556,20 @@ export const designManagerAiConversationApi = {
 
   async getDesignOrderDetail(requestId) {
     try {
-      const data = await designOrderApi.detail(requestId)
-      return success(data?.data || data)
+      const response = await designOrderApi.detail(requestId)
+      if (Number(response?.code) !== API_CODE_SUCCESS) {
+        return {
+          code: response?.code ?? 500,
+          statusCode: response?.statusCode ?? response?.code ?? 500,
+          message: response?.message || '设计订单详情读取失败',
+          data: response?.data || {}
+        }
+      }
+      const nested = response?.data
+      const data = nested && typeof nested === 'object' && Object.keys(nested).length
+        ? nested
+        : response
+      return success(data)
     } catch (error) {
       return failure(error, '设计订单详情读取失败', { data: {} })
     }

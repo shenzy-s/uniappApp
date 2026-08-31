@@ -155,7 +155,13 @@
           </button>
         </view>
         <scroll-view scroll-y class="detail-scroll">
-          <view class="detail-grid">
+          <view v-if="detailLoading" class="detail-load-state">正在加载审批详情...</view>
+          <view v-else-if="detailLoadError" class="detail-load-error">
+            <text>{{ detailLoadError }}</text>
+            <button class="ghost-btn mini-btn" @click="retryDetail">重新加载</button>
+          </view>
+
+          <view v-if="!detailLoading && !detailLoadError" class="detail-grid">
             <view class="detail-item"><text>流程名称</text><text>{{ displayText(detailInstance.processName || currentRow.processName) }}</text></view>
             <view class="detail-item"><text>当前节点</text><text>{{ displayText(detailInstance.currentNodeName || currentRow.nodeName) }}</text></view>
             <view class="detail-item"><text>发起人</text><text>{{ displayText(detailInstance.initiatorName || currentRow.initiatorName || currentRow.starterName) }}</text></view>
@@ -163,7 +169,7 @@
             <view class="detail-item wide"><text>任务标题</text><text>{{ displayText(detailInstance.title || currentRow.title) }}</text></view>
           </view>
 
-          <view v-if="isOutsourceApproval" class="detail-section">
+          <view v-if="!detailLoading && !detailLoadError && isOutsourceApproval" class="detail-section">
             <view class="detail-section-head"><text>委外价格审批依据</text><text>内部可见</text></view>
             <view v-if="outsourcePricingLoading" class="empty-flow">正在加载核算与报价明细...</view>
             <view v-else-if="outsourcePricingError" class="outsource-price-error">{{ outsourcePricingError }}</view>
@@ -171,7 +177,7 @@
             <view v-else class="empty-flow">当前审批未关联委外工单价格明细</view>
           </view>
 
-          <view class="detail-section">
+          <view v-if="!detailLoading && !detailLoadError" class="detail-section">
             <view class="detail-section-head">
               <text>审批流程</text>
               <text>{{ timelineNodes.length }} 个节点</text>
@@ -192,7 +198,7 @@
             </view>
           </view>
 
-          <view class="detail-section">
+          <view v-if="!detailLoading && !detailLoadError" class="detail-section">
             <view class="detail-section-head">
               <text>审批记录</text>
               <text>{{ records.length }} 条</text>
@@ -205,7 +211,7 @@
             </view>
           </view>
 
-          <view v-if="detailMode === 'approve'" class="detail-section action-section">
+          <view v-if="!detailLoading && !detailLoadError && detailMode === 'approve'" class="detail-section action-section">
             <view class="detail-section-head">
               <text>审批处理</text>
               <text>当前任务</text>
@@ -231,6 +237,7 @@ import { workflowTodoApi } from '../api/workflow/todo'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNavigation'
+import { resolveDesignOrderApprovalRoute, resolveDesignOrderTodoContext } from '@/utils/designApprovalNavigation'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 
@@ -247,6 +254,8 @@ const initialized = ref(false)
 const saving = ref(false)
 const currentRow = ref({})
 const detailData = ref({})
+const detailLoading = ref(false)
+const detailLoadError = ref('')
 const outsourceApprovalDetail = ref(null)
 const outsourcePricingLoading = ref(false)
 const outsourcePricingError = ref('')
@@ -296,7 +305,11 @@ const isOutsourceApproval = computed(() => {
   const processCode = firstText(source.processCode, source.process_code, source.templateCode, source.template_code).toLowerCase()
   return businessType === 'outsource_order' || businessType === 'outsource_order_approval' || processCode === 'outsource_order_approval'
 })
-const canSubmitApproval = computed(() => !isOutsourceApproval.value || Boolean(outsourceApprovalDetail.value && !outsourcePricingError.value))
+const canSubmitApproval = computed(() => (
+  !detailLoading.value
+  && !detailLoadError.value
+  && (!isOutsourceApproval.value || Boolean(outsourceApprovalDetail.value && !outsourcePricingError.value))
+))
 const isRepairBusiness = computed(() => {
   const source = repairBusinessContext.value
   const nested = source.payload || source.businessData || source.business_data || {}
@@ -382,13 +395,16 @@ async function queryRows(pageNo, pageSize) {
 }
 
 function normalizeTodo(item = {}) {
+  const context = resolveDesignOrderTodoContext(item)
   return {
     ...item,
     id: item.id ?? item.taskId ?? item.task_id,
-    instanceId: item.instanceId ?? item.instance_id ?? item.processInstanceId,
+    taskId: item.taskId ?? item.task_id ?? item.id ?? context.taskId,
+    instanceId: item.instanceId ?? item.instance_id ?? item.processInstanceId ?? item.process_instance_id ?? context.instanceId,
     title: item.title || item.taskTitle || item.processTitle,
-    businessNo: item.businessNo ?? item.business_no,
-    businessType: item.businessType ?? item.business_type,
+    businessId: item.businessId ?? item.business_id ?? item.requestId ?? item.request_id ?? context.businessId,
+    businessNo: item.businessNo ?? item.business_no ?? item.requestNo ?? item.request_no ?? context.businessNo,
+    businessType: item.businessType ?? item.business_type ?? context.businessType,
     nodeName: item.nodeName ?? item.node_name ?? item.currentNodeName,
     processName: item.processName ?? item.process_name,
     createdAt: item.createdAt ?? item.created_at ?? item.createTime
@@ -438,28 +454,78 @@ function resetFilter() {
 
 async function openDetail(row, mode = 'view') {
   const item = normalizeTodo(row)
+  const designTarget = resolveDesignOrderApprovalRoute(item, { mode, from: 'workflow-todo' })
+  if (designTarget.canRoute) {
+    uni.navigateTo({
+      url: designTarget.url,
+      fail: (error) => toast.showErrorToast(error?.errMsg || '打开设计审批详情失败')
+    })
+    return
+  }
+  if (designTarget.isDedicatedApproval) {
+    toast.showErrorToast('设计审批待办缺少任务 ID 或业务 ID，无法打开专用详情')
+    return
+  }
   currentRow.value = item
   detailMode.value = mode
   detailData.value = { instance: item, nodes: [], records: [] }
-  approveForm.taskId = item.id
+  const initialContext = resolveDesignOrderTodoContext(item)
+  approveForm.taskId = initialContext.taskId || item.taskId || item.id
   approveForm.action = ''
   approveForm.comment = ''
   approveForm.approvalVersion = ''
+  detailLoading.value = false
+  detailLoadError.value = ''
   outsourceApprovalDetail.value = null
   outsourcePricingError.value = ''
   detailPopup.value?.open()
-  if (!item.instanceId) {
-    await loadOutsourcePricingDetail()
-    return
-  }
+  await loadCurrentDetail()
+}
+
+async function loadCurrentDetail() {
+  const item = normalizeTodo(currentRow.value)
+  detailLoading.value = true
+  detailLoadError.value = ''
   try {
-    const res = await workflowTodoApi.detail(item.instanceId)
-    detailData.value = res?.data || res || detailData.value
+    if (item.instanceId) {
+      const res = await workflowTodoApi.detail(item.instanceId)
+      const nextDetail = res?.data ?? res
+      if (!nextDetail || typeof nextDetail !== 'object' || Array.isArray(nextDetail) || !Object.keys(nextDetail).length) {
+        throw new Error('流程详情未返回有效数据')
+      }
+      detailData.value = nextDetail
+    } else {
+      detailData.value = { instance: item, nodes: [], records: [] }
+    }
+    const context = resolveDesignOrderTodoContext(item, detailData.value)
+    const designTarget = resolveDesignOrderApprovalRoute(
+      { ...item, ...detailData.value, businessType: context.businessType },
+      { mode: detailMode.value, from: 'workflow-todo' },
+    )
+    if (designTarget.canRoute) {
+      detailPopup.value?.close()
+      uni.navigateTo({
+        url: designTarget.url,
+        fail: (error) => toast.showErrorToast(error?.errMsg || '打开设计审批详情失败')
+      })
+      return
+    }
+    if (designTarget.isDedicatedApproval) {
+      throw new Error('设计审批待办缺少任务 ID 或业务 ID，无法打开专用详情')
+    }
+    approveForm.taskId = context.taskId || approveForm.taskId
     approveForm.approvalVersion = resolveApprovalVersion(detailData.value, item)
     await loadOutsourcePricingDetail()
   } catch (error) {
-    toast.showErrorToast(error.message || '加载待办详情失败')
+    detailLoadError.value = error?.message || '加载待办详情失败，请重试'
+    toast.showErrorToast(detailLoadError.value)
+  } finally {
+    detailLoading.value = false
   }
+}
+
+async function retryDetail() {
+  await loadCurrentDetail()
 }
 
 async function loadOutsourcePricingDetail() {
@@ -482,6 +548,8 @@ async function loadOutsourcePricingDetail() {
 
 function closeDetail() {
   detailPopup.value?.close()
+  detailLoading.value = false
+  detailLoadError.value = ''
   outsourceApprovalDetail.value = null
   outsourcePricingError.value = ''
 }
@@ -670,6 +738,9 @@ onShow(() => {
 .action-btn:first-child { margin-left:0; }
 .detail-panel { height:86vh; display:flex; flex-direction:column; }
 .detail-scroll { flex:1; min-height:0; margin-top:18rpx; }
+.detail-load-state { padding:48rpx 20rpx; color:#64748b; font-size:24rpx; text-align:center; }
+.detail-load-error { padding:20rpx; border:2rpx solid #fecaca; border-radius:14rpx; background:#fff1f2; color:#be123c; font-size:23rpx; line-height:1.5; }
+.detail-load-error .mini-btn { width:auto; margin:16rpx 0 0; color:#be123c; }
 .detail-grid { display:grid; grid-template-columns:repeat(2, 1fr); }
 .detail-item { min-height:84rpx; margin:0 10rpx 10rpx 0; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
 .detail-item.wide { grid-column:1 / span 2; }

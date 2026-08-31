@@ -1,4 +1,4 @@
-import { STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http, request } from '../request'
 import { designOrderApi } from './order'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
@@ -345,7 +345,9 @@ export const designAiConversationApi = {
   async listDesignOrders(params = {}) {
     try {
       const data = await designOrderApi.list(params)
-      return success(normalizeList(data.rows || data), { total: data.total ?? normalizeList(data.rows || data).length })
+      if (data && data.code !== undefined && Number(data.code) !== API_CODE_SUCCESS) return data
+      const rows = normalizeList(data)
+      return success(rows, { total: data?.total ?? data?.data?.total ?? rows.length })
     } catch (error) {
       return failure(error, '设计订单读取失败', { data: [], total: 0 })
     }
@@ -354,6 +356,7 @@ export const designAiConversationApi = {
   async getDesignOrderDetail(requestId) {
     try {
       const data = await designOrderApi.detail(requestId)
+      if (data && data.code !== undefined && Number(data.code) !== API_CODE_SUCCESS) return data
       return success(data?.data || data)
     } catch (error) {
       return failure(error, '设计订单详情读取失败', { data: {} })

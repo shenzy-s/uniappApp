@@ -878,6 +878,36 @@
               <text>{{ item.value }}</text>
             </view>
           </view>
+          <view v-if="approvalDetailError" class="approval-detail-error">
+            <text>{{ approvalDetailError }}</text>
+            <button class="small-btn" :disabled="approvalDetailLoading" @click="retryApprovalDetail">重试</button>
+          </view>
+          <view v-if="approvalPurchaseDetailRequired" class="approval-section approval-purchase-entry">
+            <view class="approval-purchase-entry-head">
+              <view>
+                <text class="section-title">{{ managerRoleKey === 'mold_manager' ? '模具主管审批物料明细' : '采购物料明细' }}</text>
+                <text v-if="approvalPurchaseDetail" class="approval-purchase-entry-count">ERP 权威明细 {{ approvalMaterialTotal }} 条</text>
+              </view>
+              <button
+                class="material-link"
+                :disabled="approvalPurchaseDetailLoading || Boolean(approvalPurchaseDetailError)"
+                @click="openApprovalMaterial(managerRoleKey === 'mold_manager' ? '模具主管审批物料明细' : '采购物料明细')"
+              >
+                <uni-icons type="paperclip" size="14" color="#2563eb" />
+                <text>{{ approvalPurchaseDetailLoading ? '读取中' : '查看明细' }}</text>
+              </button>
+            </view>
+            <view v-if="approvalPurchaseDetailLoading" class="approval-empty">正在读取 ERP 权威采购明细...</view>
+            <view v-else-if="approvalPurchaseDetailError" class="approval-detail-error inline">
+              <text>{{ approvalPurchaseDetailError }}</text>
+              <button class="small-btn" @click="loadAuthoritativeApprovalPurchaseDetail">重试</button>
+            </view>
+            <view v-else-if="!approvalPurchaseDetail" class="approval-empty">暂未读取到 ERP 权威采购明细，审批已暂停。</view>
+            <view v-else class="approval-purchase-entry-ready">
+              <text>申请号 {{ displayValue(firstText(approvalPurchaseDetail.requestNo, approvalPurchaseDetail.orderNo, approvalPurchaseDetail.requestId)) }}</text>
+              <text>明细版本 {{ displayValue(approvalPurchaseDetail.approvalVersion, '未返回') }}</text>
+            </view>
+          </view>
           <view v-if="approvalMoldRepairQuantitySections.length" class="approval-section approval-mold-repair-section">
             <view class="approval-mold-repair-section-head">
               <text class="section-title">修改图纸异常与数量确认</text>
@@ -1002,7 +1032,7 @@
               </view>
             </view>
           </view>
-          <view v-if="approvalExpectedDateRequired" class="approval-section">
+          <view v-if="approvalExpectedDateRequired && !approvalReadOnly" class="approval-section">
             <text class="section-title">{{ approvalExpectedDateLabel }}</text>
             <picker mode="date" :value="approvalExpectedDate" @change="onApprovalExpectedDateChange">
               <view :class="['approval-date-picker', { placeholder: !approvalExpectedDate }]">
@@ -1011,14 +1041,14 @@
               </view>
             </picker>
           </view>
-          <view class="approval-section">
+          <view v-if="!approvalReadOnly" class="approval-section">
             <text class="section-title">{{ approvalLabels.commentTitle }}</text>
             <textarea v-model="approvalComment" class="approval-comment" auto-height maxlength="300" :placeholder="approvalLabels.commentPlaceholder" />
           </view>
         </scroll-view>
-        <view class="approval-actions">
-          <button v-if="approvalRejectSupported" class="reject-btn" :disabled="approvalActionLoading || approvalDetailLoading" @click="submitApproval('reject')">驳回</button>
-          <button class="approve-btn" :disabled="approvalActionLoading || approvalDetailLoading" @click="submitApproval('approve')">通过</button>
+        <view v-if="!approvalReadOnly" class="approval-actions">
+          <button v-if="approvalRejectSupported" class="reject-btn" :disabled="approvalRejectActionBlocked" @click="submitApproval('reject')">驳回</button>
+          <button class="approve-btn" :disabled="approvalApproveActionBlocked" @click="submitApproval('approve')">通过</button>
         </view>
       </view>
     </uni-popup>
@@ -1035,13 +1065,18 @@
           </button>
         </view>
         <scroll-view class="approval-material-body" scroll-y>
-          <view v-if="!approvalMaterialSections.length" class="approval-empty">{{ approvalLabels.noMaterial }}</view>
+          <view v-if="approvalPurchaseDetailLoading" class="approval-empty">正在读取 ERP 权威采购明细...</view>
+          <view v-else-if="approvalPurchaseDetailError" class="approval-detail-error inline">
+            <text>{{ approvalPurchaseDetailError }}</text>
+            <button class="small-btn" @click="loadAuthoritativeApprovalPurchaseDetail">重试</button>
+          </view>
+          <view v-else-if="!approvalMaterialSections.length" class="approval-empty">{{ approvalLabels.noMaterial }}</view>
           <view v-else class="approval-material-sections">
             <view v-for="(section, sectionIndex) in approvalMaterialSections" :key="`approval-material-${sectionIndex}`" class="approval-material-section">
               <view class="approval-material-section-head">
                 <view>
                   <text>{{ widgetSectionTitle(section) }}</text>
-                  <text>{{ widgetRows(section).length }} 条明细</text>
+                  <text>{{ approvalMaterialSectionTotal(section) }} 条明细</text>
                 </view>
               </view>
               <scroll-view v-if="widgetRows(section).length" class="approval-material-table-scroll" scroll-x>
@@ -1049,7 +1084,7 @@
                   <view class="widget-row widget-head" :style="widgetRowStyle(section)">
                     <text v-for="column in widgetColumns(section)" :key="column.key">{{ column.label }}</text>
                   </view>
-                  <view v-for="(row, rowIndex) in widgetRows(section)" :key="`approval-material-row-${rowIndex}`" class="approval-material-row-wrap">
+                  <view v-for="(row, rowIndex) in widgetRows(section)" :key="approvalMaterialRowKey(row, rowIndex, sectionIndex)" class="approval-material-row-wrap">
                     <view class="widget-row approval-material-row" :style="widgetRowStyle(section)" @click.stop="openApprovalMaterialItem(row)">
                     <view v-for="column in widgetColumns(section)" :key="column.key" class="approval-material-cell">
                       <view v-if="isIdleDecisionColumn(column)" class="approval-idle-cell">
@@ -1095,6 +1130,10 @@
                 </view>
               </scroll-view>
               <view v-else class="approval-empty">{{ section.emptyText || '暂无物料明细。' }}</view>
+            </view>
+            <view v-if="approvalMaterialCanLoadMore" class="approval-material-load-more">
+              <text>已展示 {{ approvalMaterialVisibleCount }} / {{ approvalMaterialTotal }} 条</text>
+              <button class="small-btn" :disabled="approvalPurchaseDetailLoading" @click="loadMoreApprovalMaterialRows">加载更多</button>
             </view>
           </view>
         </scroll-view>
@@ -1311,6 +1350,18 @@ import {
   normalizeDesignApprovalConfig,
   normalizeDesignApprovalNodes
 } from '../utils/designApproval'
+import {
+  DESIGN_APPROVAL_PURCHASE_PAGE_SIZE,
+  buildDesignApprovalRouteRow,
+  designApprovalPurchaseRowKey,
+  findDesignApprovalRouteRow,
+  isDesignApprovalVersionRequired,
+  mergeRefreshedDesignApprovalDetail,
+  normalizeDesignApprovalPurchaseDetail,
+  paginateDesignApprovalPurchaseRows,
+  resolveDesignApprovalPurchaseContext
+} from '../utils/designApprovalPurchaseDetail'
+import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../../../utils/designMaterialSemantics'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -1345,6 +1396,8 @@ const inputText = ref('')
 const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
+const approvalRouteAutoOpened = ref(false)
+const approvalReadOnly = ref(false)
 let designImportSessionPollingGeneration = 0
 const designUploadProgress = ref(null)
 const designUploadResultHoldAfterSeq = ref(null)
@@ -1388,6 +1441,13 @@ const approvalTotal = ref(0)
 const approvalLoading = ref(false)
 const approvalActionLoading = ref(false)
 const approvalDetailLoading = ref(false)
+const approvalDetailError = ref('')
+const approvalPurchaseDetail = ref(null)
+const approvalPurchaseDetailLoading = ref(false)
+const approvalPurchaseDetailError = ref('')
+const approvalPurchaseDetailRequired = ref(false)
+const approvalMaterialPage = ref(1)
+let approvalPurchaseDetailGeneration = 0
 const approvalHistoryOpen = ref(false)
 const approvalHistoryLoading = ref(false)
 const approvalHistoryRows = ref([])
@@ -1559,7 +1619,55 @@ const drawingAnomalySubtitle = computed(() => {
 })
 const approvalToolRows = computed(() => mergeApprovalRows(approvalRows.value))
 const approvalTotalText = computed(() => Math.max(approvalToolRows.value.length, Number(approvalTotal.value) || 0))
-const approvalMaterialSections = computed(() => buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value))
+const approvalMaterialSourceSections = computed(() => {
+  if (approvalPurchaseDetailRequired.value) {
+    return approvalPurchaseDetail.value
+      ? buildAuthoritativeApprovalMaterialSections(approvalPurchaseDetail.value)
+      : []
+  }
+  return buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value)
+})
+const approvalMaterialSections = computed(() => approvalMaterialSourceSections.value.map((section) => ({
+  ...section,
+  rows: paginateDesignApprovalPurchaseRows(
+    widgetRows(section),
+    approvalMaterialPage.value,
+    DESIGN_APPROVAL_PURCHASE_PAGE_SIZE
+  )
+})))
+const approvalMaterialTotal = computed(() => approvalMaterialSourceSections.value.reduce((total, section) => total + widgetRows(section).length, 0))
+const approvalMaterialVisibleCount = computed(() => approvalMaterialSections.value.reduce((total, section) => total + widgetRows(section).length, 0))
+const approvalMaterialCanLoadMore = computed(() => approvalMaterialVisibleCount.value < approvalMaterialTotal.value)
+const approvalPurchaseDetailBlocked = computed(() => approvalPurchaseDetailRequired.value && (
+  approvalPurchaseDetailLoading.value
+  || Boolean(approvalPurchaseDetailError.value)
+  || !approvalPurchaseDetail.value
+))
+const activeApprovalBusinessVersion = computed(() => firstText(
+  approvalPurchaseDetail.value?.approvalVersion,
+  approvalBusinessVersionFromSource(activeApprovalInteraction.value?.values),
+  approvalBusinessVersionFromSource(activeApprovalDetail.value),
+  approvalBusinessVersionFromSource(activeApprovalSelected.value)
+))
+const approvalBusinessVersionMissing = computed(() => isDesignApprovalVersionRequired(
+  managerRoleKey.value,
+  activeApprovalSelected.value,
+  activeApprovalDetail.value,
+  activeApprovalInteraction.value?.values
+) && !activeApprovalBusinessVersion.value
+  || (managerRoleKey.value === 'design_manager'
+    && approvalPurchaseDetailRequired.value
+    && !activeApprovalBusinessVersion.value))
+const approvalActionBlocked = computed(() => Boolean(
+  approvalActionLoading.value
+  || approvalDetailLoading.value
+  || approvalDetailError.value
+  || approvalPurchaseDetailBlocked.value
+))
+const approvalRejectActionBlocked = computed(() => approvalActionBlocked.value)
+const approvalApproveActionBlocked = computed(() => Boolean(
+  approvalActionBlocked.value || approvalBusinessVersionMissing.value
+))
 const approvalMoldRepairQuantitySections = computed(() => buildApprovalMoldRepairQuantitySections(activeApprovalWidget.value, activeApprovalDetail.value))
 const approvalMoldRepairQuantityRowCount = computed(() => approvalMoldRepairQuantitySections.value.reduce((total, section) => total + widgetRows(section).length, 0))
 watch(approvalMoldRepairQuantitySections, (sections) => {
@@ -2914,6 +3022,91 @@ function approvalMaterialFallbackColumns() {
     { key: 'statusLabel', label: '状态' }
   ]
 }
+function authoritativeApprovalMaterialItems(detail = {}) {
+  const source = record(detail)
+  return normalizeList(source.items || source.details || source.materialItems || source.material_items)
+}
+function authoritativeApprovalMaterialCategory(detail = {}) {
+  const items = authoritativeApprovalMaterialItems(detail)
+  return resolveMaterialCollectionCategory(items, detail)
+}
+function authoritativeApprovalDrawingColumn(category) {
+  return category !== 'steel'
+}
+function buildAuthoritativeApprovalMaterialSections(detail = {}) {
+  const source = record(detail)
+  const rawItems = authoritativeApprovalMaterialItems(source)
+  if (!rawItems.length) return []
+  const businessId = firstText(source.businessId, source.business_id, source.requestId, source.request_id)
+  const category = authoritativeApprovalMaterialCategory(source)
+  const rows = rawItems.map((rawItem, index) => {
+    const item = record(rawItem)
+    const row = {
+      ...item,
+      id: item.id ?? item.detailId ?? item.detail_id,
+      detailId: item.detailId ?? item.detail_id ?? item.id,
+      seq: item.seq ?? item.lineNo ?? item.line_no ?? item.rowIndex ?? item.row_index ?? index + 1,
+      materialNo: firstText(item.materialNo, item.material_no, item.itemCode, item.item_code, item.code),
+      materialName: firstText(item.materialName, item.material_name, item.itemName, item.item_name, item.name),
+      materialMark: firstText(item.materialMark, item.material_mark, item.material, item.steelGrade, item.steel_grade),
+      specification: firstText(item.specification, item.spec, item.specRaw, item.spec_raw),
+      materialType: materialTypeDisplay(item),
+      materialTypeLabel: materialTypeDisplay(item),
+      materialCategory: firstText(item.materialCategory, item.material_category),
+      materialCategoryLabel: firstText(item.materialCategoryLabel, item.material_category_label),
+      quantity: item.quantity ?? item.qty ?? item.num ?? 0,
+      unit: firstText(item.unit, item.unitName, item.unit_name),
+      drawingAccessStatus: firstText(item.drawingAccessStatus, item.drawing_access_status),
+      drawingStatus: firstText(item.drawingStatus, item.drawing_status),
+      drawingStatusLabel: firstText(item.drawingStatusLabel, item.drawing_status_label, item.drawingFlag, item.drawing_flag),
+      drawingPreviewUrl: firstText(item.drawingPreviewUrl, item.drawing_preview_url, item.previewUrl, item.preview_url),
+      drawingDownloadUrl: firstText(item.drawingDownloadUrl, item.drawing_download_url, item.downloadUrl, item.download_url),
+      drawingFileName: firstText(item.drawingFileName, item.drawing_file_name, item.drawingName, item.drawing_name),
+      statusLabel: firstText(item.statusLabel, item.status_label, item.status, item.currentStatusLabel, item.current_status_label),
+      supplierName: firstText(item.supplierName, item.supplier_name, item.supplier),
+      modifyReason: firstText(item.modifyReason, item.modify_reason, item.changeReason, item.change_reason),
+      detailVersion: firstText(item.detailVersion, item.detail_version, source.detailVersion, source.detail_version),
+      requestStageCode: firstText(item.requestStageCode, item.request_stage_code, item.currentStageCode, item.current_stage_code, source.currentStageCode, source.current_stage_code),
+      editable: item.editable ?? item.isEditable ?? item.is_editable ?? item.canEdit ?? item.can_edit,
+      editBlockedReason: firstText(item.editBlockedReason, item.edit_blocked_reason),
+      scrapMatchAvailable: item.scrapMatchAvailable ?? item.scrap_match_available,
+      scrapMatchSummary: firstText(item.scrapMatchSummary, item.scrap_match_summary),
+      scrapMatchCandidates: item.scrapMatchCandidates ?? item.scrap_match_candidates ?? [],
+      scrapDecision: firstText(item.scrapDecision, item.scrap_decision),
+      scrapDecisionStatus: firstText(item.scrapDecisionStatus, item.scrap_decision_status),
+      scrapDecisionLabel: firstText(item.scrapDecisionLabel, item.scrap_decision_label),
+      scrapInventoryId: item.scrapInventoryId ?? item.scrap_inventory_id,
+      scrapReservedQuantity: item.scrapReservedQuantity ?? item.scrap_reserved_quantity ?? 0,
+      purchaseQuantityAfterDeduction: item.purchaseQuantityAfterDeduction ?? item.purchase_quantity_after_deduction,
+      isDraftItem: item.isDraftItem ?? item.is_draft_item,
+      __orderRequestId: businessId,
+      __approvalRowKey: firstText(item.__approvalRowKey, designApprovalPurchaseRowKey(item, index, businessId))
+    }
+    return row
+  })
+  const columns = [
+    { key: 'seq', label: '序号' },
+    { key: 'materialNo', label: '编码' },
+    { key: 'materialName', label: '名称' },
+    { key: 'materialMark', label: '材质' },
+    { key: 'specification', label: '规格' },
+    { key: 'materialType', label: '材料类型' },
+    { key: 'quantity', label: '数量' },
+    { key: 'unit', label: '单位' }
+  ]
+  if (authoritativeApprovalDrawingColumn(category)) columns.push({ key: 'drawing', label: '图纸' })
+  columns.push({ key: 'idleDecision', label: '闲置匹配' })
+  columns.push({ key: 'statusLabel', label: '状态' })
+  columns.push({ key: 'supplierName', label: '供应商' })
+  columns.push({ key: 'modifyReason', label: '修改原因' })
+  return [{
+    title: category === 'mixed' ? '采购物料明细（混合）' : '采购物料明细',
+    rows,
+    columns,
+    __totalRows: rows.length,
+    emptyText: 'ERP 暂无可展示的采购物料明细。'
+  }]
+}
 function buildApprovalMoldRepairQuantitySections(widget = {}, detail = {}) {
   const visibleKeys = new Set(['moldNo', 'materialNo', 'newQtyConfirm', 'associationStatusLabel'])
   const sections = approvalWidgetSections(widget)
@@ -3080,6 +3273,10 @@ function moldRepairOrderLabel(option = {}) {
 async function confirmMoldRepairQuantity(row = {}, rowIndex = 0, sectionIndex = 0) {
   const key = moldRepairRowKey(row, rowIndex, sectionIndex)
   if (moldRepairQuantitySubmitting[key]) return
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能确认修改图纸数量')
+    return
+  }
   const exceptionId = Number(firstText(row.exceptionId, row.exception_id))
   const newQty = Number(moldRepairQuantityDrafts[key])
   if (!Number.isFinite(exceptionId) || exceptionId <= 0) {
@@ -3111,6 +3308,10 @@ async function confirmMoldRepairQuantity(row = {}, rowIndex = 0, sectionIndex = 
 async function confirmMoldRepairOrderLink(row = {}, option = {}, rowIndex = 0, sectionIndex = 0) {
   const key = moldRepairRowKey(row, rowIndex, sectionIndex)
   if (moldRepairAssociationSubmitting[key]) return
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能确认异常订单关联')
+    return
+  }
   const exceptionId = Number(firstText(row.exceptionId, row.exception_id))
   const orderId = Number(moldRepairOrderId(option))
   const orderLineKey = firstText(option.orderLineKey, option.order_line_key)
@@ -3242,13 +3443,18 @@ function approvalIdentity(row = {}) {
     requestId: firstText(
       numericText(source.requestId), numericText(source.request_id),
       numericText(source.businessId), numericText(source.business_id),
+      numericText(source.designOrderId), numericText(source.design_order_id),
+      numericText(source.externalRequestId), numericText(source.external_request_id),
       numericText(payload.requestId), numericText(payload.request_id),
       numericText(payload.businessId), numericText(payload.business_id),
+      numericText(payload.designOrderId), numericText(payload.design_order_id),
+      numericText(payload.externalRequestId), numericText(payload.external_request_id),
       numericText(request.requestId), numericText(request.request_id),
       numericText(request.businessId), numericText(request.business_id),
+      numericText(request.designOrderId), numericText(request.design_order_id),
       numericText(selected.requestId), numericText(selected.request_id),
       numericText(selected.businessId), numericText(selected.business_id),
-      numericText(source.id), numericText(payload.id)
+      numericText(selected.designOrderId), numericText(selected.design_order_id)
     ),
     requestNo: firstText(
       source.requestNo, source.request_no,
@@ -3272,6 +3478,30 @@ function sameApprovalIdentity(left = {}, right = {}) {
   if (a.requestNo && b.requestNo) return a.requestNo === b.requestNo
   if (a.requestId && b.requestId) return a.requestId === b.requestId
   return false
+}
+function activeApprovalPurchaseBusinessId() {
+  const context = resolveDesignApprovalPurchaseContext(
+    activeApprovalSelected.value,
+    activeApprovalDetail.value,
+    activeApprovalInteraction.value?.values
+  )
+  return context.businessId
+}
+function isDesignManagerPurchaseApproval(source = {}) {
+  const context = resolveDesignApprovalPurchaseContext(
+    source,
+    activeApprovalSelected.value,
+    activeApprovalDetail.value,
+    activeApprovalInteraction.value?.values
+  )
+  if (!context.isDesignOrder) return false
+  if (['DESIGN_MANAGER_APPROVAL', 'MOLD_MANAGER_APPROVAL'].includes(context.nodeCode)) return true
+  const nodeName = firstText(context.nodeName).toLowerCase()
+  if (nodeName.includes('设计主管') || nodeName.includes('模具主管')) return true
+  // Dedicated pages can receive a compact task row without node metadata. The
+  // resident role is authoritative in that case, while generic approval rows
+  // still require an explicit design_order business type.
+  return !context.nodeCode && ['design_manager', 'mold_manager'].includes(managerRoleKey.value)
 }
 function approvalTaskIdFromSource(row = {}) {
   const source = record(row)
@@ -3408,9 +3638,75 @@ function buildApprovalSummary(detail = {}, widget = {}, workflowRows = [], selec
     ]
   }
 }
+function resetAuthoritativeApprovalPurchaseDetail() {
+  approvalPurchaseDetailGeneration += 1
+  approvalPurchaseDetail.value = null
+  approvalPurchaseDetailLoading.value = false
+  approvalPurchaseDetailError.value = ''
+  approvalMaterialPage.value = 1
+}
+async function loadAuthoritativeApprovalPurchaseDetail() {
+  if (!approvalPurchaseDetailRequired.value) return null
+  const source = {
+    ...record(activeApprovalSelected.value),
+    ...record(activeApprovalDetail.value),
+    values: record(activeApprovalInteraction.value?.values)
+  }
+  const context = resolveDesignApprovalPurchaseContext(
+    source,
+    activeApprovalSelected.value,
+    activeApprovalDetail.value
+  )
+  const businessId = context.businessId
+  if (!/^\d+$/.test(businessId)) {
+    approvalPurchaseDetail.value = null
+    approvalPurchaseDetailError.value = '审批明细缺少有效业务 ID，无法读取 ERP 权威明细。'
+    return null
+  }
+  const generation = ++approvalPurchaseDetailGeneration
+  approvalPurchaseDetailLoading.value = true
+  approvalPurchaseDetailError.value = ''
+  try {
+    const usesWorkflowEmbeddedDetail = managerRoleKey.value === 'mold_manager'
+    const response = usesWorkflowEmbeddedDetail
+      ? { code: API_CODE_SUCCESS, data: source }
+      : await designManagerAiConversationApi.getDesignOrderDetail(businessId)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || 'ERP 权威采购明细读取失败')
+    const detail = normalizeDesignApprovalPurchaseDetail(response, businessId)
+    if (!detail) {
+      throw new Error(usesWorkflowEmbeddedDetail
+        ? '当前工作流未返回模具主管可读取的完整采购明细，审批已暂停。'
+        : 'ERP 权威采购明细返回为空或业务 ID 不匹配')
+    }
+    if (generation !== approvalPurchaseDetailGeneration) return null
+    approvalPurchaseDetail.value = detail
+    approvalMaterialPage.value = 1
+    activeApprovalDetail.value = {
+      ...record(activeApprovalDetail.value),
+      ...detail,
+      selected: activeApprovalSelected.value
+    }
+    return detail
+  } catch (error) {
+    if (generation === approvalPurchaseDetailGeneration) {
+      approvalPurchaseDetail.value = null
+      approvalPurchaseDetailError.value = error?.message || 'ERP 权威采购明细读取失败，请重试'
+    }
+    return null
+  } finally {
+    if (generation === approvalPurchaseDetailGeneration) approvalPurchaseDetailLoading.value = false
+  }
+}
+function retryApprovalDetail() {
+  if (!activeApprovalSelected.value && !activeApprovalDetail.value) return
+  openApprovalDetail(activeApprovalSelected.value || activeApprovalDetail.value, { readOnly: approvalReadOnly.value })
+}
 function openApprovalMaterial(title = approvalLabels.material) {
+  if (approvalPurchaseDetailRequired.value && !approvalPurchaseDetail.value && !approvalPurchaseDetailLoading.value) {
+    loadAuthoritativeApprovalPurchaseDetail()
+  }
   const sections = approvalMaterialSections.value
-  if (!sections.length) {
+  if (!sections.length && !approvalPurchaseDetailLoading.value) {
     toast.showErrorToast(approvalLabels.noMaterial)
     return
   }
@@ -4139,6 +4435,22 @@ function widgetColumns(section) {
 }
 function widgetTableStyle(section) { const count = Math.max(widgetColumns(section).length, 1); return `min-width:${Math.max(count * 150, 520)}rpx;` }
 function widgetRowStyle(section) { return `grid-template-columns: repeat(${Math.max(widgetColumns(section).length, 1)}, minmax(130rpx, 1fr));` }
+function approvalMaterialSectionTotal(section = {}) {
+  const explicit = Number(section.__totalRows)
+  return Number.isFinite(explicit) && explicit >= 0 ? explicit : widgetRows(section).length
+}
+function approvalMaterialRowKey(row = {}, rowIndex = 0, sectionIndex = 0) {
+  const businessId = firstText(
+    row.__orderRequestId,
+    activeApprovalPurchaseBusinessId()
+  )
+  const stable = firstText(row.__approvalRowKey, designApprovalPurchaseRowKey(row, rowIndex, businessId))
+  return `approval-material-${sectionIndex}-${stable || rowIndex + 1}`
+}
+function loadMoreApprovalMaterialRows() {
+  if (!approvalMaterialCanLoadMore.value) return
+  approvalMaterialPage.value += 1
+}
 function cellText(value) {
   if (value === undefined || value === null || value === '') return '-'
   if (typeof value === 'object') return firstText(value.label, value.name, value.title, JSON.stringify(value))
@@ -4150,13 +4462,15 @@ function tableCellValue(row = {}, key = '') {
   const snakeKey = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
   if (row[snakeKey] !== undefined) return row[snakeKey]
   if (key === 'quantity') return firstText(row.quantity, row.qty, row.num)
+  if (key === 'drawing') return orderDrawingStatusLabel(row)
   if (key === 'idleDecision') return idleDecisionDisplay(row)
   return undefined
 }
 function approvalItemEditable(row = {}) {
-  return approvalItemEditability(row).editable && Boolean(rowDetailId(row))
+  return !approvalReadOnly.value && approvalItemEditability(row).editable && Boolean(rowDetailId(row))
 }
 function approvalItemBlockedReason(row = {}) {
+  if (approvalReadOnly.value) return '当前为只读查看，不能修改物料明细'
   const editability = approvalItemEditability(row)
   if (!rowDetailId(row) && editability.editable) return '物料明细缺少标识，无法修改'
   return editability.reason
@@ -4173,20 +4487,37 @@ function isApprovalDrawingColumn(column = {}) {
   return key.includes('drawing') || key.includes('draw_') || label.includes('图纸') || label.includes('预览')
 }
 function approvalDrawingAccessStatus(row = {}) {
-  return firstText(row.drawingAccessStatus, row.drawing_access_status).toLowerCase()
+  return firstText(row.drawingAccessStatus, row.drawing_access_status).toLowerCase().replace(/[-\s]+/g, '_')
+}
+function approvalDrawingIsNoDrawing(row = {}) {
+  const status = firstText(
+    row.drawingStatus,
+    row.drawing_status,
+    row.drawingStatusLabel,
+    row.drawing_status_label
+  ).toLowerCase().replace(/[-\s]+/g, '_')
+  return ['no_drawing', '无图', 'none', 'false', '0'].includes(status)
+}
+function approvalDrawingIsUnavailable(row = {}) {
+  return [
+    'unavailable', 'denied', 'forbidden', 'blocked', 'not_allowed',
+    'no_access', 'unauthorized', 'expired', 'revoked', 'false', '0'
+  ].includes(approvalDrawingAccessStatus(row))
 }
 function approvalDrawingCanAccess(row = {}) {
-  if (approvalDrawingAccessStatus(row) === 'unavailable') return false
+  if (approvalDrawingIsNoDrawing(row) || approvalDrawingIsUnavailable(row)) return false
   const status = firstText(row.drawingStatus, row.drawing_status).toLowerCase()
   return !status || ['has_drawing', 'available', 'ready', 'true', '1', '有图'].includes(status)
 }
 function approvalDrawingStatusLabel(row = {}) {
-  if (!approvalDrawingCanAccess(row)) return '图纸不可用'
+  if (approvalDrawingIsNoDrawing(row)) return '无图'
+  if (approvalDrawingIsUnavailable(row)) return '图纸不可用'
   return orderDrawingStatusLabel(row)
 }
 function approvalDrawingStatusClass(row = {}) {
-  if (!approvalDrawingCanAccess(row)) return 'approval-drawing-status unavailable'
-  return approvalDrawingStatusLabel(row) === '无图' ? 'approval-drawing-status empty' : 'approval-drawing-status ready'
+  if (approvalDrawingIsNoDrawing(row)) return 'approval-drawing-status empty'
+  if (approvalDrawingIsUnavailable(row)) return 'approval-drawing-status unavailable'
+  return 'approval-drawing-status ready'
 }
 function approvalDrawingCanPreview(row = {}) {
   return approvalDrawingCanAccess(row) && orderDrawingCanPreview(row)
@@ -4207,6 +4538,10 @@ function openApprovalMaterialItem(row = {}) {
   if (reason) toast.showToast(reason)
 }
 function openApprovalItemEdit(row = {}) {
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能修改物料明细')
+    return
+  }
   const detailId = rowDetailId(row)
   if (!detailId) {
     toast.showErrorToast('物料明细缺少标识，无法修改')
@@ -4236,6 +4571,10 @@ function onApprovalItemEditPopupChange(event = {}) {
 }
 async function saveApprovalItemEdit() {
   if (approvalItemEditSubmitting.value) return
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能修改物料明细')
+    return
+  }
   const item = activeApprovalEditItem.value
   const detailId = rowDetailId(item)
   if (!item || !detailId) {
@@ -4257,7 +4596,7 @@ async function saveApprovalItemEdit() {
   approvalItemEditSubmitting.value = true
   try {
     const sessionId = await ensureResidentSession()
-    if (!sessionId) throw new Error('缺少设计主管会话')
+    if (!sessionId) throw new Error(`缺少${managerLabel.value}会话`)
     const response = await designManagerAiConversationApi.updateDesignOrderItem(sessionId, detailId, {
       materialMark,
       specification,
@@ -4360,10 +4699,14 @@ function orderIdleUsedDisplayLines(row = {}) {
   return text ? text.split(/\n|；|;/).map((line) => line.trim()).filter(Boolean) : []
 }
 function idleDecisionContext(row = {}) {
-  const orderKey = firstText(row.__orderKey, row.__orderRequestId)
+  if (row.__approvalRowKey) {
+    return record(approvalPurchaseDetail.value || activeApprovalDetail.value)
+  }
+  const orderKey = firstText(row.__orderKey)
   return orderKey ? orderDetails.value[orderKey] || {} : record(activeApprovalDetail.value)
 }
 function canOperateIdleDecision(row = {}) {
+  if (approvalReadOnly.value) return false
   const context = idleDecisionContext(row)
   const values = [
     row.scrapDecisionEditable, row.scrap_decision_editable,
@@ -4376,6 +4719,7 @@ function canOperateIdleDecision(row = {}) {
   return firstText(context.currentStageCode, context.current_stage_code) === 'approval_confirm'
 }
 function idleDecisionBlockedReason(row = {}) {
+  if (approvalReadOnly.value) return '当前为只读查看，不能操作闲置料'
   const context = idleDecisionContext(row)
   return firstText(context.scrapDecisionBlockedReason, context.scrap_decision_blocked_reason, '闲置料只能在设计主管审批前选择')
 }
@@ -4425,6 +4769,10 @@ function idleUsedSummary(row = {}) {
   return [no, spec, name && name !== no && name !== spec ? name : '', qty ? `数量 ${quantityText(qty)}` : ''].filter(Boolean).join(' · ')
 }
 function openIdleDecision(row = {}, orderKey = '') {
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能操作闲置料')
+    return
+  }
   if (!canOperateIdleDecision(row)) {
     toast.showErrorToast(idleDecisionBlockedReason(row))
     return
@@ -4462,14 +4810,22 @@ function promptDialog(title, placeholder = '') {
 }
 function activeApprovalRequestId() {
   const values = record(activeApprovalInteraction.value?.values)
-  return firstText(values.requestId, values.businessId, values.designOrderId, values.orderId, values.id, activeApprovalDetail.value?.requestId, activeApprovalDetail.value?.id)
+  return firstText(
+    values.requestId,
+    values.businessId,
+    values.designOrderId,
+    activeApprovalDetail.value?.requestId,
+    activeApprovalDetail.value?.businessId,
+    activeApprovalDetail.value?.designOrderId
+  )
 }
 function rowDetailId(row = {}) { return firstText(row.id, row.detailId, row.detail_id) }
 function rowDetailVersion(row = {}) { return firstText(row.detailVersion, row.detail_version) }
 function rowIsDraftItem(row = {}) { return booleanLike(row.isDraftItem ?? row.is_draft_item) === true }
 async function submitIdleDecisionRequest(row = {}, payload = {}) {
+  if (approvalReadOnly.value) throw new Error('当前为只读查看，不能操作闲置料')
   const id = await ensureResidentSession()
-  if (!id) throw new Error('缺少设计主管会话')
+  if (!id) throw new Error(`缺少${managerLabel.value}会话`)
   if (rowIsDraftItem(row)) {
     const draftId = firstText(row.draftId, row.draft_id, row.__orderRequestId, activeApprovalRequestId())
     const seq = firstText(row.seq, row.rowIndex, row.row_index)
@@ -4487,8 +4843,9 @@ async function submitIdleDecisionRequest(row = {}, payload = {}) {
   return res
 }
 async function submitIdleReleaseRequest(row = {}) {
+  if (approvalReadOnly.value) throw new Error('当前为只读查看，不能操作闲置料')
   const id = await ensureResidentSession()
-  if (!id) throw new Error('缺少设计主管会话')
+  if (!id) throw new Error(`缺少${managerLabel.value}会话`)
   if (rowIsDraftItem(row)) {
     const draftId = firstText(row.draftId, row.draft_id, row.__orderRequestId, activeApprovalRequestId())
     const seq = firstText(row.seq, row.rowIndex, row.row_index)
@@ -4534,9 +4891,9 @@ function onApprovalExpectedDateChange(event = {}) {
 
 async function refreshActiveApprovalDetail() {
   const row = await resolveCurrentApprovalRow(activeApprovalSelected.value || activeApprovalDetail.value, true)
-  if (!row) return
+  if (!row) throw new Error('未找到当前审批任务，无法刷新审批详情')
   const id = await ensureResidentSession()
-  if (!id) return
+  if (!id) throw new Error(`缺少${managerLabel.value}会话，审批详情刷新失败`)
   const res = await designManagerAiConversationApi.openApprovalDetail(id, approvalDetailPayload(row))
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || approvalLabels.detailOpenFailed)
   const parsed = extractApprovalDetailResponse(res, row)
@@ -4551,14 +4908,24 @@ async function refreshActiveApprovalDetail() {
     || buildApprovalMoldRepairQuantitySections(parsed.widget, parsed.detail)
       .some((section) => widgetRows(section).length)
   if (currentHasMaterial && !nextHasMaterial) {
-    activeApprovalDetail.value = { ...record(activeApprovalDetail.value), selected: row }
+    activeApprovalDetail.value = {
+      ...mergeRefreshedDesignApprovalDetail(activeApprovalDetail.value, parsed.detail),
+      selected: row
+    }
     activeApprovalInteraction.value = parsed.interaction || activeApprovalInteraction.value
-    return
+  } else {
+    activeApprovalDetail.value = { ...parsed.detail, selected: row }
+    activeApprovalWidget.value = parsed.widget
+    activeApprovalInteraction.value = parsed.interaction
   }
-  activeApprovalDetail.value = { ...parsed.detail, selected: row }
-  activeApprovalWidget.value = parsed.widget
-  activeApprovalInteraction.value = parsed.interaction
-  syncApprovalFormValues(parsed.interaction)
+  syncApprovalFormValues(activeApprovalInteraction.value)
+  approvalPurchaseDetailRequired.value = isDesignManagerPurchaseApproval({
+    ...row,
+    ...record(activeApprovalDetail.value),
+    ...record(activeApprovalInteraction.value?.values)
+  })
+  if (approvalPurchaseDetailRequired.value) await loadAuthoritativeApprovalPurchaseDetail()
+  else resetAuthoritativeApprovalPurchaseDetail()
 }
 async function refreshIdleDecisionContext(row = {}) {
   const orderKey = firstText(row.__orderKey, activeIdleOrderKey.value)
@@ -4570,6 +4937,10 @@ async function refreshIdleDecisionContext(row = {}) {
 }
 async function saveIdleDecision(decision, candidate = null) {
   if (idleActionLoading.value) return
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能操作闲置料')
+    return
+  }
   const row = activeIdleRow.value
   if (!row) return
   if (!canOperateIdleDecision(row)) {
@@ -4625,6 +4996,10 @@ async function saveIdleDecision(decision, candidate = null) {
 }
 async function releaseIdleDecision(row = activeIdleRow.value) {
   if (idleActionLoading.value || !row) return
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能操作闲置料')
+    return
+  }
   if (!canReleaseIdleMaterial(row)) {
     toast.showErrorToast(idleDecisionBlockedReason(row))
     return
@@ -5859,7 +6234,45 @@ function approvalActionResult(res = {}) {
     state: res.state || data.state || payload.state || null
   }
 }
-async function openApprovalDetail(row) {
+async function maybeAutoOpenApprovalFromRoute(options = {}) {
+  if (approvalRouteAutoOpened.value) return
+  const autoOpen = firstText(options.autoOpen, options.auto_open).toLowerCase()
+  if (autoOpen && !['1', 'true', 'yes'].includes(autoOpen)) return
+  const taskId = firstText(options.taskId, options.task_id, options.todoId, options.todo_id)
+  const businessId = firstText(options.businessId, options.business_id, options.requestId, options.request_id)
+  if (!taskId && !businessId) return
+  const routeInput = {
+    ...options,
+    taskId,
+    businessId,
+    businessType: firstText(options.businessType, options.business_type),
+    nodeCode: firstText(options.nodeCode, options.node_code, options.currentNodeCode, options.current_node_code),
+    instanceId: firstText(options.instanceId, options.instance_id, options.processInstanceId, options.process_instance_id),
+    roleResident: firstText(options.roleResident, options.role_resident, managerRoleKey.value)
+  }
+  const context = resolveDesignApprovalPurchaseContext(routeInput)
+  if (!context.isDesignOrder) return
+  const candidates = [
+    ...normalizeList(approvalRows.value),
+    ...normalizeList(erpTodoRows.value),
+    ...normalizeList(roleQueueItems.value)
+  ]
+  const matched = findDesignApprovalRouteRow(candidates, context)
+  const target = matched || buildDesignApprovalRouteRow(routeInput)
+  if (!target || !firstText(target.taskId, target.task_id) || !firstText(target.businessId, target.business_id, target.requestId, target.request_id)) {
+    toast.showErrorToast('设计审批深链缺少 taskId 或 businessId，无法打开审批详情')
+    approvalRouteAutoOpened.value = true
+    return
+  }
+  approvalRouteAutoOpened.value = true
+  currentMode.value = 'todo'
+  closeSessionDrawer()
+  await openApprovalDetail(target, {
+    readOnly: firstText(options.mode).toLowerCase() === 'view'
+  })
+}
+async function openApprovalDetail(row, options = {}) {
+  approvalReadOnly.value = options.readOnly === true
   const resolvedRow = await resolveCurrentApprovalRow(row, !approvalTaskIdFromSource(row))
   if (isAttachedOrderCostingTask(resolvedRow)) {
     const todoId = attachedOrderCostingTodoId(resolvedRow) || attachedOrderCostingTodoId(row)
@@ -5883,6 +6296,9 @@ async function openApprovalDetail(row) {
   activeApprovalInteraction.value = null
   approvalComment.value = ''
   approvalExpectedDate.value = ''
+  approvalDetailError.value = ''
+  approvalPurchaseDetailRequired.value = isDesignManagerPurchaseApproval(resolvedRow)
+  resetAuthoritativeApprovalPurchaseDetail()
   approvalDetailLoading.value = true
   approvalPopup.value?.open('bottom')
   try {
@@ -5899,7 +6315,14 @@ async function openApprovalDetail(row) {
     activeApprovalWidget.value = detailMatches || taskId ? parsed.widget : null
     activeApprovalInteraction.value = detailMatches || taskId ? parsed.interaction : null
     syncApprovalFormValues(activeApprovalInteraction.value)
+    approvalPurchaseDetailRequired.value = isDesignManagerPurchaseApproval({
+      ...resolvedRow,
+      ...record(detail),
+      ...record(parsed.interaction?.values)
+    })
+    if (approvalPurchaseDetailRequired.value) await loadAuthoritativeApprovalPurchaseDetail()
   } catch (error) {
+    approvalDetailError.value = error?.message || approvalLabels.detailOpenFailed
     toast.showErrorToast(error?.message || approvalLabels.detailOpenFailed)
   } finally {
     approvalDetailLoading.value = false
@@ -5907,6 +6330,22 @@ async function openApprovalDetail(row) {
 }
 async function submitApproval(action) {
   if (!activeApprovalDetail.value) return
+  if (approvalReadOnly.value) {
+    toast.showErrorToast('当前为只读查看，不能提交审批')
+    return
+  }
+  if (approvalPurchaseDetailRequired.value && !approvalPurchaseDetail.value) {
+    toast.showErrorToast(approvalPurchaseDetailError.value || 'ERP 权威采购明细尚未加载完成，暂不能提交审批')
+    return
+  }
+  if (approvalActionBlocked.value) {
+    toast.showErrorToast(approvalDetailError.value || approvalPurchaseDetailError.value || '审批详情尚未完整加载，暂不能提交')
+    return
+  }
+  if (action === 'approve' && approvalBusinessVersionMissing.value) {
+    toast.showErrorToast('设计审批缺少 approvalVersion，请刷新审批详情后重试')
+    return
+  }
   if (action === 'approve' && approvalExpectedDateRequired.value && !approvalExpectedDate.value) {
     toast.showErrorToast('请选择最终要求到货日期后再通过审批')
     return
@@ -5938,6 +6377,7 @@ async function submitApproval(action) {
     if (sourceMode === 'workflow' && !taskId) throw new Error('未找到当前审批任务 ID，请刷新待办后重试')
     if (!requestId) throw new Error('未找到当前审批单的业务 ID，请刷新待办后重试')
     const businessVersion = firstText(
+      approvalPurchaseDetail.value?.approvalVersion,
       approvalBusinessVersionFromSource(values),
       detailMatches ? approvalBusinessVersionFromSource(detail) : '',
       approvalBusinessVersionFromSource(resolvedRow)
@@ -5950,6 +6390,13 @@ async function submitApproval(action) {
       detail.businessType,
       detail.business_type
     )
+    const requiresApprovalVersion = managerRoleKey.value === 'design_manager' && (
+      approvalPurchaseDetailRequired.value
+      || isDesignApprovalVersionRequired(managerRoleKey.value, values, resolvedRow, detail)
+    )
+    if (action === 'approve' && requiresApprovalVersion && !businessVersion) {
+      throw new Error('设计审批缺少 approvalVersion，请刷新审批详情后重试')
+    }
     const processCode = firstText(
       values.processCode,
       values.process_code,
@@ -5976,7 +6423,7 @@ async function submitApproval(action) {
       approvalDefaults.idempotencyKey
     )
     const id = await ensureResidentSession()
-    if (!id) throw new Error('缺少设计主管会话')
+    if (!id) throw new Error(`缺少${managerLabel.value}会话`)
     const res = await designManagerAiConversationApi.submitApprovalAction(id, {
       ...values,
       action,
@@ -6090,6 +6537,7 @@ onLoad(async (options = {}) => {
   await loadTodoPage()
   loadLocalSessions()
   initialized.value = true
+  await maybeAutoOpenApprovalFromRoute(options)
 })
 onShow(() => {
   if (!initialized.value) return

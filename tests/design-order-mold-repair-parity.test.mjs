@@ -24,7 +24,7 @@ test('重新提交仅在被驳回的订单上出现，与网页端一致', () =>
     orderPage,
     /canShowResubmitButton = computed\(\(\) => \{[\s\S]*?approvalStatus\)\.toLowerCase\(\) === 'rejected'[\s\S]*?design:order:edit/,
   )
-  assert.match(orderPage, /v-if="canShowResubmitButton"[\s\S]*?confirmResubmit/)
+  assert.match(orderPage, /v-if="!detailLoading && !detailLoadError && canShowResubmitButton"[\s\S]*?confirmResubmit/)
 })
 
 test('删除当前详情对应的订单后会关闭详情弹窗', () => {

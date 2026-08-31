@@ -161,9 +161,24 @@
 
         <scroll-view scroll-y class="detail-scroll">
           <view v-if="detailLoading" class="detail-loading">加载设计订单详情中...</view>
+          <view v-else-if="detailLoadError" class="detail-load-error">
+            <text>{{ detailLoadError }}</text>
+            <button class="ghost-btn mini-btn" :disabled="detailLoading" @click="retryDetail">重新加载</button>
+          </view>
           <template v-else>
             <view class="detail-section">
+              <view class="section-row">
+                <text class="section-label">请购信息</text>
+              </view>
               <view class="detail-grid">
+                <view class="detail-item">
+                  <text>设计员</text>
+                  <text>{{ displayText(detail.designerName || detail.designerAccount) }}</text>
+                </view>
+                <view class="detail-item">
+                  <text>提交日期</text>
+                  <text>{{ formatDateOnly(detail.submitDate) }}</text>
+                </view>
                 <view class="detail-item">
                   <text>订单号</text>
                   <text>{{ displayText(detail.orderNo) }}</text>
@@ -178,7 +193,15 @@
                 </view>
                 <view class="detail-item">
                   <text>订单类型</text>
-                  <text>{{ orderTypeLabel(detail.typeLabel) }}</text>
+                  <text>{{ displayText(detail.designOrderTypeLabel || orderTypeLabel(detail.typeLabel)) }}</text>
+                </view>
+                <view class="detail-item">
+                  <text>交期</text>
+                  <text>{{ formatDateOnly(detail.expectedDate) }}</text>
+                </view>
+                <view class="detail-item">
+                  <text>请购原因</text>
+                  <text>{{ displayText(detail.purchaseReasonLabel) }}</text>
                 </view>
                 <view class="detail-item">
                   <text>来源</text>
@@ -188,9 +211,17 @@
                   <text>创建时间</text>
                   <text>{{ formatTime(detail.createdAt) }}</text>
                 </view>
+                <view class="detail-item">
+                  <text>已转请购单</text>
+                  <text>{{ displayText(detail.convertedRequestNo || detail.convertedRequestId) }}</text>
+                </view>
               </view>
 
-              <view v-if="detail.abnormalFlag || hasText(detail.abnormalReason)" class="remark-box">
+              <view v-if="hasText(detail.remark)" class="remark-box">
+                <text class="remark-label">备注</text>
+                <text>{{ detail.remark }}</text>
+              </view>
+              <view v-if="detail.abnormalFlag || hasText(detail.abnormalReason)" class="remark-box abnormal-remark">
                 <text>{{ displayText(detail.abnormalReason, '存在异常标记') }}</text>
               </view>
             </view>
@@ -276,15 +307,15 @@
                 <view class="material-meta">
                   <text>数量 {{ numberText(item.quantity) }}</text>
                   <text>材质 {{ displayText(item.materialMark) }}</text>
+                  <text>材料类型 {{ displayText(materialTypeDisplay(item)) }}</text>
                   <text v-if="hasText(sizeText(item))">尺寸 {{ sizeText(item) }}</text>
                   <text>供应商 {{ displayText(item.supplierName) }}</text>
                 </view>
-                <view v-if="!isSteelOrderDetail" class="material-drawing">
+                <view v-if="showMaterialDrawing(item)" class="material-drawing">
                   <view class="material-drawing-head">
                     <text class="material-drawing-label">图纸</text>
                     <text :class="drawingStatusClass(item)">{{ drawingStatusLabel(item) }}</text>
                   </view>
-                  <text v-if="!canPreviewDrawing(item) && !canDownloadDrawing(item)" class="drawing-unavailable">{{ drawingUnavailableLabel(item) }}</text>
                   <view v-if="canPreviewDrawing(item) || canDownloadDrawing(item)" class="drawing-actions">
                     <button v-if="canPreviewDrawing(item)" class="drawing-action preview" @click.stop="previewDrawing(item)">
                       <uni-icons type="eye" size="15" color="#2563eb" />
@@ -317,15 +348,60 @@
                 </view>
               </view>
             </view>
+
+            <view
+              v-if="detail.techRequirements.requirements.length || detail.techRequirements.toleranceRows.length"
+              class="detail-section"
+            >
+              <view class="section-row">
+                <text class="section-label">技术要求与公差</text>
+              </view>
+              <view v-if="detail.techRequirements.requirements.length" class="technical-requirement-list">
+                <view
+                  v-for="(item, index) in detail.techRequirements.requirements"
+                  :key="`${index}-${item}`"
+                  class="technical-requirement-row"
+                >
+                  <text class="technical-requirement-sequence">{{ index + 1 }}.</text>
+                  <text class="technical-requirement-text">{{ item }}</text>
+                </view>
+              </view>
+              <scroll-view
+                v-if="detail.techRequirements.toleranceRows.length"
+                scroll-x
+                class="tolerance-table-scroll"
+              >
+                <view class="tolerance-table">
+                  <view class="tolerance-row tolerance-head">
+                    <text>序号</text>
+                    <text>规格</text>
+                    <text>长度公差</text>
+                    <text>厚度公差</text>
+                    <text>对角公差</text>
+                  </view>
+                  <view
+                    v-for="(row, index) in detail.techRequirements.toleranceRows"
+                    :key="`${row.seq}-${index}`"
+                    class="tolerance-row"
+                  >
+                    <text>{{ displayText(row.seq, String(index + 1)) }}</text>
+                    <text>{{ displayText(row.spec) }}</text>
+                    <text>{{ displayText(row.lengthTol) }}</text>
+                    <text>{{ displayText(row.thickTol) }}</text>
+                    <text>{{ displayText(row.diagTol) }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+            </view>
           </template>
         </scroll-view>
 
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button v-if="canShowApproveButton" class="primary-btn action-btn" :disabled="submitting" @click="confirmApprove">
+          <button v-if="!detailLoading && !detailLoadError && canShowApproveButton" class="primary-btn action-btn" :disabled="submitting" @click="confirmApprove">
             {{ submitting ? '处理中...' : '审批通过' }}
           </button>
-          <button v-if="canShowResubmitButton" class="primary-btn action-btn" :disabled="resubmitting" @click="confirmResubmit">
+          <button v-if="!detailLoading && !detailLoadError && canShowResubmitButton" class="primary-btn action-btn" :disabled="resubmitting" @click="confirmResubmit">
             {{ resubmitting ? '提交中...' : '重新提交' }}
           </button>
         </view>
@@ -450,6 +526,7 @@ import { authGuard, hasAnyPermission } from '../router/guard'
 import { designOrderApi } from '../api/design/order'
 import { designBusinessTypeLabel, designCodeLabel, designStatusLabel } from '../utils/designApproval'
 import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingContentTypeIsPdf, drawingFileIsPdf, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage, sniffBlobPdf } from '../utils/drawingPreview'
+import { materialTypeDisplay, resolveMaterialCollectionCategory, shouldShowMaterialDrawing } from '../../../utils/designMaterialSemantics'
 import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
@@ -481,6 +558,7 @@ const initialized = ref(false)
 const loaded = ref(false)
 const loading = ref(false)
 const detailLoading = ref(false)
+const detailLoadError = ref('')
 const submitting = ref(false)
 const orderRows = ref([])
 const total = ref(0)
@@ -494,6 +572,7 @@ const idleActionError = ref('')
 const itemEditSubmitting = ref(false)
 const resubmitting = ref(false)
 const removingRequestId = ref('')
+let detailLoadSequence = 0
 
 const queryForm = reactive({
   keyword: '',
@@ -534,14 +613,7 @@ const canRemoveOrder = computed(() => hasAnyPermission(['design:order:edit']))
 const canShowResubmitButton = computed(() => {
   return trimText(detail.approvalStatus).toLowerCase() === 'rejected' && hasAnyPermission(['design:order:edit'])
 })
-const isSteelOrderDetail = computed(() => {
-  const typeLabel = trimText(detail.typeLabel).toLowerCase()
-  if (['steel', 'steel_plate', '钢料', '钢料单', '钢料清单'].includes(typeLabel)) return true
-  const categories = detail.items
-    .map((item) => trimText(item.materialCategory).toLowerCase())
-    .filter(Boolean)
-  return categories.length > 0 && categories.every((category) => ['steel', 'steel_plate', '钢料'].includes(category))
-})
+const detailMaterialCategory = computed(() => resolveMaterialCollectionCategory(detail.items, detail))
 const idleDecisionSummary = computed(() => {
   const label = trimText(activeIdleRow.value?.scrapDecisionLabel || activeIdleRow.value?.scrapMatchSummary)
   return label || `有 ${activeIdleCandidates.value.length} 条闲置料可匹配，请确认是否使用`
@@ -611,11 +683,90 @@ function formatTime(value) {
   return text ? text.slice(0, 16) : '-'
 }
 
+function formatDateOnly(value) {
+  const text = trimText(value).replace('T', ' ')
+  return text ? text.slice(0, 10) : '-'
+}
+
+const TECHNICAL_REQUIREMENT_SEQUENCE_PREFIX =
+  /^\s*(?:(?:\d+|[０-９]+)\s*[.．、:：)]|[（(]\s*(?:\d+|[０-９]+)\s*[）)]|[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳])\s*/
+
+function technicalRequirementText(value) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'object') {
+    return trimText(value.text ?? value.content ?? value.requirement ?? value.value)
+  }
+  return trimText(value)
+}
+
+function removeTechnicalRequirementSequence(value) {
+  return technicalRequirementText(value).replace(TECHNICAL_REQUIREMENT_SEQUENCE_PREFIX, '')
+}
+
+function normalizeTechnicalRequirements(source) {
+  const record = source && typeof source === 'object' && !Array.isArray(source) ? source : {}
+  const requirements = Array.isArray(record.requirements)
+    ? record.requirements.map(removeTechnicalRequirementSequence).filter(Boolean)
+    : []
+  const toleranceSource = record.toleranceRows ?? record.tolerance_rows ?? record.toleranceTable ?? record.tolerance_table
+  const toleranceRows = (Array.isArray(toleranceSource) ? toleranceSource : []).map((item, index) => {
+    const row = item && typeof item === 'object' && !Array.isArray(item) ? item : {}
+    return {
+      seq: technicalRequirementText(row.seq ?? row.lineNo ?? row.line_no) || String(index + 1),
+      spec: technicalRequirementText(row.spec ?? row.specification),
+      lengthTol: technicalRequirementText(
+        row.lengthTol ?? row.length_tol ?? row.lengthTolerance ?? row.length_tolerance,
+      ),
+      thickTol: technicalRequirementText(
+        row.thickTol
+          ?? row.thick_tol
+          ?? row.thickTolerance
+          ?? row.thick_tolerance
+          ?? row.thicknessTolerance
+          ?? row.thickness_tolerance,
+      ),
+      diagTol: technicalRequirementText(
+        row.diagTol ?? row.diag_tol ?? row.diagonalTolerance ?? row.diagonal_tolerance,
+      ),
+    }
+  })
+
+  return { requirements, toleranceRows }
+}
+
+function isDetailPayload(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.keys(value).some((key) => [
+    'requestId',
+    'request_id',
+    'orderNo',
+    'order_no',
+    'moldNo',
+    'mold_no',
+    'items',
+    'nodes',
+    'summary',
+  ].includes(key))
+}
+
+function applyDetailPayload(payload, fallbackRequestId = '') {
+  if (!isDetailPayload(payload)) throw new Error('详情接口未返回有效数据，请重试')
+  const requestId = payload.requestId ?? payload.request_id ?? fallbackRequestId
+  resetDetail({ ...payload, requestId })
+}
+
 function createEmptyDetail() {
   return {
     requestId: null,
     orderNo: '',
     moldNo: '',
+    designerAccount: '',
+    designerName: '',
+    submitDate: '',
+    designOrderTypeLabel: '',
+    expectedDate: '',
+    purchaseReasonLabel: '',
+    remark: '',
     typeLabel: '',
     sourceLabel: '',
     currentStatusLabel: '',
@@ -626,6 +777,8 @@ function createEmptyDetail() {
     currentApprovalRoleLabel: '',
     approvalStatus: '',
     approvalVersion: '',
+    convertedRequestId: null,
+    convertedRequestNo: '',
     canDesignApprove: false,
     scrapDecisionEditable: null,
     scrapDecisionBlockedReason: '',
@@ -641,6 +794,10 @@ function createEmptyDetail() {
     },
     nodes: [],
     items: [],
+    techRequirements: {
+      requirements: [],
+      toleranceRows: [],
+    },
   }
 }
 
@@ -670,6 +827,13 @@ function normalizeDetail(source = {}) {
     requestId: source.requestId ?? source.request_id,
     orderNo: source.orderNo ?? source.order_no ?? '',
     moldNo: source.moldNo ?? source.mold_no ?? '',
+    designerAccount: source.designerAccount ?? source.designer_account ?? '',
+    designerName: source.designerName ?? source.designer_name ?? '',
+    submitDate: source.submitDate ?? source.submit_date ?? '',
+    designOrderTypeLabel: source.designOrderTypeLabel ?? source.design_order_type_label ?? '',
+    expectedDate: source.expectedDate ?? source.expected_date ?? '',
+    purchaseReasonLabel: source.purchaseReasonLabel ?? source.purchase_reason_label ?? '',
+    remark: source.remark ?? '',
     typeLabel: source.typeLabel ?? source.type_label ?? '',
     sourceLabel: source.sourceLabel ?? source.source_label ?? '',
     currentStatusLabel: source.currentStatusLabel ?? source.current_status_label ?? '',
@@ -680,12 +844,20 @@ function normalizeDetail(source = {}) {
     currentApprovalRoleLabel: source.currentApprovalRoleLabel ?? source.current_approval_role_label ?? '',
     approvalStatus: source.approvalStatus ?? source.approval_status ?? '',
     approvalVersion: source.approvalVersion ?? source.approval_version ?? '',
+    convertedRequestId: source.convertedRequestId ?? source.converted_request_id ?? null,
+    convertedRequestNo: source.convertedRequestNo ?? source.converted_request_no ?? '',
     canDesignApprove: Boolean(source.canDesignApprove ?? source.can_design_approve),
     scrapDecisionEditable: booleanValue(scrapDecisionEditable),
     scrapDecisionBlockedReason: source.scrapDecisionBlockedReason ?? source.scrap_decision_blocked_reason ?? '',
     abnormalFlag: Boolean(source.abnormalFlag ?? source.abnormal_flag),
     abnormalReason: source.abnormalReason ?? source.abnormal_reason ?? '',
     createdAt: source.createdAt ?? source.created_at ?? '',
+    techRequirements: normalizeTechnicalRequirements(
+      source.techRequirements
+        ?? source.tech_requirements
+        ?? source.technicalRequirements
+        ?? source.technical_requirements,
+    ),
     summary: {
       completedCount: Number(source.summary?.completedCount ?? source.summary?.completed_count ?? 0),
       trackingCount: Number(source.summary?.trackingCount ?? source.summary?.tracking_count ?? 0),
@@ -708,7 +880,11 @@ function normalizeDetail(source = {}) {
       materialName: item.materialName ?? item.material_name ?? '',
       materialMark: item.materialMark ?? item.material_mark ?? '',
       specification: item.specification ?? '',
+      attachedOrderMaterialShape: item.attachedOrderMaterialShape ?? item.attached_order_material_shape ?? '',
       materialCategory: item.materialCategory ?? item.material_category ?? '',
+      materialCategoryLabel: item.materialCategoryLabel ?? item.material_category_label ?? '',
+      materialType: item.materialType ?? item.material_type ?? '',
+      materialShape: item.materialShape ?? item.material_shape ?? '',
       length: item.length,
       width: item.width,
       height: item.height,
@@ -787,7 +963,36 @@ function drawingStatusValue(item = {}) {
   return trimText(item.drawingStatus).toLowerCase()
 }
 
+function drawingAccessStatusValue(item = {}) {
+  return trimText(item.drawingAccessStatus).toLowerCase()
+}
+
+const DRAWING_ACCESS_DENIED_STATUSES = [
+  'denied',
+  'forbidden',
+  'revoked',
+  'expired',
+  'unauthorized',
+  'no_access',
+  'no-access',
+  'blocked',
+  'not_allowed',
+  'not-allowed',
+  'access_denied',
+  'access-denied',
+  'permission_denied',
+  'permission-denied',
+  'false',
+  '0',
+]
+
+function drawingIsUnavailable(item = {}) {
+  const accessStatus = drawingAccessStatusValue(item)
+  return accessStatus === 'unavailable' || DRAWING_ACCESS_DENIED_STATUSES.includes(accessStatus)
+}
+
 function drawingStatusLabel(item = {}) {
+  if (drawingIsUnavailable(item)) return '图纸不可用'
   const label = trimText(item.drawingStatusLabel)
   if (label) return label
   const status = drawingStatusValue(item)
@@ -796,19 +1001,16 @@ function drawingStatusLabel(item = {}) {
 }
 
 function drawingStatusClass(item = {}) {
+  if (drawingIsUnavailable(item)) return 'drawing-status unavailable'
   return drawingStatusLabel(item) === '无图' ? 'drawing-status empty' : 'drawing-status ready'
 }
 
-function drawingUnavailableLabel(item = {}) {
-  if (trimText(item.drawingAccessStatus).toLowerCase() === 'unavailable') return '图纸不可用'
-  return drawingStatusLabel(item)
-}
-
 function drawingCanAccess(item = {}) {
-  const drawingStatus = trimText(item.drawingStatus)
-  const accessStatus = trimText(item.drawingAccessStatus)
-  if (drawingStatus && drawingStatus !== 'has_drawing') return false
+  const drawingStatus = trimText(item.drawingStatus).toLowerCase()
+  const accessStatus = drawingAccessStatusValue(item)
+  if (drawingStatus && !['has_drawing', 'available', 'ready', 'true', '1', '有图'].includes(drawingStatus)) return false
   if (accessStatus === 'unavailable') return false
+  if (DRAWING_ACCESS_DENIED_STATUSES.includes(accessStatus)) return false
   return true
 }
 
@@ -818,6 +1020,18 @@ function canPreviewDrawing(item = {}) {
 
 function canDownloadDrawing(item = {}) {
   return drawingCanAccess(item) && Boolean(drawingUrl(item, 'download'))
+}
+
+function showMaterialDrawing(item = {}) {
+  return shouldShowMaterialDrawing(detailMaterialCategory.value, {
+    canPreview: canPreviewDrawing(item),
+    canDownload: canDownloadDrawing(item),
+    hasStatus: Boolean(
+      trimText(item.drawingStatus)
+      || trimText(item.drawingStatusLabel)
+      || trimText(item.drawingAccessStatus),
+    ),
+  })
 }
 
 function drawingFileName(item = {}) {
@@ -1220,12 +1434,13 @@ async function releaseIdleDecision(item = {}) {
 
 async function refreshCurrentDetail() {
   if (!detail.requestId) return
-  const response = await designOrderApi.detail(detail.requestId)
-  if (response.code !== API_CODE_SUCCESS) {
+  const requestId = detail.requestId
+  const response = await designOrderApi.detail(requestId)
+  if (responseCode(response) !== API_CODE_SUCCESS) {
     if (isAccessDeniedResponse(response)) closeDetail()
     throw new Error(orderFailureMessage(response, '加载设计订单详情失败'))
   }
-  resetDetail(response.data || {})
+  applyDetailPayload(response.data, requestId)
   refreshList()
 }
 
@@ -1330,7 +1545,9 @@ async function openDetail(row = {}) {
     toast.showErrorToast('缺少设计订单标识')
     return
   }
+  const loadSequence = ++detailLoadSequence
   activeRow.value = row
+  detailLoadError.value = ''
   resetDetail({
     requestId,
     orderNo: row.orderNo,
@@ -1343,17 +1560,41 @@ async function openDetail(row = {}) {
   detailPopup.value?.open?.('bottom')
   try {
     const response = await designOrderApi.detail(requestId)
-    if (response.code !== API_CODE_SUCCESS) {
-      showOrderFailure(response, '加载设计订单详情失败', true)
+    if (loadSequence !== detailLoadSequence) return
+    if (responseCode(response) !== API_CODE_SUCCESS) {
+      detailLoadError.value = orderFailureMessage(response, '加载设计订单详情失败')
+      toast.showErrorToast(detailLoadError.value)
+      if (isAccessDeniedResponse(response)) closeDetail()
       return
     }
-    resetDetail(response.data || {})
+    applyDetailPayload(response.data, requestId)
+  } catch (error) {
+    if (loadSequence !== detailLoadSequence) return
+    detailLoadError.value = error?.message || '加载设计订单详情失败，请重试'
+    toast.showErrorToast(detailLoadError.value)
   } finally {
-    detailLoading.value = false
+    if (loadSequence === detailLoadSequence) detailLoading.value = false
   }
 }
 
+async function retryDetail() {
+  if (detailLoading.value) return
+  const row = activeRow.value || {
+    requestId: detail.requestId,
+    orderNo: detail.orderNo,
+    moldNo: detail.moldNo,
+    sourceLabel: detail.sourceLabel,
+    statusLabel: detail.currentStatusLabel,
+    createdAt: detail.createdAt,
+  }
+  if (!row.requestId && !row.id) return
+  await openDetail(row)
+}
+
 function closeDetail() {
+  detailLoadSequence += 1
+  detailLoading.value = false
+  detailLoadError.value = ''
   if (!itemEditSubmitting.value) itemEditPopup.value?.close?.()
   detailPopup.value?.close?.()
   activeRow.value = null
@@ -1362,6 +1603,9 @@ function closeDetail() {
 
 function onDetailPopupChange(event) {
   if (!event?.show) {
+    detailLoadSequence += 1
+    detailLoading.value = false
+    detailLoadError.value = ''
     activeRow.value = null
     resetDetail()
   }
@@ -1634,13 +1878,17 @@ button::after { border:0; }
 .label { display:block; margin-bottom:10rpx; font-size:24rpx; font-weight:900; color:#334155; }
 .filter-actions,.form-actions { gap:14rpx; margin-top:24rpx; }
 .detail-scroll { max-height:70vh; }
-.detail-loading,.mini-empty { min-height:160rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:24rpx; }
+.detail-loading,.detail-load-error,.mini-empty { min-height:160rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:24rpx; }
+.detail-load-error { flex-direction:column; gap:16rpx; padding:24rpx; text-align:center; color:#b91c1c; line-height:1.45; box-sizing:border-box; }
 .detail-section { margin-top:20rpx; padding:20rpx; border-radius:18rpx; background:#fff; border:2rpx solid #eef2f7; }
 .detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
 .detail-item { min-width:0; padding:14rpx; border-radius:14rpx; background:#f8fafc; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:21rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .remark-box { margin-top:14rpx; padding:14rpx; border-radius:14rpx; background:#fffbeb; color:#92400e; font-size:23rpx; line-height:1.45; }
+.remark-box text { display:block; word-break:break-word; }
+.remark-label { margin-bottom:4rpx; color:#c2410c; font-weight:900; }
+.abnormal-remark { background:#fef2f2; color:#b91c1c; }
 .section-row,.material-head { align-items:center; justify-content:space-between; gap:16rpx; }
 .section-label { font-size:27rpx; font-weight:900; color:#0f172a; }
 .section-count { color:#94a3b8; font-size:22rpx; }
@@ -1681,7 +1929,7 @@ button::after { border:0; }
 .drawing-status { padding:6rpx 12rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
 .drawing-status.ready { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
 .drawing-status.empty { border:2rpx solid #e2e8f0; background:#f8fafc; color:#94a3b8; }
-.drawing-unavailable { display:block; margin-top:10rpx; color:#94a3b8; font-size:21rpx; line-height:1.4; }
+.drawing-status.unavailable { border:2rpx solid #fecaca; background:#fef2f2; color:#b91c1c; }
 .drawing-actions { display:flex; align-items:center; justify-content:flex-end; gap:10rpx; margin-top:12rpx; }
 .drawing-action { width:auto; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:21rpx; font-weight:900; }
 .drawing-action.preview { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
@@ -1691,6 +1939,19 @@ button::after { border:0; }
 .material-actions { min-height:54rpx; margin-top:12rpx; padding-top:12rpx; border-top:2rpx solid #e2e8f0; display:flex; align-items:center; justify-content:flex-end; gap:12rpx; }
 .edit-blocked-reason { flex:1; min-width:0; color:#94a3b8; font-size:20rpx; line-height:1.4; word-break:break-word; }
 .material-edit-btn { width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 22rpx; border:2rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.technical-requirement-list { margin-top:14rpx; padding:4rpx 0; }
+.technical-requirement-row { display:flex; align-items:flex-start; gap:10rpx; padding:9rpx 0; color:#334155; font-size:23rpx; line-height:1.55; }
+.technical-requirement-sequence { flex:0 0 38rpx; color:#2563eb; font-weight:900; text-align:right; }
+.technical-requirement-text { flex:1; min-width:0; word-break:break-word; }
+.tolerance-table-scroll { width:100%; margin-top:14rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; box-sizing:border-box; }
+.tolerance-table { width:930rpx; background:#fff; }
+.tolerance-row { min-height:72rpx; display:grid; grid-template-columns:90rpx 240rpx 200rpx 200rpx 200rpx; border-top:2rpx solid #e2e8f0; box-sizing:border-box; }
+.tolerance-row:first-child { border-top:0; }
+.tolerance-row text { min-width:0; padding:14rpx 12rpx; border-left:2rpx solid #e2e8f0; color:#334155; font-size:21rpx; line-height:1.4; word-break:break-word; box-sizing:border-box; }
+.tolerance-row text:first-child { border-left:0; text-align:center; }
+.tolerance-head { min-height:66rpx; background:#f8fafc; }
+.tolerance-head text { color:#475569; font-weight:900; display:flex; align-items:center; }
+.tolerance-head text:first-child { justify-content:center; }
 .item-edit-panel { max-height:88vh; display:flex; flex-direction:column; }
 .item-edit-body { flex:1; min-height:0; max-height:64vh; padding-bottom:8rpx; box-sizing:border-box; }
 .item-edit-context { margin-top:18rpx; padding:16rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; display:grid; grid-template-columns:1fr 1fr; gap:14rpx; }
@@ -1730,10 +1991,11 @@ button::after { border:0; }
 .idle-candidate-actions button[disabled],.idle-decision-footer button[disabled] { opacity:.55; }
 .page-bottom-space { height:34rpx; }
 /* #ifdef APP-PLUS */
-.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.material-actions,.drawing-actions,.progress-list,.approval-list { gap:0; }
+.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.material-actions,.drawing-actions,.progress-list,.approval-list,.technical-requirement-row { gap:0; }
 .query-toolbar > * + *,.foot-actions > * + *,.filter-actions > * + *,.form-actions > * + *,.material-meta > * + *,.drawing-actions > * + * { margin-left:12rpx; }
 .progress-list > * + * { margin-top:12rpx; }
 .approval-list > * + * { margin-top:12rpx; }
+.technical-requirement-row > * + * { margin-left:10rpx; }
 /* #endif */
 
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }

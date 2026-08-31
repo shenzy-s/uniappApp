@@ -3448,8 +3448,14 @@ function currencyName(source = {}) {
     || frozenConfigValue(source, 'currency', 'currency')
     || frozenConfigValue(source, 'currencyCode', 'currency_code')
   )
-  if (!value || value.toUpperCase() === 'CNY') return '人民币（CNY）'
-  return value
+  const code = value.toUpperCase()
+  const localizedName = {
+    CNY: '人民币', RMB: '人民币', USD: '美元', EUR: '欧元',
+    GBP: '英镑', JPY: '日元', HKD: '港币',
+  }[code]
+  if (localizedName) return `${localizedName}（${code === 'RMB' ? 'CNY' : code}）`
+  if (!value) return '人民币（CNY）'
+  return /[\u3400-\u9fff]/.test(value) ? value : '其他币种'
 }
 function currencyMoney(value, source = {}) {
   return `${currencySymbol(source)}${toNumber(value, 0).toFixed(2)}`
@@ -3739,12 +3745,15 @@ function exceptionOrderChangeText(exception = {}) {
   return rows.map((row) => displayText(row.changeNo || row.change_no || row.documentNo || row.document_no || row.id)).join('、')
 }
 function evidenceTypeText(value) {
-  return {
+  const normalized = trimText(value)
+  const label = {
     negotiation_requested: '发起协商', supplier_reply: '供应商方案', buyer_confirmed_result: '采购确认',
     exception_archived: '归档', exception_archive_note: '归档说明', internal_approval: '内部审批',
     internal_approval_requested: '提交内部审批', internal_approval_decision: '内部审批结果',
     approval_requested: '提交审批', approval_decision: '审批结果',
-  }[trimText(value)] || displayText(value, '其他')
+  }[normalized]
+  if (label) return label
+  return normalized && !/^[a-z][a-z0-9_]*$/.test(normalized) ? normalized : '其他'
 }
 function evidenceSpeakerText(value) {
   return {
@@ -3755,23 +3764,61 @@ function evidenceSpeakerText(value) {
 function evidenceTimeText(value) {
   return dateTimeText(value)
 }
+const EVIDENCE_VALUE_LABELS = Object.freeze({
+  refund_return: '退款/退货',
+  supplement_price: '补价',
+  supplement_material: '补料',
+  exchange_material: '换货/补料',
+  replacement: '换货/补料',
+  return_deduction: '退货扣款',
+  deduction: '扣款',
+  compensation: '赔偿',
+  manual_adjustment: '手工调整',
+  none: '无调整',
+  approve: '通过',
+  reject: '驳回',
+  acknowledged: '已确认',
+  pending: '待确认',
+  CNY: '人民币',
+})
+function normalizeEvidenceDisplayText(value) {
+  let text = String(value ?? '')
+  Object.entries(EVIDENCE_VALUE_LABELS).forEach(([code, label]) => {
+    text = text.replace(new RegExp(`\\b${code}\\b`, 'g'), label)
+  })
+  return text.replace(
+    /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/gi,
+    (matched) => dateTimeText(matched)
+  )
+}
+function evidenceScalarText(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  if (typeof value === 'string') {
+    if (EVIDENCE_VALUE_LABELS[value]) return EVIDENCE_VALUE_LABELS[value]
+    if (/^\d{4}-\d{2}-\d{2}[T ]/.test(value)) return dateTimeText(value)
+    return /^[a-z][a-z0-9_]*$/.test(value) ? '其他' : normalizeEvidenceDisplayText(value)
+  }
+  return String(value)
+}
 function evidenceContentText(value) {
   if (value === undefined || value === null || value === '') return '-'
   let content = value
   if (typeof value === 'string') {
-    try { content = JSON.parse(value) } catch (error) { return value }
+    try { content = JSON.parse(value) } catch (error) { return EVIDENCE_VALUE_LABELS[value] || normalizeEvidenceDisplayText(value) }
   }
   if (Array.isArray(content)) return content.length ? `${content.length} 项` : '无'
-  if (!content || typeof content !== 'object') return String(content)
+  if (!content || typeof content !== 'object') return evidenceScalarText(content)
   const labels = {
     exceptionNo: '异常单号', affectedQty: '影响数量', decision: '处理方式', supplierProposedDecision: '供应商处理方式',
     buyerConfirmedDecision: '采购确认方式', supplierProposedAmount: '供应商方案金额', buyerConfirmedAmount: '采购确认金额',
-    supplierProposedQuantity: '供应商方案数量', buyerConfirmedQuantity: '采购确认数量', approverName: '审批人',
-    approvedAmount: '审批金额', reason: '原因', archiveReason: '归档说明', internalRemark: '内部备注',
+    supplierProposedQuantity: '供应商方案数量', buyerConfirmedQuantity: '采购确认数量', supplierProposedDeliveryAt: '供应商预计交期',
+    buyerConfirmedDeliveryAt: '采购确认交期', approverName: '审批人', approvedAmount: '审批金额', reason: '原因',
+    archiveReason: '归档说明', internalRemark: '内部备注', lineItems: '明细', draftResult: '审批草案',
   }
   const parts = Object.keys(labels)
     .filter((key) => content[key] !== undefined && content[key] !== null && content[key] !== '')
-    .map((key) => `${labels[key]}：${typeof content[key] === 'object' ? JSON.stringify(content[key]) : content[key]}`)
+    .map((key) => `${labels[key]}：${evidenceContentText(content[key])}`)
   return parts.join('；') || '已记录'
 }
 function evidenceAttachmentCount(value) {
@@ -3799,7 +3846,47 @@ function partnerColumnValue(row = {}) {
   return displayText(isInternalUser.value ? row.partnerName : row.companyName)
 }
 function toNumber(value, fallback) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback }
-function dateTimeText(value) { return value ? String(value).replace('T', ' ').slice(0, 16) : '-' }
+const SHANGHAI_UTC_OFFSET_MS = 8 * 60 * 60 * 1000
+function parseBackendDateValue(value) {
+  if (value === undefined || value === null || value === '') return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
+  if (typeof value === 'number') {
+    const date = new Date(Math.abs(value) < 100000000000 ? value * 1000 : value)
+    return Number.isNaN(date.getTime()) ? null : date
+  }
+
+  const rawValue = String(value).trim()
+  if (!rawValue) return null
+  if (/^\d+$/.test(rawValue)) {
+    const numericValue = Number(rawValue)
+    const date = new Date(rawValue.length === 10 ? numericValue * 1000 : numericValue)
+    return Number.isNaN(date.getTime()) ? null : date
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawValue)) {
+    const date = new Date(`${rawValue}T00:00:00+08:00`)
+    return Number.isNaN(date.getTime()) ? null : date
+  }
+
+  const normalizedValue = rawValue.replace(' ', 'T')
+  const valueWithZone = /(?:[+-]\d\d:?\d\d|Z)$/i.test(normalizedValue)
+    ? normalizedValue
+    : `${normalizedValue}+08:00`
+  const date = new Date(valueWithZone)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+function twoDigitDatePart(value) { return String(value).padStart(2, '0') }
+function dateTimeText(value) {
+  if (!value) return '-'
+  const date = parseBackendDateValue(value)
+  if (!date) {
+    return String(value).trim()
+      .replace('T', ' ')
+      .replace(/\.\d+$/, '')
+      .replace(/(?:[+-]\d\d:?\d\d|Z)$/i, '')
+  }
+  const shanghaiDate = new Date(date.getTime() + SHANGHAI_UTC_OFFSET_MS)
+  return `${shanghaiDate.getUTCFullYear()}-${twoDigitDatePart(shanghaiDate.getUTCMonth() + 1)}-${twoDigitDatePart(shanghaiDate.getUTCDate())} ${twoDigitDatePart(shanghaiDate.getUTCHours())}:${twoDigitDatePart(shanghaiDate.getUTCMinutes())}:${twoDigitDatePart(shanghaiDate.getUTCSeconds())}`
+}
 function trimText(value) { return value == null ? '' : String(value).trim() }
 function displayText(value, fallback = '-') { return trimText(value) || fallback }
 function rowKey(item, index) { return item.id || item.statementNo || index }

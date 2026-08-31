@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const read = (relative) => readFileSync(new URL(`../${relative}`, import.meta.url), 'utf8')
+const navigationSource = read('utils/designApprovalNavigation.js')
+const navigation = await import(`data:text/javascript;base64,${Buffer.from(navigationSource).toString('base64')}`)
+const pageSource = read('pages/workflow/todo/index.vue')
+
+test('design manager task is selected from nested workflow tasks by task ID', () => {
+  const context = navigation.resolveDesignOrderTodoContext({
+    business_type: 'design_order',
+    task_id: 41,
+    instance_id: 31,
+    payload: { request_id: 51, request_no: 'DO-51' },
+    pending_tasks: [
+      { id: 40, node_code: 'MOLD_MANAGER_APPROVAL', node_name: '模具主管审批' },
+      { id: 41, node_code: 'DESIGN_MANAGER_APPROVAL', node_name: '设计主管审批' },
+    ],
+  })
+
+  assert.equal(context.isDesignOrder, true)
+  assert.equal(context.isDedicatedApproval, true)
+  assert.equal(context.taskId, '41')
+  assert.equal(context.businessId, '51')
+  assert.equal(context.instanceId, '31')
+  assert.equal(context.nodeCode, 'DESIGN_MANAGER_APPROVAL')
+  assert.equal(context.roleResident, 'design_manager')
+})
+
+test('a list row without node metadata is promoted to a dedicated route after workflow detail loads', () => {
+  const row = {
+    businessType: 'design_order',
+    taskId: 46,
+    businessId: 56,
+  }
+  const detail = {
+    instance: { processInstanceId: 36 },
+    pendingTasks: [
+      { id: 46, node_code: 'DESIGN_MANAGER_APPROVAL', node_name: '设计主管审批' },
+    ],
+  }
+  const context = navigation.resolveDesignOrderTodoContext(row, detail)
+  const route = navigation.resolveDesignOrderApprovalRoute(
+    { ...row, ...detail, businessType: context.businessType },
+    { mode: 'approve', from: 'workflow-todo' },
+  )
+
+  assert.equal(context.isDedicatedApproval, true)
+  assert.equal(context.roleResident, 'design_manager')
+  assert.equal(route.canRoute, true)
+  assert.match(route.url, /roleResident=design_manager/)
+  assert.match(route.url, /taskId=46/)
+  assert.match(route.url, /businessId=56/)
+})
+
+test('mold manager route carries the complete approval identity to the existing design page', () => {
+  const route = navigation.resolveDesignOrderApprovalRoute({
+    taskId: 61,
+    businessId: 71,
+    instanceId: 81,
+    businessType: 'design_order',
+    nodeCode: 'MOLD_MANAGER_APPROVAL',
+  }, { mode: 'view', from: 'workflow-todo' })
+
+  assert.equal(route.canRoute, true)
+  assert.equal(route.roleResident, 'mold_manager')
+  assert.equal(route.path, '/pages/design/managerAiConversation/index')
+  const parsed = new URL(`https://mobile.example${route.url}`)
+  assert.equal(parsed.searchParams.get('roleResident'), 'mold_manager')
+  assert.equal(parsed.searchParams.get('taskId'), '61')
+  assert.equal(parsed.searchParams.get('businessId'), '71')
+  assert.equal(parsed.searchParams.get('instanceId'), '81')
+  assert.equal(parsed.searchParams.get('mode'), 'view')
+  assert.equal(parsed.searchParams.get('autoOpen'), '1')
+})
+
+test('Chinese design approval node names use the dedicated role route', () => {
+  const design = navigation.resolveDesignOrderApprovalRoute({
+    id: 62,
+    business_id: 72,
+    business_type: 'design_order',
+    node_name: '设计主管审批',
+  })
+  const mold = navigation.resolveDesignOrderApprovalRoute({
+    id: 63,
+    business_id: 73,
+    business_type: 'design_order',
+    current_node_name: '模具主管审批',
+  })
+
+  assert.equal(design.canRoute, true)
+  assert.equal(design.roleResident, 'design_manager')
+  assert.equal(mold.canRoute, true)
+  assert.equal(mold.roleResident, 'mold_manager')
+})
+
+test('dedicated nodes with missing IDs are blocked and ordinary design nodes stay generic', () => {
+  const incomplete = navigation.resolveDesignOrderApprovalRoute({
+    taskId: 64,
+    businessType: 'design_order',
+    nodeCode: 'DESIGN_MANAGER_APPROVAL',
+  })
+  assert.equal(incomplete.isDedicatedApproval, true)
+  assert.equal(incomplete.canRoute, false)
+  assert.equal(incomplete.url, '')
+
+  const general = navigation.resolveDesignOrderApprovalRoute({
+    taskId: 65,
+    businessId: 75,
+    businessType: 'design_order',
+    nodeCode: 'GENERAL_MANAGER_APPROVAL',
+    nodeName: '总经理审批',
+  })
+  assert.equal(general.isDedicatedApproval, false)
+  assert.equal(general.canRoute, false)
+  assert.equal(general.url, '')
+})
+
+test('Agent design_order_transfer state key is not treated as ERP workflow business type', () => {
+  const route = navigation.resolveDesignOrderApprovalRoute({
+    taskId: 66,
+    businessId: 76,
+    businessType: 'design_order_transfer',
+    nodeCode: 'DESIGN_MANAGER_APPROVAL',
+  })
+  assert.equal(route.isDesignOrder, false)
+  assert.equal(route.isDedicatedApproval, false)
+  assert.equal(route.canRoute, false)
+  assert.equal(route.url, '')
+})
+
+test('generic todo routes only complete dedicated design tasks and does not duplicate design detail UI', () => {
+  assert.match(pageSource, /const designTarget = resolveDesignOrderApprovalRoute\(item, \{ mode, from: 'workflow-todo' \}\)/)
+  assert.match(pageSource, /if \(designTarget\.canRoute\) \{[\s\S]*?uni\.navigateTo\(\{[\s\S]*?url: designTarget\.url/)
+  assert.match(pageSource, /if \(designTarget\.isDedicatedApproval\) \{[\s\S]*?缺少任务 ID 或业务 ID[\s\S]*?return/)
+  assert.doesNotMatch(pageSource, /designOrderApi|designOrderApprovalDetail|design-material-card/)
+})
+
+test('generic detail loading failures render an error instead of empty flow records', () => {
+  assert.match(pageSource, /v-else-if="detailLoadError" class="detail-load-error"/)
+  assert.match(pageSource, /!Object\.keys\(nextDetail\)\.length/)
+  assert.match(pageSource, /detailLoadError\.value = error\?\.message \|\| '加载待办详情失败，请重试'/)
+  assert.match(pageSource, /!detailLoading && !detailLoadError && detailMode === 'approve'/)
+})
+
+test('detail response rechecks dedicated design routing before generic content is rendered', () => {
+  assert.match(pageSource, /const context = resolveDesignOrderTodoContext\(item, detailData\.value\)/)
+  assert.match(pageSource, /const designTarget = resolveDesignOrderApprovalRoute\(\s*\{ \.\.\.item, \.\.\.detailData\.value, businessType: context\.businessType \}/s)
+  assert.match(pageSource, /if \(designTarget\.canRoute\) \{[\s\S]*?detailPopup\.value\?\.close\(\)[\s\S]*?uni\.navigateTo\(/)
+  assert.match(pageSource, /if \(designTarget\.isDedicatedApproval\) \{[\s\S]*?缺少任务 ID 或业务 ID[\s\S]*?throw new Error/)
+})

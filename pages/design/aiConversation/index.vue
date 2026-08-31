@@ -258,6 +258,13 @@
 
                     <view v-if="expandedOrders[designOrderId(row)]" class="order-detail">
                       <view v-if="orderDetailLoading[designOrderId(row)]" class="detail-empty">正在读取 ERP 明细...</view>
+                      <view v-else-if="orderDetailErrors[designOrderId(row)]" class="detail-error state-card error">
+                        <text>{{ orderDetailErrors[designOrderId(row)] }}</text>
+                        <button class="small-btn" :disabled="orderDetailLoading[designOrderId(row)]" @click.stop="retryOrderDetail(row)">
+                          <uni-icons type="refreshempty" size="15" color="#b91c1c" />
+                          <text>重试</text>
+                        </button>
+                      </view>
                       <view v-else>
                         <view class="detail-stats">
                           <view>
@@ -280,21 +287,25 @@
                               <text>编码</text>
                               <text>名称</text>
                               <text>规格</text>
+                              <text>材料类型</text>
                               <text>数量</text>
-                              <text>{{ orderMaterialKind(row, orderDetails[designOrderId(row)]) === 'steel' ? '材质' : '图纸' }}</text>
+                              <text>材质</text>
+                              <text v-if="orderShowsDrawing(row, orderDetails[designOrderId(row)])">图纸</text>
                               <text>闲置匹配</text>
                               <text>状态</text>
-                              <text v-if="orderMaterialKind(row, orderDetails[designOrderId(row)]) === 'steel'">修改原因</text>
+                              <text>供应商</text>
+                              <text>修改原因</text>
                             </view>
                             <view v-if="!detailItems(orderDetails[designOrderId(row)]).length" class="detail-empty">当前单据暂无可展示的物料明细。</view>
-                            <view v-for="(item, index) in detailItems(orderDetails[designOrderId(row)])" :key="`${designOrderId(row)}-${index}`" :class="['detail-row', orderDetailKindClass(row, orderDetails[designOrderId(row)])]">
+                            <view v-for="(item, index) in detailItems(orderDetails[designOrderId(row)])" :key="orderMaterialRowKey(row, item, index)" :class="['detail-row', orderDetailKindClass(row, orderDetails[designOrderId(row)])]">
                               <text>{{ displayValue(firstText(item.seq, item.lineNo, item.line_no, index + 1)) }}</text>
                               <text>{{ displayValue(firstText(item.materialNo, item.material_no, item.code)) }}</text>
                               <text>{{ displayValue(firstText(item.materialName, item.material_name, item.name)) }}</text>
                               <text>{{ displayValue(firstText(item.specification, item.spec)) }}</text>
+                              <text>{{ displayValue(materialTypeDisplay(item)) }}</text>
                               <text>{{ displayValue(firstText(item.quantity, item.qty)) }}</text>
-                              <text v-if="orderMaterialKind(row, orderDetails[designOrderId(row)]) === 'steel'">{{ itemMaterialMark(item) }}</text>
-                              <view v-else class="detail-cell drawing-cell">
+                              <text>{{ itemMaterialMark(item) }}</text>
+                              <view v-if="orderShowsDrawing(row, orderDetails[designOrderId(row)])" class="detail-cell drawing-cell">
                                 <text :class="['drawing-status', orderDrawingStatusClass(item)]">{{ orderDrawingStatusLabel(item) }}</text>
                                 <button v-if="orderDrawingCanPreview(item)" class="drawing-action" @click.stop="previewOrderDrawing(item)">预览</button>
                                 <button v-if="orderDrawingCanDownload(item)" class="drawing-action" @click.stop="downloadOrderDrawing(item)">下载</button>
@@ -315,7 +326,8 @@
                                 <text v-if="!idleDecisionDisplayLines(item).length && !canChooseIdleMaterial(item) && !canReleaseIdleMaterial(item) && !canReselectIdleMaterial(item)">-</text>
                               </view>
                               <text>{{ itemStatusText(item) }}</text>
-                              <text v-if="orderMaterialKind(row, orderDetails[designOrderId(row)]) === 'steel'">{{ itemChangeReason(item) }}</text>
+                              <text>{{ itemSupplierName(item) }}</text>
+                              <text>{{ itemChangeReason(item) }}</text>
                             </view>
                           </view>
                         </scroll-view>
@@ -912,6 +924,7 @@ import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../ut
 import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import { applyDesignUploadAuthority, extractDesignUploadAuthority } from '../utils/designUploadAuthority'
 import { designApprovalTypeConflictsWithParsed, effectiveDesignImportOrderType } from '../utils/designImportOrderType'
+import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../../../utils/designMaterialSemantics'
 import {
   DESIGN_UPLOAD_COMPLETION_DISPLAY_MS,
   clearPendingDesignUploadProgress,
@@ -1008,6 +1021,7 @@ const expandedMolds = ref({})
 const expandedOrders = ref({})
 const orderDetails = ref({})
 const orderDetailLoading = ref({})
+const orderDetailErrors = ref({})
 const designSheetType = ref('hardware')
 const designBusinessType = ref('new_model')
 const selectedFile = ref(null)
@@ -1473,6 +1487,8 @@ function designOrderExceptionLabel(row) {
 }
 function orderMaterialKind(row = {}, detail = null) {
   const items = detailItems(detail)
+  const category = resolveMaterialCollectionCategory(items, { ...record(row), ...record(detail) })
+  if (category) return category
   const text = [
     firstText(row.typeLabel, row.type_label, row.sourceLabel, row.source_label, row.sourceType, row.source_type, row.sheetType, row.sheet_type, row.businessType, row.business_type, row.orderType, row.order_type, row.materialCategory, row.material_category),
     firstText(detail?.typeLabel, detail?.type_label, detail?.sourceLabel, detail?.source_label, detail?.sourceType, detail?.source_type, detail?.sheetType, detail?.sheet_type, detail?.materialCategory, detail?.material_category),
@@ -1483,9 +1499,42 @@ function orderMaterialKind(row = {}, detail = null) {
   if (items.some((item) => firstText(item.drawingStatus, item.drawing_status, item.drawingFlag, item.drawing_flag, item.drawingName, item.drawing_name, item.drawingFileName, item.drawing_file_name, item.drawingPreviewUrl, item.drawing_preview_url))) return 'hardware'
   return 'steel'
 }
-function orderDetailKindClass(row = {}, detail = null) { return orderMaterialKind(row, detail) === 'hardware' ? 'kind-hardware' : 'kind-steel' }
-function itemMaterialType(item) { return designBusinessTypeLabel(firstText(item.materialTypeLabel, item.material_type_label, item.categoryName, item.category_name, item.materialType, item.material_type), '-') }
-function itemMaterialMark(item) { return displayValue(firstText(item.materialMark, item.material_mark, item.material, item.steelGrade, item.steel_grade, itemMaterialType(item))) }
+function orderDetailKindClass(row = {}, detail = null) { return `kind-${orderMaterialKind(row, detail)}` }
+function orderDrawingHasSignal(item = {}) {
+  const info = orderDrawingInfo(item)
+  return Boolean(info && (
+    info.status
+    || info.statusLabel
+    || info.drawingAccessStatus
+    || info.previewUrl
+    || info.downloadUrl
+    || info.source
+    || info.fileName
+  ))
+}
+function orderDrawingAccessStatus(item = {}) {
+  return firstText(orderDrawingInfo(item)?.drawingAccessStatus).toLowerCase().replace(/[-\s]+/g, '_')
+}
+function orderDrawingIsUnavailable(item = {}) {
+  return [
+    'unavailable', 'denied', 'forbidden', 'blocked', 'not_allowed',
+    'no_access', 'unauthorized', 'expired', 'revoked', 'false', '0'
+  ].includes(orderDrawingAccessStatus(item))
+}
+function orderShowsDrawing(row = {}, detail = null) {
+  if (orderMaterialKind(row, detail) === 'steel') return false
+  const items = detailItems(detail)
+  return [row, ...items].some(orderDrawingHasSignal)
+}
+function orderShowsModifyReason(row = {}, detail = null) { return orderMaterialKind(row, detail) !== 'hardware' }
+function orderMaterialRowKey(row = {}, item = {}, index = 0) {
+  const identity = firstText(item.id, item.detailId, item.detail_id, item.seq, item.lineNo, item.line_no, item.materialNo, item.material_no, 'item')
+  return `${designOrderId(row)}-${identity}-${index}`
+}
+function itemMaterialMark(item) { return displayValue(firstText(item.materialMark, item.material_mark, item.material, item.steelGrade, item.steel_grade)) }
+function itemSupplierName(item) {
+  return displayValue(firstText(item.supplierName, item.supplier_name, item.supplier, item.vendorName, item.vendor_name, item.partnerName, item.partner_name))
+}
 function itemDrawingStatus(item) { return designDrawingStatusLabel(firstText(item.drawingStatusLabel, item.drawing_status_label, item.drawingStatus, item.drawing_status, item.fileStatus, item.file_status), '-') }
 function itemIdleScrapResult(item) { return designStatusLabel(firstText(item.idleScrapResultLabel, item.idle_scrap_result_label, item.idleScrapResult, item.idle_scrap_result, item.disposalResult, item.disposal_result), '-') }
 function itemChangeReason(item) { return displayValue(firstText(item.changeReason, item.change_reason, item.modifyReason, item.modify_reason, item.repairReason, item.repair_reason)) }
@@ -1530,7 +1579,13 @@ function drawingRemarkPart(part = '') {
     drawingdownloadurl: 'downloadUrl',
     图纸文件: 'fileName',
     drawing_file_name: 'fileName',
-    drawingfilename: 'fileName'
+    drawingfilename: 'fileName',
+    图纸访问: 'drawingAccessStatus',
+    图纸访问状态: 'drawingAccessStatus',
+    drawing_access_status: 'drawingAccessStatus',
+    drawingaccessstatus: 'drawingAccessStatus',
+    access_status: 'drawingAccessStatus',
+    accessstatus: 'drawingAccessStatus'
   }
   for (const separator of [':', '：']) {
     const index = text.indexOf(separator)
@@ -1566,28 +1621,46 @@ function orderDrawingInfo(item = {}) {
   const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label', 'drawingFlag', 'drawing_flag', '图纸']) || remark.statusLabel
   const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name', 'drawingName', 'drawing_name']) || remark.fileName
   const source = firstRecordText(records, ['drawingSource', 'drawing_source', 'drawingCategory', 'drawing_category']) || remark.source
+  const drawingAccessStatus = firstRecordText(records, ['drawingAccessStatus', 'drawing_access_status', 'accessStatus', 'access_status']) || remark.drawingAccessStatus
   const explicitNoDrawing = ['no_drawing', '无图'].includes(firstText(status).toLowerCase()) || ['no_drawing', '无图'].includes(firstText(statusLabel).toLowerCase())
   const hasDrawing = Boolean(!explicitNoDrawing && (previewUrl || downloadUrl || source || fileName))
-  if (!status && !statusLabel && !hasDrawing) return null
+  if (!status && !statusLabel && !hasDrawing && !drawingAccessStatus) return null
   return {
     previewUrl: explicitNoDrawing ? '' : previewUrl,
     downloadUrl: explicitNoDrawing ? '' : downloadUrl,
     fileName: explicitNoDrawing ? '' : fileName,
     source: explicitNoDrawing ? '' : source,
+    drawingAccessStatus,
     status: explicitNoDrawing ? 'no_drawing' : status,
     statusLabel: explicitNoDrawing ? '无图' : (statusLabel || (hasDrawing ? '有图' : '未标记'))
   }
 }
-function orderDrawingStatusLabel(item = {}) { return orderDrawingInfo(item)?.statusLabel || '无图' }
-function orderDrawingStatusClass(item = {}) { return orderDrawingStatusLabel(item) === '无图' ? 'is-empty' : 'is-ready' }
+function orderDrawingStatusLabel(item = {}) {
+  const info = orderDrawingInfo(item)
+  if (orderDrawingIsUnavailable(item)) return '图纸不可用'
+  const status = firstText(info?.status, info?.statusLabel).toLowerCase().replace(/[-\s]+/g, '_')
+  if (['no_drawing', 'none', 'false', '0', '无图', '无'].includes(status)) return '无图'
+  if (status === 'has_drawing' && (!info?.statusLabel || info.statusLabel === '未标记')) return '有图'
+  return info?.statusLabel || '无图'
+}
+function orderDrawingStatusClass(item = {}) {
+  const label = orderDrawingStatusLabel(item)
+  if (label === '图纸不可用') return 'is-unavailable'
+  return label === '无图' ? 'is-empty' : 'is-ready'
+}
+function orderDrawingAccessAllowed(item = {}) {
+  const info = orderDrawingInfo(item)
+  const accessStatus = firstText(info?.drawingAccessStatus, info?.status).toLowerCase().replace(/[-\s]+/g, '_')
+  return !['unavailable', 'denied', 'forbidden', 'blocked', 'not_allowed', 'no_access', 'unauthorized', 'expired', 'revoked', 'false', '0'].includes(accessStatus)
+}
 function orderDrawingUrl(item = {}, preferred = 'preview') {
   const info = orderDrawingInfo(item)
   const raw = preferred === 'download' ? firstText(info?.downloadUrl, info?.previewUrl) : firstText(info?.previewUrl, info?.downloadUrl)
   if (!raw || raw.startsWith('\\\\')) return ''
   return resolveDrawingFileUrl(raw)
 }
-function orderDrawingCanPreview(item = {}) { return Boolean(orderDrawingUrl(item, 'preview')) }
-function orderDrawingCanDownload(item = {}) { return Boolean(orderDrawingUrl(item, 'download')) }
+function orderDrawingCanPreview(item = {}) { return orderDrawingAccessAllowed(item) && Boolean(orderDrawingUrl(item, 'preview')) }
+function orderDrawingCanDownload(item = {}) { return orderDrawingAccessAllowed(item) && Boolean(orderDrawingUrl(item, 'download')) }
 function orderDrawingIsImage(item = {}, url = '') {
   const info = orderDrawingInfo(item)
   return [url, info?.fileName, info?.previewUrl, info?.downloadUrl].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(value)))
@@ -1721,6 +1794,10 @@ async function previewDrawingFile(url, options = {}) {
   }
 }
 async function previewOrderDrawing(item = {}) {
+  if (!orderDrawingAccessAllowed(item)) {
+    toast.showToast('当前图纸暂不可访问')
+    return
+  }
   const url = orderDrawingUrl(item, 'preview')
   if (!url) {
     toast.showToast('当前图纸缺少可预览地址')
@@ -1729,6 +1806,10 @@ async function previewOrderDrawing(item = {}) {
   await previewDrawingFile(url, { isImageByUrl: () => orderDrawingIsImage(item, url), fileName: orderDrawingFileName(item) })
 }
 async function downloadOrderDrawing(item = {}) {
+  if (!orderDrawingAccessAllowed(item)) {
+    toast.showToast('当前图纸暂不可访问')
+    return
+  }
   const url = orderDrawingUrl(item, 'download')
   if (!url) {
     toast.showToast('当前图纸缺少可下载地址')
@@ -1990,6 +2071,12 @@ async function loadDesignOrders() {
     const res = await designAiConversationApi.listDesignOrders({ pageNum: 1, pageSize: orderQuery.value ? 100 : 50, keyword: orderQuery.value || null })
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '设计订单读取失败')
     orderRows.value = normalizeList(res.data)
+    // A refreshed list can reuse the same order IDs with newer ERP detail.
+    // Drop detail snapshots so expanding a row always reads the current data.
+    orderDetails.value = {}
+    orderDetailLoading.value = {}
+    orderDetailErrors.value = {}
+    expandedOrders.value = {}
     if (designOrderGroups.value[0] && !Object.keys(expandedMolds.value).length) expandedMolds.value = { [designOrderGroups.value[0].moldNo]: true }
   } catch (error) {
     orderError.value = error?.message || '设计订单读取失败'
@@ -2031,6 +2118,7 @@ async function loadDesignOrderDetail(rowOrKey, storeKey = '') {
   const key = firstText(storeKey, typeof rowOrKey === 'object' ? designOrderId(rowOrKey) : rowOrKey)
   if (!key) throw new Error('设计订单缺少申请标识')
   orderDetailLoading.value = { ...orderDetailLoading.value, [key]: true }
+  orderDetailErrors.value = { ...orderDetailErrors.value, [key]: '' }
   try {
     const requestId = await resolveDesignOrderDetailId(rowOrKey)
     const res = await designAiConversationApi.getDesignOrderDetail(requestId)
@@ -2044,6 +2132,13 @@ async function loadDesignOrderDetail(rowOrKey, storeKey = '') {
         items: normalizeList(detail.items).map((item) => ({ ...item, __orderKey: key, __orderRequestId: detailRequestId }))
       }
     }
+    orderDetailErrors.value = { ...orderDetailErrors.value, [key]: '' }
+  } catch (error) {
+    orderDetailErrors.value = {
+      ...orderDetailErrors.value,
+      [key]: error?.message || '设计订单详情读取失败'
+    }
+    throw error
   } finally {
     orderDetailLoading.value = { ...orderDetailLoading.value, [key]: false }
   }
@@ -2051,7 +2146,17 @@ async function loadDesignOrderDetail(rowOrKey, storeKey = '') {
 async function toggleOrderDetail(row) {
   const id = designOrderId(row)
   expandedOrders.value = { ...expandedOrders.value, [id]: !expandedOrders.value[id] }
-  if (!expandedOrders.value[id] || orderDetails.value[id]) return
+  if (!expandedOrders.value[id] || (orderDetails.value[id] && !orderDetailErrors.value[id])) return
+  try {
+    await loadDesignOrderDetail(row, id)
+  } catch (error) {
+    toast.error(error?.message || '设计订单详情读取失败')
+  }
+}
+async function retryOrderDetail(row) {
+  const id = designOrderId(row)
+  if (!id) return
+  expandedOrders.value = { ...expandedOrders.value, [id]: true }
   try {
     await loadDesignOrderDetail(row, id)
   } catch (error) {
@@ -4438,17 +4543,22 @@ onUnload(() => {
 .table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .detail-table { min-width:1220rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
 .detail-row { min-height:58rpx; display:grid; border-bottom:1rpx solid #e2e8f0; }
-.detail-row.kind-hardware { grid-template-columns:.55fr 1fr 1.1fr 1.35fr .7fr 2fr 1.45fr .9fr; }
-.detail-row.kind-steel { grid-template-columns:.55fr 1fr 1.1fr 1.35fr .7fr 1fr 1.45fr .9fr 1.1fr; }
+.detail-row.kind-hardware { grid-template-columns:.55fr 1fr 1.1fr 1.35fr 1fr .7fr 1fr 2fr 1.45fr .9fr 1fr 1.1fr; }
+.detail-row.kind-steel { grid-template-columns:.55fr 1fr 1.1fr 1.35fr 1fr .7fr 1fr 1.45fr .9fr 1fr 1.1fr; }
+.detail-row.kind-mixed { grid-template-columns:.55fr 1fr 1.1fr 1.35fr 1fr .7fr 1fr 2fr 1.45fr .9fr 1fr 1.1fr; }
 .detail-row > text,.detail-cell { min-width:0; padding:12rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; word-break:break-word; overflow-wrap:anywhere; box-sizing:border-box; }
 .detail-row > text:last-child,.detail-cell:last-child { border-right:0; }
 .detail-head { background:#f8fafc; }
 .detail-head > text { color:#64748b; font-weight:900; }
 .detail-empty { padding:18rpx; color:#64748b; font-size:22rpx; }
+.detail-error { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.detail-error > text { flex:1; min-width:0; line-height:1.4; overflow-wrap:anywhere; }
+.detail-error .small-btn { flex:0 0 auto; }
 .drawing-cell,.order-idle-cell { min-width:0; display:flex; align-items:center; gap:8rpx; flex-wrap:wrap; }
 .drawing-status { flex:0 0 auto; padding:4rpx 10rpx; border-radius:999rpx; font-size:19rpx; font-weight:900; line-height:1.2; }
 .drawing-status.is-ready { background:#dcfce7; color:#15803d; }
 .drawing-status.is-empty { background:#f1f5f9; color:#64748b; }
+.drawing-status.is-unavailable { background:#fef2f2; color:#b91c1c; }
 .drawing-action { width:auto; height:40rpx; min-height:40rpx; margin:0; padding:0 10rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:18rpx; font-weight:900; line-height:1; }
 .order-idle-label { width:100%; }
 .order-idle-cell .approval-idle-trigger,.order-idle-cell .approval-idle-release { height:40rpx; min-height:40rpx; padding:0 10rpx; font-size:18rpx; }

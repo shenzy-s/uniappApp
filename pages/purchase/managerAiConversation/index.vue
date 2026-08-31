@@ -2965,7 +2965,10 @@ function formatReconcileAmount(value, currency = 'CNY') {
   return `${symbol}${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 function reconcileStatementSettlementAmount(statement = {}) {
-  const invoiceAmount = statement.invoiceAmount ?? statement.invoice_amount
+  const invoiceAmount = statement.finalInvoiceAmount
+    ?? statement.final_invoice_amount
+    ?? statement.invoiceAmount
+    ?? statement.invoice_amount
   if (invoiceAmount !== undefined && invoiceAmount !== null && invoiceAmount !== '' && Number.isFinite(Number(invoiceAmount))) {
     return Number(invoiceAmount)
   }
@@ -2975,7 +2978,7 @@ function reconcileStatementSettlementAmount(statement = {}) {
   return amountWithTax - adjustmentAmount - roundingAmount
 }
 function reconcileStatusDisplayAmount(statement = {}) {
-  return statement.archived ? reconcileStatementSettlementAmount(statement) : statement.amountWithTax
+  return reconcileStatementSettlementAmount(statement)
 }
 function uniqueReconcileOptions(rows = [], idKey, labelKey, placeholder) {
   const snakeIdKey = idKey.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
@@ -3128,6 +3131,7 @@ function normalizeReconcileStatusRecords(response = {}, view = 'active') {
       amountWithTax: Number(statement.amountWithTax ?? statement.amount_with_tax ?? 0) || 0,
       adjustmentAmount: Number(statement.adjustmentAmount ?? statement.adjustment_amount ?? 0) || 0,
       roundingAmount: Number(statement.roundingAmount ?? statement.rounding_amount ?? 0) || 0,
+      finalInvoiceAmount: statement.finalInvoiceAmount ?? statement.final_invoice_amount,
       invoiceAmount: statement.invoiceAmount ?? statement.invoice_amount,
        occurredAt: firstText(statement.occurredAt, statement.occurred_at, statement.updatedAt, statement.updated_at, statement.createdAt, statement.created_at),
       archived: view === 'archived'

@@ -134,7 +134,7 @@ test("mold manager mobile attached order costing uses the authoritative ERP work
   assert.match(pageSource, /titleText\.includes\('附图方料人工核价'\)/);
   assert.match(pageSource, /function mergeAttachedOrderCostingTasks\(baseTasks = \[\], \.\.\.candidateGroups\)[\s\S]*?if \(!isAttachedOrderCostingTask\(task\)\) return[\s\S]*?merged\.push\(task\)/);
   assert.match(pageSource, /if \(isAttachedOrderCostingTask\(task\)\) return false/);
-  assert.match(pageSource, /async function openApprovalDetail\(row\)[\s\S]*?if \(isAttachedOrderCostingTask\(resolvedRow\)\)/);
+  assert.match(pageSource, /async function openApprovalDetail\(row, options = \{\}\)[\s\S]*?if \(isAttachedOrderCostingTask\(resolvedRow\)\)/);
   assert.match(pageSource, /function attachedOrderCostingTaskId\(task = \{\}\)/);
   assert.match(pageSource, /attachedOrderCostingPopup\.value\?\.open\(todoId,\s*\{ taskId \}\)/);
   assert.doesNotMatch(pageSource, /@click="openApprovalDetail\((task|row|todo)\)"/);

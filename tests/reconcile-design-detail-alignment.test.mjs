@@ -28,5 +28,6 @@ test('对账单详情展示生成时快照且不本地推断截止口径', () =>
 test('设计订单无权关闭详情时清理活动行和旧详情', () => {
   assert.match(designPage, /function closeDetail\(\) \{[\s\S]*?activeRow\.value = null[\s\S]*?resetDetail\(\)/)
   assert.match(designPage, /function onDetailPopupChange\(event\) \{[\s\S]*?activeRow\.value = null\s*\n\s*resetDetail\(\)/)
-  assert.match(designPage, /showOrderFailure\(response, '加载设计订单详情失败', true\)/)
+  assert.match(designPage, /detailLoadError\.value = orderFailureMessage\(response, '加载设计订单详情失败'\)/)
+  assert.match(designPage, /if \(isAccessDeniedResponse\(response\)\) closeDetail\(\)/)
 })
