@@ -4,6 +4,23 @@ import { inferServiceForUrl, markServiceNetworkFailure, markServiceSuccess, reso
 
 const ERP_DRAWING_FILE_PATH_PREFIXES = ['/design/upload/', '/entrust/drawing/', '/supplier/', '/profile/']
 const AGENT_ERP_PROXY_PREFIX = '/api/procurement-agent/erp/'
+const AGENT_PUBLIC_DRAWING_PREFIX = '/api/procurement-agent'
+
+function drawingPathWithoutQuery(value = '') {
+  return stripDrawingPathGatewayPrefix(pathWithSearchAndHash(value)).split(/[?#]/)[0]
+}
+
+function isPurchaseDrawingProxyPath(value = '') {
+  const pathname = drawingPathWithoutQuery(value)
+  return /^\/purchase\/drawing\/resource\/\d+\/(?:preview|download)$/.test(pathname) ||
+    /^\/entrust\/drawing\/(?:preview-file|download)\/\d+$/.test(pathname)
+}
+
+function resolvePurchaseDrawingProxyUrl(value = '') {
+  const rawPath = pathWithSearchAndHash(value)
+  const normalizedPath = stripDrawingPathGatewayPrefix(rawPath)
+  return resolveServiceUrl('agent', `${AGENT_PUBLIC_DRAWING_PREFIX}${normalizedPath}`)
+}
 
 export function drawingAuthHeader() {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
@@ -35,9 +52,11 @@ function stripDrawingPathGatewayPrefix(value = '') {
 function isAgentDrawingFileProxyUrl(value = '') {
   try {
     const parsed = new URL(value, 'http://agent.local')
-    return parsed.pathname.startsWith(AGENT_ERP_PROXY_PREFIX)
+    return parsed.pathname.startsWith(AGENT_ERP_PROXY_PREFIX) ||
+      parsed.pathname.startsWith(`${AGENT_PUBLIC_DRAWING_PREFIX}/`)
   } catch (_error) {
-    return String(value || '').includes(AGENT_ERP_PROXY_PREFIX)
+    const raw = String(value || '')
+    return raw.includes(AGENT_ERP_PROXY_PREFIX) || raw.includes(`${AGENT_PUBLIC_DRAWING_PREFIX}/`)
   }
 }
 
@@ -46,13 +65,19 @@ export function isErpDrawingFilePath(value = '') {
   return ERP_DRAWING_FILE_PATH_PREFIXES.some((prefix) => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix))
 }
 
-export function resolveDrawingFileUrl(value = '') {
+export function resolveDrawingFileUrl(value = '', { transport = 'auto' } = {}) {
   const raw = String(value || '').trim()
   if (!raw || raw.startsWith('\\')) return ''
   if (/^(blob:|data:)/i.test(raw)) return raw
   const isHttpUrl = /^https?:\/\//i.test(raw)
   const rawPath = pathWithSearchAndHash(raw)
   const normalizedPath = stripDrawingPathGatewayPrefix(rawPath)
+  if (transport === 'agent' && isPurchaseDrawingProxyPath(normalizedPath)) {
+    return resolvePurchaseDrawingProxyUrl(normalizedPath)
+  }
+  if (transport === 'erp' && isPurchaseDrawingProxyPath(normalizedPath)) {
+    return resolveServiceUrl('erp', normalizedPath)
+  }
   if (isErpDrawingFilePath(normalizedPath)) {
     return resolveServiceUrl('erp', normalizedPath)
   }
@@ -103,6 +128,35 @@ async function fetchResponseMessage(response, label) {
   }
 }
 
+function responseDataText(data) {
+  if (typeof data === 'string') return data
+  if (!data) return ''
+  try {
+    return bytesToSingleByteText(data)
+  } catch (_error) {
+    return ''
+  }
+}
+
+function parseDrawingErrorText(text, fallback) {
+  const normalized = String(text || '').trim()
+  if (!normalized) return fallback
+  try {
+    const payload = JSON.parse(normalized)
+    const detail = Array.isArray(payload.detail) ? payload.detail.join('; ') : payload.detail
+    return String(payload.msg ?? payload.message ?? detail ?? fallback)
+  } catch (_error) {
+    const lower = normalized.toLowerCase()
+    return lower.startsWith('<!doctype') || lower.startsWith('<html') ? fallback : normalized
+  }
+}
+
+function uniResponseErrorMessage(response, label) {
+  const statusCode = response?.statusCode || '-'
+  const fallback = `${label}：HTTP ${statusCode}`
+  return parseDrawingErrorText(responseDataText(response?.data), fallback)
+}
+
 async function assertDrawingPayload(buffer, contentType = '', label = '图纸加载失败') {
   const normalizedType = String(contentType || '').toLowerCase()
   const size = buffer?.byteLength || buffer?.size || 0
@@ -137,39 +191,61 @@ function responseHeadersObject(headers) {
   return headers
 }
 
-export async function fetchDrawingPreviewResource(url, { label = '图纸加载失败' } = {}) {
-  const resolvedUrl = resolveDrawingFileUrl(url)
+export async function fetchDrawingPreviewResource(url, { label = '图纸加载失败', transport = 'auto' } = {}) {
+  const resolvedUrl = resolveDrawingFileUrl(url, { transport })
   if (!resolvedUrl) throw new Error('当前图纸缺少可预览地址')
+  const fallbackUrl = transport === 'agent' ? resolveDrawingFileUrl(url, { transport: 'erp' }) : ''
+  const requestUrls = [...new Set([resolvedUrl, fallbackUrl].filter(Boolean))]
   const header = drawingAuthHeader()
-  const service = inferServiceForUrl(resolvedUrl)
+  const service = inferServiceForUrl(resolvedUrl, transport === 'agent' ? 'agent' : 'erp')
   // #ifdef H5
   if (typeof fetch === 'function') {
-    let requestUrl = resolvedUrl
-    let response
-    try {
-      response = await fetch(requestUrl, { headers: header, cache: 'no-store' })
-    } catch (error) {
-      const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
-      if (!nextBaseUrl) throw error
-      requestUrl = resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl))
-      response = await fetch(requestUrl, { headers: header, cache: 'no-store' })
+    let lastError = null
+    for (let requestIndex = 0; requestIndex < requestUrls.length; requestIndex += 1) {
+      const requestUrl = requestUrls[requestIndex]
+      const requestService = inferServiceForUrl(requestUrl, service)
+      let response
+      try {
+        response = await fetch(requestUrl, { headers: header, cache: 'no-store' })
+      } catch (error) {
+        lastError = error
+        const nextBaseUrl = markServiceNetworkFailure(requestService, requestUrl)
+        if (nextBaseUrl) {
+          const nextEndpointUrl = resolveServiceUrl(requestService, requestUrl)
+          if (!requestUrls.includes(nextEndpointUrl)) requestUrls.push(nextEndpointUrl)
+        }
+        continue
+      }
+      if (!response.ok) {
+        const error = new Error(await fetchResponseMessage(response, label))
+        if (response.status >= 500) {
+          lastError = error
+          const nextBaseUrl = markServiceNetworkFailure(requestService, requestUrl)
+          if (nextBaseUrl) {
+            const nextEndpointUrl = resolveServiceUrl(requestService, requestUrl)
+            if (!requestUrls.includes(nextEndpointUrl)) requestUrls.push(nextEndpointUrl)
+          }
+          if (requestIndex < requestUrls.length - 1) continue
+        }
+        throw error
+      }
+      markServiceSuccess(requestService, requestUrl)
+      const contentType = response.headers.get('content-type') || ''
+      const buffer = await response.arrayBuffer()
+      await assertDrawingPayload(buffer, contentType, label)
+      return {
+        statusCode: API_CODE_SUCCESS,
+        buffer,
+        header: responseHeadersObject(response.headers),
+        contentType,
+        url: requestUrl,
+        sourceUrl: url,
+      }
     }
-    if (!response.ok) throw new Error(await fetchResponseMessage(response, label))
-    markServiceSuccess(service, requestUrl)
-    const contentType = response.headers.get('content-type') || ''
-    const buffer = await response.arrayBuffer()
-    await assertDrawingPayload(buffer, contentType, label)
-    return {
-      statusCode: API_CODE_SUCCESS,
-      buffer,
-      header: responseHeadersObject(response.headers),
-      contentType,
-      url: requestUrl,
-      sourceUrl: url,
-    }
+    throw lastError || new Error(label)
   }
   // #endif
-  const requestOnce = (requestUrl, allowFailover) => new Promise((resolve, reject) => {
+  const requestOnce = (requestUrl, requestIndex = 0) => new Promise((resolve, reject) => {
     uni.request({
       url: requestUrl,
       method: 'GET',
@@ -178,9 +254,25 @@ export async function fetchDrawingPreviewResource(url, { label = '图纸加载�
       success: async (response) => {
         try {
           if (Number(response.statusCode || 0) < 200 || Number(response.statusCode || 0) >= 300) {
-            throw new Error(`${label} (${response.statusCode || '-'})`)
+            const error = new Error(uniResponseErrorMessage(response, label))
+            if (response.statusCode >= 500) {
+              const requestService = inferServiceForUrl(requestUrl, service)
+              const nextBaseUrl = markServiceNetworkFailure(requestService, requestUrl)
+              if (requestIndex < requestUrls.length - 1) {
+                requestOnce(requestUrls[requestIndex + 1], requestIndex + 1).then(resolve, reject)
+                return
+              }
+              if (nextBaseUrl) {
+                const nextEndpointUrl = resolveServiceUrl(requestService, requestUrl)
+                if (nextEndpointUrl !== requestUrl) {
+                  requestOnce(nextEndpointUrl, requestIndex + 1).then(resolve, reject)
+                  return
+                }
+              }
+            }
+            throw error
           }
-          markServiceSuccess(service, requestUrl)
+          markServiceSuccess(inferServiceForUrl(requestUrl, service), requestUrl)
           const contentType = drawingResponseHeader(response, 'content-type')
           await assertDrawingPayload(response.data, contentType, label)
           resolve({
@@ -196,16 +288,24 @@ export async function fetchDrawingPreviewResource(url, { label = '图纸加载�
         }
       },
       fail: (error) => {
-        const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
-        if (allowFailover && nextBaseUrl) {
-          requestOnce(resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl)), false).then(resolve, reject)
+        const requestService = inferServiceForUrl(requestUrl, service)
+        const nextBaseUrl = markServiceNetworkFailure(requestService, requestUrl)
+        if (requestIndex < requestUrls.length - 1) {
+          requestOnce(requestUrls[requestIndex + 1], requestIndex + 1).then(resolve, reject)
           return
         }
-        reject(error)
+        if (nextBaseUrl) {
+          const nextEndpointUrl = resolveServiceUrl(requestService, requestUrl)
+          if (nextEndpointUrl !== requestUrl) {
+            requestOnce(nextEndpointUrl, requestIndex + 1).then(resolve, reject)
+            return
+          }
+        }
+        reject(new Error(error?.errMsg || `${label}：网络请求失败`))
       },
     })
   })
-  return requestOnce(resolvedUrl, true)
+  return requestOnce(resolvedUrl)
 }
 
 function bufferToUint8Array(buffer) {
@@ -262,6 +362,7 @@ export function drawingResourceMimeType(resource = {}, fallback = '') {
   const declaredType = String(resource.contentType || drawingResponseHeader(resource, 'content-type') || '').split(';')[0].trim().toLowerCase()
   const imageType = imageMimeTypeFromBytes(resourceBytes(resource))
   if (imageType) return imageType
+  if (resourceStartsWithPdf(resource)) return 'application/pdf'
   const prefix = resourceTextPrefix(resource)
   if (prefix.startsWith('<svg') || (prefix.startsWith('<?xml') && prefix.includes('<svg'))) return 'image/svg+xml'
   return declaredType || fallback
@@ -440,7 +541,10 @@ export async function drawingResourcePreviewUrl(resource = {}, contentType = '',
   const extension = drawingPreviewExtension(mimeType, fileName)
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
   const filePath = `${userDataPath}/drawing-preview-${unique}${extension}`
-  await drawingFileSystemCall(fileSystem, 'writeFile', { filePath, data: buffer })
+  const fileData = buffer instanceof ArrayBuffer
+    ? buffer
+    : buffer.buffer.slice(buffer.byteOffset || 0, (buffer.byteOffset || 0) + buffer.byteLength)
+  await drawingFileSystemCall(fileSystem, 'writeFile', { filePath, data: fileData })
   return { imageUrl: filePath, releaseUrl: filePath }
 }
 

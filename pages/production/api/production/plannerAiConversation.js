@@ -561,6 +561,7 @@ export const productionPlannerAiConversationApi = {
 
   async getCostSheetPreplanTask(sessionId, taskId) {
     if (!sessionId || !taskId) return { code: -1, message: '会话或任务不存在', data: {} }
+    let sessionRouteError = null
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preplan-task/${encodeURIComponent(taskId)}`,
@@ -568,7 +569,14 @@ export const productionPlannerAiConversationApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, '查询核算清单预排产进度失败')
+      sessionRouteError = error
+    }
+    try {
+      // 预排产任务由 ERP 独立持久化；会话服务暂时不可用时仍可读取任务结果。
+      const data = await http.get(`/production/preplanOrder/cost-sheet/auto-preplan/task/${encodeURIComponent(taskId)}`)
+      return success(data)
+    } catch (error) {
+      return failure(sessionRouteError || error, '查询核算清单预排产进度失败')
     }
   },
 

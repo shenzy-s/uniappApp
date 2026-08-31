@@ -70,14 +70,18 @@ test('special AI roles keep their explicit mobile boundaries', () => {
     home,
     entryAccessPattern(
       '/pages/design/moldManagerAiConversation/index',
-      'ai:procurementConversation:generalManager',
+      '',
       'mold_manager'
     )
+  )
+  assert.match(
+    home,
+    /name: '模具主管AI对话'[\s\S]*?permissions: \[\][\s\S]*?accessRoles: \['mold_manager'\][\s\S]*?exactRoles: \['mold_manager'\]/
   )
   assert.match(landing, /mold_manager:\s*'\/pages\/design\/moldManagerAiConversation\/index'/)
   assert.match(
     managerPage,
-    /isMoldManager[\s\S]{0,160}ai:procurementConversation:generalManager[\s\S]{0,160}mold_manager/
+    /isMoldManager[\s\S]{0,160}\? \[\][\s\S]{0,160}mold_manager/
   )
   assert.doesNotMatch(landing, /outsource_manager|outsource_auto/)
   assert.doesNotMatch(home, /ai:procurementConversation:(?:outsourceManager|outsourceAuto)/)

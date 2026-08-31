@@ -24,6 +24,7 @@ test('catalog groups preserve web titles, hierarchy, order, and unavailable entr
   assert.match(source, /return buildCatalogGroups\(\)\s*\.map\(filterVisibleItems\)/)
   assert.doesNotMatch(source, /return mergeStaticFallbackItems\(buildCatalogGroups\(\)\)/)
   assert.match(source, /name: '模具主管AI对话'[\s\S]*?accessRoles: \['mold_manager'\][\s\S]*?alwaysShowInHome: true/)
+  assert.match(source, /name: '模具主管AI对话'[\s\S]*?permissions: \[\][\s\S]*?accessRoles: \['mold_manager'\]/)
   assert.match(source, /const roleKeys = computed\(\(\) => resolveUserRoleKeys\(userInfo\.value\)\)/)
   assert.match(source, /if \(!permissions\.length && !accessRoles\.length\) \{\s*return true\s*\}/)
   assert.match(source, /permissions\.length > 0 && hasAnyPermission\(permissions\)[\s\S]*accessRoles\.length > 0 && hasAnyRole\(accessRoles\)/)

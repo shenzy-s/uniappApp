@@ -64,9 +64,9 @@ test('Agent notification data stays on the ERP service', () => {
 })
 
 test('design H5, App, and mini-program drawing reads share the failover selector', () => {
-  assert.match(drawingResource, /const service = inferServiceForUrl\(resolvedUrl\)/)
+  assert.match(drawingResource, /const service = inferServiceForUrl\(resolvedUrl, transport === 'agent' \? 'agent' : 'erp'\)/)
   assert.match(drawingResource, /response = await fetch\(requestUrl, \{ headers: header, cache: 'no-store' \}\)/)
-  assert.match(drawingResource, /requestOnce = \(requestUrl, allowFailover\)/)
+  assert.match(drawingResource, /requestOnce = \(requestUrl, requestIndex = 0\)/)
   assert.match(drawingResource, /uni\.downloadFile\(\{[\s\S]*?markServiceNetworkFailure\(service, requestUrl\)/)
   assert.match(drawingPreview, /export function downloadDrawingFile\(/)
   assert.match(drawingPreview, /fetch\(requestUrl, \{/)

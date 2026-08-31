@@ -761,6 +761,7 @@ import {
 } from '../../../utils/reconcileRoleTask'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
+import { isOutsourceLumpSumPricing } from '@/utils/entrustBuyerQuote'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [
@@ -1382,6 +1383,7 @@ const approvalMaterialSubtitle = computed(() => {
   return [orderNo, moldNo ? `模具 ${moldNo}` : ''].filter(Boolean).join(' · ')
 })
 const approvalPurchaseSummaryEntries = computed(() => purchaseContextSummaryEntries())
+const outsourceApprovalLumpSum = computed(() => isOutsourceLumpSumPricing(outsourceApprovalPricing.value))
 const approvalNodes = computed(() => normalizeList(approvalDetail.value.nodes || approvalDetail.value.workflow?.nodes))
 const approvalRecords = computed(() => normalizeList(approvalDetail.value.records || approvalDetail.value.workflow?.records))
 const commentRequired = computed(() => Boolean(approvalInteraction.value.commentRequired || approvalInteraction.value.comment_required))
@@ -2132,7 +2134,18 @@ function materialColumnKey(column = {}) { return firstText(column.key, column.pr
 function materialColumnLabel(column = {}) { return firstText(column.label, column.title, materialColumnKey(column), '字段') }
 function materialDetailColumns(section = {}) {
   const hidden = new Set(['seq', 'materialNo', 'materialName', 'statusLabel', 'supplierName'])
-  return materialSectionColumns(section).filter((column) => !hidden.has(materialColumnKey(column)))
+  return materialSectionColumns(section).filter((column) => {
+    const key = materialColumnKey(column)
+    if (hidden.has(key)) return false
+    if (outsourceApprovalLumpSum.value && isOutsourceSupplierQuoteColumn(column)) return false
+    return true
+  })
+}
+function isOutsourceSupplierQuoteColumn(column = {}) {
+  const key = materialColumnKey(column)
+  const label = materialColumnLabel(column)
+  return ['quoteTotalPrice', 'quote_total_price', 'supplierQuoteAmount', 'supplier_quote_amount', 'processorQuoteAmount', 'processor_quote_amount'].includes(key)
+    || /加工商报价|供应商报价/.test(label)
 }
 function materialCellRawValue(row = {}, column = {}) {
   const key = materialColumnKey(column)
@@ -4317,4 +4330,69 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .approval-history-meta, .approval-history-comment { color: #64748b; font-size: 19rpx; line-height: 1.5; word-break: break-word; }
 .approval-history-comment { padding: 8rpx 10rpx; border-radius: 7rpx; background: #f8fafc; }
 .approval-history-comment.muted { color: #94a3b8; background: #fbfdff; }
+
+/* Mobile-first visual hierarchy for the purchase manager workbench. */
+.page { background: #f5f7fb; }
+.content-inner { padding: 16rpx 20rpx calc(128rpx + env(safe-area-inset-bottom)); }
+.todo-page { gap: 14rpx; }
+.page-title-row { padding: 4rpx 2rpx 2rpx; }
+.view-title { color: #10243e; font-size: 34rpx; line-height: 1.25; }
+
+.manager-dashboard-toolbar { grid-template-columns: minmax(0, 1fr); gap: 8rpx; }
+.manager-toolbar-picker, .manager-toolbar-date { min-height: 70rpx; padding: 0 16rpx; border-color: #d7e0eb; border-radius: 12rpx; background: #fff; }
+.manager-toolbar-picker-label, .manager-toolbar-date text { font-size: 21rpx; }
+.manager-toolbar-refresh { min-height: 68rpx; border: 0; border-radius: 12rpx; background: #e9f2ff; color: #1d4ed8; font-weight: 800; }
+
+.manager-summary-scroll { overflow: hidden; white-space: normal; }
+.manager-summary-grid { min-width: 0; padding-bottom: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
+.manager-summary-card { width: auto; min-height: 126rpx; padding: 16rpx; border-color: #e0e7f0; border-radius: 14rpx; box-shadow: 0 5rpx 14rpx rgba(31, 55, 83, .055); }
+.manager-summary-card text:first-child { font-size: 22rpx; }
+.manager-summary-card text:nth-child(2) { font-size: 18rpx; }
+.manager-summary-card text:last-child { font-size: 34rpx; }
+
+.manager-workbench-panel, .web-todo-panel, .reconcile-launch-panel, .archive-panel, .approval-history-panel-mobile { border-color: #d8e1ec; border-radius: 16rpx; box-shadow: 0 8rpx 24rpx rgba(31, 55, 83, .045); }
+.manager-workbench-panel .panel-head, .web-todo-panel .panel-head, .reconcile-launch-panel .panel-head, .approval-history-panel-mobile .panel-head { min-height: 88rpx; padding: 16rpx 18rpx; }
+.panel-title { color: #10243e; font-size: 26rpx; line-height: 1.3; }
+.panel-subtitle { color: #718096; font-size: 19rpx; line-height: 1.35; }
+.panel-refresh, .small-outline-btn { min-height: 54rpx; height: 54rpx; border-color: #d8e1ec; border-radius: 11rpx; }
+.panel-refresh { flex-basis: 54rpx; width: 54rpx; background: #f8fbff; }
+.small-outline-btn { padding: 0 14rpx; font-size: 20rpx; }
+
+.manager-workbench-search-row { margin: 0 16rpx 10rpx; grid-template-columns: minmax(0, 1fr); gap: 8rpx; }
+.manager-workbench-search, .manager-workbench-status-picker { min-height: 64rpx; border-radius: 11rpx; }
+.manager-workbench-search { border-color: #b9cde5; }
+.manager-workbench-search-input { font-size: 20rpx; }
+.manager-workbench-status-picker { padding: 0 14rpx; background: #f9fbfe; }
+.manager-workbench-status-label, .manager-workbench-status-value { font-size: 20rpx; }
+.manager-workbench-category-scroll { margin: 0 16rpx 14rpx; }
+.manager-workbench-category-row { gap: 7rpx; }
+.manager-workbench-category { min-height: 46rpx; padding: 0 11rpx; border-color: #d5dfeb; font-size: 18rpx; }
+.manager-workbench-category.active { border-color: #78a8df; background: #eaf3ff; color: #1559b7; }
+
+.manager-workbench-panel .state-card, .manager-workbench-panel .manager-workbench-empty, .manager-workbench-panel .manager-workbench-groups, .web-todo-panel .state-card, .web-todo-panel .web-empty-state, .web-todo-panel .role-task-stats, .web-todo-panel .card-list, .web-todo-panel .role-task-groups, .reconcile-launch-panel .state-card, .reconcile-launch-panel .reconcile-filter-grid, .reconcile-launch-panel .reconcile-candidate-section, .reconcile-launch-panel .reconcile-status-results, .approval-history-panel-mobile .state-card, .approval-history-panel-mobile .web-empty-state, .approval-history-list-mobile, .approval-history-search { margin-right: 16rpx; margin-left: 16rpx; }
+.manager-workbench-panel .manager-workbench-empty, .manager-workbench-panel .manager-workbench-groups, .web-todo-panel .card-list, .web-todo-panel .role-task-groups, .reconcile-launch-panel .reconcile-filter-grid, .reconcile-launch-panel .reconcile-candidate-section, .reconcile-launch-panel .reconcile-status-results, .approval-history-list-mobile { margin-bottom: 16rpx; }
+.manager-workbench-empty, .web-empty-state { min-height: 96rpx; border-color: #b8cce3; border-radius: 12rpx; background: #f8fbff; }
+
+.manager-workbench-groups { gap: 10rpx; }
+.manager-workbench-group { border-color: #dce5ef; border-radius: 12rpx; }
+.manager-workbench-group-head { min-height: 70rpx; padding: 13rpx; background: #f8fafc; }
+.manager-workbench-group-copy text:first-child { font-size: 22rpx; }
+.manager-workbench-row-list { padding: 9rpx; gap: 7rpx; background: #fbfcfe; }
+.manager-workbench-row { min-height: 62rpx; padding: 11rpx; border-color: #e3e9f1; border-radius: 10rpx; }
+.manager-workbench-row-copy text:first-child { font-size: 20rpx; }
+.manager-workbench-row-copy text:last-child { font-size: 18rpx; }
+.status-pill { flex: 0 0 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; font-size: 18rpx; }
+
+.business-card, .approval-history-card-mobile { border-color: #dfe6ef; border-radius: 12rpx; box-shadow: 0 3rpx 10rpx rgba(31, 55, 83, .035); }
+.role-task-stats { gap: 8rpx; }
+.role-task-stats .role-task-stat { padding: 11rpx 8rpx; border-color: #e0e7f0; border-radius: 11rpx; background: #fbfdff; }
+.approval-history-panel-mobile .panel-head { background: #f8fafc; }
+.approval-history-search { min-height: 60rpx; margin-top: 12rpx; margin-bottom: 10rpx; border-color: #d7e0eb; border-radius: 11rpx; }
+
+@media screen and (min-width: 560px) {
+  .manager-dashboard-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .manager-toolbar-refresh { grid-column: 1 / -1; }
+  .manager-workbench-search-row { grid-template-columns: minmax(0, 1fr) 190rpx; }
+  .manager-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 </style>

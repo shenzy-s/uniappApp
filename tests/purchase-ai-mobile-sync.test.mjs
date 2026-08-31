@@ -279,6 +279,8 @@ test('采购人员移动端待办树同步 Web 子订单和状态口径', () => 
   assert.match(purchasePage, /function workbenchChildOrderRows\(row = \{\}\)/)
   assert.match(purchasePage, /:role-notifications="roleNotifications"/)
   assert.match(purchasePage, /:refresh-role-notification-list="refreshRoleNotifications"/)
+  assert.match(purchasePage, /async function refreshRoleNotifications\(\)/)
+  assert.match(purchasePage, /function arrayLength\(value\)/)
   assert.doesNotMatch(purchasePage, /agentNotificationApi\.listUnread/)
   assert.match(purchasePage, /normalizeList\(source\.childOrders\)/)
   assert.match(purchasePage, /normalizeList\(source\.child_orders\)/)
@@ -334,6 +336,20 @@ test('采购人员移动端待办树同步 Web 子订单和状态口径', () => 
   assert.doesNotMatch(rawOrderKeySource, /order\.requestNo|order\.request_no/)
   assert.match(purchasePage, /purchaseOrderNoDisplay: orderNo/)
   assert.match(purchasePage, /childOrders/)
+})
+
+test('采购人员移动端报价状态在展开时补载完整供应商价格', () => {
+  assert.match(purchasePage, /purchaseQuoteDetailCache = new Map\(\)/)
+  assert.match(purchasePage, /purchaseQuoteDetailRequests = new Map\(\)/)
+  assert.match(purchasePage, /getPurchaseOrder\(key, \{ includeAuthoritative: false \}\)/)
+  assert.match(purchasePage, /if \(expanded && isQuoteWorkbenchRow\(todo\)\) \{[\s\S]*?loadPurchaseQuoteDetail\(todo\)/)
+  assert.match(purchasePage, /:candidates="purchaseQuoteStatusCandidates\((?:purchaseOrder|row)\)"/)
+  assert.match(purchasePage, /@retry="loadPurchaseQuoteDetail\((?:purchaseOrder|row), \{ force: true \}\)"/)
+  assert.match(purchasePage, /mergePurchaseQuoteDetailSnapshot\(todo, detail\)/)
+  assert.match(quoteStatusComponent, /loading: \{ type: Boolean, default: false \}/)
+  assert.match(quoteStatusComponent, /error: \{ type: String, default: '' \}/)
+  assert.match(quoteStatusComponent, /正在读取供应商报价详情/)
+  assert.match(quoteStatusComponent, /@click\.stop="retry"/)
 })
 
 test('采购人员移动端待领单也同步 Web 拆单详情', () => {
