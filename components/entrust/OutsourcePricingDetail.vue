@@ -32,13 +32,13 @@
 
 <script setup>
 import { computed } from 'vue'
-import { normalizeOutsourceApprovalDetail } from '@/utils/entrustBuyerQuote'
+import { isOutsourceLumpSumPricing, normalizeOutsourceApprovalDetail } from '@/utils/entrustBuyerQuote'
 const props = defineProps({
   data: { type: Object, default: () => ({}) },
   showRows: { type: Boolean, default: true }
 })
 const detail = computed(() => normalizeOutsourceApprovalDetail(props.data))
-const isLumpSum = computed(() => detail.value.meta.isLumpSum || detail.value.meta.pricingMode === 'lump_sum' || detail.value.header.pricingMode === 'lump_sum')
+const isLumpSum = computed(() => isOutsourceLumpSumPricing(props.data))
 const orderSummary = computed(() => {
   const order = detail.value.order
   const header = detail.value.header

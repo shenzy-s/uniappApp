@@ -1004,11 +1004,11 @@
           </view>
 
           <outsource-buyer-quote-todo-panel
-            v-if="isOutsourceOnlyBuyer"
             ref="buyerQuoteTodoPanel"
             collector
             :enabled="outsourceOperationsEnabled && !procurementContextError"
             @completed="handleOutsourceTodoCompleted"
+            @open-row="openOutsourceQuoteSheet"
             @rows-change="handleOutsourcePendingRows"
           />
 
@@ -1850,6 +1850,26 @@
       </view>
     </uni-popup>
 
+    <view v-if="activeOutsourceQuoteRow" class="outsource-quote-layer" @touchmove.stop.prevent>
+      <view class="outsource-quote-mask"></view>
+      <view class="outsource-quote-content">
+        <outsource-final-price-sheet
+          v-if="activeOutsourceQuoteRow.mode === 'final_price'"
+          :inquiry-id="activeOutsourceQuoteRow.inquiryId"
+          @close="closeOutsourceQuoteSheet"
+          @completed="handleOutsourceFinalPriceCompleted"
+        />
+        <outsource-buyer-quote-sheet
+          v-else
+          :inquiry-id="activeOutsourceQuoteRow.inquiryId"
+          :project-id="activeOutsourceQuoteRow.projectId"
+          :initial-mode="activeOutsourceQuoteRow.mode"
+          @close="closeOutsourceQuoteSheet"
+          @completed="handleOutsourceQuoteSheetCompleted"
+        />
+      </view>
+    </view>
+
     <purchase-manual-dispatch-sheet
       :order-id="manualDispatchTargetOrderId"
       :open-request="manualDispatchOpenRequest"
@@ -1889,6 +1909,8 @@ import {
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
+import OutsourceBuyerQuoteSheet from '../../../components/entrust/OutsourceBuyerQuoteSheet.vue'
+import OutsourceFinalPriceSheet from '../../../components/entrust/OutsourceFinalPriceSheet.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import {
@@ -2098,6 +2120,7 @@ const todoLoading = ref(false)
 const awardTodoPanel = ref(null)
 const buyerQuoteTodoPanel = ref(null)
 const purchaseTodoDetailPopup = ref(null)
+const activeOutsourceQuoteRow = ref(null)
 const normalPurchaseTodoQuery = ref('')
 const normalPurchaseTodoResponsibility = ref('all')
 const outsourcePurchaseTodoQuery = ref('')
@@ -5107,6 +5130,24 @@ async function handleOutsourceTodoCompleted(event = {}) {
   closePurchaseTodoDetail()
   await loadTodoPage({ preserveExpansion: true })
   return event
+}
+
+function openOutsourceQuoteSheet(row = {}) {
+  activeOutsourceQuoteRow.value = row
+}
+
+function closeOutsourceQuoteSheet() {
+  activeOutsourceQuoteRow.value = null
+}
+
+async function handleOutsourceQuoteSheetCompleted(event = {}) {
+  await handleOutsourceTodoCompleted(event)
+  if (event.action === 'inquiry_sent') closeOutsourceQuoteSheet()
+}
+
+async function handleOutsourceFinalPriceCompleted(event = {}) {
+  await handleOutsourceTodoCompleted(event)
+  closeOutsourceQuoteSheet()
 }
 
 async function handleOutsourceAwardCompleted(event = {}) {
@@ -14268,5 +14309,33 @@ onUnload(() => {
 .workbench-status-picker-label {
   margin-right: auto;
   color: #64748b;
+}
+.outsource-quote-layer {
+  position: fixed;
+  z-index: 10000;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-end;
+}
+.outsource-quote-mask {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(0, 0, 0, .4);
+}
+.outsource-quote-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  animation: outsource-quote-slide-up .24s ease-out;
+}
+@keyframes outsource-quote-slide-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 </style>

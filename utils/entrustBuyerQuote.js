@@ -16,6 +16,30 @@ export function entrustText(value) {
   return value == null ? '' : String(value).trim()
 }
 
+export function buyerQuoteAmountInputText(value, fallback = '0') {
+  if (value === null || value === undefined || String(value).trim() === '') return fallback
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount < 0) return fallback
+  return amount
+    .toFixed(2)
+    .replace(/(\.\d*?[1-9])0+$/, '$1')
+    .replace(/\.0+$/, '')
+}
+
+export function buyerQuoteDecimalInputText(value) {
+  const raw = value == null ? '' : String(value).trim()
+  if (!raw) return ''
+  if (/^(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+$/.test(raw)) {
+    return buyerQuoteAmountInputText(raw, '')
+  }
+  const cleaned = raw.replace(/[^\d.]/g, '')
+  const dotIndex = cleaned.indexOf('.')
+  if (dotIndex < 0) return cleaned
+  const integer = cleaned.slice(0, dotIndex)
+  const decimal = cleaned.slice(dotIndex + 1).replace(/\./g, '').slice(0, 2)
+  return `${integer || '0'}.${decimal}`
+}
+
 function read(source, camel, snake, fallback = undefined) {
   const row = entrustRecord(source)
   if (row[camel] !== undefined) return row[camel]
@@ -223,4 +247,20 @@ export function normalizeOutsourceApprovalDetail(payload) {
     totals: entrustRecord(source.totals),
     meta: entrustRecord(source.meta),
   }
+}
+
+export function isOutsourceLumpSumPricing(payload) {
+  const source = unwrapData(payload)
+  const meta = entrustRecord(source.meta)
+  const header = entrustRecord(source.header)
+  const pricingMode = entrustText(
+    read(meta, 'pricingMode', 'pricing_mode', read(header, 'pricingMode', 'pricing_mode'))
+  ).toLowerCase()
+  const pricingModeLabel = entrustText(
+    read(meta, 'pricingModeLabel', 'pricing_mode_label', read(header, 'pricingModeLabel', 'pricing_mode_label'))
+  )
+  return Boolean(read(meta, 'isLumpSum', 'is_lump_sum'))
+    || pricingMode === 'lump'
+    || pricingMode === 'lump_sum'
+    || pricingModeLabel.includes('整单')
 }

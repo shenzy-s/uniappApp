@@ -32,9 +32,9 @@
         <template v-if="step === 'quote'">
           <view class="section-head"><text>采购定价</text><text>金额单位：元</text></view>
           <view class="form-card">
-            <label><text>我方报价（加工商可见）</text><input v-model="form.ourQuoteAmount" type="digit" placeholder="请输入我方报价" /></label>
-            <label><text>直接接单区间下限（仅我方）</text><input v-model="form.autoAcceptMinAmount" type="digit" placeholder="请输入区间下限" /></label>
-            <label><text>直接接单区间上限（仅我方）</text><input v-model="form.autoAcceptMaxAmount" type="digit" placeholder="请输入区间上限" /></label>
+            <label><text>我方报价（加工商可见）</text><input :value="form.ourQuoteAmount" type="digit" maxlength="14" placeholder="请输入我方报价" @input="handlePriceInput('ourQuoteAmount', $event)" @blur="normalizePriceField('ourQuoteAmount')" /></label>
+            <label><text>直接接单区间下限（仅我方）</text><input :value="form.autoAcceptMinAmount" type="digit" maxlength="14" placeholder="请输入区间下限" @input="handlePriceInput('autoAcceptMinAmount', $event)" @blur="normalizePriceField('autoAcceptMinAmount')" /></label>
+            <label><text>直接接单区间上限（仅我方）</text><input :value="form.autoAcceptMaxAmount" type="digit" maxlength="14" placeholder="请输入区间上限" @input="handlePriceInput('autoAcceptMaxAmount', $event)" @blur="normalizePriceField('autoAcceptMaxAmount')" /></label>
           </view>
           <view class="notice">加工商只能看到我方报价。加工商报价合计在区间内时由系统直接下单，超区间时回到采购填写成交价。</view>
         </template>
@@ -66,6 +66,8 @@ import { API_CODE_SUCCESS } from '@/constants/app'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import { entrustProjectApi } from '@/api/entrust/project'
 import {
+  buyerQuoteAmountInputText,
+  buyerQuoteDecimalInputText,
   normalizeBuyerQuoteView,
   normalizeInquiryCandidates,
   validateBuyerQuoteValues,
@@ -87,7 +89,7 @@ const candidates = ref([])
 const candidateLoading = ref(false)
 const candidateError = ref('')
 const selectedSupplierIds = ref([])
-const form = reactive({ ourQuoteAmount: '', autoAcceptMinAmount: '', autoAcceptMaxAmount: '' })
+const form = reactive({ ourQuoteAmount: '0', autoAcceptMinAmount: '0', autoAcceptMaxAmount: '0' })
 
 function toast(message) { uni.showToast({ title: message, icon: 'none', duration: 2500 }) }
 function money(value) { if (value === null || value === undefined || value === '') return '—'; const number = Number(value); return Number.isFinite(number) ? `¥${number.toFixed(2)}` : '—' }
@@ -98,9 +100,17 @@ function candidateMeta(candidate) {
   return [candidate.groupKey ? `${candidate.groupKey}组` : '', candidate.region, coverage, status].filter(Boolean).join(' · ') || '候选加工商'
 }
 function fillForm() {
-  form.ourQuoteAmount = viewData.value.ourQuoteAmount ?? ''
-  form.autoAcceptMinAmount = viewData.value.autoAcceptMinAmount ?? ''
-  form.autoAcceptMaxAmount = viewData.value.autoAcceptMaxAmount ?? ''
+  form.ourQuoteAmount = buyerQuoteAmountInputText(viewData.value.ourQuoteAmount)
+  form.autoAcceptMinAmount = buyerQuoteAmountInputText(viewData.value.autoAcceptMinAmount)
+  form.autoAcceptMaxAmount = buyerQuoteAmountInputText(viewData.value.autoAcceptMaxAmount)
+}
+function normalizePriceField(field) {
+  form[field] = buyerQuoteAmountInputText(form[field])
+}
+function handlePriceInput(field, event) {
+  const value = buyerQuoteDecimalInputText(event?.detail?.value)
+  form[field] = value
+  return value
 }
 async function load() {
   loading.value = true

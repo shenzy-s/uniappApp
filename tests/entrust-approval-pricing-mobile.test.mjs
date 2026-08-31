@@ -64,3 +64,18 @@ test('委外明细兼容 ERP 物料字段并保留完整零件信息', async () 
     finalDealAmount: null
   })
 })
+
+test('整单加工商报价只在外层汇总展示，不写入首个零件', async () => {
+  const source = read('utils/entrustBuyerQuote.js')
+  const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+  const { isOutsourceLumpSumPricing } = await import(moduleUrl)
+  assert.equal(isOutsourceLumpSumPricing({ meta: { isLumpSum: true } }), true)
+  assert.equal(isOutsourceLumpSumPricing({ header: { pricingMode: 'lump_sum' } }), true)
+  assert.equal(isOutsourceLumpSumPricing({ header: { pricingModeLabel: '整单总价' } }), true)
+  assert.equal(isOutsourceLumpSumPricing({ header: { pricingMode: 'item' } }), false)
+
+  const manager = read('pages/purchase/managerAiConversation/index.vue')
+  assert.match(manager, /outsourceApprovalLumpSum\.value && isOutsourceSupplierQuoteColumn\(column\)/)
+  assert.match(manager, /quoteTotalPrice/)
+  assert.match(manager, /加工商报价\|供应商报价/)
+})
