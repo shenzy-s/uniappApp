@@ -52,7 +52,7 @@
               @click="activeTodoTab = 'drawing'"
             >
               <text>图纸异常</text>
-              <text v-if="drawingAnomalyRows.length" class="purchase-workbench-tab-count">{{ drawingAnomalyRows.length }}</text>
+              <text v-if="arrayLength(drawingAnomalyRows)" class="purchase-workbench-tab-count">{{ arrayLength(drawingAnomalyRows) }}</text>
               <view v-if="activeTodoTab === 'drawing'" class="purchase-workbench-tab-underline" />
             </button>
           </view>
@@ -65,7 +65,7 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">供应商/加工方异常协同</text>
-                <text class="panel-subtitle">进行中 {{ supplierExceptionRows.length }} 项 · 已归档 {{ supplierExceptionArchivedRows.length }} 项</text>
+                <text class="panel-subtitle">进行中 {{ arrayLength(supplierExceptionRows) }} 项 · 已归档 {{ arrayLength(supplierExceptionArchivedRows) }} 项</text>
               </view>
               <view class="panel-actions">
                 <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
@@ -81,15 +81,15 @@
             <view v-if="supplierExceptionExpanded">
               <view class="todo-filter-tabs">
                 <button :class="{ active: supplierExceptionFilter === 'active' }" @click="supplierExceptionFilter = 'active'">
-                  进行中 {{ supplierExceptionRows.length }}
+                  进行中 {{ arrayLength(supplierExceptionRows) }}
                 </button>
                 <button :class="{ active: supplierExceptionFilter === 'archived' }" @click="supplierExceptionFilter = 'archived'">
-                  已归档 {{ supplierExceptionArchivedRows.length }}
+                  已归档 {{ arrayLength(supplierExceptionArchivedRows) }}
                 </button>
               </view>
             <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
-            <view v-else-if="supplierExceptionLoading && !supplierExceptionVisibleRows.length" class="state-card">正在读取供应商/加工方异常...</view>
-            <view v-else-if="supplierExceptionVisibleRows.length" class="synced-todo-list">
+            <view v-else-if="supplierExceptionLoading && !arrayLength(supplierExceptionVisibleRows)" class="state-card">正在读取供应商/加工方异常...</view>
+            <view v-else-if="arrayLength(supplierExceptionVisibleRows)" class="synced-todo-list">
               <view
                 v-for="item in supplierExceptionVisibleRows"
                 :key="supplierExceptionKey(item)"
@@ -120,7 +120,7 @@
                     <text>异常问题</text>
                     <text>{{ supplierExceptionContent(supplierExceptionDetail) }}</text>
                   </view>
-                  <view v-if="supplierExceptionDetailLines.length" class="supplier-exception-line-list">
+                  <view v-if="arrayLength(supplierExceptionDetailLines)" class="supplier-exception-line-list">
                     <text>物料 / 零件明细</text>
                     <view v-for="(line, index) in supplierExceptionDetailLines" :key="`${supplierExceptionDetail.id}:line:${index}`">
                       <text>{{ supplierExceptionLineLabel(line, index) }}</text>
@@ -251,11 +251,11 @@
             </view>
           </view>
 
-          <view v-if="activeTodoTab === 'exception' && (qualityDispatchError || qualityDispatchRows.length)" class="quality-dispatch-panel todo-sync-panel">
+          <view v-if="activeTodoTab === 'exception' && (qualityDispatchError || arrayLength(qualityDispatchRows))" class="quality-dispatch-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
-                <text class="panel-subtitle">{{ qualityDispatchRows.length }} 条待处理 · 含时间节点</text>
+                <text class="panel-subtitle">{{ arrayLength(qualityDispatchRows) }} 条待处理 · 含时间节点</text>
               </view>
               <button class="small-outline-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -263,8 +263,8 @@
               </button>
             </view>
             <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
-            <view v-else-if="qualityDispatchLoading && !qualityDispatchRows.length" class="state-card">正在读取品质分发待办...</view>
-            <view v-else-if="qualityDispatchRows.length" class="synced-todo-list">
+            <view v-else-if="qualityDispatchLoading && !arrayLength(qualityDispatchRows)" class="state-card">正在读取品质分发待办...</view>
+            <view v-else-if="arrayLength(qualityDispatchRows)" class="synced-todo-list">
               <view
                 v-for="item in qualityDispatchRows"
                 :key="qualityDispatchKey(item)"
@@ -302,7 +302,7 @@
                     <view><text>发起日期</text><text>{{ qualityExceptionStartedAt(item) }}</text></view>
                     <view v-if="qualityNegotiationInteractionType(item) === 'start'"><text>协商问题</text><text>{{ qualityExceptionQuestion(item) }}</text></view>
                   </view>
-                  <view v-if="qualityDispatchExceptionLines(item).length" class="quality-dispatch-line-list">
+                  <view v-if="arrayLength(qualityDispatchExceptionLines(item))" class="quality-dispatch-line-list">
                     <view v-for="(line, index) in qualityDispatchExceptionLines(item)" :key="qualityDispatchLineKey(line, index)" class="quality-dispatch-line">
                       <text>{{ qualityDispatchLineLabel(line, index) }}</text>
                       <text>{{ qualityDispatchLineQuantity(line) }}</text>
@@ -323,7 +323,7 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">图纸型号异常待办</text>
-                <text class="panel-subtitle">{{ drawingAnomalyRows.length ? `${drawingAnomalyRows.length} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
+                <text class="panel-subtitle">{{ arrayLength(drawingAnomalyRows) ? `${arrayLength(drawingAnomalyRows)} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
               </view>
               <view class="panel-actions">
                 <button class="small-outline-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
@@ -338,8 +338,8 @@
             </view>
             <view v-if="drawingAnomalyExpanded">
               <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
-              <view v-else-if="drawingAnomalyLoading && !drawingAnomalyRows.length" class="state-card">正在读取图纸型号异常...</view>
-              <view v-else-if="drawingAnomalyRows.length" class="synced-todo-list">
+              <view v-else-if="drawingAnomalyLoading && !arrayLength(drawingAnomalyRows)" class="state-card">正在读取图纸型号异常...</view>
+              <view v-else-if="arrayLength(drawingAnomalyRows)" class="synced-todo-list">
                 <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="synced-todo-card drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
                   <view class="synced-todo-head">
                     <text>{{ drawingAnomalyTitle(item) }}</text>
@@ -358,15 +358,15 @@
             <view class="manager-approval-head">
               <view>
                 <text class="manager-approval-title">审批待办</text>
-                <text class="manager-approval-subtitle">{{ approvalRows.length }} 项待审批，审批结果将提交至 ERP</text>
+                <text class="manager-approval-subtitle">{{ arrayLength(approvalRows) }} 项待审批，审批结果将提交至 ERP</text>
               </view>
               <button class="manager-approval-refresh" :disabled="approvalLoading" @click="loadApprovalInbox">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
               </button>
             </view>
             <view v-if="approvalError" class="manager-approval-state error">{{ approvalError }}</view>
-            <view v-else-if="approvalLoading && !approvalRows.length" class="manager-approval-state">正在读取审批待办...</view>
-            <view v-else-if="!approvalRows.length" class="manager-approval-state empty">当前没有需要处理的审批。</view>
+            <view v-else-if="approvalLoading && !arrayLength(approvalRows)" class="manager-approval-state">正在读取审批待办...</view>
+            <view v-else-if="!arrayLength(approvalRows)" class="manager-approval-state empty">当前没有需要处理的审批。</view>
             <view v-else class="manager-approval-list">
               <button
                 v-for="row in approvalRows"
@@ -391,7 +391,7 @@
             </view>
           </view>
 
-          <template v-if="activeTodoTab === 'workbench'">
+          <template v-if="false">
           <view class="panel purchase-todo-lite-panel purchase-todo-normal-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
@@ -434,8 +434,8 @@
             </scroll-view>
 
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
-            <view v-else-if="todoLoading && !normalPurchaseTodoCards.length" class="state-card">正在同步普通采购待办...</view>
-            <view v-else-if="filteredNormalPurchaseTodoCards.length" class="purchase-todo-card-list">
+            <view v-else-if="todoLoading && !arrayLength(normalPurchaseTodoCards)" class="state-card">正在同步普通采购待办...</view>
+            <view v-else-if="arrayLength(filteredNormalPurchaseTodoCards)" class="purchase-todo-card-list">
               <button
                 v-for="card in filteredNormalPurchaseTodoCards"
                 :key="card.key"
@@ -451,7 +451,7 @@
                   <text>{{ card.compactBusinessNo || '业务单号同步中' }}</text>
                   <uni-icons type="right" size="15" color="#94a3b8" />
                 </view>
-                <view v-if="card.metrics.length" class="purchase-todo-metrics">
+                <view v-if="arrayLength(card.metrics)" class="purchase-todo-metrics">
                   <text v-for="metric in card.metrics" :key="metric.label">{{ metric.label }} {{ metric.value }}</text>
                 </view>
                 <view class="purchase-todo-next-action">
@@ -505,8 +505,8 @@
             </scroll-view>
 
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
-            <view v-else-if="todoLoading && !outsourcePurchaseTodoCards.length" class="state-card">正在同步委外采购待办...</view>
-            <view v-else-if="filteredOutsourcePurchaseTodoCards.length" class="purchase-todo-card-list">
+            <view v-else-if="todoLoading && !arrayLength(outsourcePurchaseTodoCards)" class="state-card">正在同步委外采购待办...</view>
+            <view v-else-if="arrayLength(filteredOutsourcePurchaseTodoCards)" class="purchase-todo-card-list">
               <button
                 v-for="card in filteredOutsourcePurchaseTodoCards"
                 :key="card.key"
@@ -522,7 +522,7 @@
                   <text>{{ card.compactBusinessNo || '业务单号同步中' }}</text>
                   <uni-icons type="right" size="15" color="#94a3b8" />
                 </view>
-                <view v-if="card.metrics.length" class="purchase-todo-metrics">
+                <view v-if="arrayLength(card.metrics)" class="purchase-todo-metrics">
                   <text v-for="metric in card.metrics" :key="metric.label">{{ metric.label }} {{ metric.value }}</text>
                 </view>
                 <view class="purchase-todo-next-action">
@@ -536,7 +536,7 @@
 
           </template>
 
-          <view v-if="false" class="panel compact-panel">
+          <view v-if="activeTodoTab === 'workbench'" class="panel compact-panel purchase-workbench-primary">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -586,10 +586,10 @@
             </picker>
 
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
-            <view v-else-if="todoLoading && !erpTodoRows.length" class="state-card">
+            <view v-else-if="todoLoading && !arrayLength(erpTodoRows)" class="state-card">
               {{ hasWorkbenchMoldNoSearch ? `正在搜索模具号 ${workbenchMoldNoSearch}，请稍候。` : '正在同步采购工作台...' }}
             </view>
-            <view v-else-if="workbenchGroups.length" class="workbench-tree">
+            <view v-else-if="arrayLength(workbenchGroups)" class="workbench-tree">
               <view
                 v-for="group in workbenchGroups"
                 :key="group.key"
@@ -626,7 +626,7 @@
                         {{ workbenchRowStatus(row) }}
                       </text>
                     </button>
-                    <view v-if="!workbenchPurchaseOrderRows(row).length && isManualDispatchSourceRow(row)" class="manual-dispatch-banner">
+                    <view v-if="!arrayLength(workbenchPurchaseOrderRows(row)) && isManualDispatchSourceRow(row)" class="manual-dispatch-banner">
                       <uni-icons type="info" size="18" color="#b45309" />
                       <view class="manual-dispatch-copy">
                         <text>当前订单有 {{ manualDispatchDetailCount(row) }} 个零件无人接单，已进入重采直派处置。</text>
@@ -674,7 +674,7 @@
                             {{ manualDispatchActionLabel(purchaseOrder) }}
                           </button>
                         </view>
-                        <view v-if="todoActions(purchaseOrder).length" class="todo-action-row execution-actions">
+                        <view v-if="arrayLength(todoActions(purchaseOrder))" class="todo-action-row execution-actions">
                           <button
                             v-for="action in todoActions(purchaseOrder)"
                             :key="action.value"
@@ -694,7 +694,7 @@
                               </view>
                               <text>{{ todoAcceptanceQueueProgress(purchaseOrder) }}</text>
                             </view>
-                            <view v-if="todoAcceptanceQueueCandidates(purchaseOrder).length" class="purchase-acceptance-list">
+                        <view v-if="arrayLength(todoAcceptanceQueueCandidates(purchaseOrder))" class="purchase-acceptance-list">
                               <view
                                 v-for="candidate in todoAcceptanceQueueCandidates(purchaseOrder)"
                                 :key="candidate.key"
@@ -716,7 +716,7 @@
                             </view>
                             <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
                           </view>
-                          <view v-else-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && workbenchDetailRows(purchaseOrder).length" class="purchase-order-fulfillment-table">
+                          <view v-else-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && arrayLength(workbenchDetailRows(purchaseOrder))" class="purchase-order-fulfillment-table">
                             <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
                               <text class="purchase-order-material-column">物料</text>
                               <text class="purchase-order-quantity-column">总数</text>
@@ -753,12 +753,15 @@
                           </view>
                           <purchase-agent-quote-status
                             v-else-if="isQuoteWorkbenchRow(purchaseOrder)"
-                            :candidates="todoQuoteCandidates(purchaseOrder)"
-                            :detail-count="workbenchDetailRows(purchaseOrder).length"
+                            :candidates="purchaseQuoteStatusCandidates(purchaseOrder)"
+                            :loading="purchaseQuoteDetailIsLoading(purchaseOrder)"
+                            :error="purchaseQuoteDetailError(purchaseOrder)"
+                            :detail-count="arrayLength(workbenchDetailRows(purchaseOrder))"
                             :approval-required="todoNeedsPriceApprovalSubmission(purchaseOrder)"
                             @compare="openPriceApprovalPopup(purchaseOrder, $event)"
+                            @retry="loadPurchaseQuoteDetail(purchaseOrder, { force: true })"
                           />
-                          <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
+                          <view v-else-if="arrayLength(todoDetailGroups(purchaseOrder))" class="purchase-todo-detail-groups">
                             <view
                               v-for="(group, groupIndex) in todoDetailGroups(purchaseOrder)"
                               :key="todoDetailGroupKey(group, groupIndex)"
@@ -773,7 +776,7 @@
                                 >
                                   {{ publishGroupPriceStatus(group).label }}
                                 </text>
-                                <text class="detail-group-count">{{ todoGroupDetails(group).length }} 条明细</text>
+                                <text class="detail-group-count">{{ arrayLength(todoGroupDetails(group)) }} 条明细</text>
                               </button>
                               <template v-if="todoDetailGroupExpanded(purchaseOrder, group, groupIndex)">
                                 <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
@@ -835,7 +838,7 @@
                         />
                       </view>
                     </view>
-                    <view v-else-if="todoActions(row).length" class="todo-action-row">
+                    <view v-else-if="arrayLength(todoActions(row))" class="todo-action-row">
                       <button
                         v-for="action in todoActions(row)"
                         :key="action.value"
@@ -855,7 +858,7 @@
                           </view>
                           <text>{{ todoAcceptanceQueueProgress(row) }}</text>
                         </view>
-                        <view v-if="todoAcceptanceQueueCandidates(row).length" class="purchase-acceptance-list">
+                        <view v-if="arrayLength(todoAcceptanceQueueCandidates(row))" class="purchase-acceptance-list">
                           <view
                             v-for="candidate in todoAcceptanceQueueCandidates(row)"
                             :key="candidate.key"
@@ -877,7 +880,7 @@
                         </view>
                         <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
                       </view>
-                      <view v-else-if="isPurchaseOrderWorkbenchRow(row) && workbenchDetailRows(row).length" class="purchase-order-fulfillment-table">
+                      <view v-else-if="isPurchaseOrderWorkbenchRow(row) && arrayLength(workbenchDetailRows(row))" class="purchase-order-fulfillment-table">
                         <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
                           <text class="purchase-order-material-column">物料</text>
                           <text class="purchase-order-quantity-column">总数</text>
@@ -914,12 +917,15 @@
                       </view>
                       <purchase-agent-quote-status
                         v-else-if="isQuoteWorkbenchRow(row)"
-                        :candidates="todoQuoteCandidates(row)"
-                        :detail-count="workbenchDetailRows(row).length"
+                        :candidates="purchaseQuoteStatusCandidates(row)"
+                        :loading="purchaseQuoteDetailIsLoading(row)"
+                        :error="purchaseQuoteDetailError(row)"
+                        :detail-count="arrayLength(workbenchDetailRows(row))"
                         :approval-required="todoNeedsPriceApprovalSubmission(row)"
                         @compare="openPriceApprovalPopup(row, $event, row)"
+                        @retry="loadPurchaseQuoteDetail(row, { force: true })"
                       />
-                      <view v-else-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
+                      <view v-else-if="arrayLength(todoDetailGroups(row))" class="purchase-todo-detail-groups">
                         <view
                           v-for="(group, groupIndex) in todoDetailGroups(row)"
                           :key="todoDetailGroupKey(group, groupIndex)"
@@ -934,7 +940,7 @@
                             >
                               {{ publishGroupPriceStatus(group).label }}
                             </text>
-                            <text class="detail-group-count">{{ todoGroupDetails(group).length }} 条明细</text>
+                            <text class="detail-group-count">{{ arrayLength(todoGroupDetails(group)) }} 条明细</text>
                           </button>
                           <template v-if="todoDetailGroupExpanded(row, group, groupIndex)">
                             <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
@@ -1001,6 +1007,15 @@
             <view v-else class="state-card dashed">
               {{ hasWorkbenchMoldNoSearch ? `未找到模具号包含“${workbenchMoldNoSearch}”的采购待办。` : '当前还没有可展示的采购待办。' }}
             </view>
+            <button
+              v-if="purchaseWorkbenchHasMore"
+              class="workbench-load-more"
+              :disabled="purchaseWorkbenchLoadingMore || todoLoading"
+              @click="loadMorePurchaseWorkbenchRows"
+            >
+              <uni-icons v-if="purchaseWorkbenchLoadingMore" type="refreshempty" size="15" color="#2563eb" />
+              <text>{{ purchaseWorkbenchLoadingMore ? '正在加载...' : '加载更多采购待办' }}</text>
+            </button>
           </view>
 
           <outsource-buyer-quote-todo-panel
@@ -1037,7 +1052,7 @@
 
               <view class="purchase-todo-detail-tabs">
                 <button :class="{ active: purchaseTodoDetailTab === 'overview' }" @click="purchaseTodoDetailTab = 'overview'">概览</button>
-                <button :class="{ active: purchaseTodoDetailTab === 'details' }" @click="purchaseTodoDetailTab = 'details'">明细 {{ activePurchaseTodoDetailRows.length }}</button>
+                <button :class="{ active: purchaseTodoDetailTab === 'details' }" @click="purchaseTodoDetailTab = 'details'">明细 {{ arrayLength(activePurchaseTodoDetailRows) }}</button>
                 <button :class="{ active: purchaseTodoDetailTab === 'flow' }" @click="purchaseTodoDetailTab = 'flow'">流程</button>
               </view>
 
@@ -1057,14 +1072,14 @@
                 </view>
 
                 <view v-else-if="purchaseTodoDetailTab === 'details'" class="purchase-todo-detail-rows">
-                  <view v-if="!activePurchaseTodoDetailRows.length" class="state-card dashed">当前记录暂未同步逐项明细。</view>
+                  <view v-if="!arrayLength(activePurchaseTodoDetailRows)" class="state-card dashed">当前记录暂未同步逐项明细。</view>
                   <view v-for="(detail, index) in activePurchaseTodoDetailRows" :key="detail.key || index" class="purchase-todo-detail-row-card">
                     <view class="purchase-todo-detail-row-head">
                       <text>{{ detail.title }}</text>
                       <text>{{ detail.quantity }}</text>
                     </view>
                     <text>{{ detail.subtitle }}</text>
-                    <view v-if="detail.metrics.length" class="purchase-todo-detail-row-metrics">
+                    <view v-if="arrayLength(detail.metrics)" class="purchase-todo-detail-row-metrics">
                       <text v-for="metric in detail.metrics" :key="metric.label">{{ metric.label }} {{ metric.value }}</text>
                     </view>
                     <view v-if="todoDetailDrawingInfo(detail.raw)" class="purchase-todo-detail-drawing">
@@ -1115,7 +1130,7 @@
               </scroll-view>
 
               <view class="purchase-todo-detail-footer">
-                <button v-if="!activePurchaseTodoActions.length" class="secondary" @click="closePurchaseTodoDetail">关闭</button>
+                <button v-if="!arrayLength(activePurchaseTodoActions)" class="secondary" @click="closePurchaseTodoDetail">关闭</button>
                 <button
                   v-for="action in activePurchaseTodoActions"
                   :key="action.value"
@@ -1188,11 +1203,11 @@
             <view class="trace-stats">
               <view>
                 <text>流程数</text>
-                <text>{{ traceRows.length }}</text>
+                <text>{{ arrayLength(traceRows) }}</text>
               </view>
               <view>
                 <text>模具数</text>
-                <text>{{ traceGroups.length }}</text>
+                <text>{{ arrayLength(traceGroups) }}</text>
               </view>
               <view>
                 <text>待处理/阻塞</text>
@@ -1205,10 +1220,10 @@
             </view>
 
             <view v-if="traceError" class="state-card error">{{ traceError }}</view>
-            <view v-else-if="traceLoading && !traceRows.length" class="state-card">
+            <view v-else-if="traceLoading && !arrayLength(traceRows)" class="state-card">
               正在同步订单流程...
             </view>
-            <view v-else-if="!traceRows.length" class="state-card">暂无订单流程记录。</view>
+            <view v-else-if="!arrayLength(traceRows)" class="state-card">暂无订单流程记录。</view>
             <view v-else class="trace-body">
               <scroll-view class="trace-left" scroll-y>
                 <view v-for="group in traceGroups" :key="group.key" class="trace-group">
@@ -1219,7 +1234,7 @@
                       color="#334155"
                     />
                     <text>{{ group.moldNo }}</text>
-                    <text>{{ group.traces.length }} 条流程</text>
+                    <text>{{ arrayLength(group.traces) }} 条流程</text>
                   </button>
                   <view v-if="expandedTraceGroups[group.key]" class="trace-orders">
                     <view
@@ -1229,7 +1244,7 @@
                     >
                       <view class="trace-party-head">
                         <text>{{ party.label }}</text>
-                        <text>{{ party.traces.length }} 条</text>
+                        <text>{{ arrayLength(party.traces) }} 条</text>
                       </view>
                       <button
                         v-for="trace in party.traces"
@@ -1278,7 +1293,7 @@
         </view>
 
         <view v-else class="chat-page">
-          <view v-if="!messages.length && !loading" class="new-chat-home">
+          <view v-if="!arrayLength(messages) && !loading" class="new-chat-home">
             <view class="new-chat-greeting">
               <text class="new-chat-title">有什么我能帮你的吗？</text>
               <view class="prompt-panel">
@@ -1338,7 +1353,7 @@
               </view>
               <view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'">
                 <text v-if="message.content" class="message-text">{{ message.content }}</text>
-                <view v-if="message.widgets.length" class="message-widgets">
+                <view v-if="arrayLength(message.widgets)" class="message-widgets">
                   <view
                     v-for="(widget, widgetIndex) in message.widgets"
                     :key="widgetKey(widget, widgetIndex)"
@@ -1352,10 +1367,10 @@
                         </text>
                       </view>
                     </view>
-                    <view v-if="widgetBadges(widget).length" class="widget-badges">
+                    <view v-if="arrayLength(widgetBadges(widget))" class="widget-badges">
                       <text v-for="badge in widgetBadges(widget)" :key="badge">{{ badge }}</text>
                     </view>
-                    <view v-if="widgetStats(widget).length" class="widget-stats">
+                    <view v-if="arrayLength(widgetStats(widget))" class="widget-stats">
                       <view v-for="stat in widgetStats(widget)" :key="stat.label">
                         <text>{{ stat.label }}</text>
                         <text>{{ stat.value }}</text>
@@ -1367,7 +1382,7 @@
                   </view>
                 </view>
               </view>
-              <view v-if="message.uiActions && message.uiActions.length" class="message-action-list">
+              <view v-if="arrayLength(message.uiActions)" class="message-action-list">
                 <button
                   v-for="(action, actionIndex) in message.uiActions"
                   :key="action.id || `${action.actionType || 'action'}-${actionIndex}`"
@@ -1392,7 +1407,7 @@
       </view>
     </scroll-view>
 
-    <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
+    <view v-if="currentMode === 'chat' && arrayLength(messages)" class="input-bar">
       <view class="quick-action-row chat-quick-action-row">
         <button class="quick-action-btn" @click="openStatusPopup">
           <uni-icons type="search" size="15" color="#475569" />
@@ -1465,7 +1480,7 @@
               <text>对话</text>
             </view>
             <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
-            <view v-else-if="!localSessions.length" class="session-empty">暂无对话</view>
+            <view v-else-if="!arrayLength(localSessions)" class="session-empty">暂无对话</view>
             <template v-else>
               <view
                 v-for="item in localSessions"
@@ -1513,11 +1528,11 @@
             <text>{{ statusQuery.trim() }}</text>
           </view>
           <view class="status-query-summary">
-            <view><text>关联订单</text><text>{{ statusOrderRows.length }}</text></view>
+            <view><text>关联订单</text><text>{{ arrayLength(statusOrderRows) }}</text></view>
             <view><text>已发货</text><text>{{ statusShippedCount }}</text></view>
             <view><text>未发货</text><text>{{ statusNotShippedCount }}</text></view>
           </view>
-          <view v-if="statusOrderRows.length" class="status-order-list">
+          <view v-if="arrayLength(statusOrderRows)" class="status-order-list">
             <view v-for="row in statusOrderRows" :key="row.key" class="status-order-card">
               <view class="status-order-main">
                 <text>{{ row.title }}</text>
@@ -1649,11 +1664,11 @@
         <view v-else-if="priceApprovalPreviewError" class="price-approval-read-state error">{{ priceApprovalPreviewError }}</view>
         <view v-if="priceApprovalOrderError" class="price-approval-read-state error">{{ priceApprovalOrderError }}</view>
         <view class="quote-compare-summary">
-          <text>已收报价 {{ priceApprovalQuotedCount }} / {{ priceApprovalQuoteCandidates.length }} 家</text>
-          <text>明细 {{ priceApprovalFormLines.length }} 条</text>
+          <text>已收报价 {{ priceApprovalQuotedCount }} / {{ arrayLength(priceApprovalQuoteCandidates) }} 家</text>
+          <text>明细 {{ arrayLength(priceApprovalFormLines) }} 条</text>
           <text>最低总报价 {{ priceApprovalLowestPrice }}</text>
         </view>
-        <view v-if="priceApprovalQuotedCandidates.length" class="quote-candidate-list compact">
+        <view v-if="arrayLength(priceApprovalQuotedCandidates)" class="quote-candidate-list compact">
           <text class="form-section-title">已报价供应商</text>
           <view
             v-for="candidate in priceApprovalQuotedCandidates"
@@ -1809,13 +1824,13 @@
         <scroll-view scroll-y class="manager-approval-popup-scroll">
           <view v-if="approvalDetailLoading" class="manager-approval-state">正在读取审批详情...</view>
           <view v-else>
-            <view v-if="approvalDetailEntries.length" class="manager-approval-detail-grid">
+            <view v-if="arrayLength(approvalDetailEntries)" class="manager-approval-detail-grid">
               <view v-for="entry in approvalDetailEntries" :key="entry.key">
                 <text>{{ entry.label }}</text>
                 <text>{{ entry.value }}</text>
               </view>
             </view>
-            <view v-if="approvalDetailRows.length" class="manager-approval-detail-rows">
+            <view v-if="arrayLength(approvalDetailRows)" class="manager-approval-detail-rows">
               <text class="manager-approval-detail-title">明细</text>
               <view v-for="(row, index) in approvalDetailRows.slice(0, 20)" :key="index">
                 <text>{{ approvalDetailRowText(row) }}</text>
@@ -1862,7 +1877,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { procurementAiGuard } from '../router/guard'
 import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
@@ -1917,11 +1932,25 @@ import {
   purchaseResponsibilityPresentation,
   sortPurchaseTodoCards
 } from '../utils/purchaseTodoDisplay'
+import {
+  normalizePurchaseWorkbenchViewState,
+  parsePurchaseWorkbenchViewState,
+  purchaseWorkbenchViewStateKey,
+  serializePurchaseWorkbenchViewState
+} from '../../../utils/purchaseWorkbenchViewState'
+import {
+  mergePurchaseQuoteDetailSnapshot
+} from '../../../utils/purchaseQuoteDetailHydration'
 
 const roleKey = ref('purchase_user')
 const drawingPreviewDialog = ref(null)
 const drawingOrderDetailCache = new Map()
 const drawingOrderDetailVersion = ref(0)
+const purchaseQuoteDetailCache = new Map()
+const purchaseQuoteDetailRequests = new Map()
+const purchaseQuoteDetailLoading = ref({})
+const purchaseQuoteDetailErrors = ref({})
+const purchaseQuoteDetailVersion = ref(0)
 const {
   projectTree,
   projectTreeLoading,
@@ -1945,6 +1974,84 @@ const roleLabelText = computed(() => {
   return isOutsourceOnlyBuyer.value ? '委外采购人员' : '采购人员'
 })
 const localSessionsKey = computed(() => `${roleKey.value}_ai_conversation_sessions`)
+
+function purchaseWorkbenchViewStateStorageKey() {
+  return purchaseWorkbenchViewStateKey(uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}, roleKey.value)
+}
+
+function purchaseWorkbenchViewStateSnapshot() {
+  return normalizePurchaseWorkbenchViewState({
+    currentMode: currentMode.value,
+    activeTodoTab: activeTodoTab.value,
+    workbenchMoldNoSearch: workbenchMoldNoSearch.value,
+    workbenchStatusIndex: workbenchStatusIndex.value,
+    expandedWorkbenchGroups: expandedWorkbenchGroups.value,
+    expandedWorkbenchRows: expandedWorkbenchRows.value,
+    expandedTodoDetails: expandedTodoDetails.value,
+    expandedTodoDetailGroups: expandedTodoDetailGroups.value,
+    expandedPublishGroups: expandedPublishGroups.value,
+    supplierExceptionExpanded: supplierExceptionExpanded.value,
+    supplierExceptionFilter: supplierExceptionFilter.value,
+    drawingAnomalyExpanded: drawingAnomalyExpanded.value,
+    traceQuery: traceQuery.value,
+    traceQueryDraft: traceQueryDraft.value,
+    traceView: traceView.value,
+    traceShipmentStatus: traceShipmentStatus.value,
+    expandedTraceGroups: expandedTraceGroups.value,
+    selectedTraceKey: selectedTraceKey.value
+  })
+}
+
+function persistPurchaseWorkbenchViewStateNow() {
+  if (!purchaseWorkbenchViewStateReady.value) return
+  try {
+    uni.setStorageSync(
+      purchaseWorkbenchViewStateStorageKey(),
+      serializePurchaseWorkbenchViewState(purchaseWorkbenchViewStateSnapshot())
+    )
+  } catch (error) {
+    console.warn('[purchase-ai] unable to persist workbench view state', error)
+  }
+}
+
+function schedulePurchaseWorkbenchViewStatePersist() {
+  if (!purchaseWorkbenchViewStateReady.value) return
+  if (purchaseWorkbenchViewStateTimer) clearTimeout(purchaseWorkbenchViewStateTimer)
+  purchaseWorkbenchViewStateTimer = setTimeout(() => {
+    purchaseWorkbenchViewStateTimer = null
+    persistPurchaseWorkbenchViewStateNow()
+  }, 120)
+}
+
+function restorePurchaseWorkbenchViewState() {
+  try {
+    const raw = uni.getStorageSync(purchaseWorkbenchViewStateStorageKey())
+    const state = parsePurchaseWorkbenchViewState(raw)
+    currentMode.value = state.currentMode
+    activeTodoTab.value = state.activeTodoTab
+    workbenchMoldNoSearch.value = state.workbenchMoldNoSearch
+    workbenchMoldNoSearchDraft.value = state.workbenchMoldNoSearch
+    workbenchStatusIndex.value = state.workbenchStatusIndex
+    expandedWorkbenchGroups.value = state.expandedWorkbenchGroups
+    expandedWorkbenchRows.value = state.expandedWorkbenchRows
+    expandedTodoDetails.value = state.expandedTodoDetails
+    expandedTodoDetailGroups.value = state.expandedTodoDetailGroups
+    expandedPublishGroups.value = state.expandedPublishGroups
+    supplierExceptionExpanded.value = state.supplierExceptionExpanded
+    supplierExceptionFilter.value = state.supplierExceptionFilter
+    drawingAnomalyExpanded.value = state.drawingAnomalyExpanded
+    traceQuery.value = state.traceQuery
+    traceQueryDraft.value = state.traceQueryDraft || state.traceQuery
+    traceView.value = state.traceView
+    traceShipmentStatus.value = state.traceShipmentStatus
+    expandedTraceGroups.value = state.expandedTraceGroups
+    selectedTraceKey.value = state.selectedTraceKey
+  } catch (error) {
+    console.warn('[purchase-ai] unable to restore workbench view state', error)
+  } finally {
+    purchaseWorkbenchViewStateReady.value = true
+  }
+}
 
 const traceViewOptions = [
   { label: '全部订单', value: 'all' },
@@ -2043,7 +2150,8 @@ const OUTSOURCE_TODO_ACTIONS = {
 }
 const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   pageNum: 1,
-  pageSize: 100
+  pageSize: 100,
+  todoOnly: true
 })
 const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
 const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 30000
@@ -2094,7 +2202,11 @@ const exceptionSubmitting = ref(false)
 const exceptionForm = ref(defaultExceptionForm())
 
 const erpTodoRows = ref([])
+const purchaseWorkbenchSourceRows = ref([])
 const todoLoading = ref(false)
+const purchaseWorkbenchPage = ref(1)
+const purchaseWorkbenchHasMore = ref(false)
+const purchaseWorkbenchLoadingMore = ref(false)
 const awardTodoPanel = ref(null)
 const buyerQuoteTodoPanel = ref(null)
 const purchaseTodoDetailPopup = ref(null)
@@ -2204,6 +2316,29 @@ const selectedTraceKey = ref('')
 const localSessions = ref([])
 const historyLoading = ref(false)
 const projectOpeningKey = ref('')
+const purchaseWorkbenchViewStateReady = ref(false)
+let purchaseWorkbenchViewStateTimer = null
+
+watch([
+  currentMode,
+  activeTodoTab,
+  workbenchMoldNoSearch,
+  workbenchStatusIndex,
+  expandedWorkbenchGroups,
+  expandedWorkbenchRows,
+  expandedTodoDetails,
+  expandedTodoDetailGroups,
+  expandedPublishGroups,
+  supplierExceptionExpanded,
+  supplierExceptionFilter,
+  drawingAnomalyExpanded,
+  traceQuery,
+  traceQueryDraft,
+  traceView,
+  traceShipmentStatus,
+  expandedTraceGroups,
+  selectedTraceKey
+], schedulePurchaseWorkbenchViewStatePersist, { deep: true })
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
 const purchasePromptGroups = computed(() => isOutsourceOnlyBuyer.value
@@ -2339,7 +2474,7 @@ const selectedExceptionType = computed(() => exceptionTypeOptions[exceptionTypeI
 const selectedExceptionLevel = computed(() => exceptionLevelOptions[exceptionLevelIndex.value] || exceptionLevelOptions[0])
 const priceApprovalQuoteCandidates = computed(() => {
   const previewCandidates = quoteCandidatesFromApprovalPreview(priceApprovalPreview.value)
-  return previewCandidates.length ? previewCandidates : todoQuoteCandidates(priceApprovalTarget.value)
+  return previewCandidates.length ? previewCandidates : purchaseQuoteStatusCandidates(priceApprovalTarget.value)
 })
 const priceApprovalQuotedCandidates = computed(() => priceApprovalQuoteCandidates.value.filter((item) => item.hasQuote))
 const priceApprovalSelectedQuote = computed(() => priceApprovalQuoteCandidates.value.find((item) => item.key === priceApprovalSelectedQuoteKey.value) || null)
@@ -2541,6 +2676,10 @@ function normalizeList(value) {
   if (Array.isArray(value?.rows)) return value.rows
   if (Array.isArray(value?.stats)) return value.stats
   return []
+}
+
+function arrayLength(value) {
+  return Array.isArray(value) ? value.length : 0
 }
 
 function uniqueTexts(values) {
@@ -5066,7 +5205,7 @@ function buildUnifiedPurchaseTodoCards(rows = [], pendingRows = [], awardRows = 
       itemSummary: workbenchCard.itemSummary,
       businessNo: workbenchCard.businessNo,
       compactBusinessNo: workbenchCard.compactBusinessNo,
-      metrics: card.metrics.length ? card.metrics : workbenchCard.metrics,
+      metrics: arrayLength(card.metrics) ? card.metrics : normalizeList(workbenchCard.metrics),
       searchText: `${card.searchText} ${workbenchCard.searchText}`.trim()
     }
   })
@@ -5139,7 +5278,7 @@ function purchaseTodoOverviewEntries(card = {}) {
     { label: '业务类型', value: `${card.domainLabel}·${card.typeLabel}` },
     { label: '当前状态', value: `${card.statusLabel}·${card.responsibilityLabel}` }
   ]
-  card.metrics.forEach((metric) => entries.push(metric))
+  normalizeList(card.metrics).forEach((metric) => entries.push(metric))
   const flow = record(card.flow)
   const processor = firstText(
     purchaseTodoFlowValue(flow, 'awardedSupplierName', 'awarded_supplier_name'),
@@ -6591,6 +6730,82 @@ function todoDetailExpanded(todo = {}) {
   return expandedTodoDetails.value[todoKey(todo)] === true
 }
 
+function purchaseQuoteDetailKey(todo = {}) {
+  const records = workbenchSourceRecords(todo)
+  const explicitKey = firstRecordText(records, ['itemKey', 'item_key', 'requestKey', 'request_key'])
+  if (explicitKey) return explicitKey
+  const groupId = todoGroupId(todo)
+  if (groupId) return `group:${groupId}`
+  const purchaseOrderId = todoPurchaseOrderId(todo)
+  if (purchaseOrderId) return /^(?:order|group|request):/i.test(purchaseOrderId) ? purchaseOrderId : `order:${purchaseOrderId}`
+  const requestId = todoRequestId(todo)
+  if (requestId) return `request:${requestId}`
+  const fallback = todoKey(todo)
+  return fallback ? `todo:${fallback}` : ''
+}
+
+function purchaseQuoteDetailSnapshot(todo = {}) {
+  void purchaseQuoteDetailVersion.value
+  const key = purchaseQuoteDetailKey(todo)
+  return key ? purchaseQuoteDetailCache.get(key) || null : null
+}
+
+function purchaseQuoteStatusCandidates(todo = {}) {
+  const detail = purchaseQuoteDetailSnapshot(todo)
+  return detail ? todoQuoteCandidates(mergePurchaseQuoteDetailSnapshot(todo, detail)) : todoQuoteCandidates(todo)
+}
+
+function purchaseQuoteDetailIsLoading(todo = {}) {
+  void purchaseQuoteDetailVersion.value
+  return Boolean(purchaseQuoteDetailLoading.value[purchaseQuoteDetailKey(todo)])
+}
+
+function purchaseQuoteDetailError(todo = {}) {
+  void purchaseQuoteDetailVersion.value
+  return firstText(purchaseQuoteDetailErrors.value[purchaseQuoteDetailKey(todo)])
+}
+
+function loadExpandedPurchaseQuoteDetails(rows = []) {
+  const visit = (row = {}) => {
+    if (isQuoteWorkbenchRow(row) && todoDetailExpanded(row)) void loadPurchaseQuoteDetail(row)
+    workbenchPurchaseOrderRows(row).forEach(visit)
+  }
+  normalizeList(rows).forEach(visit)
+}
+
+async function loadPurchaseQuoteDetail(todo = {}, options = {}) {
+  if (!isQuoteWorkbenchRow(todo)) return null
+  const key = purchaseQuoteDetailKey(todo)
+  if (!key || /^todo:/i.test(key)) return null
+  if (!options.force && purchaseQuoteDetailCache.has(key)) return purchaseQuoteDetailCache.get(key)
+  if (purchaseQuoteDetailRequests.has(key)) return purchaseQuoteDetailRequests.get(key)
+  purchaseQuoteDetailLoading.value = { ...purchaseQuoteDetailLoading.value, [key]: true }
+  purchaseQuoteDetailErrors.value = { ...purchaseQuoteDetailErrors.value, [key]: '' }
+  const request = purchaseAiWorkbenchApi.getPurchaseOrder(key, { includeAuthoritative: false })
+    .then((res) => {
+      if (res.code !== API_CODE_SUCCESS || !res.data) throw new Error(res.message || '供应商报价详情读取失败')
+      purchaseQuoteDetailCache.set(key, record(res.data))
+      purchaseQuoteDetailVersion.value += 1
+      return purchaseQuoteDetailCache.get(key)
+    })
+    .catch((error) => {
+      purchaseQuoteDetailErrors.value = {
+        ...purchaseQuoteDetailErrors.value,
+        [key]: error?.message || '供应商报价详情读取失败'
+      }
+      return null
+    })
+    .finally(() => {
+      const loading = { ...purchaseQuoteDetailLoading.value }
+      delete loading[key]
+      purchaseQuoteDetailLoading.value = loading
+      purchaseQuoteDetailRequests.delete(key)
+      purchaseQuoteDetailVersion.value += 1
+    })
+  purchaseQuoteDetailRequests.set(key, request)
+  return request
+}
+
 function toggleTodoDetails(todo = {}) {
   const key = todoKey(todo)
   const expanded = !todoDetailExpanded(todo)
@@ -6600,6 +6815,9 @@ function toggleTodoDetails(todo = {}) {
   }
   if (expanded && isPurchaseOrderWorkbenchRow(todo)) {
     void loadAuthoritativeDrawingOrder(todo)
+  }
+  if (expanded && isQuoteWorkbenchRow(todo)) {
+    void loadPurchaseQuoteDetail(todo)
   }
 }
 
@@ -6649,7 +6867,7 @@ function isQuoteWorkbenchRow(todo = {}) {
 }
 
 function todoHasQuotedCandidate(todo = {}) {
-  return todoQuoteCandidates(todo).some((candidate) => candidate.hasQuote)
+  return purchaseQuoteStatusCandidates(todo).some((candidate) => candidate.hasQuote)
 }
 
 function todoHasQuoteReplySummary(todo = {}) {
@@ -7680,7 +7898,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
       priceApprovalPreviewError.value = previewRes.message
     }
     if (!previewLoaded) {
-      const candidates = todoQuoteCandidates(todo)
+      const candidates = purchaseQuoteStatusCandidates(todo)
       const preferred = requestedCandidate || preferredQuoteCandidate(candidates)
       priceApprovalSelectedQuoteKey.value = preferred?.key || ''
       priceApprovalFormLines.value = buildLowestPriceApprovalFormLines(todo, candidates)
@@ -8305,16 +8523,17 @@ async function openPurchaseWorkbenchRow(row = {}) {
 }
 
 function normalizeMessage(raw = {}) {
-  const meta = record(raw.metadata || raw.state)
+  const source = record(raw)
+  const meta = record(source.metadata || source.state)
   return {
-    role: firstText(raw.role, raw.type).includes('user') ? 'user' : firstText(raw.role, raw.type, 'assistant'),
-    content: firstText(raw.content, raw.text, raw.message),
-    createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()),
-    widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets).map((widget) => record(widget)),
-    uiActions: normalizeList(raw.uiActions || raw.ui_actions || raw.actions || meta.uiActions || meta.ui_actions)
+    role: firstText(source.role, source.type).includes('user') ? 'user' : firstText(source.role, source.type, 'assistant'),
+    content: firstText(source.content, source.text, source.message),
+    createdAt: firstText(source.createdAt, source.created_at, source.time, source.timestamp, new Date().toISOString()),
+    widgets: normalizeList(source.widgets || source.uiWidgets || source.ui_widgets || meta.widgets).map((widget) => record(widget)),
+    uiActions: normalizeList(source.uiActions || source.ui_actions || source.actions || meta.uiActions || meta.ui_actions)
       .map((action, index) => normalizeAiUiAction(action, index))
       .filter(Boolean),
-    interaction: normalizeOutsourceInteraction(raw.interaction || raw.interaction_request || meta.interaction || meta.interaction_request)
+    interaction: normalizeOutsourceInteraction(source.interaction || source.interaction_request || meta.interaction || meta.interaction_request)
   }
 }
 
@@ -8598,8 +8817,10 @@ async function loadTodoPage(options = {}) {
     expandedTodoDetailGroups.value = {}
   }
   try {
-    const [rows] = await Promise.all([
-      loadPurchaseWorkbenchRows(),
+    const [workbenchResult] = await Promise.all([
+      loadPurchaseWorkbenchRows({
+        pageCount: options.preserveExpansion ? purchaseWorkbenchPage.value : 1
+      }),
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
@@ -8607,8 +8828,12 @@ async function loadTodoPage(options = {}) {
       awardTodoPanel.value?.load?.() || Promise.resolve(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
+    purchaseWorkbenchSourceRows.value = workbenchResult.sourceRows
+    purchaseWorkbenchPage.value = workbenchResult.page
+    purchaseWorkbenchHasMore.value = workbenchResult.hasMore
+    erpTodoRows.value = workbenchResult.rows
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
+    loadExpandedPurchaseQuoteDetails(erpTodoRows.value)
   } catch (error) {
     todoError.value = workbenchRequestErrorMessage(error, '采购待办读取失败')
     if (!erpTodoRows.value.length) expandedWorkbenchGroups.value = {}
@@ -8704,6 +8929,29 @@ async function loadDrawingAnomalyTodos() {
     drawingAnomalyError.value = error?.message || '图纸型号异常读取失败'
   } finally {
     drawingAnomalyLoading.value = false
+  }
+}
+
+async function refreshRoleNotifications() {
+  try {
+    const [notificationResult, sessionResult] = await Promise.all([
+      agentNotificationApi.listUnread({ roleResident: roleKey.value, limit: 30 }),
+      residentSessionId.value
+        ? purchaseAiWorkbenchApi.getSession(residentSessionId.value)
+        : Promise.resolve(null)
+    ])
+    if (sessionResult?.code === API_CODE_SUCCESS) {
+      sessionState.value = record(sessionResult.state || sessionResult.data?.state || sessionResult.data?.session?.state)
+    }
+    if (notificationResult.code === API_CODE_SUCCESS) {
+      roleNotifications.value = [
+        ...normalizeList(sessionState.value.role_notifications || sessionState.value.roleNotifications),
+        ...normalizeList(notificationResult.data)
+      ]
+    }
+    return notificationResult
+  } catch (error) {
+    return { code: 500, message: error?.message || '读取 AI 通知失败', data: [] }
   }
 }
 
@@ -9090,19 +9338,105 @@ watch(workbenchMoldNoSearchDraft, (value) => {
   }, 300)
 })
 
-async function loadPurchaseWorkbenchRows() {
-  const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS }
-  if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
-  const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
-    params,
-    { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
-  )
-  if (res.code !== API_CODE_SUCCESS) {
-    const error = new Error(res.message || '采购订单读取失败')
-    error.statusCode = Number(res.statusCode || res.code) || 500
-    throw error
+async function loadPurchaseWorkbenchRows(options = {}) {
+  const requestedPages = Math.max(1, Number(options.pageCount) || 1)
+  const sourceRows = []
+  let hasMore = false
+  let page = 0
+  for (let pageNum = 1; pageNum <= requestedPages; pageNum += 1) {
+    const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS, pageNum }
+    if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
+    const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
+      params,
+      { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
+    )
+    if (res.code !== API_CODE_SUCCESS) {
+      const error = new Error(res.message || '采购订单读取失败')
+      error.statusCode = Number(res.statusCode || res.code) || 500
+      throw error
+    }
+    const rows = normalizeList(res.data)
+    sourceRows.push(...rows)
+    page = pageNum
+    hasMore = rows.length >= PURCHASE_WORKBENCH_LIST_PARAMS.pageSize
+    if (!hasMore) break
   }
-  return buildPurchaseWorkbenchRows(normalizeList(res.data))
+  const uniqueRows = uniquePurchaseWorkbenchSourceRows(sourceRows)
+  return {
+    sourceRows: uniqueRows,
+    rows: buildPurchaseWorkbenchRows(uniqueRows),
+    page,
+    hasMore
+  }
+}
+
+function purchaseWorkbenchSourceRowKey(row = {}, index = 0) {
+  const source = record(row)
+  const payload = payloadOf(source)
+  const order = record(payload.order || source.order)
+  const key = firstText(
+    source.id,
+    source.taskId,
+    source.task_id,
+    source.itemKey,
+    source.item_key,
+    payload.id,
+    payload.itemKey,
+    payload.item_key,
+    order.id,
+    source.purchaseOrderNo,
+    source.purchase_order_no,
+    source.orderNo,
+    source.order_no,
+    order.orderNo,
+    order.order_no,
+    source.requestNo,
+    source.request_no
+  )
+  if (key) return key
+  return [
+    firstText(source.moldNo, source.mold_no, payload.moldNo, payload.mold_no),
+    firstText(source.projectNo, source.project_no, payload.projectNo, payload.project_no),
+    firstText(source.supplierId, source.supplier_id, payload.supplierId, payload.supplier_id),
+    firstText(source.title, payload.title),
+    index
+  ].join(':')
+}
+
+function uniquePurchaseWorkbenchSourceRows(rows = []) {
+  const seen = new Set()
+  return normalizeList(rows).filter((row, index) => {
+    const key = purchaseWorkbenchSourceRowKey(row, index)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+async function loadMorePurchaseWorkbenchRows() {
+  if (purchaseWorkbenchLoadingMore.value || !purchaseWorkbenchHasMore.value || todoLoading.value) return
+  purchaseWorkbenchLoadingMore.value = true
+  try {
+    const nextPage = purchaseWorkbenchPage.value + 1
+    const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS, pageNum: nextPage }
+    if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
+    const res = await purchaseAiWorkbenchApi.listPurchaseOrders(params, { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
+    const pageRows = normalizeList(res.data)
+    purchaseWorkbenchSourceRows.value = uniquePurchaseWorkbenchSourceRows([
+      ...purchaseWorkbenchSourceRows.value,
+      ...pageRows
+    ])
+    erpTodoRows.value = buildPurchaseWorkbenchRows(purchaseWorkbenchSourceRows.value)
+    purchaseWorkbenchPage.value = nextPage
+    purchaseWorkbenchHasMore.value = pageRows.length >= PURCHASE_WORKBENCH_LIST_PARAMS.pageSize
+    syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
+    loadExpandedPurchaseQuoteDetails(erpTodoRows.value)
+  } catch (error) {
+    todoError.value = workbenchRequestErrorMessage(error, '采购待办加载失败')
+  } finally {
+    purchaseWorkbenchLoadingMore.value = false
+  }
 }
 
 function workbenchRequestErrorMessage(error, fallback = '采购待办读取失败') {
@@ -9230,15 +9564,19 @@ async function refreshPurchaseWorkbench() {
   drawingOrderDetailCache.clear()
   drawingOrderDetailVersion.value += 1
   try {
-    const [rows] = await Promise.all([
-      loadPurchaseWorkbenchRows(),
+    const [workbenchResult] = await Promise.all([
+      loadPurchaseWorkbenchRows({ pageCount: purchaseWorkbenchPage.value }),
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
+    purchaseWorkbenchSourceRows.value = workbenchResult.sourceRows
+    purchaseWorkbenchPage.value = workbenchResult.page
+    purchaseWorkbenchHasMore.value = workbenchResult.hasMore
+    erpTodoRows.value = workbenchResult.rows
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
+    loadExpandedPurchaseQuoteDetails(erpTodoRows.value)
     todoError.value = ''
   } catch (error) {
     if ([401, 403].includes(Number(error?.statusCode))) stopTodoAutoRefresh()
@@ -9568,7 +9906,7 @@ function openTodo() {
   currentMode.value = 'todo'
   sessionId.value = ''
   messages.value = []
-  loadTodoPage()
+  loadTodoPage({ preserveExpansion: true })
 }
 
 function openOrderCenter() {
@@ -10247,7 +10585,7 @@ async function initializePurchaseAiPage() {
     if (!authorized) return
     initialized.value = true
     await loadProcurementContext()
-    await loadTodoPage()
+    await loadTodoPage({ preserveExpansion: true })
     startTodoAutoRefresh()
     if (pendingDeepLinkPrompt.value) {
       startNewChat()
@@ -10262,6 +10600,7 @@ async function initializePurchaseAiPage() {
 }
 onLoad((options = {}) => {
   roleKey.value = 'purchase_user'
+  restorePurchaseWorkbenchViewState()
   const supplierName = firstText(options.supplierName, options.supplier_name)
   const supplierId = firstText(options.supplier_id, options.supplierId)
   if (supplierName || supplierId) {
@@ -10271,17 +10610,30 @@ onLoad((options = {}) => {
 })
 
 onShow(() => {
+  if (initialized.value) {
+    startTodoAutoRefresh()
+    return
+  }
   void initializePurchaseAiPage()
 })
 
 onHide(() => {
   stopTodoAutoRefresh()
   stopWorkbenchMoldNoSearchTimer()
-  initialized.value = false
+  if (purchaseWorkbenchViewStateTimer) {
+    clearTimeout(purchaseWorkbenchViewStateTimer)
+    purchaseWorkbenchViewStateTimer = null
+  }
+  persistPurchaseWorkbenchViewStateNow()
 })
 onUnload(() => {
   stopTodoAutoRefresh()
   stopWorkbenchMoldNoSearchTimer()
+  if (purchaseWorkbenchViewStateTimer) {
+    clearTimeout(purchaseWorkbenchViewStateTimer)
+    purchaseWorkbenchViewStateTimer = null
+  }
+  persistPurchaseWorkbenchViewStateNow()
 })
 </script>
 
@@ -14200,6 +14552,20 @@ onUnload(() => {
 .purchase-workbench-primary .workbench-row { border-radius: 9rpx; }
 .purchase-workbench-primary .status-pill { border: 1rpx solid rgba(37, 99, 235, .18); background: #eff6ff; color: #1d4ed8; }
 .purchase-workbench-primary .status-pill.tone-pending { border-color: rgba(180, 83, 9, .22); background: #fff7ed; color: #b45309; }
+.purchase-workbench-primary .workbench-load-more {
+  margin: 0 20rpx 20rpx;
+  min-height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  border: 1rpx solid #cbdcf2;
+  border-radius: 10rpx;
+  background: #f8fbff;
+  color: #2563eb;
+  font-size: 26rpx;
+}
+.purchase-workbench-primary .workbench-load-more[disabled] { opacity: .6; }
 .state-card.dashed { border-style: dashed; border-color: #a8c2de; background: #f7fbff; }
 .purchase-workbench-tabs {
   order: -1;

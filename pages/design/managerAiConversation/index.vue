@@ -6082,7 +6082,7 @@ onLoad(async (options = {}) => {
   const isMoldManager = activeRole.key === 'mold_manager'
   const ok = await authGuard(
     isMoldManager
-      ? ['ai:procurementConversation:generalManager']
+      ? []
       : ['ai:procurementConversation:designManager'],
     isMoldManager ? ['mold_manager'] : ['design_manager']
   )

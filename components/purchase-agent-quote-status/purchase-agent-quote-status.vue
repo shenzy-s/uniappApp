@@ -19,6 +19,13 @@
       </view>
     </view>
 
+    <view v-if="loading && !candidates.length" class="quote-detail-state loading-state">
+      正在读取供应商报价详情...
+    </view>
+    <view v-if="error" class="quote-detail-state error-state">
+      <text>{{ error }}</text>
+      <button class="quote-detail-retry" @click.stop="retry">重试</button>
+    </view>
     <view v-if="candidates.length" class="supplier-list">
       <view v-for="candidate in candidates" :key="candidate.key" class="supplier-card">
         <button class="supplier-row" @click="toggle(candidate)">
@@ -50,7 +57,7 @@
             </view>
             <view>
               <text>报价明细</text>
-              <text>{{ candidate.displayLines.length || detailCount }} 条</text>
+              <text>{{ arrayLength(candidate.displayLines) || detailCount }} 条</text>
             </view>
             <view>
               <text>总报价</text>
@@ -73,7 +80,7 @@
             <text>名称 / 规格</text>
             <text>数量 / 报价</text>
           </view>
-          <view v-if="candidate.displayLines.length">
+          <view v-if="arrayLength(candidate.displayLines)">
             <view
               v-for="(line, lineIndex) in candidate.displayLines"
               :key="`${candidate.key}:${line.requestDetailId || lineIndex}`"
@@ -98,7 +105,7 @@
         </view>
       </view>
     </view>
-    <view v-else class="empty-status">
+    <view v-else-if="!loading && !error" class="empty-status">
       当前拆单组暂未返回候选供应商或询价派发记录，请刷新订单中心后重试。
     </view>
   </view>
@@ -113,9 +120,11 @@ const props = defineProps({
   approvalRequired: { type: Boolean, default: false },
   compareVisible: { type: Boolean, default: false },
   compareEnabled: { type: Boolean, default: true },
-  compareLabel: { type: String, default: '' }
+  compareLabel: { type: String, default: '' },
+  loading: { type: Boolean, default: false },
+  error: { type: String, default: '' }
 })
-const emit = defineEmits(['compare'])
+const emit = defineEmits(['compare', 'retry'])
 const expandedRows = ref({})
 const quotedCount = computed(() => props.candidates.filter((candidate) => candidate.hasQuote).length)
 const primaryActionLabel = computed(() => props.compareLabel || (props.approvalRequired ? '提交审批' : '比价'))
@@ -144,6 +153,14 @@ function toggle(candidate = {}) {
 function openCompare(candidate = {}) {
   if (!props.compareEnabled) return
   emit('compare', candidate)
+}
+
+function retry() {
+  emit('retry')
+}
+
+function arrayLength(value) {
+  return Array.isArray(value) ? value.length : 0
 }
 
 function supplierMeta(candidate = {}) {
@@ -205,5 +222,10 @@ function formatDateTime(value) {
 .supplier-detail-actions { padding:14rpx; border-top:1rpx solid #e2e8f0; display:flex; justify-content:flex-end; }
 .supplier-detail-actions button { min-height:62rpx; margin:0; padding:0 20rpx; border:0; border-radius:10rpx; background:#166534; color:#fff; font-size:21rpx; font-weight:900; line-height:62rpx; }
 .supplier-detail-actions button::after { border:0; }
+.quote-detail-state { padding:20rpx 16rpx; display:flex; align-items:center; justify-content:center; gap:12rpx; color:#64748b; font-size:20rpx; line-height:1.5; text-align:center; }
+.quote-detail-state.error-state { justify-content:space-between; color:#b91c1c; background:#fff7f7; }
+.quote-detail-state.error-state text { min-width:0; overflow-wrap:anywhere; }
+.quote-detail-retry { flex:none; min-width:76rpx; height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #93c5fd; border-radius:8rpx; background:#eff6ff; color:#1d4ed8; font-size:19rpx; line-height:48rpx; }
+.quote-detail-retry::after { border:0; }
 .pending-detail,.empty-status { padding:22rpx 16rpx; color:#64748b; font-size:20rpx; line-height:1.55; text-align:center; }
 </style>

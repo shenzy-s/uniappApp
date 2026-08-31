@@ -1508,7 +1508,7 @@ export default {
             iconBg: '#f0fdf4',
             iconColor: '#16a34a',
             path: '/pages/design/moldManagerAiConversation/index',
-            permissions: ['ai:procurementConversation:generalManager'],
+            permissions: [],
             accessRoles: ['mold_manager'],
             exactRoles: ['mold_manager'],
             routeKeys: ['ai:moldManager'],
