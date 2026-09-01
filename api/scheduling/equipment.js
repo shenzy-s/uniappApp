@@ -38,7 +38,7 @@ export const schedulingEquipmentApi = {
     return execute(
       () => schedulingHttp.get('/scheduling/api/equipment/'),
       '加载设备列表失败',
-      { rows: [], process_catalog: [], reserve_config: {} }
+      { rows: [], process_catalog: [] }
     )
   },
 
@@ -49,17 +49,34 @@ export const schedulingEquipmentApi = {
     )
   },
 
-  saveReserveConfig(payload = {}) {
+  batchUpdateCapability(payload = {}) {
     return execute(
-      () => schedulingHttp.post('/scheduling/api/equipment/reserve-config/', payload),
-      '保存设备预留配置失败'
+      () => schedulingHttp.post('/scheduling/api/equipment/capability/batch-update/', payload),
+      '批量修改设备能力失败'
     )
   },
 
-  rescheduleFuture(payload = {}) {
+  capacityPolicy() {
     return execute(
-      () => schedulingHttp.post('/scheduling/api/equipment/reschedule-future/', payload),
-      '未来任务重排失败'
+      () => schedulingHttp.get('/scheduling/api/capacity-reserve/policy/'),
+      '加载产能预留策略失败',
+      {}
+    )
+  },
+
+  previewCapacityReserve(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/capacity-reserve/preview/', payload),
+      '预览产能调节失败',
+      {}
+    )
+  },
+
+  applyCapacityReserve(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/capacity-reserve/apply/', payload),
+      '应用产能调节失败',
+      {}
     )
   },
 

@@ -21,9 +21,9 @@
           <view class="summary-main">
             <text class="breadcrumb">排产管理 / 资源配置</text>
             <text class="page-title">设备管理</text>
-            <text class="page-subtitle">维护设备状态、加工能力、维修窗口和未来任务重排</text>
+            <text class="page-subtitle">维护设备状态、加工能力和保养窗口</text>
           </view>
-          <button class="new-btn" @click="openForm">新增</button>
+          <view class="summary-actions"><button class="batch-btn" :disabled="!selectedEquipmentKeys.length" @click="openBatchCapability">批量能力{{ selectedEquipmentKeys.length ? `（${selectedEquipmentKeys.length}）` : '' }}</button><button class="new-btn" @click="openForm">新增</button></view>
         </view>
 
         <view class="stats-grid">
@@ -31,15 +31,6 @@
           <view><text>在用</text><text>{{ activeCount }}</text></view>
           <view><text>停用</text><text>{{ inactiveCount }}</text></view>
           <view><text>预留</text><text>{{ reservedCount }}</text></view>
-        </view>
-
-        <view class="reserve-card">
-          <view>
-            <text>设备预留比例</text>
-            <text>{{ reservePercent }}%</text>
-          </view>
-          <slider :value="reservePercent" :min="0" :max="80" :step="5" activeColor="#2563eb" @change="changeReservePercent" />
-          <button class="reserve-btn" :disabled="savingReserve" @click="saveReserveConfig">保存预留</button>
         </view>
 
         <view class="search-card">
@@ -58,13 +49,14 @@
         <view class="filter-card">
           <uni-data-select v-model="statusFilter" :localdata="statusOptions" :clear="false" @change="reloadRows" />
           <uni-data-select v-model="categoryFilter" :localdata="categoryOptions" :clear="false" @change="reloadRows" />
+          <uni-data-select v-model="capabilityFilter" :localdata="capabilityOptions" :clear="false" @change="reloadRows" />
         </view>
       </view>
 
       <view v-if="loading" class="state-card">
         <uni-icons type="spinner-cycle" size="34" color="#2563eb" />
         <text class="empty-title">正在加载设备档案</text>
-        <text class="empty-desc">同步资源配置中的设备、工艺能力和预留策略</text>
+        <text class="empty-desc">同步资源配置中的设备、工艺能力和维修信息</text>
       </view>
 
       <view v-else-if="loaded && !filteredRows.length" class="state-card">
@@ -75,21 +67,24 @@
 
       <view v-for="item in visibleRows" :key="item.name" class="equipment-card" @click="openDetail(item)">
         <view class="equipment-head">
+          <checkbox class="equipment-check" :checked="selectedEquipmentKeys.includes(item.name)" @click.stop="toggleEquipmentSelection(item.name)" />
           <view class="equipment-main">
             <view class="title-line">
-              <text class="equipment-title">{{ displayText(item.description || item.name, '未命名设备') }}</text>
-              <text v-if="item.is_reserved" class="reserved-chip">预留</text>
+            <text class="equipment-title">{{ displayText(item.name, '未命名设备') }}</text>
+              <text v-if="item.is_reserved" class="reserved-chip">预留</text><text class="capability-chip" :class="item.mold_business_capability === 'repair_modify' ? 'repair' : ''">{{ moldCapabilityLabel(item.mold_business_capability) }}</text>
             </view>
-            <text class="equipment-subtitle">{{ displayText(item.name) }} / {{ displayText(item.category, '未分类') }}</text>
+            <text class="equipment-subtitle">{{ displayText(item.description || item.name) }} / {{ displayText(item.category, '未分类') }}</text>
           </view>
           <text :class="['status-chip', machineStatusClass(item.machine_status)]">{{ displayText(item.machine_status, '未知') }}</text>
         </view>
 
         <view class="metric-grid">
-          <view><text>产能</text><text>{{ formatCapacity(item) }}</text></view>
           <view><text>品牌</text><text>{{ displayText(item.brand) }}</text></view>
-          <view><text>型号</text><text>{{ displayText(item.equipment_model) }}</text></view>
           <view><text>控制系统</text><text>{{ displayText(item.system_software) }}</text></view>
+          <view><text>行程</text><text>{{ displayText(item.machine_stroke) }}</text></view>
+          <view><text>型号</text><text>{{ displayText(item.equipment_model) }}</text></view>
+          <view><text>产能</text><text>{{ formatCapacity(item) }}</text></view>
+          <view><text>设备能力</text><text>{{ moldCapabilityLabel(item.mold_business_capability) }}</text></view>
           <view><text>车间</text><text>{{ displayText(item.workshop) }}</text></view>
           <view><text>投产时间</text><text>{{ displayText(item.commission_date) }}</text></view>
         </view>
@@ -104,7 +99,6 @@
           <text>{{ maintenanceText(item) }}</text>
           <view class="card-actions" @click.stop>
             <button class="mini-btn" @click="editRow(item)">编辑</button>
-            <button class="mini-btn warn" @click="rescheduleRow(item)">重排</button>
             <button class="mini-btn danger" @click="removeRow(item)">删除</button>
           </view>
         </view>
@@ -129,38 +123,29 @@
           <view class="field-block"><text>设备编号</text><input v-model="form.name" class="text-input" :disabled="formMode === 'edit'" placeholder="请输入设备编号" /></view>
           <view class="field-block"><text>设备名称</text><input v-model="form.description" class="text-input" placeholder="请输入设备名称" /></view>
           <view class="two-grid">
-            <view class="field-block"><text>类别</text><input v-model="form.category" class="text-input" placeholder="CNC / EDM" /></view>
+            <view class="field-block"><text>类别</text><uni-data-select v-model="form.category" :localdata="categoryFormOptions" /></view>
             <view class="field-block"><text>车间</text><input v-model="form.workshop" class="text-input" placeholder="default" /></view>
           </view>
           <view class="two-grid">
             <view class="field-block"><text>状态</text><uni-data-select v-model="form.machine_status" :localdata="machineStatusOptions" /></view>
             <view class="field-block"><text>额定产能(h)</text><input v-model.number="form.rated_capacity_hours" class="text-input" type="digit" /></view>
           </view>
+          <view class="field-block"><text>设备能力</text><uni-data-select v-model="form.mold_business_capability" :localdata="capabilityOptions.slice(1)" /></view>
           <view class="two-grid">
             <view class="field-block"><text>品牌</text><input v-model="form.brand" class="text-input" /></view>
             <view class="field-block"><text>型号</text><input v-model="form.equipment_model" class="text-input" /></view>
           </view>
           <view class="field-block"><text>控制系统</text><input v-model="form.system_software" class="text-input" /></view>
-          <view class="field-block"><text>行程/范围</text><input v-model="form.machine_stroke" class="text-input" placeholder="如 800x500x500" /></view>
-          <view class="field-block"><text>加工范围</text><input v-model="form.part_size_range" class="text-input" /></view>
           <view class="two-grid">
             <view class="field-block"><text>投产时间</text><input v-model="form.commission_date" class="text-input" placeholder="如 2016-03-01" /></view>
             <view class="field-block"><text>加工精度</text><input v-model.number="form.machining_precision" class="text-input" type="digit" /></view>
           </view>
           <view class="two-grid">
-            <view class="field-block"><text>维修开始</text><uni-datetime-picker v-model="form.maintenance_start" type="datetime" :clear-icon="true" /></view>
-            <view class="field-block"><text>维修结束</text><uni-datetime-picker v-model="form.maintenance_end" type="datetime" :clear-icon="true" /></view>
+            <view class="field-block"><text>保养开始</text><view class="native-date-picker" @click="openMaintenancePicker('maintenance_start')"><text>{{ dateText(form.maintenance_start) || '选择日期' }}</text><uni-icons type="calendar" size="17" color="#94a3b8" /></view></view>
+            <view class="field-block"><text>保养结束</text><view class="native-date-picker" @click="openMaintenancePicker('maintenance_end')"><text>{{ dateText(form.maintenance_end) || '选择日期' }}</text><uni-icons type="calendar" size="17" color="#94a3b8" /></view></view>
           </view>
           <view class="field-block"><text>产能</text><input v-model="form.capacity_text" class="text-input" placeholder="例如 8小时/天" /></view>
-          <view class="field-block">
-            <text>支持工艺</text>
-            <view class="process-select">
-              <label v-for="item in processCatalog" :key="item.value" class="process-option">
-                <checkbox :checked="form.supported_process_types.includes(item.value)" @click="toggleProcess(item.value)" />
-                <text>{{ item.label || item.value }}</text>
-              </label>
-            </view>
-          </view>
+          <view class="field-block"><text>支持工艺</text><view class="process-picker" @click="openProcessPicker"><text :class="form.supported_process_types.length ? 'has-value' : ''">{{ processSelectionText }}</text><uni-icons type="bottom" size="16" color="#94a3b8" /></view></view>
           <view class="field-block"><text>备注</text><input v-model="form.remark" class="text-input" /></view>
           <button class="submit-btn" :disabled="saving" @click="submitForm">{{ saving ? '保存中...' : '保存设备' }}</button>
         </view>
@@ -189,17 +174,31 @@
           <view><text>投产时间</text><text>{{ displayText(detail.commission_date) }}</text></view>
           <view><text>精度</text><text>{{ displayText(detail.machining_precision) }}</text></view>
           <view><text>行程</text><text>{{ displayText(detail.machine_stroke) }}</text></view>
+          <view><text>设备能力</text><text>{{ moldCapabilityLabel(detail.mold_business_capability) }}</text></view>
         </view>
         <view class="detail-section">
           <text>支持工艺</text>
           <text>{{ processText(detail) }}</text>
         </view>
         <view class="detail-section">
-          <text>维修窗口</text>
+          <text>保养窗口</text>
           <text>{{ maintenanceText(detail) }}</text>
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="batchPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel batch-panel"><view class="popup-head"><view><text class="popup-title">批量修改设备能力</text><text class="popup-subtitle">已选择 {{ selectedEquipmentKeys.length }} 台设备</text></view><button class="popup-close" @click="batchPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><view class="field-block"><text>统一设置为</text><uni-data-select v-model="batchCapability" :localdata="capabilityOptions.slice(1)" /></view><button class="submit-btn" :disabled="batchSaving" @click="applyBatchCapability">{{ batchSaving ? '修改中...' : '确认修改' }}</button></view>
+    </uni-popup>
+
+    <uni-popup ref="processPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel process-panel"><view class="popup-head"><view><text class="popup-title">选择支持工艺</text><text class="popup-subtitle">可多选，已选择 {{ form.supported_process_types.length }} 项</text></view><button class="popup-close" @click="processPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="process-popup-list"><label v-for="item in processCatalog" :key="item.value" class="process-popup-option"><checkbox :checked="form.supported_process_types.includes(item.value)" @click="toggleProcess(item.value)" /><text>{{ item.label || item.value }}</text></label><text v-if="!processCatalog.length" class="process-empty">暂无可选工艺</text></scroll-view><button class="submit-btn" @click="processPopup?.close()">确认选择</button></view>
+    </uni-popup>
+
+    <uni-popup ref="maintenancePopup" type="bottom" background-color="#ffffff">
+      <view class="date-wheel-panel"><view class="date-wheel-actions"><button class="cancel" @click="maintenancePopup?.close()">取消</button><button class="done" @click="confirmMaintenancePicker">完成</button></view><picker-view class="date-wheel" :value="maintenancePickerValue" indicator-style="height: 88rpx;" @change="handleMaintenancePickerChange"><picker-view-column><view v-for="year in maintenanceYears" :key="year" class="date-wheel-item">{{ year }}年</view></picker-view-column><picker-view-column><view v-for="month in maintenanceMonths" :key="month" class="date-wheel-item">{{ String(month).padStart(2, '0') }}月</view></picker-view-column><picker-view-column><view v-for="day in maintenanceDays" :key="day" class="date-wheel-item">{{ String(day).padStart(2, '0') }}日</view></picker-view-column></picker-view></view>
+    </uni-popup>
+
   </view>
 </template>
 
@@ -213,20 +212,24 @@ import { authGuard } from '../../router/guard'
 const paging = ref(null)
 const formPopup = ref(null)
 const detailPopup = ref(null)
+const batchPopup = ref(null)
+const processPopup = ref(null)
+const maintenancePopup = ref(null)
 
 const initialized = ref(false)
 const loading = ref(false)
 const loaded = ref(false)
 const saving = ref(false)
-const savingReserve = ref(false)
+const batchSaving = ref(false)
 const rows = ref([])
 const visibleRows = ref([])
 const processCatalog = ref([])
-const reserveConfig = ref({})
 const searchText = ref('')
 const statusFilter = ref('all')
 const categoryFilter = ref('all')
-const reservePercent = ref(0)
+const capabilityFilter = ref('all')
+const selectedEquipmentKeys = ref([])
+const batchCapability = ref('new_mold')
 const formMode = ref('create')
 const form = ref(createEmptyForm())
 const detail = ref({})
@@ -238,6 +241,11 @@ const inputStyles = {
 }
 
 const DEVICE_CATEGORY_OPTIONS = ['数控加工中心', '磨床', '电加工']
+const MOLD_CAPABILITY_OPTIONS = [
+  { text: '全部能力', value: 'all' },
+  { text: '新模', value: 'new_mold' },
+  { text: '修模改模', value: 'repair_modify' },
+]
 const DISPLAY_TEXT_MAP = new Map([
   ['璁惧绠＄悊', '设备管理'],
   ['璁惧绫诲埆', '设备类别'],
@@ -278,12 +286,36 @@ const categoryOptions = computed(() => [
   ...Array.from(new Set([...DEVICE_CATEGORY_OPTIONS, ...rows.value.map((item) => displayText(item.category, '')).filter(Boolean)]))
     .map((value) => ({ text: value, value })),
 ])
+const categoryFormOptions = computed(() => categoryOptions.value.filter((item) => item.value !== 'all'))
+const capabilityOptions = MOLD_CAPABILITY_OPTIONS
+const activeMaintenanceField = ref('maintenance_start')
+const maintenanceDraft = ref({ year: new Date().getFullYear(), month: new Date().getMonth() + 1, day: new Date().getDate() })
+const maintenanceYears = computed(() => Array.from({ length: 41 }, (_, index) => 2000 + index))
+const maintenanceMonths = Array.from({ length: 12 }, (_, index) => index + 1)
+const maintenanceDays = computed(() => {
+  const year = Number(maintenanceDraft.value.year) || new Date().getFullYear()
+  const month = Number(maintenanceDraft.value.month) || 1
+  return Array.from({ length: new Date(year, month, 0).getDate() }, (_, index) => index + 1)
+})
+const maintenancePickerValue = computed(() => {
+  const yearIndex = Math.max(0, maintenanceYears.value.indexOf(Number(maintenanceDraft.value.year)))
+  const monthIndex = Math.max(0, Math.min(11, Number(maintenanceDraft.value.month) - 1))
+  const dayIndex = Math.max(0, Math.min(maintenanceDays.value.length - 1, Number(maintenanceDraft.value.day) - 1))
+  return [yearIndex, monthIndex, dayIndex]
+})
+const processSelectionText = computed(() => {
+  const selected = form.value.supported_process_types || []
+  if (!selected.length) return '请选择支持工艺'
+  const labels = selected.map((value) => processCatalog.value.find((item) => item.value === value)?.label || value)
+  return labels.length > 3 ? `${labels.slice(0, 3).join('、')} 等${labels.length}项` : labels.join('、')
+})
 
 const filteredRows = computed(() => {
   const keyword = searchText.value.trim().toLowerCase()
   return rows.value.filter((item) => {
     if (statusFilter.value !== 'all' && statusBucket(item.machine_status) !== statusFilter.value) return false
     if (categoryFilter.value !== 'all' && item.category !== categoryFilter.value) return false
+    if (capabilityFilter.value !== 'all' && item.mold_business_capability !== capabilityFilter.value) return false
     if (!keyword) return true
     return [
       item.name,
@@ -316,6 +348,7 @@ function createEmptyForm() {
     maintenance_start: '',
     maintenance_end: '',
     supported_process_types: [],
+    mold_business_capability: 'new_mold',
     remark: '',
   }
 }
@@ -351,6 +384,35 @@ function dateText(value) {
   return text ? text.replace('T', ' ').replace(/\.\d+/, '').slice(0, 16) : ''
 }
 
+function openMaintenancePicker(field) {
+  activeMaintenanceField.value = field
+  const current = String(form.value[field] || '').trim().slice(0, 10)
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(current)
+  const now = new Date()
+  maintenanceDraft.value = match
+    ? { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }
+    : { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }
+  maintenancePopup.value?.open()
+}
+
+function handleMaintenancePickerChange(event) {
+  const values = event.detail?.value || []
+  const year = maintenanceYears.value[Number(values[0])] || maintenanceDraft.value.year
+  const month = Math.max(1, Math.min(12, Number(values[1]) + 1 || maintenanceDraft.value.month))
+  const maxDay = new Date(year, month, 0).getDate()
+  const day = Math.max(1, Math.min(maxDay, Number(values[2]) + 1 || maintenanceDraft.value.day))
+  maintenanceDraft.value = { year, month, day }
+}
+
+function confirmMaintenancePicker() {
+  const { year, month, day } = maintenanceDraft.value
+  const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  const current = String(form.value[activeMaintenanceField.value] || '').trim()
+  const time = current.includes('T') ? current.slice(10) : 'T00:00:00'
+  form.value[activeMaintenanceField.value] = `${date}${time}`
+  maintenancePopup.value?.close()
+}
+
 function statusBucket(value) {
   const text = String(value || '').trim()
   if (text === '在用' || /active|enabled|running/i.test(text)) return 'active'
@@ -373,7 +435,7 @@ function processText(item = {}) {
 function maintenanceText(item = {}) {
   const start = dateText(item.maintenance_start)
   const end = dateText(item.maintenance_end)
-  return start || end ? `维修 ${start || '-'} ~ ${end || '-'}` : '无维修窗口'
+  return start || end ? `保养 ${start || '-'} ~ ${end || '-'}` : '无保养窗口'
 }
 
 function normalizeRow(row = {}) {
@@ -387,6 +449,46 @@ function normalizeRow(row = {}) {
     supported_process_display: normalizeDisplayText(row.supported_process_display),
     supported_process_types: Array.isArray(row.supported_process_types) ? row.supported_process_types : [],
     supported_process_labels: Array.isArray(row.supported_process_labels) ? row.supported_process_labels : [],
+    mold_business_capability: ['new_mold', 'repair_modify'].includes(row.mold_business_capability) ? row.mold_business_capability : 'new_mold',
+  }
+}
+
+function moldCapabilityLabel(value) {
+  return value === 'repair_modify' ? '修模改模' : '新模'
+}
+
+function toggleEquipmentSelection(name) {
+  const key = String(name || '').trim()
+  if (!key) return
+  selectedEquipmentKeys.value = selectedEquipmentKeys.value.includes(key)
+    ? selectedEquipmentKeys.value.filter((item) => item !== key)
+    : [...selectedEquipmentKeys.value, key]
+}
+
+function openBatchCapability() {
+  if (!selectedEquipmentKeys.value.length) return
+  batchCapability.value = 'new_mold'
+  batchPopup.value?.open()
+}
+
+async function applyBatchCapability() {
+  if (!selectedEquipmentKeys.value.length || batchSaving.value) return
+  batchSaving.value = true
+  try {
+    const response = await schedulingEquipmentApi.batchUpdateCapability({
+      names: [...selectedEquipmentKeys.value],
+      mold_business_capability: batchCapability.value,
+    })
+    if (response.code === API_CODE_SUCCESS) {
+      uni.showToast({ title: '批量修改成功', icon: 'success' })
+      selectedEquipmentKeys.value = []
+      batchPopup.value?.close()
+      await reloadData()
+    } else {
+      uni.showToast({ title: response.msg || '批量修改失败', icon: 'none' })
+    }
+  } finally {
+    batchSaving.value = false
   }
 }
 
@@ -411,8 +513,6 @@ async function loadData() {
     const data = response.data || {}
     rows.value = Array.isArray(data.rows) ? data.rows.map(normalizeRow) : []
     processCatalog.value = Array.isArray(data.process_catalog) ? data.process_catalog : []
-    reserveConfig.value = data.reserve_config || {}
-    reservePercent.value = Number(reserveConfig.value.reserve_percent ?? 0) || 0
     loaded.value = true
   } finally {
     loading.value = false
@@ -427,25 +527,6 @@ async function reloadData() {
   loaded.value = false
   await loadData()
   reloadRows()
-}
-
-function changeReservePercent(event) {
-  reservePercent.value = Number(event.detail?.value ?? reservePercent.value) || 0
-}
-
-async function saveReserveConfig() {
-  savingReserve.value = true
-  try {
-    const response = await schedulingEquipmentApi.saveReserveConfig({ reserve_percent: reservePercent.value })
-    if (response.code === API_CODE_SUCCESS) {
-      uni.showToast({ title: '保存成功', icon: 'success' })
-      await reloadData()
-    } else {
-      uni.showToast({ title: response.msg || '保存失败', icon: 'none' })
-    }
-  } finally {
-    savingReserve.value = false
-  }
 }
 
 function openForm() {
@@ -478,6 +559,10 @@ function toggleProcess(value) {
   else list.push(value)
 }
 
+function openProcessPicker() {
+  processPopup.value?.open()
+}
+
 async function submitForm() {
   if (!form.value.name) {
     uni.showToast({ title: '请填写设备编号', icon: 'none' })
@@ -506,23 +591,6 @@ async function submitForm() {
 function openDetail(item) {
   detail.value = item || {}
   detailPopup.value?.open()
-}
-
-function rescheduleRow(item) {
-  uni.showModal({
-    title: '未来任务重排',
-    content: `确认对 ${displayText(item.name)} 执行未来任务重排？`,
-    success: async ({ confirm }) => {
-      if (!confirm) return
-      const response = await schedulingEquipmentApi.rescheduleFuture({
-        name: item.name,
-        maintenance_start: item.maintenance_start,
-        maintenance_end: item.maintenance_end,
-      })
-      if (response.code === API_CODE_SUCCESS) uni.showToast({ title: '重排完成', icon: 'success' })
-      else uni.showToast({ title: response.msg || '重排失败', icon: 'none' })
-    },
-  })
 }
 
 function removeRow(item) {
@@ -631,4 +699,30 @@ onShow(() => {
 /* Keep z-paging inside the usable viewport on native and mini-program shells. */
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
 .page-paging { height:100%; min-height:0; }
+.summary-actions { display:flex; align-items:center; gap:10rpx; flex:none; }
+.batch-btn { height:64rpx; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; font-weight:800; }
+.batch-btn[disabled] { opacity:.45; }
+.filter-card { grid-template-columns:repeat(3,1fr); }
+.equipment-check { flex:none; margin:4rpx 2rpx 0 0; transform:scale(.8); }
+.capability-chip { flex:none; padding:5rpx 9rpx; border-radius:999rpx; color:#2563eb; background:#dbeafe; font-size:18rpx; font-weight:800; }
+.capability-chip.repair { color:#b45309; background:#fef3c7; }
+.batch-panel { padding-bottom:calc(28rpx + env(safe-area-inset-bottom)); }
+.process-picker { min-height:72rpx; padding:0 18rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; color:#94a3b8; font-size:24rpx; box-sizing:border-box; }
+.process-picker text:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.process-picker text.has-value { color:#0f172a; }
+.process-panel { padding-bottom:calc(28rpx + env(safe-area-inset-bottom)); }
+.process-popup-list { max-height:52vh; margin:18rpx 0; padding:4rpx 2rpx; }
+.process-popup-option { min-height:72rpx; display:flex; align-items:center; gap:12rpx; padding:0 12rpx; border-bottom:2rpx solid #eef2f7; color:#334155; font-size:25rpx; }
+.process-popup-option checkbox { transform:scale(.9); }
+.process-empty { display:block; padding:28rpx 12rpx; color:#94a3b8; text-align:center; font-size:23rpx; }
+.native-date-picker { height:72rpx; padding:0 18rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; color:#0f172a; font-size:24rpx; box-sizing:border-box; }
+.native-date-picker text:first-child { flex:1; min-width:0; }
+.date-wheel-panel { background:#fff; padding-bottom:env(safe-area-inset-bottom); }
+.date-wheel-actions { height:88rpx; padding:0 24rpx; display:flex; align-items:center; justify-content:space-between; border-bottom:2rpx solid #eef2f7; }
+.date-wheel-actions button { width:auto; min-width:0; height:auto; margin:0; padding:0; border:0; background:transparent; color:#64748b; font-size:28rpx; line-height:1.4; }
+.date-wheel-actions button::after { border:0; }
+.date-wheel-actions button.done { color:#1677ff; }
+.date-wheel { height:520rpx; }
+.date-wheel-item { height:88rpx; display:flex; align-items:center; justify-content:center; color:#334155; font-size:27rpx; }
+@media (max-width:600px) { .summary-actions { gap:6rpx; }.batch-btn { max-width:150rpx; padding:0 8rpx; font-size:18rpx; }.filter-card { grid-template-columns:1fr 1fr; } }
 </style>
