@@ -453,6 +453,24 @@ export default {
             ],
           },
           {
+            name: '同类设备任务互换',
+            icon: '同',
+            iconBg: '#fff1f2',
+            iconColor: '#e11d48',
+            path: '/pages/scheduling/planning/machine-task-swap/index',
+            permissions: ['scheduling:machine:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/MachineTaskSwap|MachineTaskSwap|同类设备任务互换',
+              'scheduling/planning/machine-task-swap|MachineTaskSwap|同类设备任务互换',
+              'scheduling/planning/machine-task-swap|同类设备任务互换',
+              'scheduling/machine-task-swap|同类设备任务互换',
+              '计划排产|同类设备任务互换',
+              '同类设备任务互换',
+            ],
+          },
+          {
             name: '工艺调整',
             icon: '艺',
             iconBg: '#f5f3ff',
@@ -2560,6 +2578,9 @@ export default {
       ['scheduling/center/OrderScheduling', '/pages/scheduling/planning/order/index'],
       ['scheduling/center/GanttChart', '/pages/scheduling/planning/gantt/index'],
       ['scheduling/center/MachineSchedule', '/pages/scheduling/planning/machine/index'],
+      ['scheduling/center/MachineTaskSwap', '/pages/scheduling/planning/machine-task-swap/index'],
+      ['scheduling/machine-task-swap', '/pages/scheduling/planning/machine-task-swap/index'],
+      ['scheduling/planning/machine-task-swap', '/pages/scheduling/planning/machine-task-swap/index'],
       ['scheduling/project/ProjectTrace', '/pages/scheduling/planning/project/index'],
       ['scheduling/center/RouteAdjustment', '/pages/scheduling/planning/route/index'],
       ['scheduling/center/ExceptionMgmt', '/pages/scheduling/planning/exception/index'],
@@ -3155,16 +3176,30 @@ export default {
       const routeItem = createMenuItemFromRoute(route, orderPath, parent.name || '', parent.orderPath || [])
       const palette = getPaletteForOrder(orderPath)
       const title = normalizeText(node.title) || getRouteTitle(route) || '未命名菜单'
-      const unavailable = ['planned', 'disabled'].includes(normalizeText(node.kind).toLowerCase())
-        || ['planned', 'disabled'].includes(normalizeText(node.status).toLowerCase())
-        || !routeItem
-      const baseItem = routeItem || {
+      const navKey = normalizeText(node.navKey ?? node.nav_key)
+      const localPathFallbacks = {
+        'production.aps.machine-task-swap': '/pages/scheduling/planning/machine-task-swap/index',
+      }
+      const localPath = localPathFallbacks[navKey] || ''
+      const fallbackItem = localPath
+        ? {
+            ...palette,
+            icon: normalizeText(node.icon || title.slice(0, 1) || '菜').slice(0, 1),
+            path: localPath,
+            permissions: ['scheduling:machine:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            orderPath,
+          }
+        : null
+      const baseItem = routeItem || fallbackItem || {
         ...palette,
         icon: normalizeText(node.icon || title.slice(0, 1) || '菜').slice(0, 1),
         path: '',
         permissions: [],
         orderPath,
       }
+      const unavailable = (!localPath && ['planned', 'disabled'].includes(normalizeText(node.kind).toLowerCase()))
+        || (!localPath && ['planned', 'disabled'].includes(normalizeText(node.status).toLowerCase()))
+        || (!routeItem && !localPath)
       return {
         ...baseItem,
         name: title,
@@ -3177,7 +3212,7 @@ export default {
         disabled: unavailable,
         badgeText: unavailable ? catalogUnavailableBadge(node) : normalizeText(node.badge || baseItem.badgeText),
         catalogDriven: true,
-        navKey: normalizeText(node.navKey ?? node.nav_key),
+        navKey,
         sourceMenuId: catalogSourceMenuId(node),
       }
     }

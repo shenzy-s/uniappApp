@@ -463,6 +463,12 @@
           }
         },
         {
+          "path": "planning/machine-task-swap/index",
+          "style": {
+            "navigationBarTitleText": "同类设备任务互换"
+          }
+        },
+        {
           "path": "planning/project/index",
           "style": {
             "navigationBarTitleText": "项目进度追溯"

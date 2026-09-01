@@ -23,8 +23,22 @@ test('planner approval keeps polling the durable task instead of fabricating a c
   assert.match(approval, /preplanDueTask\.value = preplanDueTaskId\(currentTask\) \? currentTask : null/)
 })
 
-test('planner approval lets the AI session own its persisted completion receipt', () => {
+test('planner approval always persists its completion receipt with the server receipt id', () => {
   const approval = page.slice(page.indexOf('async function submitPreplanDueConfirmation'), page.indexOf('function toggleSkippedGroup'))
-  assert.match(approval, /if \(!sessionId\.value\) await appendPreplanDueResultMessage\(task\)/)
+  const receipt = page.slice(page.indexOf('async function appendPreplanDueResultMessage'), page.indexOf('async function submitPreplanDueConfirmation'))
+  assert.match(receipt, /id: `production-outsource-approval-receipt-\$\{taskId\}`/)
+  assert.match(approval, /await appendPreplanDueResultMessage\(task\)/)
+  assert.doesNotMatch(approval, /if \(!sessionId\.value\) await appendPreplanDueResultMessage\(task\)/)
   assert.match(approval, /await refreshCurrentSessionMessages\(assistantCountBeforeRefresh, \{ attempts: 4, delay: 500 \}\)/)
+})
+
+test('planner approval dialog opens before loading its auxiliary reminder setting', () => {
+  const dialog = page.slice(page.indexOf('async function openPreplanDialog'), page.indexOf('function closePreplanDialog'))
+  assert.match(dialog, /preplanDialog\.value\?\.open\?\.\(\)/)
+  assert.match(dialog, /void loadPreplanMaterialReminderTime\(\)/)
+  assert.doesNotMatch(dialog, /await loadPreplanMaterialReminderTime\(\)/)
+  assert.ok(
+    dialog.indexOf('preplanDialog.value?.open?.()') < dialog.indexOf('void loadPreplanMaterialReminderTime()'),
+    'dialog should open before the reminder request starts'
+  )
 })

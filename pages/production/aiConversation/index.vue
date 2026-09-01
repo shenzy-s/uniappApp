@@ -11221,9 +11221,12 @@ async function openPreplanDialog(section = {}) {
   selectedPreplanSessionId.value = ''
   preplanSessionResult.value = null
   preplanSessionError.value = ''
+  // The approval dialog must remain responsive when its auxiliary settings
+  // request is slow or temporarily unavailable.
+  preplanDialog.value?.open?.()
   if (section.variant === 'approval') {
     const approvalRows = normalizeList(section.rows)
-    await loadPreplanMaterialReminderTime()
+    void loadPreplanMaterialReminderTime()
     setPreplanScheduleTrigger(costSheetSuggestedFormalScheduleTrigger(approvalRows))
     const nextDueMap = {}
     approvalRows.forEach((row) => {
@@ -11240,7 +11243,6 @@ async function openPreplanDialog(section = {}) {
     if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
   openedSkippedGroups.value = []
-  preplanDialog.value?.open?.()
 }
 function closePreplanDialog() {
   if (!preplanDueSubmitting.value) preplanDueTask.value = null
@@ -12179,8 +12181,10 @@ async function appendPreplanDueResultMessage(task = {}) {
   const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
   const message = preplanDueApprovalCompleteMessage(result, task)
   if (!message) return false
+  const taskId = firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())
   await persistAssistantMessage(message, {
-    id: `cost-sheet-approval-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
+    // Keep the server's proactive receipt id so either delivery path is idempotent.
+    id: `production-outsource-approval-receipt-${taskId}`
   })
   return true
 }
@@ -12262,9 +12266,10 @@ async function submitPreplanDueConfirmation() {
     const status = uploadTaskStatus(task)
     uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
     const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
-    // The backend persists the completion receipt for an AI session. Writing
-    // it locally as well creates an identical second assistant response.
-    if (!sessionId.value) await appendPreplanDueResultMessage(task)
+    // The server sends a proactive receipt for AI sessions, but its delivery
+    // is asynchronous. Persist the same id locally as a fallback so the
+    // completed approval always leaves a visible conversation reply.
+    await appendPreplanDueResultMessage(task)
     await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
   } catch (error) {
     const currentTask = record(preplanDueTask.value) || {}

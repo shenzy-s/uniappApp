@@ -66,4 +66,12 @@ export const machineScheduleApi = {
       {}
     )
   },
+
+  swapTasks(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/machine-schedule/swap/', payload),
+      'Swap machine tasks failed',
+      {}
+    )
+  },
 }

@@ -67,8 +67,18 @@
                             <text>已选择 {{ selectedPreparationCount(task) }} / {{ preparationItems(task).length }} 项</text>
                             <button class="task-action secondary" :disabled="selectionBusy || submitting || !preparationItems(task).length" @click.stop="togglePreparationItems(task)">{{ allPreparationItemsSelected(task) ? '取消全选' : '全选' }}</button>
                           </view>
-                          <view class="preparation-project-list">
-                            <view v-for="(project, projectIndex) in preparationProjectGroups(task)" :key="project.key" class="preparation-project-group">
+                          <view class="preparation-shift-list">
+                            <view v-for="(shift, shiftIndex) in preparationWindowGroups(task)" :key="shift.key" class="preparation-shift-group">
+                              <view class="preparation-shift-head" @click.stop="togglePreparationShift(task, shift.key)">
+                                <view>
+                                  <text class="preparation-shift-label">班次</text>
+                                  <text class="preparation-shift-value">{{ shift.label }}</text>
+                                  <text class="preparation-shift-summary">{{ shift.projectCount }} 个项目，{{ shift.moldCount }} 个模具，{{ shift.records.length }} 项待办</text>
+                                </view>
+                                <uni-icons :type="preparationShiftExpanded(task, shift.key, shiftIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                              </view>
+                              <view v-if="preparationShiftExpanded(task, shift.key, shiftIndex)" class="preparation-project-list">
+                            <view v-for="(project, projectIndex) in preparationProjectGroupsForItems(task, shift.records, shift.key)" :key="project.key" class="preparation-project-group">
                               <view class="preparation-group-head">
                                 <checkbox :checked="isPreparationGroupSelected(project)" :disabled="selectionBusy || submitting || !project.items.length" color="#2563eb" @click.stop="togglePreparationGroup(project)" />
                                 <view class="preparation-group-toggle" @click.stop="togglePreparationProject(task, project.key, projectIndex)">
@@ -105,6 +115,7 @@
                                 </view>
                               </view>
                             </view>
+                          </view>
                           </view>
                         </template>
                         <template v-else-if="category.key === 'machine_transfer'">
@@ -675,11 +686,41 @@ const machineTransferItemView = item => {
     materialSummary: materialSummaryText(item)
   }
 }
-const preparationProjectGroups = task => {
-  const projects = new Map()
+const preparationShiftLabel = item => {
+  const explicit = itemField(item, 'shiftLabel', 'shift_label')
+  if (explicit) return explicit
+  const bucket = itemField(item, 'noticeBucket', 'notice_bucket')
+  if (bucket === 'night_shift') return '夜班班次领料'
+  if (bucket === 'day_shift_current' || bucket === 'next_day_shift') return '白班班次领料'
+  return itemField(item, 'noticeBucketLabel', 'notice_bucket_label') || '班次领料'
+}
+const preparationWindowGroups = task => {
+  const groups = new Map()
   preparationItems(task).forEach(item => {
+    const key = preparationWindowKey(item)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(item)
+  })
+  return [...groups.entries()].map(([key, records]) => ({
+    key: `${handoffTaskExpandKey(task)}::shift::${key}`,
+    label: preparationShiftLabel(records[0]),
+    records,
+    moldCount: new Set(records.map(preparationMoldValue)).size,
+    projectCount: new Set(records.map(preparationProjectValue)).size,
+    scheduleStart: minTextValue(records.map(item => itemField(item, 'noticeWindowStart', 'notice_window_start') || itemField(item, 'scheduleStart', 'schedule_start'))),
+    scheduleEnd: maxTextValue(records.map(item => itemField(item, 'noticeWindowEnd', 'notice_window_end') || itemField(item, 'scheduleEnd', 'schedule_end')))
+  })).sort((left, right) => {
+    const order = ['day_shift_current', 'night_shift', 'next_day_shift']
+    const leftBucket = itemField(left.records[0], 'noticeBucket', 'notice_bucket')
+    const rightBucket = itemField(right.records[0], 'noticeBucket', 'notice_bucket')
+    return (order.indexOf(leftBucket) < 0 ? 99 : order.indexOf(leftBucket)) - (order.indexOf(rightBucket) < 0 ? 99 : order.indexOf(rightBucket))
+  })
+}
+const preparationProjectGroupsForItems = (task, items, parentKey = 'preparation') => {
+  const projects = new Map()
+  items.forEach(item => {
     const projectNo = preparationProjectValue(item)
-    const projectKey = `${handoffTaskExpandKey(task)}::preparation::project::${projectNo}`
+    const projectKey = `${handoffTaskExpandKey(task)}::${parentKey}::project::${projectNo}`
     if (!projects.has(projectKey)) projects.set(projectKey, { key: projectKey, projectNo, items: [], molds: new Map() })
     const project = projects.get(projectKey)
     project.items.push(item)
@@ -690,6 +731,7 @@ const preparationProjectGroups = task => {
   })
   return [...projects.values()].map(project => ({ ...project, molds: [...project.molds.values()] }))
 }
+const preparationProjectGroups = task => preparationProjectGroupsForItems(task, preparationItems(task), 'preparation')
 const preparationGroupItems = group => group?.items || []
 const selectedPreparationCount = task => preparationItems(task).filter(isHandoffItemSelected).length
 const allPreparationItemsSelected = task => {
@@ -718,6 +760,12 @@ const isPreparationGroupSelected = group => {
 const preparationExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::${key}`
 const preparationProjectExpanded = (task, key, index) => expandedPreparationProjects.value[preparationExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationProjects.value[preparationExpandKey(task, key)])
 const preparationMoldExpanded = (task, key, index) => expandedPreparationMolds.value[preparationExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationMolds.value[preparationExpandKey(task, key)])
+const preparationShiftExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::shift::${key}`
+const preparationShiftExpanded = (task, key, index) => expandedPreparationProjects.value[preparationShiftExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationProjects.value[preparationShiftExpandKey(task, key)])
+function togglePreparationShift(task, key) {
+  const expandKey = preparationShiftExpandKey(task, key)
+  expandedPreparationProjects.value = { ...expandedPreparationProjects.value, [expandKey]: !preparationShiftExpanded(task, key, 0) }
+}
 function togglePreparationProject(task, key, index) {
   const expandKey = preparationExpandKey(task, key)
   const current = preparationProjectExpanded(task, key, index)
@@ -1355,6 +1403,13 @@ onUnload(() => {
 .preparation-group-toggle > text { flex: 0 0 auto; white-space: nowrap; }
 .preparation-group-label { display: inline; margin-right: 8rpx; color: #64748b; font-size: 18rpx; }
 .preparation-group-value { color: #172033; font-size: 22rpx; line-height: 1.3; font-weight: 900; word-break: break-word; }
+.preparation-shift-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
+.preparation-shift-group { overflow: hidden; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; }
+.preparation-shift-head { min-height: 64rpx; padding: 8rpx 12rpx; display: flex; align-items: center; justify-content: space-between; gap: 8rpx; box-sizing: border-box; }
+.preparation-shift-head > view { min-width: 0; display: flex; align-items: baseline; gap: 8rpx; flex-wrap: wrap; }
+.preparation-shift-label { color: #64748b; font-size: 18rpx; }
+.preparation-shift-value { color: #172033; font-size: 22rpx; font-weight: 900; }
+.preparation-shift-summary { color: #64748b; font-size: 19rpx; }
 .preparation-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
 .preparation-item-list .task-material-row { min-height: 108rpx; }
 .machine-transfer-project-list { background: #f8fbff; }
