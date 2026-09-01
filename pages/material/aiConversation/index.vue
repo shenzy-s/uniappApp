@@ -115,7 +115,8 @@
                                 </view>
                               </view>
                             </view>
-                          </view>
+                           </view>
+                           </view>
                           </view>
                         </template>
                         <template v-else-if="category.key === 'machine_transfer'">
