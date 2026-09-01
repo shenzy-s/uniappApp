@@ -391,7 +391,7 @@
             </view>
           </view>
 
-          <template v-if="false">
+          <template v-if="activeTodoTab === 'workbench'">
           <view class="panel purchase-todo-lite-panel purchase-todo-normal-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
@@ -536,7 +536,7 @@
 
           </template>
 
-          <view v-if="activeTodoTab === 'workbench'" class="panel compact-panel purchase-workbench-primary">
+          <view v-if="false" class="panel compact-panel purchase-workbench-primary">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
