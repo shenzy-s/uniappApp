@@ -563,8 +563,8 @@
                     <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? detailName(row) : detailCode(row) }}</text>
                     <text>{{ detailQuantity(row) }}</text>
                     <template v-if="warehouseTaskUsesInboundColumns(activeWarehouseTask)">
-                      <text>{{ detailRemainingInboundQuantity(row) }}</text>
-                      <text :class="detailInboundStatusClass(row)">{{ detailInboundStatus(row) }}</text>
+                      <text>{{ detailRemainingInboundQuantity(row, activeWarehouseTask) }}</text>
+                      <text :class="detailInboundStatusClass(row, activeWarehouseTask)">{{ detailInboundStatus(row, activeWarehouseTask) }}</text>
                     </template>
                     <text v-else>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? outsourceShipmentRowSource(row, activeWarehouseTask) : detailWarehouse(row, activeWarehouseTask) }}</text>
                   </view>
@@ -2511,25 +2511,46 @@ function inboundTypeLabel(task, payload) {
 function detailName(row = {}) { return displayValue(firstText(row.materialName, row.material_name, row.itemName, row.partName, row.part_name, row.name)) }
 function detailCode(row = {}) { return displayValue(firstText(row.materialNo, row.material_no, row.materialCode, row.material_code, row.partNo, row.part_no, row.code)) }
 function detailQuantity(row = {}) { return displayValue(firstText(row.quantity, row.qty, row.availableQty, row.inboundQty, row.inboundQuantity, row.pendingInboundQty, row.pending_inbound_qty)) }
-function detailRemainingInboundValue(row = {}) {
-  return firstNumber(
+function isPurchaseSupplierInboundTask(task = {}) {
+  const payload = taskPayload(task)
+  const type = compactText(task.task_type || task.taskType || task.type).toLowerCase()
+  const sourceType = compactText(payload.sourceType || payload.source_type || payload.sourceBizType || payload.source_biz_type || task.source_biz_type || task.sourceBizType).toLowerCase()
+  return type === 'warehouse_purchase_inbound_register'
+    || type === 'warehouse_purchase_inbound_pending'
+    || type.includes('purchase_inbound')
+    || sourceType === 'purchase_supplier_delivery'
+}
+function detailRemainingInboundValue(row = {}, task = {}) {
+  const explicitRemaining = firstNumber(
     row.remainingQuantity,
     row.remaining_quantity,
     row.pendingInboundQty,
     row.pending_inbound_qty,
     row.inboundQty,
     row.inbound_quantity
-  ) ?? 0
+  )
+  if (explicitRemaining !== null) return explicitRemaining
+  if (isPurchaseSupplierInboundTask(task)) {
+    return firstNumber(
+      row.quantity,
+      row.qty,
+      row.pendingQuantity,
+      row.pending_quantity,
+      row.deliveryQuantity,
+      row.delivery_quantity
+    ) ?? 0
+  }
+  return 0
 }
-function detailRemainingInboundQuantity(row = {}) { return displayValue(detailRemainingInboundValue(row), '0') }
-function detailInboundStatus(row = {}) {
+function detailRemainingInboundQuantity(row = {}, task = {}) { return displayValue(detailRemainingInboundValue(row, task), '0') }
+function detailInboundStatus(row = {}, task = {}) {
   const explicit = firstText(row.inboundStatusLabel, row.inbound_status_label)
   if (explicit) return explicit
-  return detailRemainingInboundValue(row) > 0 ? '可入库' : '采购余额已被其他入库单占用'
+  return detailRemainingInboundValue(row, task) > 0 ? '可入库' : '采购余额已被其他入库单占用'
 }
-function detailInboundStatusClass(row = {}) {
+function detailInboundStatusClass(row = {}, task = {}) {
   const status = firstText(row.inboundStatus, row.inbound_status)
-  if (status === 'blocked_by_other_inbound' || detailRemainingInboundValue(row) <= 0) return 'inbound-status blocked'
+  if (status === 'blocked_by_other_inbound' || detailRemainingInboundValue(row, task) <= 0) return 'inbound-status blocked'
   if (status === 'partially_available') return 'inbound-status partial'
   return 'inbound-status available'
 }
@@ -2559,6 +2580,7 @@ function warehouseTaskActionKind(task = {}) {
   const inboundLabelText = compactText(payload.inboundTypeLabel || payload.inbound_type_label || payload.inboundType || payload.inbound_type)
   if (type.includes('outsource_material_supply') || type.includes('shipment') || sourceType.includes('material_stock') || sourceType.includes('semi_finished_stock')) return 'shipment'
   if (type.includes('processor') || compactText(payload.processorInboundTarget || payload.processor_inbound_target)) return 'processorInbound'
+  if (type === 'warehouse_purchase_inbound_register' || type === 'warehouse_purchase_inbound_pending' || type.includes('purchase_inbound')) return 'supplierInbound'
   if ((type.includes('supplier') && type.includes('inbound')) || sourceType === 'supplier_delivery') return 'supplierInbound'
   if (type.includes('arrival') || title.includes('到货')) return 'arrival'
   if (
@@ -2601,7 +2623,7 @@ function processorInboundFacts(task = {}) {
 }
 function warehouseTaskHasNoAvailableInbound(task = {}) {
   const details = warehouseTaskDetails(task)
-  return warehouseTaskUsesInboundColumns(task) && details.length > 0 && details.every((row) => detailRemainingInboundValue(row) <= 0)
+  return warehouseTaskUsesInboundColumns(task) && details.length > 0 && details.every((row) => detailRemainingInboundValue(row, task) <= 0)
 }
 function canSubmitWarehouseTask(task = {}) {
   const kind = warehouseTaskActionKind(task)
