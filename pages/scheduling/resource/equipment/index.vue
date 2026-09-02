@@ -196,7 +196,7 @@
     </uni-popup>
 
     <uni-popup ref="maintenancePopup" type="bottom" background-color="#ffffff">
-      <view class="date-wheel-panel"><view class="date-wheel-actions"><button class="cancel" @click="maintenancePopup?.close()">取消</button><button class="done" @click="confirmMaintenancePicker">完成</button></view><picker-view class="date-wheel" :value="maintenancePickerValue" indicator-style="height: 88rpx;" @change="handleMaintenancePickerChange"><picker-view-column><view v-for="year in maintenanceYears" :key="year" class="date-wheel-item">{{ year }}年</view></picker-view-column><picker-view-column><view v-for="month in maintenanceMonths" :key="month" class="date-wheel-item">{{ String(month).padStart(2, '0') }}月</view></picker-view-column><picker-view-column><view v-for="day in maintenanceDays" :key="day" class="date-wheel-item">{{ String(day).padStart(2, '0') }}日</view></picker-view-column></picker-view></view>
+      <view class="date-wheel-panel"><view class="date-wheel-actions"><button class="cancel" @click="maintenancePopup?.close()">取消</button><button class="done" @click="confirmMaintenancePicker">完成</button></view><picker-view class="date-wheel" :value="maintenancePickerValue" indicator-style="height: 46px;" @change="handleMaintenancePickerChange"><picker-view-column><view v-for="year in maintenanceYears" :key="year" class="date-wheel-item">{{ year }}年</view></picker-view-column><picker-view-column><view v-for="month in maintenanceMonths" :key="month" class="date-wheel-item">{{ String(month).padStart(2, '0') }}月</view></picker-view-column><picker-view-column><view v-for="day in maintenanceDays" :key="day" class="date-wheel-item">{{ String(day).padStart(2, '0') }}日</view></picker-view-column><picker-view-column><view v-for="hour in maintenanceHours" :key="hour" class="date-wheel-item">{{ String(hour).padStart(2, '0') }}时</view></picker-view-column><picker-view-column><view v-for="minute in maintenanceMinutes" :key="minute" class="date-wheel-item">{{ String(minute).padStart(2, '0') }}分</view></picker-view-column><picker-view-column><view v-for="second in maintenanceSeconds" :key="second" class="date-wheel-item">{{ String(second).padStart(2, '0') }}秒</view></picker-view-column></picker-view></view>
     </uni-popup>
 
   </view>
@@ -289,9 +289,19 @@ const categoryOptions = computed(() => [
 const categoryFormOptions = computed(() => categoryOptions.value.filter((item) => item.value !== 'all'))
 const capabilityOptions = MOLD_CAPABILITY_OPTIONS
 const activeMaintenanceField = ref('maintenance_start')
-const maintenanceDraft = ref({ year: new Date().getFullYear(), month: new Date().getMonth() + 1, day: new Date().getDate() })
+const maintenanceDraft = ref({
+  year: new Date().getFullYear(),
+  month: new Date().getMonth() + 1,
+  day: new Date().getDate(),
+  hour: new Date().getHours(),
+  minute: new Date().getMinutes(),
+  second: new Date().getSeconds(),
+})
 const maintenanceYears = computed(() => Array.from({ length: 41 }, (_, index) => 2000 + index))
 const maintenanceMonths = Array.from({ length: 12 }, (_, index) => index + 1)
+const maintenanceHours = Array.from({ length: 24 }, (_, index) => index)
+const maintenanceMinutes = Array.from({ length: 60 }, (_, index) => index)
+const maintenanceSeconds = Array.from({ length: 60 }, (_, index) => index)
 const maintenanceDays = computed(() => {
   const year = Number(maintenanceDraft.value.year) || new Date().getFullYear()
   const month = Number(maintenanceDraft.value.month) || 1
@@ -301,7 +311,10 @@ const maintenancePickerValue = computed(() => {
   const yearIndex = Math.max(0, maintenanceYears.value.indexOf(Number(maintenanceDraft.value.year)))
   const monthIndex = Math.max(0, Math.min(11, Number(maintenanceDraft.value.month) - 1))
   const dayIndex = Math.max(0, Math.min(maintenanceDays.value.length - 1, Number(maintenanceDraft.value.day) - 1))
-  return [yearIndex, monthIndex, dayIndex]
+  const hourIndex = Math.max(0, Math.min(23, Number(maintenanceDraft.value.hour)))
+  const minuteIndex = Math.max(0, Math.min(59, Number(maintenanceDraft.value.minute)))
+  const secondIndex = Math.max(0, Math.min(59, Number(maintenanceDraft.value.second)))
+  return [yearIndex, monthIndex, dayIndex, hourIndex, minuteIndex, secondIndex]
 })
 const processSelectionText = computed(() => {
   const selected = form.value.supported_process_types || []
@@ -386,12 +399,12 @@ function dateText(value) {
 
 function openMaintenancePicker(field) {
   activeMaintenanceField.value = field
-  const current = String(form.value[field] || '').trim().slice(0, 10)
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(current)
+  const current = String(form.value[field] || '').trim()
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(current)
   const now = new Date()
   maintenanceDraft.value = match
-    ? { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }
-    : { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }
+    ? { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]), hour: Number(match[4] || 0), minute: Number(match[5] || 0), second: Number(match[6] || 0) }
+    : { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(), hour: now.getHours(), minute: now.getMinutes(), second: now.getSeconds() }
   maintenancePopup.value?.open()
 }
 
@@ -401,15 +414,17 @@ function handleMaintenancePickerChange(event) {
   const month = Math.max(1, Math.min(12, Number(values[1]) + 1 || maintenanceDraft.value.month))
   const maxDay = new Date(year, month, 0).getDate()
   const day = Math.max(1, Math.min(maxDay, Number(values[2]) + 1 || maintenanceDraft.value.day))
-  maintenanceDraft.value = { year, month, day }
+  const hour = Math.max(0, Math.min(23, Number(values[3]) || 0))
+  const minute = Math.max(0, Math.min(59, Number(values[4]) || 0))
+  const second = Math.max(0, Math.min(59, Number(values[5]) || 0))
+  maintenanceDraft.value = { year, month, day, hour, minute, second }
 }
 
 function confirmMaintenancePicker() {
-  const { year, month, day } = maintenanceDraft.value
+  const { year, month, day, hour, minute, second } = maintenanceDraft.value
   const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-  const current = String(form.value[activeMaintenanceField.value] || '').trim()
-  const time = current.includes('T') ? current.slice(10) : 'T00:00:00'
-  form.value[activeMaintenanceField.value] = `${date}${time}`
+  const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`
+  form.value[activeMaintenanceField.value] = `${date}T${time}`
   maintenancePopup.value?.close()
 }
 
@@ -722,7 +737,7 @@ onShow(() => {
 .date-wheel-actions button { width:auto; min-width:0; height:auto; margin:0; padding:0; border:0; background:transparent; color:#64748b; font-size:28rpx; line-height:1.4; }
 .date-wheel-actions button::after { border:0; }
 .date-wheel-actions button.done { color:#1677ff; }
-.date-wheel { height:520rpx; }
-.date-wheel-item { height:88rpx; display:flex; align-items:center; justify-content:center; color:#334155; font-size:27rpx; }
+.date-wheel { height:276px; }
+.date-wheel-item { width:100%; height:46px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; color:#334155; font-size:27rpx; line-height:46px; text-align:center; }
 @media (max-width:600px) { .summary-actions { gap:6rpx; }.batch-btn { max-width:150rpx; padding:0 8rpx; font-size:18rpx; }.filter-card { grid-template-columns:1fr 1fr; } }
 </style>
