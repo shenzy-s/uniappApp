@@ -273,7 +273,32 @@
                 <text>{{ formatTime(message.createdAt) }}</text>
               </view>
               <view :class="['bubble', messageHasWideCard(message) ? 'has-wide-card' : '']">
-                <text v-if="message.content" class="message-content">{{ message.content }}</text>
+                <view v-if="message.content" class="message-content">
+                  <block v-for="(block, blockIndex) in messageContentBlocks(message.content)" :key="`message-block-${blockIndex}`">
+                    <view v-if="block.type === 'bullet'" class="message-bullet">
+                      <text class="bullet-dot">•</text>
+                      <view class="message-inline">
+                        <template v-for="(part, partIndex) in block.parts" :key="`message-part-${blockIndex}-${partIndex}`">
+                          <text v-if="!part.href" :class="part.className">{{ part.text }}</text>
+                          <text v-else class="message-link" @click="handleMessageLink(part.href)">{{ part.text }}</text>
+                        </template>
+                      </view>
+                    </view>
+                    <view v-else-if="block.type === 'heading'" class="message-heading">
+                      <template v-for="(part, partIndex) in block.parts" :key="`message-part-${blockIndex}-${partIndex}`">
+                        <text v-if="!part.href" :class="part.className">{{ part.text }}</text>
+                        <text v-else class="message-link" @click="handleMessageLink(part.href)">{{ part.text }}</text>
+                      </template>
+                    </view>
+                    <view v-else-if="block.type === 'divider'" class="message-divider" />
+                    <view v-else class="message-paragraph">
+                      <template v-for="(part, partIndex) in block.parts" :key="`message-part-${blockIndex}-${partIndex}`">
+                        <text v-if="!part.href" :class="part.className">{{ part.text }}</text>
+                        <text v-else class="message-link" @click="handleMessageLink(part.href)">{{ part.text }}</text>
+                      </template>
+                    </view>
+                  </block>
+                </view>
                 <view v-if="message.moldZipImportProgress" :class="['mold-zip-progress-card', moldZipProgressStatusClass(message.moldZipImportProgress)]">
                   <view class="mold-zip-progress-head">
                     <view class="cost-sheet-preplan-icon">
@@ -2503,7 +2528,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
+import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { productionPlannerAiConversationApi } from '../api/production/plannerAiConversation'
 import { orderSchedulingApi } from '../api/scheduling/orderScheduling'
 import { ganttApi } from '../api/scheduling/gantt'
@@ -9661,6 +9686,134 @@ function taskMeta(task) {
 function orderRowKey(row) {
   return firstText(row.id, row.workOrder, row.work_order, row.orderNo, row.order_no, row.item, JSON.stringify(row))
 }
+function inlineMessageParts(text = '') {
+  const source = String(text ?? '')
+  const parts = []
+  const tokenPattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s]+)/g
+  let cursor = 0
+  let match
+  while ((match = tokenPattern.exec(source))) {
+    if (match.index > cursor) parts.push({ text: source.slice(cursor, match.index), className: '' })
+    const token = match[0]
+    if (token.startsWith('**')) {
+      parts.push({ text: token.slice(2, -2), className: 'inline-strong' })
+    } else if (token.startsWith('`')) {
+      parts.push({ text: token.slice(1, -1), className: 'inline-code' })
+    } else if (token.startsWith('[')) {
+      const labelEnd = token.indexOf('](')
+      parts.push({ text: token.slice(1, labelEnd), className: 'inline-link', href: token.slice(labelEnd + 2, -1) })
+    } else {
+      parts.push({ text: token, className: 'inline-link', href: token })
+    }
+    cursor = match.index + token.length
+  }
+  if (cursor < source.length) parts.push({ text: source.slice(cursor), className: '' })
+  return parts.length ? parts : [{ text: source, className: '' }]
+}
+
+function messageContentBlocks(content = '') {
+  const text = String(content ?? '').replace(/\r\n?/g, '\n')
+  const blocks = []
+  let paragraph = []
+  const flushParagraph = () => {
+    if (!paragraph.length) return
+    blocks.push({ type: 'paragraph', parts: inlineMessageParts(paragraph.join('\n')) })
+    paragraph = []
+  }
+
+  text.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line) {
+      flushParagraph()
+      return
+    }
+    if (/^-{3,}$/.test(line)) {
+      flushParagraph()
+      blocks.push({ type: 'divider', parts: [] })
+      return
+    }
+    const bullet = line.match(/^[-*•]\s+(.+)$/)
+    if (bullet) {
+      flushParagraph()
+      blocks.push({ type: 'bullet', parts: inlineMessageParts(bullet[1]) })
+      return
+    }
+    const heading = line.match(/^(#{1,3})\s+(.+)$/)
+    if (heading) {
+      flushParagraph()
+      blocks.push({ type: 'heading', level: heading[1].length, parts: inlineMessageParts(heading[2]) })
+      return
+    }
+    paragraph.push(rawLine)
+  })
+  flushParagraph()
+  return blocks.length ? blocks : [{ type: 'paragraph', parts: inlineMessageParts(text) }]
+}
+
+function resolveMessageLinkUrl(href = '') {
+  const value = String(href || '').trim()
+  if (!value.startsWith('/api/')) return value
+  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
+  return `${base}${value}`
+}
+
+async function handleMessageLink(href = '') {
+  const value = String(href || '').trim()
+  if (!value || value.startsWith('agent-action:')) return
+  if (!value.startsWith('/api/')) {
+    const url = resolveMessageLinkUrl(value)
+    if (typeof plus !== 'undefined' && plus.runtime?.openURL && /^https?:\/\//i.test(url)) {
+      plus.runtime.openURL(url)
+      return
+    }
+    if (typeof globalThis?.window?.open === 'function' && /^https?:\/\//i.test(url)) {
+      globalThis.window.open(url, '_blank')
+      return
+    }
+    if (url.startsWith('/pages/')) uni.navigateTo({ url })
+    return
+  }
+
+  if (typeof uni.downloadFile !== 'function') {
+    uni.showToast({ title: '当前设备不支持下载', icon: 'none' })
+    return
+  }
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = token
+    ? { Authorization: `Bearer ${token}`, 'x-procurement-token': `Bearer ${token}` }
+    : {}
+  uni.showLoading({ title: '正在下载', mask: true })
+  try {
+    const result = await new Promise((resolve, reject) => {
+      uni.downloadFile({
+        url: resolveMessageLinkUrl(value),
+        header,
+        timeout: 120000,
+        success: (response) => {
+          if (response.statusCode >= 200 && response.statusCode < 300 && response.tempFilePath) {
+            resolve(response)
+            return
+          }
+          reject(new Error(`下载失败 (${response.statusCode})`))
+        },
+        fail: reject
+      })
+    })
+    await new Promise((resolve, reject) => {
+      uni.openDocument({
+        filePath: result.tempFilePath,
+        showMenu: true,
+        success: resolve,
+        fail: reject
+      })
+    })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '下载失败', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+  }
+}
+
 function messageKey(message, index) {
   return firstText(message.id, message.messageId, `${message.role}-${index}`)
 }
@@ -12875,8 +13028,20 @@ onUnload(() => {
 .bubble { display:inline-block; max-width:100%; padding:18rpx 22rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; }
 .bubble.has-wide-card { display:block; width:100%; }
 .is-user .bubble { background:#2563eb; }
-.message-content { display:block; color:#334155; font-size:26rpx; line-height:1.55; white-space:pre-wrap; word-break:break-word; }
-.is-user .message-content { color:#fff; }
+.message-content { display:grid; gap:12rpx; color:#334155; font-size:26rpx; line-height:1.55; word-break:break-word; }
+.message-paragraph,.message-inline { display:block; color:inherit; font-size:26rpx; line-height:1.55; white-space:pre-wrap; word-break:break-word; }
+.message-bullet { display:flex; align-items:flex-start; gap:10rpx; }
+.bullet-dot { width:18rpx; flex:0 0 18rpx; color:#334155; font-size:26rpx; line-height:1.55; font-weight:900; }
+.message-inline { flex:1; min-width:0; }
+.message-heading { display:block; color:#0f172a; font-size:28rpx; line-height:1.45; font-weight:900; white-space:pre-wrap; word-break:break-word; }
+.message-divider { height:1rpx; margin:2rpx 0; background:#dbe4ef; }
+.inline-strong { color:#0f172a; font-weight:900; }
+.inline-code { margin:0 4rpx; padding:1rpx 8rpx; border-radius:6rpx; background:#eef2f7; color:#334155; font-family:monospace; font-size:24rpx; }
+.message-link { color:#2563eb; text-decoration:underline; }
+.is-user .message-content,.is-user .message-paragraph,.is-user .message-inline { color:#fff; }
+.is-user .inline-strong { color:#fff; }
+.is-user .inline-code { background:rgba(255,255,255,.18); color:#fff; }
+.is-user .message-link { color:#dbeafe; }
 .widget-stack { margin-top:12rpx; display:grid; gap:10rpx; }
 .ai-result-card { width:100%; min-width:0; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-sizing:border-box; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
 .ai-result-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
