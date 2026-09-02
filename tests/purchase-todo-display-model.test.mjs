@@ -101,7 +101,7 @@ test('采购待办页面恢复普通采购与委外采购拆分视图', () => {
   assert.match(page, /\{\{ outsourcePurchaseTodoCount \}\} 个委外采购待办/)
   assert.match(page, /v-for="card in filteredNormalPurchaseTodoCards"/)
   assert.match(page, /v-for="card in filteredOutsourcePurchaseTodoCards"/)
-  assert.match(page, /<view v-if="false" class="panel compact-panel purchase-workbench-primary">/)
+  assert.match(page, /<view v-if="activeTodoTab === 'workbench' && !isOutsourceOnlyBuyer" class="panel compact-panel purchase-workbench-primary">/)
   assert.match(page, /todoOnly: true/)
   assert.doesNotMatch(page, /erpTodoRows\.value = .*\.filter\(\(item\) => item\.todoVisible !== false\)/)
 })

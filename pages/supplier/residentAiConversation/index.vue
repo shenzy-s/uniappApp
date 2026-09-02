@@ -5761,28 +5761,41 @@ function releaseDeliveryQrImage(filePath = '') {
   fileSystem?.unlink?.({ filePath, fail: () => {} })
 }
 
+const deliveryQrDataUrlCache = new Map()
+
 async function buildDeliveryQrImage(url = '') {
   const text = trimText(url)
   if (!text) return ''
+  const cachedDataUrl = deliveryQrDataUrlCache.get(text)
+  if (cachedDataUrl) return cachedDataUrl
   try {
     const qr = qrcodeGenerator(0, 'M')
     qr.addData(text)
     qr.make()
     const dataUrl = qr.createDataURL(7, 8)
+    if (deliveryQrDataUrlCache.size >= 20) {
+      deliveryQrDataUrlCache.delete(deliveryQrDataUrlCache.keys().next().value)
+    }
+    deliveryQrDataUrlCache.set(text, dataUrl)
     const wechat = globalThis.wx
     const fileSystem = uni.getFileSystemManager?.() || wechat?.getFileSystemManager?.()
     const userDataPath = wechat?.env?.USER_DATA_PATH
     if (!fileSystem || !userDataPath) return dataUrl
     const matched = dataUrl.match(/^data:image\/([a-z0-9.+-]+);base64,(.+)$/i)
-    if (!matched) return ''
+    if (!matched) return dataUrl
     const extension = matched[1].toLowerCase() === 'jpeg' ? 'jpg' : matched[1].toLowerCase()
     const filePath = `${userDataPath}/supplier-delivery-qr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`
-    await qrFileSystemCall(fileSystem, 'writeFile', {
-      filePath,
-      data: matched[2],
-      encoding: 'base64'
-    })
-    return filePath
+    try {
+      await qrFileSystemCall(fileSystem, 'writeFile', {
+        filePath,
+        data: matched[2],
+        encoding: 'base64'
+      })
+      return filePath
+    } catch (error) {
+      console.warn('[supplier-ai] persist delivery qr image ignored, using data URL:', error?.message || error)
+      return dataUrl
+    }
   } catch (error) {
     console.warn('[supplier-ai] build delivery qr image ignored:', error?.message || error)
     return ''
