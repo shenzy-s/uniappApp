@@ -56,6 +56,30 @@ export const schedulingEquipmentApi = {
     )
   },
 
+  capacityPolicy() {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/capacity-reserve/policy/'),
+      '加载产能预留策略失败',
+      {}
+    )
+  },
+
+  previewCapacityReserve(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/capacity-reserve/preview/', payload),
+      '预览产能调节失败',
+      {}
+    )
+  },
+
+  applyCapacityReserve(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/capacity-reserve/apply/', payload),
+      '应用产能调节失败',
+      {}
+    )
+  },
+
   remove(payload = {}) {
     return execute(
       () => schedulingHttp.post('/scheduling/api/equipment/delete/', payload),
