@@ -2,8 +2,15 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-const source = readFileSync(new URL('../utils/reconcileRoleTask.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../pages/purchase/utils/reconcileRoleTask.js', import.meta.url), 'utf8')
 const roleTask = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+
+const reconcileRoleTaskCopies = [
+  '../pages/finance/utils/reconcileRoleTask.js',
+  '../pages/generalManager/utils/reconcileRoleTask.js',
+  '../pages/quality/utils/reconcileRoleTask.js',
+  '../pages/warehouse/utils/reconcileRoleTask.js'
+]
 
 function read(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
@@ -17,6 +24,13 @@ const nodeMappings = [
   ['FINANCE_CONFIRM', 'reconcile_statement_finance_confirm'],
   ['GENERAL_MANAGER_CONFIRM', 'reconcile_statement_general_confirm']
 ]
+
+test('各分包使用相同的对账任务归类规则', () => {
+  for (const path of reconcileRoleTaskCopies) {
+    const copy = readFileSync(new URL(path, import.meta.url), 'utf8')
+    assert.equal(copy, source, path)
+  }
+})
 
 test('对账工作流全部节点映射到正式专用任务类型', () => {
   for (const [nodeCode, expectedType] of nodeMappings) {
@@ -264,7 +278,7 @@ test('全部内部角色页面使用共享对账分类和去重后进入专用�
 
   for (const [path, roleKey] of pages) {
     const page = read(path)
-    assert.match(page, /from '\.\.\/\.\.\/\.\.\/utils\/reconcileRoleTask'/, path)
+    assert.match(page, /from '\.\.\/utils\/reconcileRoleTask(?:\.js)?'/, path)
     assert.match(page, /dedupeReconcileRoleTasks\(/, path)
     assert.match(page, new RegExp(`isReconcileRoleTask\\(task, '${roleKey}'\\)`), path)
   }

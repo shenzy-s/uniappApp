@@ -1055,7 +1055,7 @@ import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApprova
 import {
   dedupeReconcileRoleTasks,
   isReconcileRoleTask
-} from '../../../utils/reconcileRoleTask'
+} from '../utils/reconcileRoleTask.js'
 
 const toast = useToast()
 const PRICE_APPROVAL_TODO_SOURCE_MODE = 'price_approval_todo'
