@@ -14273,6 +14273,11 @@ onUnload(() => {
   box-shadow: 0 5rpx 16rpx rgba(15, 23, 42, .05);
   text-align: left;
   line-height: 1.35;
+  /* App.vue 的全局 button 样式是横向 flex；卡片需要纵向堆叠自身内容。 */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
 }
 .purchase-todo-lite-card.domain-outsource {
   border-left-color: #8b5cf6;
