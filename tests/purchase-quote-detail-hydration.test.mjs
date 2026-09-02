@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 
-const source = readFileSync(new URL('../utils/purchaseQuoteDetailHydration.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../pages/purchase/utils/purchaseQuoteDetailHydration.js', import.meta.url), 'utf8')
 const model = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 
 test('详情报价优先覆盖列表中的空价格并保留待报价供应商', () => {

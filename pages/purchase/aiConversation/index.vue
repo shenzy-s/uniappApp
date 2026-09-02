@@ -1960,10 +1960,10 @@ import {
   parsePurchaseWorkbenchViewState,
   purchaseWorkbenchViewStateKey,
   serializePurchaseWorkbenchViewState
-} from '../../../utils/purchaseWorkbenchViewState'
+} from '../utils/purchaseWorkbenchViewState.js'
 import {
   mergePurchaseQuoteDetailSnapshot
-} from '../../../utils/purchaseQuoteDetailHydration'
+} from '../utils/purchaseQuoteDetailHydration.js'
 
 const roleKey = ref('purchase_user')
 const drawingPreviewDialog = ref(null)

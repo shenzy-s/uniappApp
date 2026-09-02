@@ -1,7 +1,7 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
 // 设计与异常页面属于不同微信小程序分包，不能直接引用异常分包的模块。
-// 使用主包共享 API，确保设计分包运行时能解析该依赖。
-import { qualityRepairApi } from '../../../../api/quality/repair'
+// 品质处理 API 位于设计分包，避免在主包保留仅分包使用的代码。
+import { qualityRepairApi } from '../quality/repair.js'
 
 // 兼容入口复用统一封装；其 Web 同源契约仍为：
 // /system/repair/${encodeURIComponent(repairOrderId)}/quality/context
