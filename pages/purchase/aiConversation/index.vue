@@ -9,16 +9,7 @@
       :mode-items="purchaseModeItems"
       @open-drawer="openSessionDrawer"
       @change-mode="changePurchaseMode"
-    >
-      <template #notification>
-        <agent-notification-bell
-          :role-resident="roleKey"
-          :role-notifications="roleNotifications"
-          :refresh-role-notification-list="refreshRoleNotifications"
-          @open="handleNotificationOpen"
-        />
-      </template>
-    </role-ai-workbench-header>
+    />
 
     <scroll-view
       class="content-scroll"
@@ -28,7 +19,16 @@
     >
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
-          <text class="view-title">{{ roleLabelText }}待办事项</text>
+          <view class="todo-title-row">
+            <text class="view-title">{{ roleLabelText }}待办事项</text>
+            <agent-notification-bell
+              class="todo-title-notification"
+              :role-resident="roleKey"
+              :role-notifications="roleNotifications"
+              :refresh-role-notification-list="refreshRoleNotifications"
+              @open="handleNotificationOpen"
+            />
+          </view>
 
           <view class="purchase-workbench-tabs" role="tablist">
             <button
@@ -14613,7 +14613,18 @@ onUnload(() => {
 .page .agent-notification-bell { margin-left: 0; }
 .content-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
 .todo-page { max-width: 960rpx; margin: 0 auto; display: flex; flex-direction: column; gap: 18rpx; }
+.todo-title-row {
+  order: -2;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
 .todo-page .view-title { order: -2; }
+.todo-title-row .view-title { flex: 1; min-width: 0; }
+.todo-title-row .todo-title-notification { flex: 0 0 auto; margin-left: auto; }
 .view-title { margin: 4rpx 0 0; font-size: 38rpx; letter-spacing: 0; }
 .purchase-workbench-primary { order: 0; margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
 .purchase-workbench-primary .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
@@ -14641,6 +14652,74 @@ onUnload(() => {
 }
 .purchase-workbench-primary .workbench-load-more[disabled] { opacity: .6; }
 .state-card.dashed { border-style: dashed; border-color: #a8c2de; background: #f7fbff; }
+/* 小程序端不稳定支持 CSS Grid；待办行使用 Flex，避免文本被压缩成逐字竖排。 */
+.purchase-workbench-primary .workbench-group-head,
+.purchase-workbench-primary .workbench-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.purchase-workbench-primary .workbench-group-head > uni-icons,
+.purchase-workbench-primary .workbench-row > uni-icons {
+  flex: 0 0 auto;
+}
+.purchase-workbench-primary .workbench-group-title,
+.purchase-workbench-primary .workbench-row-title {
+  display: block;
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purchase-workbench-primary .workbench-group-progress,
+.purchase-workbench-primary .workbench-row-progress {
+  flex: 0 0 auto;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.purchase-workbench-primary .workbench-row-type,
+.purchase-workbench-primary .workbench-row .status-pill,
+.purchase-workbench-primary .workbench-group-head .status-pill {
+  flex: 0 0 auto;
+}
+.purchase-workbench-primary .workbench-row-type {
+  max-width: 24%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.purchase-workbench-primary .workbench-row .status-pill,
+.purchase-workbench-primary .workbench-group-head .status-pill {
+  max-width: 34%;
+}
+.purchase-workbench-primary .workbench-rows,
+.purchase-workbench-primary .workbench-row-card,
+.purchase-workbench-primary .workbench-execution-list,
+.purchase-workbench-primary .workbench-execution-card {
+  display: flex;
+  flex-direction: column;
+}
+.purchase-workbench-primary .workbench-execution-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+.purchase-workbench-primary .workbench-execution-row > text:first-child {
+  display: block;
+  flex: 1 1 100%;
+  width: auto;
+  min-width: 0;
+}
+.purchase-workbench-primary .workbench-execution-row > text:nth-child(2),
+.purchase-workbench-primary .workbench-execution-row > text:nth-child(3),
+.purchase-workbench-primary .workbench-execution-row > text:nth-child(4) {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
 .purchase-workbench-tabs {
   order: -1;
   display: flex;
