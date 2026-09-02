@@ -11,9 +11,37 @@ test('production AI replies render markdown links as clickable labels', () => {
   assert.ok(source.includes("|\\[[^\\]]+\\]\\([^)]+\\)"), 'inline parser should recognize markdown links')
 })
 
+test('production result exposes preplan details but not formal detail sections', () => {
+  const sectionsSource = source.slice(
+    source.indexOf('function costSheetPreplanSections'),
+    source.indexOf('function costSheetPreplanReceiptSection')
+  )
+  assert.match(source, /function costSheetPreplanDetailSection[\s\S]*title: '预排产明细'/)
+  assert.match(sectionsSource, /if \(section\.variant === 'preplan'\) return generated\.length > 0/)
+  assert.doesNotMatch(sectionsSource, /title: '正式排产'/)
+  assert.match(sectionsSource, /title: '完整预排结果'/)
+  assert.match(sectionsSource, /title: '批次审批与正式排程'/)
+  assert.match(sectionsSource, /title: '跳过原因'/)
+  assert.match(source, /costSheetPreplanDetailSection\(message\.costSheetPreplanResult\)/)
+  assert.match(source, /function costSheetPreplanSecondarySections[\s\S]*section\.variant !== 'preplan'/)
+})
+
 test('production AI API links resolve against the Agent endpoint and use authenticated download', () => {
   assert.match(source, /function resolveMessageLinkUrl\(href = ''\)/)
   assert.ok(source.includes("const base = String(CAIGOU_API_URL || '').replace(/\\/$/, '')"))
   assert.match(source, /'x-procurement-token': `Bearer \$\{token\}`/)
   assert.match(source, /uni\.openDocument\(\{[\s\S]*filePath: result\.tempFilePath/)
+})
+
+test('production preplan result mirrors web receipt and resource suggestion summaries', () => {
+  assert.match(source, /label: '工序占用'/)
+  assert.match(source, /label: '影响工单'/)
+  assert.match(source, /label: '产能建议'/)
+  assert.match(source, /工序级预排结果回执/)
+  assert.match(source, /costSheetPreplanReceiptMoldGroups/)
+  assert.match(source, /受影响的模具工单/)
+  assert.match(source, /togglePreplanReceipt/)
+  assert.match(source, /转正式前资源建议/)
+  assert.match(source, /preplanReceipt \|\| result\.preplan_receipt/)
+  assert.match(source, /preFormalSuggestionResult \|\| result\.preformal_suggestion_result/)
 })
