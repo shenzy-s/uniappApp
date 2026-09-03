@@ -156,6 +156,45 @@ test('mobile schedule tab mirrors the web operation-occupation receipt fields', 
   assert.match(source, /function costSheetPreplanReceiptScheduleSummary/)
 })
 
+test('approval list follows the web mold-to-board hierarchy', () => {
+  assert.match(source, /v-for="moldGroup in activeApprovalMoldGroups"/)
+  assert.match(source, /模具号：\{\{ moldGroup\.moldNo \}\}/)
+  assert.match(source, /v-for="boardGroup in moldGroup\.boardGroups"/)
+  assert.match(source, /function costSheetApprovalMoldGroups/)
+  assert.match(source, /key: `approval-mold:\$\{moldGroup\.rawKey\}`/)
+  assert.match(source, /costSheetApprovalMoldGroups\(normalizeList\(section\.rows\)\)\.map/)
+  assert.match(source, /const moldGroup = activeApprovalMoldGroups\.value\.find/)
+})
+
+test('approval rows stay collapsed until their header is opened', () => {
+  assert.match(source, /@click="toggleSkippedGroup\(costSheetApprovalRowToggleKey\(boardGroup\.key, row, index\)\)"/)
+  assert.match(source, /openedSkippedGroups\.includes\(costSheetApprovalRowToggleKey\(boardGroup\.key, row, index\)\) \? 'up' : 'down'/)
+  assert.match(source, /v-if="openedSkippedGroups\.includes\(costSheetApprovalRowToggleKey\(boardGroup\.key, row, index\)\)" class="preplan-approval-detail"/)
+  assert.match(source, /function costSheetApprovalRowToggleKey/)
+})
+
+test('approval list searches part number and name like the web dialog', () => {
+  assert.match(source, /v-model="preplanApprovalPartSearch"[\s\S]*placeholder="零件号或零件名称"/)
+  assert.match(source, /mode="selector" :range="preplanApprovalFilterLabels"[\s\S]*@change="changePreplanApprovalFilter"/)
+  assert.match(source, /显示 \{\{ activeApprovalDisplayedRowCount \}\} \/ \{\{ activeApprovalTotalRowCount \}\} 个零件/)
+  assert.match(source, /const filteredApprovalPreplanRows = computed\(\(\) =>/)
+  assert.match(source, /\{ value: 'independent', label: '独料板' \}/)
+  assert.match(source, /\{ value: 'shared', label: '共料板' \}/)
+  assert.match(source, /\{ value: 'pending', label: '待处理' \}/)
+  assert.match(source, /\{ value: 'outsource', label: '已选择委外' \}/)
+  assert.match(source, /\{ value: 'internal', label: '不委外' \}/)
+  assert.match(source, /\{ value: 'approved', label: '已审批' \}/)
+  assert.match(source, /row\.partNo, row\.part_no, row\.partCode, row\.part_code/)
+  assert.match(source, /row\.partName, row\.part_name/)
+  assert.match(source, /costSheetApprovalIsSharedBoardChild\(row, relatedRows\)/)
+  assert.match(source, /costSheetSelectedOutsourceItems\(row\)\.length > 0/)
+  assert.match(source, /costSheetPreplanApprovalDone\(row\)/)
+  assert.match(source, /costSheetApprovalMoldGroups\(filteredApprovalPreplanRows\.value\)/)
+  assert.match(source, /preplanApprovalPartSearch\.value = ''/)
+  assert.match(source, /preplanApprovalPartFilter\.value = 'all'/)
+  assert.match(source, /没有匹配的零件/)
+})
+
 test('resource check uses mobile-friendly inspection cards even when details are empty', () => {
   assert.match(source, /function costSheetPreformalSuggestionSummaries/)
   assert.match(source, /checkRows: costSheetPreformalSuggestionSummaries\(rows\)/)

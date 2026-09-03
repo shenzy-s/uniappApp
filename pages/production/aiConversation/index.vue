@@ -2290,46 +2290,70 @@
                 <button class="primary" :disabled="!preplanAddConfirmable" @click="confirmPreplanAddOutsource">确认添加</button>
               </view>
             </view>
-            <view class="preplan-approval-group-list">
+            <view class="preplan-approval-filter">
+              <view class="preplan-approval-filter-field">
+                <text>搜索零件</text>
+                <view class="preplan-approval-search-input">
+                  <uni-icons type="search" size="15" color="#64748b" />
+                  <input v-model="preplanApprovalPartSearch" confirm-type="search" placeholder="零件号或零件名称" />
+                </view>
+              </view>
+              <view class="preplan-approval-filter-field preplan-approval-filter-select">
+                <text>筛选</text>
+                <picker mode="selector" :range="preplanApprovalFilterLabels" :value="preplanApprovalFilterIndex" @change="changePreplanApprovalFilter">
+                  <view class="preplan-approval-filter-picker">
+                    <text>{{ preplanApprovalFilterLabel }}</text>
+                    <uni-icons type="down" size="14" color="#64748b" />
+                  </view>
+                </picker>
+              </view>
+              <text class="preplan-approval-filter-count">显示 {{ activeApprovalDisplayedRowCount }} / {{ activeApprovalTotalRowCount }} 个零件</text>
+            </view>
+            <view v-if="activeApprovalMoldGroups.length" class="preplan-approval-group-list">
               <view
-                v-for="boardGroup in activeApprovalBoardGroups"
-                :key="boardGroup.key"
-                :class="boardGroup.rawKey === 'shared' ? 'preplan-approval-group shared' : 'preplan-approval-group independent'"
+                v-for="moldGroup in activeApprovalMoldGroups"
+                :key="moldGroup.key"
+                class="preplan-approval-mold-group"
               >
-                <view class="preplan-approval-group-head" @click="toggleSkippedGroup(boardGroup.key)">
+                <view class="preplan-approval-mold-head" @click="toggleSkippedGroup(moldGroup.key)">
                   <view>
-                    <text>{{ boardGroup.label }}</text>
-                    <text>{{ boardGroup.rows.length }} 个预排产工单</text>
+                    <text>模具号：{{ moldGroup.moldNo }}</text>
+                    <text>{{ moldGroup.rows.length }} 个预排产工单</text>
                   </view>
                   <view>
-                    <uni-icons :type="openedSkippedGroups.includes(boardGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
+                    <text>交期：{{ preplanMoldDueDate(moldGroup) || '未设置' }}</text>
+                    <button class="preplan-mold-due-button" :disabled="preplanMoldDueRefreshing" @click.stop="openPreplanMoldDueEditor(moldGroup)">更改交期</button>
+                    <uni-icons :type="openedSkippedGroups.includes(moldGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
                   </view>
                 </view>
-                <view v-if="openedSkippedGroups.includes(boardGroup.key)" class="preplan-approval-order-list">
-                  <view v-for="group in boardGroup.moldGroups" :key="group.key" class="preplan-approval-mold-group">
-                    <view class="preplan-approval-mold-head" @click="toggleSkippedGroup(group.key)">
+                <view v-if="openedSkippedGroups.includes(moldGroup.key)" class="preplan-approval-order-list">
+                  <view
+                    v-for="boardGroup in moldGroup.boardGroups"
+                    :key="boardGroup.key"
+                    :class="boardGroup.rawKey === 'shared' ? 'preplan-approval-group shared' : 'preplan-approval-group independent'"
+                  >
+                    <view class="preplan-approval-group-head" @click="toggleSkippedGroup(boardGroup.key)">
                       <view>
-                        <text>模具号：{{ group.moldNo }}</text>
-                        <text>{{ group.rows.length }} 个预排产工单</text>
+                        <text>{{ boardGroup.label }}</text>
+                        <text>{{ boardGroup.rows.length }} 个预排产工单</text>
                       </view>
                       <view>
-                        <text>交期：{{ preplanMoldDueDate(group) || '未设置' }}</text>
-                        <button class="preplan-mold-due-button" :disabled="preplanMoldDueRefreshing" @click.stop="openPreplanMoldDueEditor(group)">更改交期</button>
-                        <uni-icons :type="openedSkippedGroups.includes(group.key) ? 'up' : 'down'" size="15" color="#2563eb" />
+                        <uni-icons :type="openedSkippedGroups.includes(boardGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
                       </view>
                     </view>
-                    <view v-if="openedSkippedGroups.includes(group.key)" class="preplan-approval-row-list">
-                      <view v-for="(row, index) in group.rows" :key="`approval-${group.key}-${index}`" class="preplan-approval-card">
-                        <view class="preplan-approval-head">
+                    <view v-if="openedSkippedGroups.includes(boardGroup.key)" class="preplan-approval-row-list">
+                      <view v-for="(row, index) in boardGroup.rows" :key="`approval-${boardGroup.key}-${index}`" class="preplan-approval-card">
+                        <view class="preplan-approval-head" @click="toggleSkippedGroup(costSheetApprovalRowToggleKey(boardGroup.key, row, index))">
                           <view>
                             <text>{{ costSheetApprovalOrderTitle(row) }}</text>
                             <text>{{ costSheetApprovalScopeSummary(row) }}</text>
                           </view>
                           <view>
                             <text>{{ costSheetApprovalStatusText(row) }}</text>
+                            <uni-icons :type="openedSkippedGroups.includes(costSheetApprovalRowToggleKey(boardGroup.key, row, index)) ? 'up' : 'down'" size="15" color="#2563eb" />
                           </view>
                         </view>
-                        <view class="preplan-approval-detail">
+                        <view v-if="openedSkippedGroups.includes(costSheetApprovalRowToggleKey(boardGroup.key, row, index))" class="preplan-approval-detail">
                           <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
                           <label class="preplan-reason-field">
                             <text>委外原因</text>
@@ -2338,7 +2362,7 @@
                           <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
                             <button
                               v-for="(operation, opIndex) in costSheetPreplanOperations(row)"
-                              :key="`approval-op-${group.key}-${index}-${opIndex}`"
+                              :key="`approval-op-${boardGroup.key}-${index}-${opIndex}`"
                               :class="costSheetOperationSelected(row, operation, opIndex) ? 'preplan-operation-choice active' : 'preplan-operation-choice'"
                               @click.stop="togglePreplanOperationSelection(row, operation, opIndex)"
                             >
@@ -2357,7 +2381,7 @@
                 </view>
               </view>
             </view>
-            <view v-if="!activePreplanRows.length" class="preplan-dialog-empty">{{ activePreplanSection.emptyText || '暂无可审批转正式排产的工单' }}</view>
+            <view v-else class="preplan-dialog-empty">{{ activePreplanRows.length ? '没有匹配的零件' : (activePreplanSection.emptyText || '暂无可审批转正式排产的工单') }}</view>
           </view>
           <view v-else-if="activePreplanSection.variant === 'session'" class="preplan-dialog-section preplan-session-section">
             <view class="preplan-session-toolbar">
@@ -3019,6 +3043,18 @@ const preplanDueDateMap = ref({})
 const preplanMoldDueEditor = ref({ moldNo: '', dueDate: '' })
 const preplanMoldDueRefreshing = ref(false)
 const preplanOperationSelectionMap = ref({})
+const preplanApprovalPartSearch = ref('')
+const preplanApprovalPartFilter = ref('all')
+const preplanApprovalFilterOptions = [
+  { value: 'all', label: '全部零件' },
+  { value: 'independent', label: '独料板' },
+  { value: 'shared', label: '共料板' },
+  { value: 'pending', label: '待处理' },
+  { value: 'outsource', label: '已选择委外' },
+  { value: 'internal', label: '不委外' },
+  { value: 'approved', label: '已审批' }
+]
+const preplanApprovalFilterLabels = preplanApprovalFilterOptions.map((option) => option.label)
 const preplanAddOpen = ref(false)
 const preplanAddScope = ref('operation')
 const preplanAddSelectedRowKey = ref('')
@@ -3447,7 +3483,32 @@ const activeReceiptOutsourceCount = computed(() => numberValue(activePreplanSect
 const activeResourceCheckRows = computed(() => normalizeList(activePreplanSection.value?.checkRows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
 const activePreplanReasonGroups = computed(() => costSheetPreplanGroupRowsByReason(activePreplanRows.value))
-const activeApprovalBoardGroups = computed(() => costSheetApprovalBoardGroups(activePreplanRows.value))
+const activeApprovalDisplayedRows = computed(() => {
+  const relatedRows = activePreplanRows.value
+  return relatedRows.filter((row) => !costSheetApprovalIsSharedBoardChild(row, relatedRows))
+})
+const filteredApprovalPreplanRows = computed(() => {
+  const keyword = normalizeMatchText(preplanApprovalPartSearch.value)
+  return activeApprovalDisplayedRows.value.filter((row) => {
+    const matchesSearch = !keyword || [
+      firstText(row.partNo, row.part_no, row.partCode, row.part_code),
+      firstText(row.partName, row.part_name)
+    ].some((value) => normalizeMatchText(value).includes(keyword))
+    if (!matchesSearch) return false
+    if (preplanApprovalPartFilter.value === 'independent') return costSheetApprovalBoardType(row) === 'independent'
+    if (preplanApprovalPartFilter.value === 'shared') return costSheetApprovalBoardType(row) === 'shared'
+    if (preplanApprovalPartFilter.value === 'pending') return !costSheetPreplanApprovalDone(row)
+    if (preplanApprovalPartFilter.value === 'outsource') return costSheetSelectedOutsourceItems(row).length > 0
+    if (preplanApprovalPartFilter.value === 'internal') return costSheetSelectedOutsourceItems(row).length === 0
+    if (preplanApprovalPartFilter.value === 'approved') return costSheetPreplanApprovalDone(row)
+    return true
+  })
+})
+const activeApprovalMoldGroups = computed(() => costSheetApprovalMoldGroups(filteredApprovalPreplanRows.value))
+const activeApprovalDisplayedRowCount = computed(() => filteredApprovalPreplanRows.value.length)
+const activeApprovalTotalRowCount = computed(() => activeApprovalDisplayedRows.value.length)
+const preplanApprovalFilterIndex = computed(() => Math.max(preplanApprovalFilterOptions.findIndex((option) => option.value === preplanApprovalPartFilter.value), 0))
+const preplanApprovalFilterLabel = computed(() => preplanApprovalFilterOptions[preplanApprovalFilterIndex.value]?.label || '全部零件')
 const preplanAddRows = computed(() => activePreplanRows.value.filter((row) => costSheetPreplanOperations(row).length > 0))
 const preplanAddSelectedRow = computed(() => {
   const rows = preplanAddRows.value
@@ -11971,6 +12032,8 @@ async function openPreplanDialog(section = {}) {
   preplanDueDateMap.value = {}
   preplanMoldDueEditor.value = { moldNo: '', dueDate: '' }
   preplanOperationSelectionMap.value = {}
+  preplanApprovalPartSearch.value = ''
+  preplanApprovalPartFilter.value = 'all'
   preplanAddOpen.value = false
   preplanAddScope.value = 'operation'
   preplanAddSelectedRowKey.value = ''
@@ -12008,7 +12071,9 @@ async function openPreplanDialog(section = {}) {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
     if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
-  openedSkippedGroups.value = []
+  openedSkippedGroups.value = section.variant === 'approval'
+    ? costSheetApprovalMoldGroups(normalizeList(section.rows)).map((group) => group.key)
+    : []
 }
 function closePreplanDialog() {
   if (!preplanDueSubmitting.value) preplanDueTask.value = null
@@ -12155,6 +12220,28 @@ function costSheetApprovalBoardGroups(rows = []) {
         key: `${group.key}::${moldGroup.rawKey}`
       }))
     }))
+}
+function costSheetApprovalMoldGroups(rows = []) {
+  const relatedRows = normalizeList(rows)
+  return costSheetApprovalGroups(
+    relatedRows.filter((row) => !costSheetApprovalIsSharedBoardChild(row, relatedRows))
+  ).map((moldGroup) => {
+    const boardRows = new Map([
+      ['independent', []],
+      ['shared', []]
+    ])
+    moldGroup.rows.forEach((row) => boardRows.get(costSheetApprovalBoardType(row)).push(row))
+    return {
+      ...moldGroup,
+      key: `approval-mold:${moldGroup.rawKey}`,
+      boardGroups: [
+        { rawKey: 'independent', label: '独料板', rows: boardRows.get('independent') },
+        { rawKey: 'shared', label: '共料板', rows: boardRows.get('shared') }
+      ]
+        .filter((group) => group.rows.length > 0)
+        .map((group) => ({ ...group, key: `${moldGroup.rawKey}:approval-board:${group.rawKey}` }))
+    }
+  })
 }
 function costSheetApprovalRowToggleKey(groupKey = '', row = {}, index = 0) {
   return `${groupKey}::${costSheetPreplanRowKey(row) || index}`
@@ -12349,6 +12436,10 @@ function setPreplanDefaultDueDate(value = '') {
 function changePreplanDefaultDueDate(event) {
   setPreplanDefaultDueDate(datePickerValue(event))
 }
+function changePreplanApprovalFilter(event = {}) {
+  const index = Number(event?.detail?.value || 0)
+  preplanApprovalPartFilter.value = preplanApprovalFilterOptions[index]?.value || 'all'
+}
 function setPreplanDueDate(row = {}, value = '') {
   const key = costSheetPreplanRowKey(row)
   if (!key) return
@@ -12510,11 +12601,11 @@ function cancelPreplanAddOutsource() {
 }
 function openApprovalGroupForRow(row = {}) {
   const rowKey = costSheetPreplanRowKey(row)
-  const boardGroup = activeApprovalBoardGroups.value.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
-  const moldGroup = boardGroup?.moldGroups?.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
+  const moldGroup = activeApprovalMoldGroups.value.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
+  const boardGroup = moldGroup?.boardGroups?.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
   const nextKeys = new Set(openedSkippedGroups.value)
-  if (boardGroup) nextKeys.add(boardGroup.key)
   if (moldGroup) nextKeys.add(moldGroup.key)
+  if (boardGroup) nextKeys.add(boardGroup.key)
   if (nextKeys.size !== openedSkippedGroups.value.length) {
     openedSkippedGroups.value = Array.from(nextKeys)
   }
@@ -14440,6 +14531,14 @@ onUnload(() => {
 .preplan-add-selector-actions button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; font-weight:800; line-height:44rpx; }
 .preplan-add-selector-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
 .preplan-add-selector-actions button[disabled] { opacity:.45; }
+.preplan-approval-filter { margin-bottom:14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; display:flex; align-items:flex-end; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.preplan-approval-filter-field { min-width:0; flex:1; display:grid; gap:7rpx; }
+.preplan-approval-filter-field > text { color:#64748b; font-size:20rpx; font-weight:900; }
+.preplan-approval-search-input { height:52rpx; padding:0 12rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
+.preplan-approval-search-input input { min-width:0; flex:1; color:#0f172a; font-size:21rpx; }
+.preplan-approval-filter-select { flex:0 0 180rpx; }
+.preplan-approval-filter-picker { height:52rpx; padding:0 12rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:8rpx; box-sizing:border-box; color:#0f172a; font-size:21rpx; }
+.preplan-approval-filter-count { flex:0 0 auto; padding-bottom:2rpx; color:#64748b; font-size:19rpx; line-height:1.4; text-align:right; }
 .preplan-approval-group-list { display:grid; gap:12rpx; }
 .preplan-approval-group { border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; overflow:hidden; }
 .preplan-approval-group.independent { border-color:#99f6e4; background:#eefdf9; }
@@ -14471,6 +14570,7 @@ onUnload(() => {
 .preplan-approval-card { position:relative; padding:16rpx; margin-bottom:10rpx; border-radius:12rpx; background:#eef3f8; box-sizing:border-box; }
 .preplan-approval-card + .preplan-approval-card { margin-top:10rpx; }
 .preplan-approval-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
+.preplan-approval-head:active { opacity:.72; }
 .preplan-approval-head text:first-child { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.35; word-break:break-word; }
 .preplan-approval-head text:last-child { flex:0 0 auto; color:#1d4ed8; font-size:20rpx; font-weight:900; }
 .preplan-approval-head > view:first-child { flex:1; min-width:0; display:grid; gap:4rpx; }
@@ -15220,6 +15320,9 @@ button::after { border:0; }
   .preplan-add-list { height:190rpx; }
   .preplan-add-selector-actions { justify-content:stretch; }
   .preplan-add-selector-actions button { flex:1; }
+  .preplan-approval-filter { align-items:stretch; flex-direction:column; gap:10rpx; }
+  .preplan-approval-filter-select { flex-basis:auto; }
+  .preplan-approval-filter-count { padding-bottom:0; text-align:left; }
   .preplan-approval-card { padding:14rpx; }
   .preplan-approval-head { gap:10rpx; }
   .preplan-operation-choice-list { gap:7rpx; }
