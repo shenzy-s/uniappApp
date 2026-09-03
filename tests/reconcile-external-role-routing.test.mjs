@@ -24,9 +24,13 @@ test('formal ERP list permission determines the internal portal and ERP authorit
   assert.match(statementPage, /const isInternalUser = computed\(\(\) => hasAnyPermission\(\['reconcile:statement:list'\]\)\)/)
   assert.match(statementPage, /const isExternalUser = computed\(\(\) => !isInternalUser\.value\)/)
   assert.match(statementPage, /const externalActorType = computed\(\(\) => trimText\([\s\S]*?externalWorkbenchSummary[\s\S]*?\) \|\| entryActorType\.value\)/)
+  // 两份 guard 都必须把角色判定收敛到统一入口，但允许两种等价写法：
+  // pages/reconcile/router/guard.js 直接用 getCurrentRoleKeys()；
+  // router/guard.js 委托给 utils/userRole 的 userHasAnyRole(getUserInfo(), required)。
+  const ROLE_RESOLUTION_FORMS = /const roles = getCurrentRoleKeys\(\)|userHasAnyRole\(getUserInfo\(\), required\)/
   for (const guard of guards) {
     assert.match(guard, /export function getCurrentRoleKeys\(\)/)
-    assert.match(guard, /const roles = getCurrentRoleKeys\(\)/)
+    assert.match(guard, ROLE_RESOLUTION_FORMS)
   }
   assert.match(statementPage, /initialized\.value = await authGuard\(ACCESS_PERMISSIONS\)\s*activeRoleKeys\.value = getCurrentRoleKeys\(\)/)
   assert.match(statementPage, /onShow\(\(\) => \{\s*if \(!initialized\.value\) return\s*activeRoleKeys\.value = getCurrentRoleKeys\(\)/)
