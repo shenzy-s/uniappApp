@@ -58,6 +58,13 @@ test('production chat preserves scroll position when background messages arrive 
   assert.match(source, /contentAtBottom\.value = scrollHeight - clientHeight - top <= 80/)
 })
 
+test('cost sheet preplan due dialog defaults to operation planning on every open', () => {
+  assert.match(source, /const costSheetPreplanGranularity = ref\('operation'\)/)
+  assert.match(source, /\{ label: '按工序（默认）', value: 'operation' \}/)
+  assert.match(source, /function requestCostSheetPreplanOptions\(\)[\s\S]*costSheetPreplanGranularity\.value = 'operation'/)
+  assert.match(source, /preplanGranularity: costSheetPreplanGranularity\.value \|\| 'operation'/)
+})
+
 test('production preplan result mirrors web receipt and resource suggestion summaries', () => {
   assert.match(source, /label: '工序占用'/)
   assert.match(source, /label: '影响工单'/)
@@ -69,4 +76,102 @@ test('production preplan result mirrors web receipt and resource suggestion summ
   assert.match(source, /转正式前资源建议/)
   assert.match(source, /preplanReceipt \|\| result\.preplan_receipt/)
   assert.match(source, /preFormalSuggestionResult \|\| result\.preformal_suggestion_result/)
+})
+
+test('all preplan replies use the compact web receipt layout', () => {
+  assert.match(source, /function costSheetPreplanUsesReceiptLayout[\s\S]*return Boolean\(record\(result\)\)/)
+  assert.match(source, /未生成新预排单/)
+  assert.match(source, /已生成 \$\{generated\} 个预排单/)
+  assert.match(source, /需委外 \$\{mandatory\} 道工序/)
+  assert.match(source, /costSheetPreplanOverviewText\(message\.costSheetPreplanResult\)/)
+  assert.match(source, /预排产明细与处理详情/)
+  assert.match(source, /人员与设备检查/)
+  assert.match(source, /确认委外与转正式排产/)
+  assert.match(source, /function costSheetResourceFeedback/)
+  assert.match(source, /function costSheetPreplanReceiptDetailSection/)
+  assert.match(source, /function costSheetResourceCheckSection/)
+})
+
+test('preplan processing detail keeps records out of the zero-order details tab', () => {
+  assert.match(source, /preplanResultDetailTabs = \[/)
+  assert.match(source, /title: '预排产明细'/)
+  assert.match(source, /title: '设备排程与交期'/)
+  assert.match(source, /title: '处理记录'/)
+  assert.match(source, /title: '排产说明'/)
+  assert.match(source, /暂无预排产明细/)
+  assert.match(source, /activeReceiptSkippedRows/)
+  assert.match(source, /preplanResultDetailTab\.value = 'parts'/)
+})
+
+test('preplan detail cards preserve the complete generated-order identity and route', () => {
+  assert.match(source, /costSheetPreplanRowTitle\(displayRow\.row\)/)
+  assert.match(source, /function costSheetPreplanReceiptPartSummary/)
+  assert.match(source, /row\.moldNo, row\.mold_no, row\.moldCode, row\.mold_code/)
+  assert.match(source, /row\.partName, row\.part_name, row\.itemName, row\.item_name/)
+  assert.match(source, /'generatedDetails', 'generated_details'/)
+  assert.match(source, /'preplanDetails', 'preplan_details', 'details'/)
+})
+
+test('mobile preplan detail cards expose expandable operation details', () => {
+  assert.match(source, /preplan-result-preplan-card/)
+  assert.match(source, /toggleReceiptPreplanRow\(displayRow\.row, index\)/)
+  assert.match(source, /costSheetPreplanOperations\(displayRow\.row\)\.length/)
+  assert.match(source, /costSheetReceiptPreplanDueText\(displayRow\.row\)/)
+  assert.match(source, /costSheetReceiptPreplanMaterialText\(displayRow\.row\)/)
+  assert.match(source, /costSheetReceiptOperationEquipmentText\(operation\)/)
+  assert.match(source, /expandedReceiptPreplanKeys/)
+  assert.match(source, /costSheetReceiptPreplanRowKey\(firstPreplanRow, 0\)/)
+})
+
+test('mobile preplan detail list follows web shared-board hierarchy and operation routes', () => {
+  assert.match(source, /const activeReceiptPreplanDisplayRows = computed/)
+  assert.match(source, /function costSheetReceiptPreplanGroups/)
+  assert.match(source, /costSheetApprovalIsSharedBoardChild\(row, relatedRows\)/)
+  assert.match(source, /sharedParentPartNo, candidate\.shared_parent_part_no/)
+  assert.match(source, /toggleReceiptPreplanChildren\(displayRow\.groupKey\)/)
+  assert.match(source, /'收起' : '展开'/)
+  assert.match(source, /costSheetPreplanOperations\(row\)[\s\S]*route\.join\(' → '\)/)
+  assert.match(source, /pending_material\|not_arrived/)
+})
+
+test('mobile preplan detail cards include the web material and blocking explanation', () => {
+  assert.match(source, /说明：\{\{ costSheetReceiptPreplanNoteText\(displayRow\.row\) \}\}/)
+  assert.match(source, /function costSheetReceiptPreplanNoteText/)
+  assert.match(source, /row\.reason, row\.formalBlockReason, row\.formal_block_reason/)
+  assert.match(source, /materialRequiredQuantity, row\.material_required_quantity/)
+  assert.match(source, /物料尚未齐套，所需/)
+  assert.match(source, /class="preplan-result-preplan-note"/)
+})
+
+test('mobile schedule tab mirrors the web operation-occupation receipt fields', () => {
+  assert.match(source, /scheduleRows: costSheetPreplanReceiptOccupationRows\(result\)/)
+  assert.match(source, /scheduleSummary: costSheetPreplanReceiptScheduleSummary\(result\)/)
+  assert.match(source, /设备时间安排/)
+  assert.match(source, /costSheetReceiptScheduleMoldText\(row\)/)
+  assert.match(source, /costSheetReceiptScheduleOrderText\(row\)/)
+  assert.match(source, /costSheetReceiptScheduleDeviceText\(row\)/)
+  assert.match(source, /costSheetReceiptScheduleLineText\(row\)/)
+  assert.match(source, /costSheetReceiptScheduleTimeText\(row, 'start'\)/)
+  assert.match(source, /costSheetReceiptScheduleResultText\(row\)/)
+  assert.match(source, /function costSheetPreplanReceiptScheduleSummary/)
+})
+
+test('resource check uses mobile-friendly inspection cards even when details are empty', () => {
+  assert.match(source, /function costSheetPreformalSuggestionSummaries/)
+  assert.match(source, /checkRows: costSheetPreformalSuggestionSummaries\(rows\)/)
+  assert.match(source, /存在尚未解决的资源检查项。/)
+  assert.match(source, /检查意见/)
+  assert.match(source, /class="preplan-resource-opinion-card"/)
+  assert.doesNotMatch(source, /class="preplan-resource-table"/)
+  assert.match(source, /没有返回检查明细/)
+  assert.match(source, /activeResourceCheckRows/)
+})
+
+test('zero-order approval keeps the formalization controls and uses the web empty state', () => {
+  assert.match(source, /activePreplanSection\.variant !== 'approval'/)
+  assert.match(source, /v-if="activePreplanSection\.variant === 'approval'" class="preplan-approval-footer"/)
+  assert.match(source, /暂无可审批转正式排产的工单/)
+  assert.match(source, /mandatoryOutsourceCount: counts\.mandatory/)
+  assert.match(source, /capacitySuggestedCount: counts\.capacitySuggested/)
+  assert.match(source, /必定委外 \$\{numberValue\(section\.mandatoryOutsourceCount, 0\)\}/)
 })
