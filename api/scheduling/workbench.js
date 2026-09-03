@@ -70,4 +70,11 @@ export const schedulingWorkbenchApi = {
       '执行排产工单操作失败'
     )
   },
+
+  moldDueReplan(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/dashboard/mold-due-replan/', payload),
+      '更改模具交期并重排失败'
+    )
+  },
 }

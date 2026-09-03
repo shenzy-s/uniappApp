@@ -133,6 +133,10 @@
               <text>{{ group.workOrderCount }} 个工单</text>
               <text>{{ group.partCount }} 个零件</text>
               <text>{{ group.operationCount }} 道工序</text>
+              <view class="mold-due-action" @tap.stop.prevent="openMoldDueEditor(group)">
+                <text>交期：{{ group.dueDate || '未设置' }}</text>
+                <text class="mold-due-action-link">更改交期</text>
+              </view>
             </view>
           </view>
 
@@ -243,6 +247,39 @@
             <text class="detail-label">{{ row.label }}</text>
             <text class="detail-value">{{ row.value }}</text>
           </view>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="moldDuePopupRef" type="center" background-color="transparent" :is-mask-click="!moldDueSaving">
+      <view class="mold-due-dialog">
+        <view class="mold-due-head">
+          <view>
+            <text>模具交期</text>
+            <text>更改模具交期</text>
+          </view>
+          <button :disabled="moldDueSaving" @tap="closeMoldDueEditor">
+            <uni-icons type="closeempty" size="21" color="#64748b" />
+          </button>
+        </view>
+        <view class="mold-due-body">
+          <view class="mold-due-mold">模具号：<text>{{ moldDueEditor?.moldCode || '-' }}</text></view>
+          <view class="outsource-field required">
+            <text>模具交期</text>
+            <picker mode="date" :value="moldDueEditor?.dueDate || todayDateText()" :start="todayDateText()" :disabled="moldDueSaving" @change="changeMoldDueDate">
+              <view :class="moldDueEditor?.dueDate ? 'outsource-date-input' : 'outsource-date-input placeholder'">
+                <uni-icons type="calendar" size="17" color="#94a3b8" />
+                <text>{{ moldDueEditor?.dueDate || '请选择模具交期' }}</text>
+              </view>
+            </picker>
+          </view>
+          <view class="mold-due-warning">确认后立即重排：物料齐套从当前确认时间正排，物料未齐套按新交期倒排，并将产能缺口生成委外建议。</view>
+        </view>
+        <view class="outsource-foot">
+          <button :disabled="moldDueSaving" @tap="closeMoldDueEditor">取消</button>
+          <button class="primary" :disabled="moldDueSaving || !moldDueEditor?.dueDate" @tap="confirmMoldDueEditor">
+            {{ moldDueSaving ? '确认并重排中...' : '确认并重排' }}
+          </button>
         </view>
       </view>
     </uni-popup>
@@ -730,6 +767,7 @@ export default {
     const toast = useToast()
     const pagingRef = ref(null)
     const detailPopupRef = ref(null)
+    const moldDuePopupRef = ref(null)
     const outsourcePopupRef = ref(null)
     const outsourceBatchPopupRef = ref(null)
     const orderList = ref([])
@@ -742,6 +780,8 @@ export default {
     const expandedMoldGroupKeys = ref([])
     const showAllProcess = ref(false)
     const detailRecord = ref(null)
+    const moldDueEditor = ref(null)
+    const moldDueSaving = ref(false)
     const actionLoading = ref({})
     const outsourcePendingRow = ref(null)
     const outsourceSaving = ref(false)
@@ -1107,8 +1147,52 @@ export default {
         workOrderCount: group.workOrderCodes.size || group.rows.length,
         partCount: group.partCodes.size || group.rows.length,
         operationCount: group.rows.length,
+        dueDate: normalizeDateText(pick(group.rows[0]?.raw || {}, [
+          'mold_due_date', 'moldDueDate', 'required_end_time', 'requiredEndTime',
+          'work_order_deadline', 'workOrderDeadline', 'demand_due', 'demandDue',
+          'plan_delivery_date', 'planDeliveryDate', 'due_date', 'dueDate', 'due',
+        ], '')),
         rows: group.rows,
       }))
+    }
+
+    function openMoldDueEditor(group = {}) {
+      const dueDate = normalizeDateText(group.dueDate || group.rows?.[0]?.raw?.required_end_time || '')
+      moldDueEditor.value = { moldCode: group.moldCode, dueDate }
+      moldDuePopupRef.value?.open()
+    }
+
+    function closeMoldDueEditor(force = false) {
+      if (moldDueSaving.value && force !== true) return
+      moldDuePopupRef.value?.close()
+      moldDueEditor.value = null
+    }
+
+    function changeMoldDueDate(event) {
+      if (!moldDueEditor.value) return
+      moldDueEditor.value = { ...moldDueEditor.value, dueDate: normalizeDateText(event?.detail?.value) }
+    }
+
+    async function confirmMoldDueEditor() {
+      const editor = moldDueEditor.value
+      if (!editor?.moldCode) return toast.showToast('未找到模具号，无法更改交期')
+      if (!editor.dueDate) return toast.showToast('请选择模具交期')
+      if (moldDueSaving.value) return
+      moldDueSaving.value = true
+      try {
+        const res = await schedulingWorkbenchApi.moldDueReplan({
+          moldNo: editor.moldCode,
+          plannedDueTime: `${editor.dueDate}T00:00:00`,
+        })
+        if (res.code !== API_CODE_SUCCESS || res.data?.success === false) throw new Error(res.msg || res.data?.message || '更改模具交期并重排失败')
+        toast.showSuccessToast(res.data?.message || '模具交期已更新并完成重排')
+        closeMoldDueEditor(true)
+        await refreshCurrentList()
+      } catch (error) {
+        toast.showErrorToast(error?.message || '更改模具交期并重排失败')
+      } finally {
+        moldDueSaving.value = false
+      }
     }
 
     function isMoldGroupExpanded(key) {
@@ -1638,6 +1722,7 @@ export default {
     return {
       pagingRef,
       detailPopupRef,
+      moldDuePopupRef,
       outsourcePopupRef,
       outsourceBatchPopupRef,
       orderList,
@@ -1656,6 +1741,8 @@ export default {
       pageSize,
       detailRecord,
       detailRows,
+      moldDueEditor,
+      moldDueSaving,
       outsourceSaving,
       outsourceScope,
       outsourceDueDate,
@@ -1710,6 +1797,10 @@ export default {
       isMoldGroupExpanded,
       openDetail,
       closeDetail,
+      openMoldDueEditor,
+      closeMoldDueEditor,
+      changeMoldDueDate,
+      confirmMoldDueEditor,
       handlePagingScroll,
       handleAction,
       isOrderActionDisabled,
@@ -2542,6 +2633,24 @@ export default {
   font-size: 21rpx;
 }
 
+.mold-due-action {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin-top: 4rpx;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.mold-due-action-link {
+  padding: 4rpx 10rpx;
+  border: 1rpx solid #93c5fd;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-weight: 900;
+}
+
 .mold-order-list {
   display: flex;
   flex-direction: column;
@@ -2704,6 +2813,90 @@ export default {
   background: #fff;
   box-shadow: 0 28rpx 80rpx rgba(15, 23, 42, 0.24);
   overflow: hidden;
+}
+
+.mold-due-dialog {
+  width: calc(100vw - 56rpx);
+  max-width: 720rpx;
+  border-radius: 18rpx;
+  background: #fff;
+  box-shadow: 0 28rpx 80rpx rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+}
+
+.mold-due-head {
+  min-height: 88rpx;
+  padding: 20rpx 18rpx 18rpx 24rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  box-sizing: border-box;
+}
+
+.mold-due-head > view {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 8rpx;
+}
+
+.mold-due-head text:first-child {
+  color: #64748b;
+  font-size: 22rpx;
+}
+
+.mold-due-head text:last-child {
+  color: #0f172a;
+  font-size: 30rpx;
+  line-height: 1.2;
+  font-weight: 900;
+}
+
+.mold-due-head button {
+  flex: 0 0 auto;
+  width: 52rpx;
+  height: 52rpx;
+  min-height: 52rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mold-due-head button::after {
+  border: 0;
+}
+
+.mold-due-body {
+  padding: 20rpx 24rpx 22rpx;
+  display: grid;
+  gap: 18rpx;
+}
+
+.mold-due-mold {
+  color: #64748b;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+
+.mold-due-mold text {
+  color: #0f172a;
+  font-weight: 900;
+}
+
+.mold-due-warning {
+  padding: 16rpx;
+  border: 1rpx solid #fcd34d;
+  border-radius: 10rpx;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 21rpx;
+  line-height: 1.5;
 }
 
 .outsource-head {
