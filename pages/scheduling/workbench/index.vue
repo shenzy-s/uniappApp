@@ -679,14 +679,20 @@ function startActionTip(record = {}) {
 function statusText(record) {
   const status = getOrderStatusState(record).displayStatus
   const map = {
+    readiness_incomplete: '未齐套',
+    nc_not_ready: 'NC未齐套',
+    pending_quality: '待质检',
     proposed: '待排产',
     approved: '已排未开工',
     confirmed: '执行中',
     scheduled: '已排未开工',
     running: '执行中',
+    started: '执行中',
+    in_progress: '执行中',
     paused: '暂停中',
     sendback: '已派回',
     canceled: '已取消',
+    cancelled: '已取消',
     completed: '已完成',
     closed: '已关闭',
     outsourced: '委外',
@@ -695,20 +701,22 @@ function statusText(record) {
     outsource_ready: '待委外',
     outsource_in_progress: '委外中',
     outsource_completed: '委外完成',
-    outsource_failed: '委外失败',
+    outsource_failed: '委外触发失败',
     material_not_arrived: '未到料',
     material_not_picked: '未领料',
     pending: '待排产',
   }
+  const explicitLabel = formatText(pick(record, ['status_text', 'statusText', 'status_label', 'statusLabel'], ''), '').trim()
+  if (explicitLabel && /[\u4e00-\u9fff]/.test(explicitLabel)) return explicitLabel
   return map[status] || formatText(status, '未开始')
 }
 
 function statusClass(record) {
   const status = getOrderStatusState(record).displayStatus
   if (['completed', 'outsource_completed'].includes(status)) return 'success'
-  if (['scheduled', 'approved', 'confirmed', 'running'].includes(status)) return 'primary'
-  if (['outsourced', 'outsource_pending', 'outsource_pending_approval', 'outsource_ready', 'outsource_in_progress', 'paused', 'sendback', 'material_not_picked'].includes(status)) return 'warning'
-  if (['canceled', 'closed', 'outsource_failed', 'material_not_arrived'].includes(status)) return 'danger'
+  if (['scheduled', 'approved', 'confirmed', 'running', 'started', 'in_progress'].includes(status)) return 'primary'
+  if (['outsourced', 'outsource_pending', 'outsource_pending_approval', 'outsource_ready', 'outsource_in_progress', 'outsource_failed', 'pending_quality', 'paused', 'sendback', 'material_not_picked'].includes(status)) return 'warning'
+  if (['canceled', 'cancelled', 'closed', 'outsource_failed', 'material_not_arrived', 'readiness_incomplete', 'nc_not_ready'].includes(status)) return 'danger'
   return 'default'
 }
 

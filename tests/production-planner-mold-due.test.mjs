@@ -6,8 +6,8 @@ const page = readFileSync(new URL('../pages/production/aiConversation/index.vue'
 const api = readFileSync(new URL('../pages/production/api/production/plannerAiConversation.js', import.meta.url), 'utf8')
 
 test('planner approval groups expose a mold due-date editor for independent and shared boards', () => {
-  assert.match(page, /v-for="boardGroup in activeApprovalBoardGroups"[\s\S]*v-for="group in boardGroup\.moldGroups"/)
-  assert.match(page, /class="preplan-mold-due-button"[\s\S]*@click\.stop="openPreplanMoldDueEditor\(group\)"[\s\S]*更改交期/)
+  assert.match(page, /v-for="moldGroup in activeApprovalMoldGroups"[\s\S]*模具号：\{\{ moldGroup\.moldNo \}\}[\s\S]*v-for="boardGroup in moldGroup\.boardGroups"/)
+  assert.match(page, /class="preplan-mold-due-button"[\s\S]*@click\.stop="openPreplanMoldDueEditor\(moldGroup\)"[\s\S]*更改交期/)
   assert.match(page, /<uni-popup ref="preplanMoldDueDialog"[\s\S]*更改模具交期[\s\S]*确认并刷新建议/)
 })
 
