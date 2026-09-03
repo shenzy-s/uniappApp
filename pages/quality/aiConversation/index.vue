@@ -606,7 +606,7 @@ import {
 import {
   dedupeReconcileRoleTasks,
   isReconcileRoleTask
-} from '../../../utils/reconcileRoleTask'
+} from '../utils/reconcileRoleTask.js'
 
 const toast = useToast()
 const currentMode = ref('todo')

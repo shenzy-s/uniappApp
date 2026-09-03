@@ -758,7 +758,7 @@ import {
   isPurchaseManagerDisputeReviewTask,
   isReconcileRoleTask,
   isReconcileStatementRoleTask
-} from '../../../utils/reconcileRoleTask'
+} from '../utils/reconcileRoleTask.js'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 import { isOutsourceLumpSumPricing } from '@/utils/entrustBuyerQuote'

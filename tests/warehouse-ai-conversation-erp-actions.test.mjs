@@ -45,6 +45,20 @@ test('仓库 Agent 待办动作直接调用 ERP，不通过 Agent 写接口', ()
   assert.match(api, /\/entrust\/material-supply\/warehouse-tasks\/confirm-shipped/)
 })
 
+test('采购供应商入库任务按发货单登记入库，不误走已有入库单确认', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const api = read('pages/warehouse/api/warehouse/aiConversation.js')
+
+  assert.match(page, /type === 'warehouse_purchase_inbound_register'[\s\S]*return 'supplierInbound'/)
+  assert.match(page, /type === 'warehouse_purchase_inbound_pending'[\s\S]*return 'supplierInbound'/)
+  assert.match(page, /kind === 'supplierInbound'[\s\S]*confirmSupplierInbound\(\{/)
+  assert.match(page, /kind === 'inbound'[\s\S]*confirmWarehouseInbound\(\{ inboundId: currentTaskId \}\)/)
+  assert.match(api, /orderId: processor \? undefined : firstValue\(input, 'orderId', 'order_id', 'purchaseOrderId'/)
+  assert.match(api, /orderNo: processor \? undefined : firstValue\(input, 'orderNo', 'order_no', 'purchaseOrderNo'/)
+  assert.match(api, /deliveryId,\s*deliveryNo,/)
+  assert.match(api, /http\.post\('\/material\/inbound'/)
+})
+
 test('供应商和加工商待入库统一走 ERP 标准入库单并进入待检', () => {
   const api = read('api/warehouse/aiConversation.js')
 
@@ -93,8 +107,8 @@ test('供应商入库明细展示剩余可入库和状态并阻止零余额重�
 
   assert.match(page, /<text>剩余可入库<\/text>/)
   assert.match(page, /<text>入库状态<\/text>/)
-  assert.match(page, /detailRemainingInboundQuantity\(row\)/)
-  assert.match(page, /detailInboundStatus\(row\)/)
+  assert.match(page, /detailRemainingInboundQuantity\(row, activeWarehouseTask\)/)
+  assert.match(page, /detailInboundStatus\(row, activeWarehouseTask\)/)
   assert.match(page, /warehouseTaskHasNoAvailableInbound\(task\)/)
   assert.match(page, /采购明细已被其他入库单占用，剩余可入库数量为0/)
   assert.match(page, /if \(warehouseTaskHasNoAvailableInbound\(task\)\) return '不可入库'/)
@@ -103,6 +117,18 @@ test('供应商入库明细展示剩余可入库和状态并阻止零余额重�
   const quantityReader = api.slice(api.indexOf('function inboundQuantity'), api.indexOf('\nfunction buildPendingInboundPayload'))
   assert.ok(quantityReader.indexOf("'pendingInboundQty'") < quantityReader.indexOf("'quantity'"))
   assert.match(quantityReader, /'remainingQuantity'/)
+})
+
+test('采购供应商待办缺少显式剩余字段时按队列数量判断可入库', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /function isPurchaseSupplierInboundTask\(task = \{\}\)/)
+  assert.match(page, /function detailRemainingInboundValue\(row = \{\}, task = \{\}\)/)
+  assert.match(page, /if \(explicitRemaining !== null\) return explicitRemaining/)
+  assert.match(page, /if \(isPurchaseSupplierInboundTask\(task\)\) \{[\s\S]*row\.quantity[\s\S]*row\.pendingQuantity[\s\S]*row\.delivery_quantity/)
+  assert.match(page, /detailRemainingInboundQuantity\(row, activeWarehouseTask\)/)
+  assert.match(page, /detailInboundStatusClass\(row, activeWarehouseTask\)/)
+  assert.match(page, /details\.every\(\(row\) => detailRemainingInboundValue\(row, task\) <= 0\)/)
 })
 
 test('加工商成品待入库使用 Web 待办的发货单、明细和数量口径', () => {

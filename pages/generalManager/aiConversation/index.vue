@@ -64,7 +64,7 @@
               </view>
             </view>
             <view v-else class="price-approval-list">
-              <button v-for="row in priceApprovalRows" :key="priceApprovalKey(row)" class="price-approval-card" @click="openPriceApproval(row)">
+              <view v-for="row in priceApprovalRows" :key="priceApprovalKey(row)" class="price-approval-card" @click="openPriceApproval(row)">
                 <view class="price-approval-card-head">
                   <view>
                     <text class="price-approval-card-title">{{ priceApprovalTitle(row) }}</text>
@@ -81,7 +81,7 @@
                   <text>当前节点：{{ priceApprovalNode(row) }}</text>
                   <view><text>查看详情</text><uni-icons type="right" size="15" color="#64748b" /></view>
                 </view>
-              </button>
+              </view>
             </view>
           </view>
 
@@ -1055,7 +1055,7 @@ import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApprova
 import {
   dedupeReconcileRoleTasks,
   isReconcileRoleTask
-} from '../../../utils/reconcileRoleTask'
+} from '../utils/reconcileRoleTask.js'
 
 const toast = useToast()
 const PRICE_APPROVAL_TODO_SOURCE_MODE = 'price_approval_todo'
@@ -5303,14 +5303,28 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
     font-size: 20rpx;
   }
   .price-approval-list {
-    padding: 0 14rpx 14rpx;
+    /* 审批卡片由面板统一留边，避免与通用子元素 margin 叠加造成两侧空白过大 */
+    margin-left: 8rpx !important;
+    margin-right: 8rpx !important;
+    padding: 0 0 10rpx;
     gap: 10rpx;
   }
   .price-approval-card {
     min-height: 144rpx;
-    padding: 14rpx;
+    padding: 10rpx 12rpx;
     gap: 8rpx;
+    display: grid;
+    width: 100%;
+    margin: 0;
+    text-align: left;
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    padding-left: 12rpx !important;
+    padding-right: 12rpx !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
+  button.price-approval-card::after { display: none; }
   .price-approval-card-title {
     font-size: 24rpx !important;
   }
@@ -5458,6 +5472,14 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   .general-manager-summary-scroll {
     overflow-x: hidden;
   }
+}
+
+/* H5 端 uni-button 默认文本偏左，审批操作按钮统一居中 */
+.price-approval-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 </style>
 

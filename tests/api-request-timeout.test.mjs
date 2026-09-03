@@ -10,6 +10,7 @@ const productionSchedulingDashboardApi = readFileSync(new URL('../pages/producti
 const capacityReserveApis = [
   readFileSync(new URL('../api/scheduling/capacityReserve.js', import.meta.url), 'utf8'),
   readFileSync(new URL('../pages/production/api/scheduling/capacityReserve.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../pages/scheduling/api/scheduling/capacityReserve.js', import.meta.url), 'utf8'),
 ]
 
 test('API request timeout is managed separately and defaults to 30 minutes', () => {

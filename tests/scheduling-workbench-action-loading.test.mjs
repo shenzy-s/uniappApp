@@ -37,8 +37,11 @@ test('scheduling workbench finish action unblocks the next operation start butto
 })
 
 test('scheduling workbench child status labels match the web workbench contract', () => {
-  assert.match(page, /function statusText\(record\) \{[\s\S]*?approved: '已排未开工',[\s\S]*?scheduled: '已排未开工',[\s\S]*?material_not_arrived: '未到料',[\s\S]*?material_not_picked: '未领料'/)
-  assert.match(page, /function statusClass\(record\) \{[\s\S]*?\['scheduled', 'approved', 'confirmed', 'running'\]\.includes\(status\)\) return 'primary'/)
+  assert.match(page, /function statusText\(record\) \{[\s\S]*?readiness_incomplete: '未齐套',[\s\S]*?nc_not_ready: 'NC未齐套',[\s\S]*?pending_quality: '待质检',[\s\S]*?approved: '已排未开工',[\s\S]*?scheduled: '已排未开工',[\s\S]*?material_not_arrived: '未到料',[\s\S]*?material_not_picked: '未领料'/)
+  assert.match(page, /outsource_failed: '委外触发失败'/)
+  assert.match(page, /explicitLabel[\s\S]*status_text[\s\S]*return explicitLabel/)
+  assert.match(page, /function statusClass\(record\) \{[\s\S]*?\['scheduled', 'approved', 'confirmed', 'running', 'started', 'in_progress'\]\.includes\(status\)\) return 'primary'/)
+  assert.match(page, /readiness_incomplete[\s\S]*nc_not_ready[\s\S]*material_not_arrived/)
 })
 
 test('scheduling workbench shows the blocked-start reason when the disabled start button is tapped', () => {

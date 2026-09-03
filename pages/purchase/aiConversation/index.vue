@@ -9,16 +9,7 @@
       :mode-items="purchaseModeItems"
       @open-drawer="openSessionDrawer"
       @change-mode="changePurchaseMode"
-    >
-      <template #notification>
-        <agent-notification-bell
-          :role-resident="roleKey"
-          :role-notifications="roleNotifications"
-          :refresh-role-notification-list="refreshRoleNotifications"
-          @open="handleNotificationOpen"
-        />
-      </template>
-    </role-ai-workbench-header>
+    />
 
     <scroll-view
       class="content-scroll"
@@ -28,7 +19,16 @@
     >
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
-          <text class="view-title">{{ roleLabelText }}待办事项</text>
+          <view class="todo-title-row">
+            <text class="view-title">{{ roleLabelText }}待办事项</text>
+            <agent-notification-bell
+              class="todo-title-notification"
+              :role-resident="roleKey"
+              :role-notifications="roleNotifications"
+              :refresh-role-notification-list="refreshRoleNotifications"
+              @open="handleNotificationOpen"
+            />
+          </view>
 
           <view class="purchase-workbench-tabs" role="tablist">
             <button
@@ -391,8 +391,8 @@
             </view>
           </view>
 
-          <template v-if="false">
-          <view class="panel purchase-todo-lite-panel purchase-todo-normal-panel">
+          <template v-if="activeTodoTab === 'workbench'">
+          <view v-if="false" class="panel purchase-todo-lite-panel purchase-todo-normal-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -463,7 +463,7 @@
             <view v-else class="state-card dashed">没有符合当前筛选条件的普通采购待办。</view>
           </view>
 
-          <view class="panel purchase-todo-lite-panel purchase-todo-outsource-panel">
+          <view v-if="!isZhangYaqianBuyer" class="panel purchase-todo-lite-panel purchase-todo-outsource-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
                 <view class="panel-icon outsource-panel-icon">
@@ -536,7 +536,7 @@
 
           </template>
 
-          <view v-if="activeTodoTab === 'workbench'" class="panel compact-panel purchase-workbench-primary">
+          <view v-if="activeTodoTab === 'workbench' && !isOutsourceOnlyBuyer" class="panel compact-panel purchase-workbench-primary">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -586,12 +586,12 @@
             </picker>
 
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
-            <view v-else-if="todoLoading && !arrayLength(erpTodoRows)" class="state-card">
+            <view v-else-if="todoLoading && !arrayLength(normalWorkbenchRowsForStatus)" class="state-card">
               {{ hasWorkbenchMoldNoSearch ? `正在搜索模具号 ${workbenchMoldNoSearch}，请稍候。` : '正在同步采购工作台...' }}
             </view>
-            <view v-else-if="arrayLength(workbenchGroups)" class="workbench-tree">
+            <view v-else-if="arrayLength(normalWorkbenchGroups)" class="workbench-tree">
               <view
-                v-for="group in workbenchGroups"
+                v-for="group in normalWorkbenchGroups"
                 :key="group.key"
                 class="workbench-group"
               >
@@ -1005,7 +1005,7 @@
               </view>
             </view>
             <view v-else class="state-card dashed">
-              {{ hasWorkbenchMoldNoSearch ? `未找到模具号包含“${workbenchMoldNoSearch}”的采购待办。` : '当前还没有可展示的采购待办。' }}
+              {{ hasWorkbenchMoldNoSearch ? `未找到模具号包含“${workbenchMoldNoSearch}”的采购待办。` : '当前还没有可展示的普通采购待办。' }}
             </view>
             <button
               v-if="purchaseWorkbenchHasMore"
@@ -1019,6 +1019,7 @@
           </view>
 
           <outsource-buyer-quote-todo-panel
+            v-if="!isZhangYaqianBuyer"
             ref="buyerQuoteTodoPanel"
             collector
             :enabled="outsourceOperationsEnabled && !procurementContextError"
@@ -1145,7 +1146,7 @@
           </uni-popup>
 
           <outsource-award-todo-panel
-            v-if="isOutsourceOnlyBuyer"
+            v-if="isOutsourceOnlyBuyer && !isZhangYaqianBuyer"
             ref="awardTodoPanel"
             collector
             :enabled="outsourceOperationsEnabled && !procurementContextError"
@@ -1959,10 +1960,10 @@ import {
   parsePurchaseWorkbenchViewState,
   purchaseWorkbenchViewStateKey,
   serializePurchaseWorkbenchViewState
-} from '../../../utils/purchaseWorkbenchViewState'
+} from '../utils/purchaseWorkbenchViewState.js'
 import {
   mergePurchaseQuoteDetailSnapshot
-} from '../../../utils/purchaseQuoteDetailHydration'
+} from '../utils/purchaseQuoteDetailHydration.js'
 
 const roleKey = ref('purchase_user')
 const drawingPreviewDialog = ref(null)
@@ -1984,6 +1985,24 @@ const procurementContext = ref(null)
 const procurementContextLoading = ref(false)
 const procurementContextError = ref('')
 const isOutsourceOnlyBuyer = computed(() => Boolean(procurementContext.value?.isOutsourceOnlyBuyer))
+function isZhangYaqianName(value = {}) {
+  const source = record(value)
+  return [
+    source.userName,
+    source.user_name,
+    source.displayName,
+    source.display_name,
+    source.nickName,
+    source.nick_name,
+    source.realName,
+    source.real_name,
+    source.name
+  ].some((item) => firstText(item) === '张亚倩')
+}
+const isZhangYaqianBuyer = computed(() => (
+  isZhangYaqianName(procurementContext.value) ||
+  isZhangYaqianName(uni.getStorageSync(STORAGE_KEY_USER_INFO) || {})
+))
 const procurementAllowedSkills = computed(() => Array.isArray(procurementContext.value?.allowedSkills) ? procurementContext.value.allowedSkills : [])
 const outsourceOperationsEnabled = computed(() => (
   isOutsourceOnlyBuyer.value &&
@@ -2414,6 +2433,11 @@ const workbenchRowsForStatus = computed(() => {
   return erpTodoRows.value.filter((row) => workbenchStatusMatches(row, selected))
 })
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(workbenchRowsForStatus.value))
+const normalWorkbenchRowsForStatus = computed(() => workbenchRowsForStatus.value.filter((row) => {
+  const flow = purchaseTodoFlowFromRow(row)
+  return !purchaseTodoIsOutsource(row, flow)
+}))
+const normalWorkbenchGroups = computed(() => groupPurchaseWorkbenchRows(normalWorkbenchRowsForStatus.value))
 const purchaseTodoCards = computed(() => buildUnifiedPurchaseTodoCards(
   erpTodoRows.value,
   outsourcePendingRows.value,
@@ -2455,16 +2479,18 @@ const activePurchaseTodoActions = computed(() => purchaseTodoDetailActions(activ
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
 const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
+const normalWorkbenchMaterialGroupCount = computed(() => normalWorkbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
+const normalWorkbenchRequestCount = computed(() => normalWorkbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const hasWorkbenchMoldNoSearch = computed(() => Boolean(workbenchMoldNoSearch.value))
 const workbenchPanelTitle = computed(() => (
   hasWorkbenchMoldNoSearch.value
-    ? `搜索到 ${workbenchRequestCount.value} 个采购待办`
-    : `当前显示 ${workbenchRequestCount.value} 个采购待办`
+    ? `搜索到 ${normalWorkbenchRequestCount.value} 个普通采购待办`
+    : `当前显示 ${normalWorkbenchRequestCount.value} 个普通采购待办`
 ))
 const workbenchPanelSubtitle = computed(() => (
   hasWorkbenchMoldNoSearch.value
-    ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${workbenchRequestCount.value} 个 · ${workbenchMaterialGroupCount.value} 个物料组`
-    : `共 ${workbenchRequestCount.value} 个采购待办 · 当前 ${workbenchMaterialGroupCount.value} 个物料组`
+    ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${normalWorkbenchRequestCount.value} 个 · ${normalWorkbenchMaterialGroupCount.value} 个物料组`
+    : `共 ${normalWorkbenchRequestCount.value} 个普通采购待办 · 当前 ${normalWorkbenchMaterialGroupCount.value} 个物料组`
 ))
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
@@ -3505,11 +3531,12 @@ function firstPurchaseOrderId(...values) {
 }
 
 function todoPurchaseOrderId(todo = {}) {
-  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
-  const splitGroupKey = todoGroupId(todo)
+  const source = record(todo)
+  const { payload, order, orderPayload, erpPayload } = todoSource(source)
+  const splitGroupKey = todoGroupId(source)
   const purchaseOrder = record(
-    todo.purchaseOrder ||
-      todo.purchase_order ||
+    source.purchaseOrder ||
+      source.purchase_order ||
       payload.purchaseOrder ||
       payload.purchase_order ||
       order.purchaseOrder ||
@@ -3518,8 +3545,8 @@ function todoPurchaseOrderId(todo = {}) {
       erpPayload.purchase_order
   )
   const sourceOrder = record(
-    todo.sourceOrder ||
-      todo.source_order ||
+    source.sourceOrder ||
+      source.source_order ||
       payload.sourceOrder ||
       payload.source_order ||
       order.sourceOrder ||
@@ -3528,21 +3555,21 @@ function todoPurchaseOrderId(todo = {}) {
       erpPayload.source_order
   )
   return firstPurchaseOrderId(
-    todo.purchaseOrderId,
-    todo.purchase_order_id,
-    todo.externalOrderId,
-    todo.external_order_id,
-    todo.externalPurchaseOrderId,
-    todo.external_purchase_order_id,
+    source.purchaseOrderId,
+    source.purchase_order_id,
+    source.externalOrderId,
+    source.external_order_id,
+    source.externalPurchaseOrderId,
+    source.external_purchase_order_id,
     splitGroupKey ? `group:${splitGroupKey}` : '',
-    todo.sourceOrderId,
-    todo.source_order_id,
-    todo.sourcePurchaseOrderId,
-    todo.source_purchase_order_id,
-    todo.erpOrderId,
-    todo.erp_order_id,
-    todo.erpPurchaseOrderId,
-    todo.erp_purchase_order_id,
+    source.sourceOrderId,
+    source.source_order_id,
+    source.sourcePurchaseOrderId,
+    source.source_purchase_order_id,
+    source.erpOrderId,
+    source.erp_order_id,
+    source.erpPurchaseOrderId,
+    source.erp_purchase_order_id,
     payload.purchaseOrderId,
     payload.purchase_order_id,
     payload.externalOrderId,
@@ -3762,10 +3789,11 @@ function todoRequestId(todo = {}) {
 }
 
 function todoGroupId(todo = {}) {
-  const { payload, quote, orderPayload } = todoSource(todo)
+  const source = record(todo)
+  const { payload, quote, orderPayload } = todoSource(source)
   return firstText(
-    todo.groupId,
-    todo.group_id,
+    source.groupId,
+    source.group_id,
     payload.groupId,
     payload.group_id,
     quote.groupId,
@@ -8849,6 +8877,11 @@ async function loadProcurementContext() {
 
 async function loadTodoPage(options = {}) {
   await ensureResidentSession()
+  const skipOutsourceTodos = isZhangYaqianBuyer.value
+  if (skipOutsourceTodos) {
+    outsourcePendingRows.value = []
+    outsourceAwardRows.value = []
+  }
   drawingOrderDetailCache.clear()
   drawingOrderDetailVersion.value += 1
   todoLoading.value = true
@@ -8865,8 +8898,8 @@ async function loadTodoPage(options = {}) {
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
-      buyerQuoteTodoPanel.value?.reload?.() || Promise.resolve(),
-      awardTodoPanel.value?.load?.() || Promise.resolve(),
+      skipOutsourceTodos ? Promise.resolve() : (buyerQuoteTodoPanel.value?.reload?.() || Promise.resolve()),
+      skipOutsourceTodos ? Promise.resolve() : (awardTodoPanel.value?.load?.() || Promise.resolve()),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
     purchaseWorkbenchSourceRows.value = workbenchResult.sourceRows
@@ -14240,6 +14273,11 @@ onUnload(() => {
   box-shadow: 0 5rpx 16rpx rgba(15, 23, 42, .05);
   text-align: left;
   line-height: 1.35;
+  /* App.vue 的全局 button 样式是横向 flex；卡片需要纵向堆叠自身内容。 */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
 }
 .purchase-todo-lite-card.domain-outsource {
   border-left-color: #8b5cf6;
@@ -14580,7 +14618,18 @@ onUnload(() => {
 .page .agent-notification-bell { margin-left: 0; }
 .content-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
 .todo-page { max-width: 960rpx; margin: 0 auto; display: flex; flex-direction: column; gap: 18rpx; }
+.todo-title-row {
+  order: -2;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
 .todo-page .view-title { order: -2; }
+.todo-title-row .view-title { flex: 1; min-width: 0; }
+.todo-title-row .todo-title-notification { flex: 0 0 auto; margin-left: auto; }
 .view-title { margin: 4rpx 0 0; font-size: 38rpx; letter-spacing: 0; }
 .purchase-workbench-primary { order: 0; margin-bottom: 0; border-color: #ccd9e8; border-radius: 12rpx; box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .035); }
 .purchase-workbench-primary .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
@@ -14608,6 +14657,74 @@ onUnload(() => {
 }
 .purchase-workbench-primary .workbench-load-more[disabled] { opacity: .6; }
 .state-card.dashed { border-style: dashed; border-color: #a8c2de; background: #f7fbff; }
+/* 小程序端不稳定支持 CSS Grid；待办行使用 Flex，避免文本被压缩成逐字竖排。 */
+.purchase-workbench-primary .workbench-group-head,
+.purchase-workbench-primary .workbench-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.purchase-workbench-primary .workbench-group-head > uni-icons,
+.purchase-workbench-primary .workbench-row > uni-icons {
+  flex: 0 0 auto;
+}
+.purchase-workbench-primary .workbench-group-title,
+.purchase-workbench-primary .workbench-row-title {
+  display: block;
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purchase-workbench-primary .workbench-group-progress,
+.purchase-workbench-primary .workbench-row-progress {
+  flex: 0 0 auto;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.purchase-workbench-primary .workbench-row-type,
+.purchase-workbench-primary .workbench-row .status-pill,
+.purchase-workbench-primary .workbench-group-head .status-pill {
+  flex: 0 0 auto;
+}
+.purchase-workbench-primary .workbench-row-type {
+  max-width: 24%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.purchase-workbench-primary .workbench-row .status-pill,
+.purchase-workbench-primary .workbench-group-head .status-pill {
+  max-width: 34%;
+}
+.purchase-workbench-primary .workbench-rows,
+.purchase-workbench-primary .workbench-row-card,
+.purchase-workbench-primary .workbench-execution-list,
+.purchase-workbench-primary .workbench-execution-card {
+  display: flex;
+  flex-direction: column;
+}
+.purchase-workbench-primary .workbench-execution-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+.purchase-workbench-primary .workbench-execution-row > text:first-child {
+  display: block;
+  flex: 1 1 100%;
+  width: auto;
+  min-width: 0;
+}
+.purchase-workbench-primary .workbench-execution-row > text:nth-child(2),
+.purchase-workbench-primary .workbench-execution-row > text:nth-child(3),
+.purchase-workbench-primary .workbench-execution-row > text:nth-child(4) {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
 .purchase-workbench-tabs {
   order: -1;
   display: flex;

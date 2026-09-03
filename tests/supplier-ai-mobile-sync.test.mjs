@@ -154,6 +154,9 @@ test("mobile supplier AI exposes shipped-order preview qr and export actions", (
   assert.doesNotMatch(pageSource, /复制链接|打开详情页/, "QR popup should not expose link-copy or in-app detail actions");
   assert.doesNotMatch(pageSource, /scanDeliveryQrCode|scanSupplierDeliveryCode|扫一扫/, "mobile supplier order center should not expose camera scan entry");
   assert.match(pageSource, /qrcodeGenerator\(0,\s*'M'\)[\s\S]*?createDataURL/, "QR popup should generate an in-page QR image instead of only showing text");
+  assert.match(pageSource, /const deliveryQrDataUrlCache = new Map\(\)[\s\S]*?deliveryQrDataUrlCache\.get\(text\)[\s\S]*?if \(cachedDataUrl\) return cachedDataUrl[\s\S]*?deliveryQrDataUrlCache\.set\(text, dataUrl\)/, "reopening the same QR should reuse its data URL instead of writing another local file");
+  assert.match(pageSource, /await qrFileSystemCall\(fileSystem, 'writeFile',[\s\S]*?catch \(error\) \{[\s\S]*?using data URL[\s\S]*?return dataUrl/, "QR rendering should fall back to its generated data URL when WeChat local storage is full");
+  assert.match(pageSource, /function releaseDeliveryQrImage\(filePath = ''\)[\s\S]*?startsWith\(`\$\{userDataPath\}\/`\)[\s\S]*?unlink/, "QR cleanup should only unlink temporary files inside the WeChat user-data directory");
   assert.match(pageSource, /import \{[\s\S]*?supplierDeliveryExportBatches,[\s\S]*?supplierDeliveryQrContent[\s\S]*?\} from '\.\.\/utils\/supplierDeliveryWorkbook'/, "QR rendering should use the supplier subpackage scan URL builder");
   assert.match(pageSource, /async function exportOrderExcel\(order = \{\}\)[\s\S]*?请前往网页端后台导出发货记录 Excel/, "mobile supplier delivery export should fall back to a clear web-backend prompt");
   assert.match(supplierPortalApiSource, /downloadPurchaseOrderDeliveryExport\(id\)[\s\S]*?'\/delivery-export'/, "the supplier page API must expose the delivery workbook download method it calls");

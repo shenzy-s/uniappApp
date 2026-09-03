@@ -30,6 +30,15 @@ test("material AI keeps handoff and finished-inbound todo data separate", () => 
   assert.match(pageSource, /selectedHandoffItemIds\.value = todoRows\.value\.flatMap/);
 });
 
+test("material preparation mirrors the web shift-project-mold grouping", () => {
+  assert.match(pageSource, /preparationWindowGroups\(task\)/);
+  assert.match(pageSource, /preparation-shift-head/);
+  assert.match(pageSource, /preparationShiftLabel = item =>/);
+  assert.match(pageSource, /preparationProjectGroupsForItems\(task, shift\.records, shift\.key\)/);
+  assert.match(pageSource, /bucket === 'night_shift'[\s\S]*?夜班班次领料/);
+  assert.match(pageSource, /bucket === 'day_shift_current' \|\| bucket === 'next_day_shift'[\s\S]*?白班班次领料/);
+});
+
 test("material detail confirmation submits selected line keys instead of only closing the dialog", () => {
   assert.match(pageSource, /const materialLineApiKey = \(row, index\) => \{[\s\S]*?row\?\.lineKey[\s\S]*?scheduleWindowKey/);
   assert.match(pageSource, /const materialLineSelectionKey = \(item, row, index\) => `\$\{itemId\(item\)[\s\S]*?materialLineApiKey\(row, index\)\}`/);
