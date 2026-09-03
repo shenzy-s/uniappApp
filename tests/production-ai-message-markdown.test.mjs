@@ -33,6 +33,31 @@ test('production AI API links resolve against the Agent endpoint and use authent
   assert.match(source, /uni\.openDocument\(\{[\s\S]*filePath: result\.tempFilePath/)
 })
 
+test('production chat refreshes the active session when returning to the foreground', () => {
+  assert.match(source, /currentMode\.value === 'chat' && sessionId\.value\)/)
+  assert.match(source, /refreshCurrentSessionMessages\(0, \{ attempts: 5, delay: 700 \}\)/)
+  assert.match(source, /const attempts = options\.attempts \|\| 5/)
+  assert.match(source, /let chatMessageRefreshTimer = null/)
+  assert.match(source, /function startChatMessagePolling\(targetSessionId = sessionId\.value\)/)
+  assert.match(source, /currentMode\.value !== 'chat' \|\| sessionId\.value !== target/)
+  assert.match(source, /const normalizedMessages = normalizeList\(state\.messages\)\.map\(normalizeMessage\)/)
+  assert.match(source, /messageListSignature\(normalizedMessages\) !== messageListSignature\(messages\.value\)/)
+  assert.match(source, /firstText\(item\.id, item\.messageId, item\.message_id\),/)
+  assert.match(source, /onHide\(\(\) => \{[\s\S]*stopChatMessagePolling\(\)/)
+  assert.match(source, /let chatMessageRefreshGeneration = 0/)
+  assert.match(source, /currentMode\.value !== 'chat' \|\| sessionId\.value !== targetSessionId/)
+  assert.match(source, /async function openTodo\(\) \{\s*stopChatMessagePolling\(\)/)
+  assert.match(source, /async function openOrderCenter\(\) \{\s*stopChatMessagePolling\(\)/)
+})
+
+test('production chat preserves scroll position when background messages arrive above the bottom', () => {
+  assert.match(source, /const contentAtBottom = ref\(true\)/)
+  assert.match(source, /@scroll="handleContentScroll"/)
+  assert.match(source, /applySessionState\(state, \{ scroll: contentAtBottom\.value \}\)/)
+  assert.match(source, /function handleContentScroll\(event = \{\}\)/)
+  assert.match(source, /contentAtBottom\.value = scrollHeight - clientHeight - top <= 80/)
+})
+
 test('production preplan result mirrors web receipt and resource suggestion summaries', () => {
   assert.match(source, /label: '工序占用'/)
   assert.match(source, /label: '影响工单'/)

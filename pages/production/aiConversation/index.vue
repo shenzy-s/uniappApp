@@ -35,6 +35,7 @@
       :scroll-top="contentScrollTop"
       :scroll-into-view="scrollIntoView"
       :scroll-with-animation="contentScrollable"
+      @scroll="handleContentScroll"
     >
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
@@ -2619,7 +2620,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { productionPlannerAiConversationApi } from '../api/production/plannerAiConversation'
 import { orderSchedulingApi } from '../api/scheduling/orderScheduling'
@@ -2652,6 +2653,7 @@ const uploadSubmitting = computed(() => activeUploadCount.value > 0)
 const initialized = ref(false)
 const scrollIntoView = ref('')
 const contentScrollTop = ref(0)
+const contentAtBottom = ref(true)
 const sessionDrawer = ref(null)
 const localSessions = ref([])
 const openSessionMenuId = ref('')
@@ -2867,6 +2869,9 @@ let costSheetDueResolver = null
 let preplanDuePollToken = 0
 const costSheetProgressTimers = new Map()
 let costSheetPreplanPollToken = 0
+let chatMessageRefreshTimer = null
+let chatMessageRefreshInFlight = false
+let chatMessageRefreshGeneration = 0
 const ganttLoading = ref(false)
 const ganttBarsLoading = ref(false)
 const ganttPlanRows = ref([])
@@ -3954,7 +3959,15 @@ function applySessionState(state = {}, options = {}) {
     title: firstText(options.title, state.title, messages.value[0]?.content, '排产人员对话'),
     updatedAt: firstText(state.updatedAt, state.updated_at, new Date().toISOString())
   })
-  scrollToBottom()
+  if (options.scroll !== false) scrollToBottom()
+}
+function messageListSignature(items = []) {
+  return normalizeList(items).map((item) => [
+    firstText(item.id, item.messageId, item.message_id),
+    firstText(item.role, item.sender, item.messageRole, item.message_role),
+    firstText(item.content, item.text, item.displayContent),
+    JSON.stringify(item.widgets || item.messageWidgets || item.message_widgets || [])
+  ].join('|')).join('\n')
 }
 async function ensureSession(title = '排产人员对话') {
   if (sessionId.value) return sessionId.value
@@ -4005,6 +4018,7 @@ async function sendMessage() {
     toast.error(error?.message || '发送失败')
   } finally {
     sending.value = false
+    if (sessionId.value && currentMode.value === 'chat') startChatMessagePolling(sessionId.value)
     scrollToBottom()
   }
 }
@@ -4972,19 +4986,49 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 async function refreshCurrentSessionMessages(minAssistantCount = 0, options = {}) {
-  if (!sessionId.value) return false
-  const attempts = options.attempts || 4
+  const targetSessionId = firstText(options.sessionId, sessionId.value)
+  if (!targetSessionId) return false
+  const attempts = options.attempts || 5
   const delay = options.delay || 700
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await wait(delay)
-    const res = await productionPlannerAiConversationApi.getSession(sessionId.value)
+    const res = await productionPlannerAiConversationApi.getSession(targetSessionId)
     if (res.code !== API_CODE_SUCCESS) continue
     const state = extractState(res)
     if (!normalizeList(state.messages).length) continue
-    applySessionState(state)
+    if (currentMode.value !== 'chat' || sessionId.value !== targetSessionId) return false
+    const normalizedMessages = normalizeList(state.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+    if (messageListSignature(normalizedMessages) !== messageListSignature(messages.value)) {
+      applySessionState(state, { scroll: contentAtBottom.value })
+    }
     if (messages.value.filter((message) => message.role === 'assistant').length > minAssistantCount) return true
   }
   return false
+}
+function stopChatMessagePolling() {
+  chatMessageRefreshGeneration += 1
+  if (chatMessageRefreshTimer) clearInterval(chatMessageRefreshTimer)
+  chatMessageRefreshTimer = null
+  chatMessageRefreshInFlight = false
+}
+function startChatMessagePolling(targetSessionId = sessionId.value) {
+  stopChatMessagePolling()
+  const target = firstText(targetSessionId)
+  if (!target || currentMode.value !== 'chat') return
+  const generation = chatMessageRefreshGeneration
+  chatMessageRefreshTimer = setInterval(async () => {
+    if (generation !== chatMessageRefreshGeneration || currentMode.value !== 'chat' || sessionId.value !== target) {
+      stopChatMessagePolling()
+      return
+    }
+    if (sending.value || chatMessageRefreshInFlight) return
+    chatMessageRefreshInFlight = true
+    try {
+      if (await refreshCurrentSessionMessages(messages.value.filter((message) => message.role === 'assistant').length, { attempts: 1, delay: 0, sessionId: target }) && generation === chatMessageRefreshGeneration) syncSidebarSummaries()
+    } finally {
+      chatMessageRefreshInFlight = false
+    }
+  }, 3000)
 }
 function useSuggestion(text) {
   inputText.value = text
@@ -9239,6 +9283,7 @@ function applyOrderQuery() {
   loadProductionOrders()
 }
 async function openTodo() {
+  stopChatMessagePolling()
   currentMode.value = 'todo'
   composerInputFocused.value = false
   resetContentScroll()
@@ -9246,6 +9291,7 @@ async function openTodo() {
   await loadRoleQueue()
 }
 async function openOrderCenter() {
+  stopChatMessagePolling()
   currentMode.value = 'orderCenter'
   composerInputFocused.value = false
   resetContentScroll()
@@ -9253,6 +9299,7 @@ async function openOrderCenter() {
   await loadProductionOrders()
 }
 function startNewChat() {
+  stopChatMessagePolling()
   currentMode.value = 'chat'
   composerInputFocused.value = false
   resetContentScroll()
@@ -9277,6 +9324,7 @@ async function openHistorySession(item) {
     const res = await productionPlannerAiConversationApi.getSession(item.sessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
     applySessionState(extractState(res), { title: item.title })
+    startChatMessagePolling(item.sessionId)
     setPageNavigationTitle()
   } catch (error) {
     toast.error(error?.message || '加载会话失败')
@@ -13069,10 +13117,31 @@ function formatRelativeTime(value) {
   return hour < 24 ? `${hour} 小时` : `${Math.floor(hour / 24)} 天`
 }
 function scrollToBottom() {
+  contentAtBottom.value = true
   nextTick(() => {
     scrollIntoView.value = ''
     nextTick(() => { scrollIntoView.value = 'message-bottom' })
   })
+}
+function handleContentScroll(event = {}) {
+  const top = Number(event?.detail?.scrollTop)
+  if (!Number.isFinite(top)) return
+  const detail = event?.detail || {}
+  const scrollHeight = Number(detail.scrollHeight)
+  const clientHeight = Number(detail.clientHeight || detail.height)
+  if (Number.isFinite(scrollHeight) && Number.isFinite(clientHeight)) {
+    contentAtBottom.value = scrollHeight - clientHeight - top <= 80
+    return
+  }
+  const query = typeof uni.createSelectorQuery === 'function' ? uni.createSelectorQuery() : null
+  if (!query) return
+  query.select('.content-scroll').scrollOffset((offset = {}) => {
+    const total = Number(offset.scrollHeight)
+    const viewport = Number(offset.height)
+    contentAtBottom.value = Number.isFinite(total) && Number.isFinite(viewport)
+      ? total - viewport - top <= 80
+      : contentAtBottom.value
+  }).exec()
 }
 function resetContentScroll() {
   scrollIntoView.value = ''
@@ -13097,10 +13166,18 @@ onShow(() => {
   setPageNavigationTitle()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
   if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
+  if (initialized.value && currentMode.value === 'chat' && sessionId.value) {
+    startChatMessagePolling(sessionId.value)
+    refreshCurrentSessionMessages(0, { attempts: 5, delay: 700 }).then(() => syncSidebarSummaries())
+  }
+})
+onHide(() => {
+  stopChatMessagePolling()
 })
 onUnload(() => {
   preplanDuePollToken += 1
   costSheetPreplanPollToken += 1
+  stopChatMessagePolling()
   preplanDuePolling.value = false
   clearAllCostSheetProgressTimers()
 })
