@@ -69,5 +69,6 @@ test('处理方式判定顺序与网页端一致', () => {
 
 test('解析结果为异常行预置建议数量', () => {
   assert.match(uploadPage, /function normalizeRepairExceptions/)
-  assert.match(uploadPage, /exceptions: normalizeRepairExceptions\(source\.exceptions\)/)
+  assert.match(uploadPage, /const payload = resolveMoldRepairPayload\(source\)[\s\S]*?const exceptions = normalizeRepairExceptions\(payload\.exceptions\)/)
+  assert.match(uploadPage, /exceptions,/)
 })

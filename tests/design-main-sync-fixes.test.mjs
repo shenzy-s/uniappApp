@@ -53,8 +53,17 @@ test("design AI quality dispatch uses a shared actionable workflow", () => {
     assert.match(page, /import QualityDispatchActionPopup from '\.\.\/components\/QualityDispatchActionPopup\.vue'/);
     assert.match(page, /<QualityDispatchActionPopup ref="qualityDispatchActionPopup" @updated="loadQualityDispatchTodos" \/>/);
     assert.match(page, /await qualityDispatchActionPopup\.value\?\.open\?\.\(item\)/);
-    assert.match(page, />查看\/处理<\/button>/);
+    assert.match(page, /qualityDispatchCanActForViewer\(item\)/);
+    assert.match(page, /qualityDispatchActionText\(item\)/);
   }
+});
+
+test("design AI todo page imports every drawing anomaly computed dependency", () => {
+  const drawingAnomalyImport = designerPage.match(/import \{[\s\S]*?\} from '\.\.\/utils\/drawingAnomaly'/)?.[0];
+  assert.ok(drawingAnomalyImport, "designer page should import the drawing anomaly helpers");
+  assert.match(drawingAnomalyImport, /filterDrawingAnomalyNotifications/);
+  assert.match(designerPage, /drawingAnomalySummary\.panelVisible/);
+  assert.match(designerPage, /filteredDrawingAnomalyRows\.length/);
 });
 
 test("design manager trusts the backend-scoped quality pending rows", () => {
@@ -65,7 +74,7 @@ test("design manager trusts the backend-scoped quality pending rows", () => {
 });
 
 test("design manager import preview opens authenticated drawing resources", () => {
-  assert.match(managerPage, /__raw:\s*row/);
+  assert.match(managerPage, /function designImportPreviewRow[\s\S]*?__raw:\s*rawRow/);
   assert.match(managerPage, /:class="designImportCellClass\(row, column\)" @click\.stop="previewDesignImportDrawing\(row, column\)"/);
   assert.match(managerPage, /_drawing_preview_reference/);
   assert.match(managerPage, /data\.resourceId/);

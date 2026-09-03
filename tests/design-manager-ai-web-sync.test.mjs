@@ -11,6 +11,10 @@ const attachedCostingApiSource = readFileSync(new URL("../pages/design/api/purch
 const attachedCostingPopupSource = readFileSync(new URL("../pages/design/components/AttachedOrderCostingPopup.vue", import.meta.url), "utf8");
 const drawingDownloadPageSource = readFileSync(new URL("../pages/design/drawingDownload/index.vue", import.meta.url), "utf8");
 const pagesJsonSource = readFileSync(new URL("../pages.json", import.meta.url), "utf8");
+const qualityDispatchSource = readFileSync(new URL("../pages/design/utils/qualityDispatch.js", import.meta.url), "utf8");
+const qualityDispatch = await import(`data:text/javascript;base64,${Buffer.from(qualityDispatchSource).toString("base64")}`);
+const designApprovalSource = readFileSync(new URL("../pages/design/utils/designApproval.js", import.meta.url), "utf8");
+const designApproval = await import(`data:text/javascript;base64,${Buffer.from(designApprovalSource).toString("base64")}`);
 
 function sourceSlice(source, startText, endText) {
   const start = source.indexOf(startText);
@@ -63,6 +67,137 @@ test("design manager mobile approval tool uses the backend route mounted in agen
   assert.doesNotMatch(apiSource, /\/api\/erp-approvals/, "design manager mobile should not call the unavailable erp-approvals route");
   assert.match(pageSource, /approvalVersionFromSource/, "approval submission should preserve ERP task version");
   assert.match(pageSource, /approvalIdempotencyKeyFromSource/, "approval submission should preserve ERP idempotency key");
+});
+
+test("design manager order center exposes the Web idle-material actions", () => {
+  const orderCenter = sourceSlice(pageSource, "currentMode === 'orderCenter'", "currentMode === 'chat'");
+  assert.match(orderCenter, /canChooseIdleMaterial\(item\)/, "order details should expose idle-material selection");
+  assert.match(orderCenter, /openOrderIdleDecision\(item, row\)/, "order details should open the idle-material decision sheet");
+  assert.match(orderCenter, /releaseOrderIdleDecision\(item, row\)/, "used idle material should be releasable");
+  assert.match(orderCenter, /canReselectIdleMaterial\(item\)/, "skipped idle material should be reselectable");
+  assert.match(pageSource, /saveIdleDecision\('use'/, "idle-material sheet should support full use");
+  assert.match(pageSource, /saveIdleDecision\('partial'/, "idle-material sheet should support partial use");
+  assert.match(pageSource, /saveIdleDecision\('skip'/, "idle-material sheet should support opting out");
+  assert.match(pageSource, /designManagerAiConversationApi\.saveDesignOrderItemScrapDecision/);
+  assert.match(pageSource, /designManagerAiConversationApi\.releaseDesignOrderItemScrapDecision/);
+});
+
+test("mobile quality dispatch filters and status labels match the Web contract", () => {
+  const rows = [
+    {
+      stage: "pending_quality_dispatch",
+      reported_at: "2026-08-02T09:00:00+08:00",
+      mold_no: "M-100",
+      dispatch_dept_label: "品质",
+    },
+    {
+      stage: "pending_solution",
+      process_status: "processing",
+      reportedAt: "2026-09-01T09:00:00+08:00",
+      moldNo: "M-200",
+      responsibleDeptName: "采购",
+    },
+    {
+      stage: "archive",
+      reportedAt: "2026-07-01T09:00:00+08:00",
+      moldNo: "M-300",
+      dispatchDeptLabel: "设计部",
+    },
+  ];
+  assert.deepEqual(rows.map(qualityDispatch.qualityDispatchStatusLabel), ["待处理", "处理中", "已归档"]);
+  assert.deepEqual(qualityDispatch.qualityDispatchFilterOptions(rows), {
+    months: ["2026-09", "2026-08", "2026-07"],
+    departments: ["采购部", "品质", "设计部"],
+  });
+  assert.equal(qualityDispatch.qualityDispatchMatchesFilters(rows[1], {
+    month: "2026-09",
+    processStatus: "processing",
+    moldNo: "200",
+    department: "采购部",
+    stage: "procurement",
+  }), true);
+  assert.equal(qualityDispatch.qualityDispatchMatchesFilters(rows[1], { stage: "supplier" }), false);
+
+  const designerPage = readFileSync(new URL("../pages/design/aiConversation/index.vue", import.meta.url), "utf8");
+  for (const page of [designerPage, pageSource]) {
+    assert.match(page, /上报月份/);
+    assert.match(page, /处理状态/);
+    assert.match(page, /责任部门/);
+    assert.match(page, /当前节点/);
+    assert.match(page, /filteredQualityDispatchRows/);
+    assert.match(page, /qualityDispatchStatusLabel\(item\)/);
+    assert.match(page, /qualityDispatchActionText\(item\)/);
+    assert.match(page, /resetQualityDispatchFilters/);
+  }
+  for (const api of [apiSource, pagesApiSource, readFileSync(new URL("../api/design/aiConversation.js", import.meta.url), "utf8")]) {
+    assert.match(api, /listPendingQualityDispatch\(limit = 50, includeArchived = false\)/);
+    assert.match(api, /includeArchived=true/);
+  }
+  assert.match(pageSource, /listPendingQualityDispatch\(100, true\)/);
+  assert.match(designerPage, /listPendingQualityDispatch\(100, true\)/);
+});
+
+test("design workbench details keep approval labels and quality event fallbacks stable", () => {
+  assert.deepEqual(
+    ["design_pending", "pending_design", "design_approved", "not_required"].map(designApproval.designApprovalStatusLabel),
+    ["待设计主管审批", "待设计主管审批", "设计审批已通过", "无需审批"]
+  );
+
+  const events = qualityDispatch.qualityDispatchWorkflowEventList({
+    workflow_events: JSON.stringify([
+      null,
+      {
+        stage: "pending_supplier_reply",
+        event_name: "供应商回复",
+        event_time: "invalid-date",
+        due_time: "2026-09-03T10:00:00+08:00",
+        handler_name: "李四",
+      },
+    ]),
+  });
+  assert.equal(events.length, 1);
+  assert.equal(qualityDispatch.qualityDispatchEventStage(events[0]), "supplier");
+  assert.equal(qualityDispatch.qualityDispatchEventName(events[0]), "供应商回复");
+  assert.equal(qualityDispatch.qualityDispatchEventTime(events[0]), "invalid-date");
+  assert.equal(qualityDispatch.qualityDispatchEventDueTime(events[0]), "2026-09-03T10:00:00+08:00");
+  assert.equal(qualityDispatch.qualityDispatchEventOperator(events[0]), "李四");
+  assert.deepEqual(qualityDispatch.qualityDispatchWorkflowEventList({ events: [null, "bad"] }), []);
+  assert.equal(qualityDispatch.qualityDispatchMatchesFilters({ stage: "quality" }, { stage: "quality" }), true);
+
+  const popup = readFileSync(new URL("../pages/design/components/QualityDispatchActionPopup.vue", import.meta.url), "utf8");
+  for (const page of [readFileSync(new URL("../pages/design/aiConversation/index.vue", import.meta.url), "utf8"), pageSource]) {
+    assert.match(page, /<text>下一步<\/text>/);
+    assert.match(page, /<text>审批状态<\/text>/);
+    assert.match(page, /qualityDispatchEventList\(item\)/);
+  }
+  assert.match(popup, /retryLoadContext/);
+  assert.match(popup, /draftSolution/);
+  assert.match(popup, /qualityDispatchEventList\(context\.value\)/);
+  assert.match(popup, /qualityDispatchEventList\(selected\.value\)/);
+  assert.match(popup, /detailAttachments/);
+  assert.match(popup, /workflowEventRows/);
+});
+
+test("quality dispatch stage attachments use the shared upload contract", () => {
+  const popup = readFileSync(new URL("../pages/design/components/QualityDispatchActionPopup.vue", import.meta.url), "utf8");
+  const qualityApi = readFileSync(new URL("../pages/design/api/common/qualityDispatch.js", import.meta.url), "utf8");
+  const attachments = qualityDispatch.qualityDispatchAttachmentList(JSON.stringify([
+    { name: "整改报告.docx", url: "/profile/upload/report.docx" },
+    { file_name: "现场视频.mp4", file_url: "/profile/upload/video.mp4" },
+    "/profile/upload/report.docx",
+  ]));
+  assert.deepEqual(attachments, [
+    { name: "整改报告.docx", url: "/profile/upload/report.docx" },
+    { name: "现场视频.mp4", url: "/profile/upload/video.mp4" },
+  ]);
+  assert.match(popup, /chooseDesignDocument/);
+  assert.match(popup, /qualityDispatchApi\.uploadAttachment/);
+  assert.match(popup, /QUALITY_STAGE_ATTACHMENT_LIMIT = 5/);
+  assert.match(popup, /stageAttachments\.value/);
+  assert.match(popup, /attachments: stageAttachments\.value/);
+  assert.match(popup, /uploadingAttachment/);
+  assert.match(popup, /removeStageAttachment/);
+  assert.match(qualityApi, /exceptionApi\.uploadAttachment/);
 });
 
 test("design manager mobile session creation only sends the web-compatible context fields", () => {

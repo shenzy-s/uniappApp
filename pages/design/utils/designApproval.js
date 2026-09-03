@@ -335,16 +335,20 @@ export function designStatusLabel(value, fallback = '-') {
 
 const DESIGN_APPROVAL_STATUS_LABELS = {
   draft: '草稿',
+  design_pending: '待设计主管审批',
+  pending_design: '待设计主管审批',
   pending: '待审批',
   waiting: '等待处理',
   active: '审批中',
   current: '当前节点',
   in_progress: '审批中',
   approval_pending: '待审批',
+  design_approved: '设计审批已通过',
   approved: '已通过',
   completed: '已完成',
   done: '已完成',
   rejected: '已驳回',
+  not_required: '无需审批',
   skipped: '已跳过',
   cancelled: '已取消',
   canceled: '已取消'

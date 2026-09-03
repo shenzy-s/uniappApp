@@ -60,20 +60,20 @@
                 <view v-else-if="isApprovalItem" class="detail-section">
                   <view class="detail-grid">
                     <view class="detail-row">
-                      <text>采购申请</text>
-                      <text>{{ approvalBusinessNo }}</text>
+                      <text class="detail-label">采购申请</text>
+                      <text class="detail-value">{{ approvalBusinessNo }}</text>
                     </view>
                     <view class="detail-row">
-                      <text>当前节点</text>
-                      <text>{{ approvalNodeName }}</text>
+                      <text class="detail-label">当前节点</text>
+                      <text class="detail-value">{{ approvalNodeName }}</text>
                     </view>
                     <view class="detail-row">
-                      <text>流程类型</text>
-                      <text>采购申请审批</text>
+                      <text class="detail-label">流程类型</text>
+                      <text class="detail-value">采购申请审批</text>
                     </view>
                     <view class="detail-row">
-                      <text>处理动作</text>
-                      <text>{{ actionMode === 'reject' ? '驳回' : '通过' }}</text>
+                      <text class="detail-label">处理动作</text>
+                      <text class="detail-value">{{ actionMode === 'reject' ? '驳回' : '通过' }}</text>
                     </view>
                   </view>
 
@@ -100,12 +100,12 @@
                   </view>
                   <view class="detail-grid compact-grid">
                     <view class="detail-row">
-                      <text>事项类型</text>
-                      <text>{{ activeItemLabel }}</text>
+                      <text class="detail-label">事项类型</text>
+                      <text class="detail-value">{{ activeItemLabel }}</text>
                     </view>
                     <view class="detail-row">
-                      <text>当前状态</text>
-                      <text>{{ activeItemStatusText }}</text>
+                      <text class="detail-label">当前状态</text>
+                      <text class="detail-value">{{ activeItemStatusText }}</text>
                     </view>
                   </view>
                   <text class="workbench-tip">该事项需要进入对应业务页面继续处理。</text>
@@ -116,7 +116,7 @@
                 <button class="later-action" @click.stop="handleLaterFromPanel">稍后处理</button>
                 <button
                   v-if="isDetailMode && isApprovalItem"
-                  :class="actionMode === 'reject' ? 'primary-action danger' : 'primary-action'"
+                  :class="[actionMode === 'reject' ? 'primary-action danger' : 'primary-action', submitting ? 'is-disabled' : '']"
                   :disabled="submitting"
                   @click.stop="submitApproval"
                 >
@@ -229,7 +229,9 @@ function selectItem(item) {
 
 function updateViewportHeight() {
   try {
-    const info = uni.getSystemInfoSync()
+    const info = typeof uni.getWindowInfo === 'function'
+      ? uni.getWindowInfo()
+      : (typeof uni.getSystemInfoSync === 'function' ? uni.getSystemInfoSync() : {})
     viewportHeight.value = Number(info.windowHeight || info.screenHeight || 0) || 0
     statusBarHeight.value = Number(info.statusBarHeight || 0)
     const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
@@ -576,8 +578,8 @@ onShow(() => {
   border-bottom:2rpx solid #f1f5f9;
 }
 .detail-row:last-child { border-bottom:0; }
-.detail-row text:first-child { color:#6b7280; font-size:22rpx; }
-.detail-row text:last-child { flex:1; min-width:0; text-align:right; color:#111827; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-label { color:#6b7280; font-size:22rpx; }
+.detail-value { flex:1; min-width:0; text-align:right; color:#111827; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .action-switch {
   display:flex;
   margin-top:16rpx;
@@ -615,7 +617,7 @@ onShow(() => {
 .primary-action:active { background:#1d4ed8; }
 .primary-action.danger { background:linear-gradient(180deg,#f87171 0%,#ef4444 100%); box-shadow:0 14rpx 26rpx rgba(239,68,68,.20); }
 .primary-action.danger:active { background:#dc2626; }
-.primary-action[disabled] { opacity:.65; }
+.primary-action.is-disabled { opacity:.65; }
 /* #ifdef APP-PLUS */
 .message-summary,.inline-head,.todo-list,.todo-item,.todo-item-title-row,.action-switch,.panel-actions { gap:0; }
 .message-summary > * + * { margin-left:14rpx; }

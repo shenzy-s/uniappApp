@@ -50,16 +50,52 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
-                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 点击任务查看详情` : '暂无品质分发待办' }}</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchStatusSummary }}</text>
               </view>
               <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
             </view>
+            <view class="quality-dispatch-filters">
+              <view class="quality-dispatch-filter-grid">
+                <view class="quality-dispatch-filter-field">
+                  <text>上报月份</text>
+                  <picker :range="qualityDispatchMonthOptions" range-key="label" :value="qualityDispatchPickerIndex(qualityDispatchMonthOptions, qualityDispatchFilterMonth)" @change="changeQualityDispatchFilter('month', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchFilterMonth || '全部月份' }}</view>
+                  </picker>
+                </view>
+                <view class="quality-dispatch-filter-field">
+                  <text>处理状态</text>
+                  <picker :range="QUALITY_DISPATCH_STATUS_OPTIONS" range-key="label" :value="qualityDispatchPickerIndex(QUALITY_DISPATCH_STATUS_OPTIONS, qualityDispatchFilterStatus)" @change="changeQualityDispatchFilter('processStatus', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchStatusFilterLabel }}</view>
+                  </picker>
+                </view>
+                <view class="quality-dispatch-filter-field">
+                  <text>模具号</text>
+                  <input v-model="qualityDispatchFilterMoldNo" placeholder="输入模具号" />
+                </view>
+                <view class="quality-dispatch-filter-field">
+                  <text>责任部门</text>
+                  <picker :range="qualityDispatchDepartmentOptions" range-key="label" :value="qualityDispatchPickerIndex(qualityDispatchDepartmentOptions, qualityDispatchFilterDepartment)" @change="changeQualityDispatchFilter('department', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchFilterDepartment || '全部部门' }}</view>
+                  </picker>
+                </view>
+                <view class="quality-dispatch-filter-field">
+                  <text>当前节点</text>
+                  <picker :range="QUALITY_DISPATCH_STAGE_OPTIONS" range-key="label" :value="qualityDispatchPickerIndex(QUALITY_DISPATCH_STAGE_OPTIONS, qualityDispatchFilterStage)" @change="changeQualityDispatchFilter('stage', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchStageFilterLabel }}</view>
+                  </picker>
+                </view>
+              </view>
+              <view class="quality-dispatch-filter-footer">
+                <text>显示 {{ filteredQualityDispatchRows.length }}/{{ qualityDispatchRows.length }} 条</text>
+                <button class="small-btn" :disabled="!qualityDispatchHasFilters" @click="resetQualityDispatchFilters">重置筛选</button>
+              </view>
+            </view>
             <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
-            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
-              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
+            <view v-else-if="filteredQualityDispatchRows.length" class="quality-dispatch-list">
+              <view v-for="item in filteredQualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
                 <view class="quality-dispatch-summary" hover-class="quality-dispatch-summary-hover" @click="toggleQualityDispatchItem(item)">
                   <view class="quality-dispatch-summary-fields">
                     <view>
@@ -79,7 +115,7 @@
                       <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
                       <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
                     </view>
-                    <text class="quality-dispatch-status">跟进中</text>
+                    <text :class="['quality-dispatch-status', qualityDispatchProcessStatus(item)]">{{ qualityDispatchStatusLabel(item) }}</text>
                   </view>
                   <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
                   <view class="quality-dispatch-meta">
@@ -88,16 +124,40 @@
                       <text>{{ meta.value }}</text>
                     </view>
                   </view>
+                  <view v-if="qualityDispatchAttachments(item).length" class="quality-dispatch-attachments">
+                    <text class="quality-dispatch-attachments-title">附件（{{ qualityDispatchAttachments(item).length }}）</text>
+                    <view v-for="attachment in qualityDispatchAttachments(item)" :key="qualityDispatchAttachmentKey(attachment)" class="quality-dispatch-attachment">
+                      <text class="quality-dispatch-attachment-name">{{ attachment.name }}</text>
+                      <view class="quality-dispatch-attachment-actions">
+                        <button class="small-btn" @click.stop="previewQualityDispatchAttachment(attachment)">查看</button>
+                        <button class="small-btn" @click.stop="downloadQualityDispatchAttachment(attachment)">下载</button>
+                      </view>
+                    </view>
+                  </view>
                   <view class="quality-dispatch-timeline">
                     <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
                       <text>{{ step.label }}</text>
                       <text>{{ step.note }}</text>
                     </view>
                   </view>
-                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">查看/处理</button>
+                  <view v-if="qualityDispatchWorkflowEvents(item).length" class="quality-dispatch-events">
+                    <text class="quality-dispatch-events-title">完整流程事件</text>
+                    <view v-for="event in qualityDispatchWorkflowEvents(item)" :key="event.key" class="quality-dispatch-event">
+                      <view>
+                        <text>{{ event.stageLabel }} · {{ event.eventName }}</text>
+                        <text v-if="event.operatorName">处理人：{{ event.operatorName }}</text>
+                      </view>
+                      <view>
+                        <text>{{ event.time }}</text>
+                        <text v-if="event.dueTime">截止：{{ event.dueTime }}</text>
+                      </view>
+                    </view>
+                  </view>
+                  <button :class="['quality-dispatch-action', qualityDispatchCanActForViewer(item) ? '' : 'readonly']" @click="openQualityDispatchTodo(item)">{{ qualityDispatchActionText(item) }}</button>
                 </view>
               </view>
             </view>
+            <view v-else-if="qualityDispatchHasFilters" class="state-card">当前筛选条件下暂无品质分发记录。</view>
             <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
           </view>
 
@@ -118,9 +178,24 @@
                 </button>
               </view>
             </view>
-            <view v-if="drawingAnomalyError && !drawingAnomalyRows.length" class="state-card error">{{ drawingAnomalyError }}</view>
-            <view v-else-if="drawingAnomalyExpanded && drawingAnomalyRows.length" class="drawing-anomaly-list">
-              <view v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card">
+            <view class="drawing-anomaly-filters">
+              <view class="drawing-anomaly-search">
+                <uni-icons type="search" size="16" color="#64748b" />
+                <input v-model="drawingAnomalyKeyword" placeholder="搜索标题、异常说明、订单号、项目号、模具号、零件号或加工方" />
+              </view>
+              <view class="drawing-anomaly-date-filters">
+                <picker mode="date" :value="drawingAnomalyDateFrom" @change="drawingAnomalyDateFrom = $event.detail.value">
+                  <view class="drawing-anomaly-date">起始：{{ drawingAnomalyDateFrom || '不限' }}</view>
+                </picker>
+                <picker mode="date" :value="drawingAnomalyDateTo" @change="drawingAnomalyDateTo = $event.detail.value">
+                  <view class="drawing-anomaly-date">截止：{{ drawingAnomalyDateTo || '不限' }}</view>
+                </picker>
+                <button v-if="drawingAnomalyHasFilters" class="small-btn" @click="clearDrawingAnomalyFilters">清除</button>
+              </view>
+            </view>
+            <view v-if="drawingAnomalyError && !filteredDrawingAnomalyRows.length" class="state-card error">{{ drawingAnomalyError }}</view>
+            <view v-else-if="drawingAnomalyExpanded && filteredDrawingAnomalyRows.length" class="drawing-anomaly-list">
+              <view v-for="item in filteredDrawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card">
                 <view class="drawing-anomaly-card-head">
                   <view>
                     <text class="drawing-anomaly-title">{{ drawingAnomalyTitle(item) }}</text>
@@ -149,6 +224,8 @@
               </view>
             </view>
             <view v-else-if="drawingAnomalyLoading" class="state-card">正在读取待办...</view>
+            <view v-else-if="drawingAnomalyHasFilters" class="state-card">未找到匹配任务。</view>
+            <view v-else class="state-card">暂无图纸型号异常待办。</view>
           </view>
 
           <view class="agent-task-panel legacy-task-panel">
@@ -274,6 +351,14 @@
                           <view>
                             <text>当前审批节点</text>
                             <text>{{ approvalNodeLabel(row, orderDetails[designOrderId(row)]) }}</text>
+                          </view>
+                          <view>
+                            <text>下一步</text>
+                            <text>{{ designOrderNextAction(row, orderDetails[designOrderId(row)]) }}</text>
+                          </view>
+                          <view>
+                            <text>审批状态</text>
+                            <text>{{ designOrderApprovalStatus(row, orderDetails[designOrderId(row)]) }}</text>
                           </view>
                           <view>
                             <text>物料数</text>
@@ -514,10 +599,29 @@
                     <view><text>{{ designImportTotalQuantity(message.interaction) }}</text><text>合计数量</text></view>
                     <view><text>{{ designImportStatusLabel(message.interaction) }}</text><text>当前状态</text></view>
                   </view>
-                  <view v-if="designImportDrawingCorrectionWarnings(message.interaction).length" class="design-import-correction-list">
-                    <view v-for="warning in designImportDrawingCorrectionWarnings(message.interaction)" :key="warning" class="design-import-correction-item">
-                      <text>{{ warning }}</text>
-                      <button @click.stop="handleDesignImportDrawingCorrection(message.interaction, warning)">按图纸修正</button>
+                  <view v-if="designImportIssueGroups(message.interaction).length" class="design-import-issues">
+                    <view class="design-import-issues-head">
+                      <view>
+                        <text>解析提醒</text>
+                        <text>共 {{ designImportIssueCount(message.interaction) }} 条</text>
+                      </view>
+                      <button v-if="designImportIssueHiddenCount(message.interaction)" @click.stop="toggleDesignImportIssues(message.interaction)">
+                        {{ expandedDesignImportIssues[designImportPreviewKey(message.interaction)] ? '收起提醒' : `展开全部（还有 ${designImportIssueHiddenCount(message.interaction)} 条）` }}
+                      </button>
+                    </view>
+                    <view class="design-import-issue-groups design-import-correction-list">
+                      <view v-for="group in designImportIssueGroups(message.interaction)" :key="group.key" :class="`design-import-issue-group design-import-issue-group-${group.key}`">
+                        <view class="design-import-issue-group-head">
+                          <text>{{ group.title }}</text>
+                          <text>{{ group.items.length }} 条 · {{ group.hint }}</text>
+                        </view>
+                        <view class="design-import-issue-items">
+                          <view v-for="warning in group.visibleItems" :key="warning" class="design-import-correction-item">
+                            <text>{{ warning }}</text>
+                            <button v-if="group.key === 'drawing' && designImportCanApplyDrawingCorrection(message.interaction, warning)" @click.stop="handleDesignImportDrawingCorrection(message.interaction, warning)">按图纸修正</button>
+                          </view>
+                        </view>
+                      </view>
                     </view>
                   </view>
                   <view v-if="designImportTechRequirements(message.interaction).requirements.length || designImportTechRequirements(message.interaction).toleranceRows.length" class="design-tech-panel">
@@ -547,48 +651,48 @@
                       </view>
                       <text>{{ designImportPreviewRows(message.interaction).length }} 行</text>
                     </view>
-                    <view v-for="(row, rowIndex) in designImportPreviewRows(message.interaction)" :key="`steel-editor-${rowIndex}`" class="design-import-steel-row">
+                    <view v-for="(row, rowIndex) in designImportPreviewRowsForDisplay(message.interaction)" :key="`steel-editor-${rowIndex}`" class="design-import-steel-row">
                       <view class="design-import-steel-row-head">
                         <view>
                           <text>第 {{ designImportRowNumber(row, rowIndex) }} 行 · {{ displayValue(designImportRowValue(row, 'item_name', 'itemName', 'material_name', 'materialName'), `明细 ${rowIndex + 1}`) }}</text>
                           <text>{{ displayValue(designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo'), '') }} {{ displayValue(designImportRowValue(row, 'spec_raw', 'specRaw', 'specification'), '') }}</text>
                         </view>
-                        <button v-if="designImportCanPreviewDrawing(designImportPreviewRow(row))" @click.stop="previewDesignImportDrawing(designImportPreviewRow(row), { key: 'drawing_flag' })">查看图纸</button>
+                        <button v-if="designImportCanPreviewDrawing(designImportPreviewRow(row, message.interaction, designImportPreviewPageStart(message.interaction) + rowIndex))" @click.stop="previewDesignImportDrawing(designImportPreviewRow(row, message.interaction, designImportPreviewPageStart(message.interaction) + rowIndex), { key: 'drawing_flag' })">查看图纸</button>
                       </view>
                       <view class="design-import-steel-control-grid">
                         <view class="design-import-steel-field">
                           <text>请购数量</text>
-                          <input :value="designImportRowValue(row, 'qty', 'quantity', 'num')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'qty', $event, message.interaction)" />
+                          <input :value="designImportRowValue(row, 'qty', 'quantity', 'num')" type="digit" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelNumberChange(row, 'qty', $event, message.interaction)" />
                         </view>
                         <view class="design-import-steel-field">
                           <text>材料类型</text>
-                          <picker :range="DESIGN_IMPORT_STEEL_SHAPES" :value="designImportSteelShapeIndex(row)" @change="handleDesignImportSteelShapeChange(row, $event)">
+                          <picker :range="DESIGN_IMPORT_STEEL_SHAPES" :value="designImportSteelShapeIndex(row)" :disabled="!designImportCanEdit(message.interaction)" @change="handleDesignImportSteelShapeChange(row, $event, message.interaction)">
                             <view class="design-import-steel-picker"><text>{{ designImportSteelShape(row) }}</text><uni-icons type="down" size="15" color="#2563eb" /></view>
                           </picker>
                         </view>
                         <view class="design-import-steel-field">
                           <text>热处理</text>
-                          <input :value="designImportRowValue(row, 'heat_treatment', 'heatTreatment')" placeholder="可自定义热处理" @blur="handleDesignImportSteelTextChange(row, 'heat_treatment', $event)" />
+                          <input :value="designImportRowValue(row, 'heat_treatment', 'heatTreatment')" placeholder="可自定义热处理" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelTextChange(row, 'heat_treatment', $event, message.interaction)" />
                         </view>
                         <view class="design-import-steel-field">
                           <text>时效处理</text>
-                          <picker :range="DESIGN_IMPORT_AGING_TREATMENTS" :value="designImportSteelAgingIndex(row)" @change="handleDesignImportSteelAgingChange(row, $event)">
+                          <picker :range="DESIGN_IMPORT_AGING_TREATMENTS" :value="designImportSteelAgingIndex(row)" :disabled="!designImportCanEdit(message.interaction)" @change="handleDesignImportSteelAgingChange(row, $event, message.interaction)">
                             <view class="design-import-steel-picker"><text>{{ displayValue(designImportRowValue(row, 'post_treatment', 'postTreatment'), '否') }}</text><uni-icons type="down" size="15" color="#2563eb" /></view>
                           </picker>
                         </view>
                       </view>
                       <view class="design-import-steel-dimension-grid">
-                        <view v-if="designImportSteelIsRound(row)" class="design-import-steel-field"><text>外径</text><input :value="designImportRowValue(row, 'outer_diameter', 'outerDiameter')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'outer_diameter', $event, message.interaction)" /></view>
-                        <view v-if="designImportSteelShape(row) === '圆环料'" class="design-import-steel-field"><text>内径</text><input :value="designImportRowValue(row, 'inner_diameter', 'innerDiameter')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'inner_diameter', $event, message.interaction)" /></view>
-                        <view v-if="designImportSteelShape(row) === '方料'" class="design-import-steel-field"><text>长度</text><input :value="designImportRowValue(row, 'length')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'length', $event, message.interaction)" /></view>
-                        <view v-if="designImportSteelShape(row) === '方料'" class="design-import-steel-field"><text>宽度</text><input :value="designImportRowValue(row, 'width')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'width', $event, message.interaction)" /></view>
-                        <view class="design-import-steel-field"><text>厚度</text><input :value="designImportRowValue(row, 'height')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'height', $event, message.interaction)" /></view>
-                        <view class="design-import-steel-field"><text>密度</text><input :value="designImportRowValue(row, 'density')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'density', $event, message.interaction)" /></view>
+                        <view v-if="designImportSteelIsRound(row)" class="design-import-steel-field"><text>外径</text><input :value="designImportRowValue(row, 'outer_diameter', 'outerDiameter')" type="digit" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelNumberChange(row, 'outer_diameter', $event, message.interaction)" /></view>
+                        <view v-if="designImportSteelShape(row) === '圆环料'" class="design-import-steel-field"><text>内径</text><input :value="designImportRowValue(row, 'inner_diameter', 'innerDiameter')" type="digit" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelNumberChange(row, 'inner_diameter', $event, message.interaction)" /></view>
+                        <view v-if="designImportSteelShape(row) === '方料'" class="design-import-steel-field"><text>长度</text><input :value="designImportRowValue(row, 'length')" type="digit" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelNumberChange(row, 'length', $event, message.interaction)" /></view>
+                        <view v-if="designImportSteelShape(row) === '方料'" class="design-import-steel-field"><text>宽度</text><input :value="designImportRowValue(row, 'width')" type="digit" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelNumberChange(row, 'width', $event, message.interaction)" /></view>
+                        <view class="design-import-steel-field"><text>厚度</text><input :value="designImportRowValue(row, 'height')" type="digit" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelNumberChange(row, 'height', $event, message.interaction)" /></view>
+                        <view class="design-import-steel-field"><text>密度</text><input :value="designImportRowValue(row, 'density')" type="digit" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelNumberChange(row, 'density', $event, message.interaction)" /></view>
                       </view>
                       <view class="design-import-steel-control-grid secondary">
                         <view class="design-import-steel-field">
                           <text>品牌</text>
-                          <input :value="designImportRowValue(row, 'brand')" placeholder="可自定义品牌" @blur="handleDesignImportSteelTextChange(row, 'brand', $event)" />
+                          <input :value="designImportRowValue(row, 'brand')" placeholder="可自定义品牌" :disabled="!designImportCanEdit(message.interaction)" @blur="handleDesignImportSteelTextChange(row, 'brand', $event, message.interaction)" />
                         </view>
                         <view class="design-import-steel-summary"><text>单件毛重 {{ designImportSteelNumberText(row, 'unit_weight') }} KG</text><text>总重量 {{ designImportSteelNumberText(row, 'weight') }} KG</text><text v-if="designImportRowValue(row, 'calculation_process', 'calculationProcess')">{{ designImportRowValue(row, 'calculation_process', 'calculationProcess') }}</text></view>
                       </view>
@@ -599,12 +703,61 @@
                       <view class="widget-row widget-head" :style="designImportRowStyle(message.interaction)">
                         <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key">{{ column.label }}</text>
                       </view>
-                      <view v-for="(row, rowIndex) in designImportPreviewRows(message.interaction).map((item) => designImportPreviewRow(item, message.interaction))" :key="`design-preview-${rowIndex}`" class="widget-row" :style="designImportRowStyle(message.interaction)">
-                        <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key" :class="designImportCellClass(row, column)" @click.stop="previewDesignImportDrawing(row, column)">{{ cellText(row[column.key]) }}</text>
+                      <view v-for="(row, rowIndex) in designImportPreviewDisplayRows(message.interaction)" :key="`design-preview-${row.__sourceIndex || rowIndex}`" class="widget-row" :style="designImportRowStyle(message.interaction)">
+                        <template v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key">
+                          <view v-if="column.key === 'calculation_process'" class="design-import-calculation-process-cell">
+                            <view v-if="designImportCalculationProcessRows(row, message.interaction).length" class="design-import-calculation-process">
+                              <view v-for="(line, lineIndex) in designImportCalculationProcessRows(row, message.interaction)" :key="`calculation-line-${lineIndex}`" class="design-import-calculation-process-line">
+                                <text v-if="line.label" class="design-import-calculation-process-label">{{ line.label }}</text>
+                                <text class="design-import-calculation-process-formula">{{ line.formula }}</text>
+                              </view>
+                            </view>
+                            <text v-else class="design-import-calculation-process-empty">-</text>
+                          </view>
+                          <input
+                            v-if="designImportCellEditorKind(message.interaction, row, column) && designImportCellEditorKind(message.interaction, row, column) !== 'shape' && designImportCellEditorKind(message.interaction, row, column) !== 'brand'"
+                            :value="designImportCellValue(message.interaction, row, column)"
+                            :type="designImportCellEditorKind(message.interaction, row, column) === 'quantity' || designImportCellEditorKind(message.interaction, row, column) === 'number' ? 'digit' : 'text'"
+                            :disabled="!designImportCanEdit(message.interaction)"
+                            class="design-import-table-editor"
+                            @blur="handleDesignImportPreviewCellChange(message.interaction, row, column, $event)"
+                          />
+                          <picker
+                            v-else-if="designImportCellEditorKind(message.interaction, row, column) === 'brand'"
+                            :range="designImportCellBrandOptions(message.interaction, row)"
+                            :value="designImportCellBrandIndex(message.interaction, row)"
+                            :disabled="!designImportCanEdit(message.interaction)"
+                            @change="handleDesignImportPreviewCellChange(message.interaction, row, column, $event)"
+                          >
+                            <view class="design-import-table-picker"><text>{{ designImportCellValue(message.interaction, row, column) || '请选择' }}</text><uni-icons type="down" size="14" color="#2563eb" /></view>
+                          </picker>
+                          <picker
+                            v-else-if="designImportCellEditorKind(message.interaction, row, column) === 'shape'"
+                            :range="designImportCellShapeOptions(message.interaction, row)"
+                            :value="designImportCellShapeIndex(message.interaction, row)"
+                            :disabled="!designImportCanEdit(message.interaction)"
+                            @change="handleDesignImportPreviewCellChange(message.interaction, row, column, $event)"
+                          >
+                            <view class="design-import-table-picker"><text>{{ designImportCellValue(message.interaction, row, column) }}</text><uni-icons type="down" size="14" color="#2563eb" /></view>
+                          </picker>
+                          <text v-else-if="column.key === 'scrap_match_summary'">{{ designImportSteelIdleMatchText(row) }}</text>
+                          <text v-else-if="column.key !== 'calculation_process'" :class="designImportCellClass(row, column)" @click.stop="previewDesignImportDrawing(row, column)">{{ cellText(designImportCellValue(message.interaction, row, column)) }}</text>
+                        </template>
                       </view>
                     </view>
                   </scroll-view>
                   <text v-else class="design-upload-preview-empty">暂未识别到可预览明细</text>
+                  <view v-if="designImportPreviewPageCount(message.interaction) > 1" class="design-import-preview-pagination">
+                    <button class="design-import-preview-page-btn" :disabled="designImportPreviewCurrentPage(message.interaction) <= 1" @click.stop="changeDesignImportPreviewPage(message.interaction, -1)">
+                      <uni-icons type="left" size="14" color="#2563eb" />
+                      <text>上一页</text>
+                    </button>
+                    <text class="design-import-preview-page-label">{{ designImportPreviewPageLabel(message.interaction) }}</text>
+                    <button class="design-import-preview-page-btn" :disabled="designImportPreviewCurrentPage(message.interaction) >= designImportPreviewPageCount(message.interaction)" @click.stop="changeDesignImportPreviewPage(message.interaction, 1)">
+                      <text>下一页</text>
+                      <uni-icons type="right" size="14" color="#2563eb" />
+                    </button>
+                  </view>
                   <view v-if="designImportNoDrawingRows(message.interaction).length" class="design-import-rematch">
                     <text>有 {{ designImportNoDrawingRows(message.interaction).length }} 条五金明细暂未匹配图纸</text>
                     <button :disabled="designImportRematching" @click.stop="rematchDesignImportNoDrawing(message.interaction)">
@@ -909,7 +1062,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { designAiConversationApi } from '../api/design/aiConversation'
 import { designUploadApi } from '../api/design/upload'
 import { designDensityApi } from '../api/design/density'
@@ -943,10 +1096,31 @@ import {
   materialShape,
   syncDrawingMatchFlags
 } from '../utils/drawingCorrection'
+import {
+  buildDesignUploadIssueGroups,
+  designUploadHiddenIssueCount,
+  designUploadIssueCount,
+  normalizeDesignUploadAssistantContent
+} from '../utils/designUploadMessages'
+import {
+  applyDesignUploadPreviewFieldEdit,
+  designUploadCalculationProcessRows,
+  designUploadHardwarePriceValue,
+  designUploadPaintRequirementLabel,
+  designUploadPreviewBrandOptions,
+  designUploadPreviewCalculationProcessValue,
+  designUploadPreviewEditorKind,
+  designUploadPreviewRowValue,
+  designUploadPreviewQuantityErrors,
+  designUploadRepriceResult,
+  mergeDesignUploadPreviewRows
+} from '../utils/designUploadPreviewEditor'
+import { DESIGN_UPLOAD_FILENAME_HINT, designUploadFileValidationReason } from '../utils/designUploadFileRules'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import {
   agentNotificationActions,
   drawingAnomalyPanelSummary,
+  filterDrawingAnomalyNotifications,
   normalizeDrawingAnomalyNotifications,
   notificationPayload,
   parseDrawingAttachments
@@ -957,6 +1131,7 @@ import {
   designApprovalNodeCandidates,
   designApprovalNodeCode,
   designApprovalNodeName,
+  designApprovalStatusLabel,
   designApprovalUserMeta,
   designBusinessTypeLabel,
   designDrawingStatusLabel,
@@ -964,6 +1139,23 @@ import {
   normalizeDesignApprovalConfig,
   normalizeDesignApprovalNodes
 } from '../utils/designApproval'
+import {
+  QUALITY_DISPATCH_STAGE_OPTIONS,
+  QUALITY_DISPATCH_STATUS_OPTIONS,
+  qualityDispatchActionLabel,
+  qualityDispatchCanAct,
+  qualityDispatchEventDueTime,
+  qualityDispatchEventList,
+  qualityDispatchEventName,
+  qualityDispatchEventOperator,
+  qualityDispatchEventStage,
+  qualityDispatchEventTime,
+  qualityDispatchAttachmentList,
+  qualityDispatchFilterOptions,
+  qualityDispatchMatchesFilters,
+  qualityDispatchProcessStatus,
+  qualityDispatchStatusLabel
+} from '../utils/qualityDispatch'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -1005,11 +1197,19 @@ const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const expandedQualityDispatchItems = ref({})
 const qualityDispatchActionPopup = ref(null)
+const qualityDispatchFilterMonth = ref('')
+const qualityDispatchFilterStatus = ref('')
+const qualityDispatchFilterMoldNo = ref('')
+const qualityDispatchFilterDepartment = ref('')
+const qualityDispatchFilterStage = ref('')
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
 const drawingAnomalyLoaded = ref(false)
 const drawingAnomalyTotalCount = ref(0)
+const drawingAnomalyKeyword = ref('')
+const drawingAnomalyDateFrom = ref('')
+const drawingAnomalyDateTo = ref('')
 const DRAWING_ANOMALY_DEFAULT_EXPANDED = true
 const drawingAnomalyExpanded = ref(DRAWING_ANOMALY_DEFAULT_EXPANDED)
 const orderRows = ref([])
@@ -1026,6 +1226,11 @@ const designSheetType = ref('hardware')
 const designBusinessType = ref('new_model')
 const selectedFile = ref(null)
 const expandedDesignImportPreviews = ref({})
+const designImportPreviewPages = ref({})
+const designImportPreviewCache = new WeakMap()
+const designImportPreviewObjectKeys = new WeakMap()
+let designImportPreviewObjectKeySeed = 0
+const expandedDesignImportIssues = ref({})
 const moldRepairComparisonImages = ref({})
 const submittedDesignImportKeys = ref({})
 const activeDesignImportInteraction = ref(null)
@@ -1069,17 +1274,23 @@ const designImportPurchaseReasonOptions = [
   { label: '其他异常', value: 'other_abnormal' }
 ]
 const DESIGN_IMPORT_STEEL_SHAPES = ['方料', '圆料', '圆环料']
+const DESIGN_IMPORT_HARDWARE_SHAPES = ['方料', '圆料', '待确认', '未识别']
 const DESIGN_IMPORT_HEAT_TREATMENTS = ['未选择', '普通', '真空', '深冷']
 const DESIGN_IMPORT_AGING_TREATMENTS = ['是', '否']
 const DESIGN_IMPORT_STEEL_BRANDS = ['未选择', '国产', '进口']
 const DESIGN_IMPORT_STEEL_PRICE_FIELDS = [
   'unit_price', 'unitPrice', 'material_unit_price', 'materialUnitPrice',
-  'material_amount', 'materialAmount', 'total_price', 'totalPrice',
+  'material_amount', 'materialAmount', 'process_unit_price', 'processUnitPrice',
+  'process_amount', 'processAmount', 'total_price', 'totalPrice',
   'final_price_source', 'finalPriceSource', 'steel_surcharge_amount', 'steelSurchargeAmount',
   'steel_base_unit_price', 'steelBaseUnitPrice', 'steel_surcharge_piece_fee', 'steelSurchargePieceFee',
   'steel_surcharge_rule_ids', 'steelSurchargeRuleIds',
   'steel_aging_price_id', 'steelAgingPriceId', 'steel_aging_unit_price', 'steelAgingUnitPrice',
-  'steel_aging_partner_id', 'steelAgingPartnerId', 'steel_aging_partner_name', 'steelAgingPartnerName'
+  'steel_aging_amount', 'steelAgingAmount', 'steel_aging_partner_id', 'steelAgingPartnerId',
+  'steel_aging_partner_name', 'steelAgingPartnerName', 'steel_long_fee_rule_id', 'steelLongFeeRuleId',
+  'steel_long_fee_price', 'steelLongFeePrice', 'steel_long_fee_amount', 'steelLongFeeAmount',
+  'steel_price_id', 'steelPriceId', 'steel_price_supplier_binding_id', 'steelPriceSupplierBindingId',
+  'steel_base_amount', 'steelBaseAmount', 'steel_split_weight', 'steelSplitWeight'
 ]
 const designImportSteelRepriceTokens = new WeakMap()
 const densityRows = ref([])
@@ -1146,25 +1357,69 @@ const roleNotifications = computed(() => {
   })
 })
 const todoRefreshing = computed(() => qualityDispatchLoading.value || drawingAnomalyLoading.value || roleQueueLoading.value)
+const qualityDispatchFilterData = computed(() => qualityDispatchFilterOptions(qualityDispatchRows.value))
+const qualityDispatchMonthOptions = computed(() => [
+  { label: '全部月份', value: '' },
+  ...qualityDispatchFilterData.value.months.map((value) => ({ label: value, value }))
+])
+const qualityDispatchDepartmentOptions = computed(() => [
+  { label: '全部部门', value: '' },
+  ...qualityDispatchFilterData.value.departments.map((value) => ({ label: value, value }))
+])
+const filteredQualityDispatchRows = computed(() => qualityDispatchRows.value.filter((item) => qualityDispatchMatchesFilters(item, {
+  month: qualityDispatchFilterMonth.value,
+  processStatus: qualityDispatchFilterStatus.value,
+  moldNo: qualityDispatchFilterMoldNo.value,
+  department: qualityDispatchFilterDepartment.value,
+  stage: qualityDispatchFilterStage.value
+})))
+const qualityDispatchHasFilters = computed(() => Boolean(
+  qualityDispatchFilterMonth.value
+  || qualityDispatchFilterStatus.value
+  || qualityDispatchFilterMoldNo.value.trim()
+  || qualityDispatchFilterDepartment.value
+  || qualityDispatchFilterStage.value
+))
+const qualityDispatchStatusFilterLabel = computed(() => QUALITY_DISPATCH_STATUS_OPTIONS.find((item) => item.value === qualityDispatchFilterStatus.value)?.label || '全部状态')
+const qualityDispatchStageFilterLabel = computed(() => QUALITY_DISPATCH_STAGE_OPTIONS.find((item) => item.value === qualityDispatchFilterStage.value)?.label || '全部节点')
+const qualityDispatchStatusSummary = computed(() => {
+  const rows = qualityDispatchRows.value
+  const pending = rows.filter((item) => qualityDispatchProcessStatus(item) === 'pending_dispatch').length
+  const processing = rows.filter((item) => qualityDispatchProcessStatus(item) === 'processing').length
+  const archived = rows.filter((item) => qualityDispatchProcessStatus(item) === 'archived').length
+  return rows.length ? `${pending} 条待处理 · ${processing} 条处理中 · ${archived} 条已归档` : '暂无品质分发待办'
+})
+const filteredDrawingAnomalyRows = computed(() => filterDrawingAnomalyNotifications(
+  drawingAnomalyRows.value,
+  {
+    keyword: drawingAnomalyKeyword.value,
+    dateFrom: drawingAnomalyDateFrom.value,
+    dateTo: drawingAnomalyDateTo.value
+  }
+))
+const drawingAnomalyHasFilters = computed(() => Boolean(
+  drawingAnomalyKeyword.value.trim() || drawingAnomalyDateFrom.value || drawingAnomalyDateTo.value
+))
 const drawingAnomalySummary = computed(() => drawingAnomalyPanelSummary({
   rows: drawingAnomalyRows.value,
-  visibleRows: drawingAnomalyRows.value,
+  visibleRows: filteredDrawingAnomalyRows.value,
   loaded: drawingAnomalyLoaded.value,
   loading: drawingAnomalyLoading.value,
   error: drawingAnomalyError.value,
   previousTotalCount: drawingAnomalyTotalCount.value,
-  previousVisibleCount: drawingAnomalyTotalCount.value,
+  previousVisibleCount: filteredDrawingAnomalyRows.value.length || drawingAnomalyTotalCount.value,
   expanded: drawingAnomalyExpanded.value
 }))
 const drawingAnomalySubtitle = computed(() => {
   const summary = drawingAnomalySummary.value
   if (summary.loading && !summary.countReady) return '正在读取'
   if (summary.totalCount > 0) {
-    const refreshText = summary.loading ? ' · 正在刷新' : ' · 请核对图纸后回复加工方'
+    const filterText = drawingAnomalyHasFilters.value ? ' · 已应用筛选' : ' · 请核对图纸后回复加工方'
+    const refreshText = summary.loading ? ' · 正在刷新' : filterText
     return `当前可见 ${summary.visibleCount} / 共 ${summary.totalCount} 条待跟进${refreshText}`
   }
   if (drawingAnomalyError.value && !summary.countReady) return '读取失败，请刷新重试'
-  return '暂无图纸型号异常待办'
+  return drawingAnomalyHasFilters.value ? '未找到匹配任务' : '暂无图纸型号异常待办'
 })
 const todoSummary = computed(() => {
   const items = roleQueueItems.value
@@ -1290,6 +1545,61 @@ function toggleQualityDispatchItem(item) {
 function qualityDispatchStage(item) {
   return firstText(item.stage, item.currentNode, item.current_node, item.status)
 }
+function qualityDispatchPickerIndex(options = [], value = '') {
+  const index = options.findIndex((item) => item.value === value)
+  return index >= 0 ? index : 0
+}
+function changeQualityDispatchFilter(field, event = {}) {
+  const options = {
+    month: qualityDispatchMonthOptions.value,
+    processStatus: QUALITY_DISPATCH_STATUS_OPTIONS,
+    department: qualityDispatchDepartmentOptions.value,
+    stage: QUALITY_DISPATCH_STAGE_OPTIONS
+  }[field] || []
+  const targets = {
+    month: qualityDispatchFilterMonth,
+    processStatus: qualityDispatchFilterStatus,
+    department: qualityDispatchFilterDepartment,
+    stage: qualityDispatchFilterStage
+  }
+  const index = Number(event.detail?.value)
+  if (targets[field]) targets[field].value = options[index]?.value || ''
+}
+function resetQualityDispatchFilters() {
+  qualityDispatchFilterMonth.value = ''
+  qualityDispatchFilterStatus.value = ''
+  qualityDispatchFilterMoldNo.value = ''
+  qualityDispatchFilterDepartment.value = ''
+  qualityDispatchFilterStage.value = ''
+}
+function qualityDispatchCurrentUserId() {
+  const user = record(uni.getStorageSync(STORAGE_KEY_USER_INFO))
+  return firstText(user.userId, user.user_id, user.id)
+}
+function qualityDispatchCanActForViewer(item) {
+  return qualityDispatchCanAct(item, { viewerRoleKey: 'design_user', viewerUserId: qualityDispatchCurrentUserId() })
+}
+function qualityDispatchActionText(item) {
+  return qualityDispatchActionLabel(item, { viewerRoleKey: 'design_user', viewerUserId: qualityDispatchCurrentUserId() })
+}
+function qualityDispatchVisibleRows(rows = []) {
+  const byRepair = new Map()
+  normalizeList(rows).forEach((item, index) => {
+    const key = firstText(
+      item.repairOrderId,
+      item.repair_order_id,
+      item.repairNo,
+      item.repair_no,
+      `quality:${index}`
+    )
+    byRepair.set(key, item)
+  })
+  return Array.from(byRepair.values()).sort((left, right) => {
+    const leftTime = new Date(firstText(left.updatedAt, left.updated_at, left.createdAt, left.created_at)).getTime()
+    const rightTime = new Date(firstText(right.updatedAt, right.updated_at, right.createdAt, right.created_at)).getTime()
+    return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime)
+  })
+}
 function qualityDispatchStageLabel(item) {
   const stage = qualityDispatchStage(item)
   const map = {
@@ -1320,14 +1630,84 @@ function qualityDispatchContent(item) {
     item.remark
   ), '品质分发待处理')
 }
+function qualityDispatchNested(item, ...keys) {
+  for (const key of keys) {
+    const value = item?.[key]
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  }
+  return {}
+}
+function qualityDispatchAssignees(item) {
+  const value = item?.dispatchAssignees ?? item?.dispatch_assignees
+  return Array.isArray(value) ? value : []
+}
+function qualityDispatchExecutionModeLabel(item) {
+  const plan = qualityDispatchNested(item, 'dispatchPlan', 'dispatch_plan')
+  const explicit = firstText(item.executionModeLabel, item.execution_mode_label)
+  const mode = firstText(explicit, plan.executionMode, plan.execution_mode, item.executionMode, item.execution_mode)
+  return {
+    internal_only: '仅内部整改',
+    supplier_only: '仅供应商协商',
+    internal_then_supplier: '内部整改后供应商协商',
+    supplier_then_internal: '供应商协商后内部整改',
+    parallel: '内部整改与供应商协商同步进行'
+  }[mode] || mode
+}
+function qualityDispatchSolutionProgress(item) {
+  const total = Number(item.solutionTotalCount ?? item.solution_total_count)
+  if (!Number.isFinite(total) || total <= 0) return firstText(item.solutionContent, item.solution_content) ? '已有解决方法' : ''
+  const submitted = Math.max(0, Number(item.solutionSubmittedCount ?? item.solution_submitted_count) || 0)
+  const pendingValue = item.solutionPendingNames ?? item.solution_pending_names
+  const pendingNames = Array.isArray(pendingValue)
+    ? pendingValue.map((value) => firstText(value)).filter(Boolean)
+    : firstText(pendingValue).split(/[、,，/]/).map((value) => value.trim()).filter(Boolean)
+  const allSubmitted = item.solutionAllSubmitted === true
+    || ['true', '1', 'yes'].includes(firstText(item.solutionAllSubmitted, item.solution_all_submitted).toLowerCase())
+  if (allSubmitted || submitted >= total) return `${submitted}/${total} 已全部提交`
+  if (pendingNames.length) return `${submitted}/${total} 已提交，待 ${pendingNames.join('、')}`
+  return `${submitted}/${total} 已提交`
+}
 function qualityDispatchMeta(item) {
+  const supplier = qualityDispatchNested(item, 'supplierCollaboration', 'supplier_collaboration')
+  const assignees = qualityDispatchAssignees(item)
+  const relatedDocNo = firstText(item.relatedDocNo, item.related_doc_no, item.relatedOrderNo, item.related_order_no)
+  const purchaseOrderNo = firstText(
+    supplier.orderNo,
+    supplier.order_no,
+    supplier.purchaseOrderNo,
+    supplier.purchase_order_no,
+    item.purchaseOrderNo,
+    item.purchase_order_no,
+    item.orderNo,
+    item.order_no
+  )
+  const responsibility = firstText(
+    assignees.map((assignee) => [
+      firstText(assignee.deptLabel, assignee.dept_label, assignee.responsibleDeptName, assignee.responsible_dept_name),
+      firstText(assignee.userName, assignee.user_name, assignee.responsibleUserName, assignee.responsible_user_name)
+    ].filter(Boolean).join(' / ')).filter(Boolean).join('；'),
+    [
+      firstText(item.dispatchDeptLabel, item.dispatch_dept_label, item.dispatchDeptKey, item.dispatch_dept_key, item.responsibleDeptName, item.responsible_dept_name),
+      firstText(item.responsibleUserName, item.responsible_user_name)
+    ].filter(Boolean).join(' / ')
+  )
   const rows = [
     { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
     { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
     { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
+    { label: '关联单号', value: relatedDocNo },
+    { label: '供应商', value: firstText(supplier.supplierName, supplier.supplier_name, item.supplierName, item.supplier_name, item.processorName, item.processor_name) },
+    { label: '处理路径', value: qualityDispatchExecutionModeLabel(item) },
+    { label: '采购单', value: purchaseOrderNo && purchaseOrderNo !== relatedDocNo ? purchaseOrderNo : '' },
+    { label: '异常类型', value: firstText(item.exceptionType, item.exception_type, item.type) },
+    { label: '异常等级', value: firstText(item.exceptionLevel, item.exception_level, item.level) },
     { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) },
     { label: '严重程度', value: firstText(item.severityLabel, item.severity_label, item.severity) },
-    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) }
+    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) },
+    { label: '责任处理', value: responsibility },
+    { label: '方案进度', value: qualityDispatchSolutionProgress(item) },
+    { label: '当前节点截止', value: firstText(item.dueTime, item.due_time, item.planDeadline, item.plan_deadline, item.deadline) },
+    { label: '解决方法', value: qualityDispatchStage(item) === 'pending_quality_dispatch' ? '' : firstText(item.solutionContent, item.solution_content) }
   ]
   return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
@@ -1336,20 +1716,63 @@ function qualityDispatchDetailMeta(item) {
 }
 function qualityDispatchTimeline(item) {
   const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
-  const steps = [
-    { key: 'pending_quality_dispatch', label: '待品质分发' },
-    { key: 'pending_solution', label: '待填解决方法' },
-    { key: 'pending_reporter_confirm', label: '待上报方确认' },
-    { key: 'pending_quality_archive', label: '待品质归档' }
-  ]
-  const timelineStage = stage === 'pending_parallel_processing' ? 'pending_solution' : stage
-  const activeIndex = Math.max(0, steps.findIndex((step) => step.key === timelineStage))
+  const supplierFlow = ['supplier_collaboration', 'combined'].includes(firstText(item.workflowType, item.workflow_type))
+  const steps = supplierFlow
+    ? [
+        { key: 'quality', label: '品质分发' },
+        { key: 'procurement', label: '采购处理' },
+        { key: 'supplier', label: '供应商处理' },
+        { key: 'archive', label: '归档' }
+      ]
+    : [
+        { key: 'pending_quality_dispatch', label: '待品质分发' },
+        { key: 'pending_solution', label: '待填解决方法' },
+        { key: 'pending_reporter_confirm', label: '待上报方确认' },
+        { key: 'pending_quality_archive', label: '待品质归档' },
+        { key: 'archive', label: '已处理归档' }
+      ]
+  const timelineStage = supplierFlow
+    ? stage === 'pending_quality_dispatch' ? 'quality' : ['pending_supplier_reply', 'pending_supplier_ack'].includes(stage) ? 'supplier' : ['pending_reporter_confirm', 'pending_quality_archive', 'pending_procurement_archive', 'archive', 'closed', 'archived'].includes(stage) ? 'archive' : 'procurement'
+    : stage === 'pending_parallel_processing' ? 'pending_solution' : stage === 'closed' || stage === 'archived' ? 'archive' : stage
+  const stageIndex = steps.findIndex((step) => step.key === timelineStage)
+  const activeIndex = stageIndex >= 0 ? stageIndex : 0
   const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+  const dueTime = firstText(item.dueTime, item.due_time, item.planDeadline, item.plan_deadline, item.deadline)
   return steps.map((step, index) => ({
     ...step,
     className: index < activeIndex ? 'done' : index === activeIndex ? 'active' : '',
-    note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
+    note: index === activeIndex && timeText ? `到达 ${timeText}${dueTime ? ` · 截止 ${formatTime(dueTime)}` : ''}` : ''
   }))
+}
+function qualityDispatchAttachments(item = {}) {
+  const sources = [item.attachments, item.evidenceFiles, item.evidence_files]
+  qualityDispatchAssignees(item).forEach((assignee) => sources.push(assignee.solutionAttachments, assignee.solution_attachments))
+  const seen = new Set()
+  return sources.flatMap((source) => qualityDispatchAttachmentList(source)).filter((attachment) => {
+    if (seen.has(attachment.url)) return false
+    seen.add(attachment.url)
+    return true
+  })
+}
+function qualityDispatchAttachmentKey(attachment = {}) { return `${firstText(attachment.url)}:${firstText(attachment.name)}` }
+function qualityDispatchWorkflowEvents(item = {}) {
+  const rows = qualityDispatchEventList(item)
+  const currentDueTime = firstText(item.dueTime, item.due_time, item.planDeadline, item.plan_deadline, item.deadline)
+  const stageLabels = { quality: '品质分发', procurement: '采购处理', supplier: '供应商处理', archive: '归档' }
+  return rows.map((event, index) => {
+    const stageKey = qualityDispatchEventStage(event)
+    const eventTime = qualityDispatchEventTime(event)
+    const dueTime = qualityDispatchEventDueTime(event) || currentDueTime
+    return {
+      key: `${stageKey}-${eventTime}-${index}`,
+      stageKey,
+      stageLabel: stageLabels[stageKey] || stageKey || '流程',
+      eventName: qualityDispatchEventName(event) || '节点更新',
+      operatorName: qualityDispatchEventOperator(event),
+      time: formatTime(eventTime),
+      dueTime: dueTime ? formatTime(dueTime) : ''
+    }
+  }).filter((event) => event.time)
 }
 function drawingNotificationPayload(notification) { return notificationPayload(notification) }
 function drawingAnomalyKey(item) {
@@ -1479,6 +1902,18 @@ function approvalNodeLabel(row, detail = null) {
   const stageCode = firstText(detail?.currentStageCode, detail?.current_stage_code, row.currentStageCode, row.current_stage_code)
   if (approvalStatus === 'pending' || stageCode === 'approval_confirm') return '未读取到 ERP 审批节点'
   return '-'
+}
+function designOrderApprovalStatus(row, detail = null) {
+  return designApprovalStatusLabel(firstText(
+    detail?.approvalStatus,
+    detail?.approval_status,
+    detail?.approvalStatusLabel,
+    detail?.approval_status_label,
+    row.approvalStatus,
+    row.approval_status,
+    row.approvalStatusLabel,
+    row.approval_status_label
+  ), '未读取到 ERP 审批状态')
 }
 function detailItems(detail) { return normalizeList(detail?.items).length ? normalizeList(detail.items) : normalizeList(detail?.details || detail?.materialItems || detail?.data?.items) }
 function designOrderExceptionLabel(row) {
@@ -1881,9 +2316,9 @@ async function loadQualityDispatchTodos() {
   qualityDispatchLoading.value = true
   qualityDispatchError.value = ''
   try {
-    const res = await designAiConversationApi.listPendingQualityDispatch(50)
+    const res = await designAiConversationApi.listPendingQualityDispatch(100, true)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '品质分发待办读取失败')
-    qualityDispatchRows.value = normalizeList(res.data)
+    qualityDispatchRows.value = qualityDispatchVisibleRows(res.data)
   } catch (error) {
     qualityDispatchRows.value = []
     qualityDispatchError.value = error?.message || '品质分发待办读取失败'
@@ -2169,9 +2604,10 @@ function normalizeMessage(raw = {}, designImportPreviewMap = new Map()) {
   const widgets = normalizeList(raw.widgets).length ? normalizeList(raw.widgets) : normalizeList(raw.messageWidgets || raw.message_widgets || raw.dataWidgets || raw.data_widgets)
   const metadata = record(raw.metadata || raw.meta || raw.data || raw.payload)
   const interaction = normalizeInteraction(raw.interaction || raw.interactionRequest || raw.interaction_request || metadata.interaction || metadata.interactionRequest || metadata.interaction_request || raw)
-  const content = firstText(raw.content, raw.text, raw.displayContent)
+  const rawContent = firstText(raw.content, raw.text, raw.displayContent)
+  const content = normalizeDesignUploadAssistantContent(rawContent)
   if (interaction) {
-    interaction.__messageContent = content
+    interaction.__messageContent = rawContent
     const previewKey = designImportInteractionKey(interaction)
     if (previewKey && designImportPreviewMap.has(previewKey)) interaction.__preview = designImportPreviewMap.get(previewKey)
     if (!interaction.__preview) {
@@ -2648,11 +3084,11 @@ async function chooseDesignFile(uploadSheetType = designSheetType.value) {
     toast.error('未选择文件')
     return
   }
-  const validFileName = sheetType === 'mold_repair'
-    ? /\.dxf$/i.test(file.name)
-    : /\.(xls|xlsx|csv)$/i.test(file.name)
-  if (!validFileName) {
-    toast.error(sheetType === 'mold_repair' ? '修改图纸仅支持 DXF 文件' : '料单仅支持 XLS、XLSX、CSV 文件')
+  const validationReason = designUploadFileValidationReason(sheetType, file.name)
+  if (validationReason) {
+    toast.error(validationReason === 'filename'
+      ? `文件名错误：${file.name}，${DESIGN_UPLOAD_FILENAME_HINT}`
+      : (sheetType === 'mold_repair' ? '修改图纸仅支持 DXF 文件' : '料单仅支持 XLS、XLSX、CSV 文件'))
     selectedFile.value = null
     return
   }
@@ -2929,6 +3365,17 @@ function idleDecisionContext(row = {}) {
   const orderKey = firstText(row.__orderKey, row.__orderRequestId)
   return orderKey ? orderDetails.value[orderKey] || {} : {}
 }
+function isTerminalDesignOrder(row = {}, detail = {}) {
+  const statusText = [
+    firstText(row.statusLabel, row.status_label, row.status),
+    firstText(detail.statusLabel, detail.status_label, detail.status),
+    firstText(row.approvalStatus, row.approval_status),
+    firstText(detail.approvalStatus, detail.approval_status),
+    firstText(row.currentStageCode, row.current_stage_code),
+    firstText(detail.currentStageCode, detail.current_stage_code)
+  ].join(' ').toLowerCase()
+  return /已审批|审批通过|已通过|已生成采购|采购订单|驳回|rejected|approved|order_created/.test(statusText)
+}
 function canOperateIdleDecision(row = {}) {
   const context = idleDecisionContext(row)
   const values = [
@@ -2940,13 +3387,15 @@ function canOperateIdleDecision(row = {}) {
     if (result !== null) return result
   }
   return firstText(context.currentStageCode, context.current_stage_code) === 'approval_confirm'
+    && !isTerminalDesignOrder(row, context)
 }
 function idleDecisionBlockedReason(row = {}) {
   const context = idleDecisionContext(row)
   return firstText(context.scrapDecisionBlockedReason, context.scrap_decision_blocked_reason, '闲置料只能在设计主管审批前选择')
 }
 function canChooseIdleMaterial(row = {}) {
-  const available = booleanLike(row.scrapMatchAvailable ?? row.scrap_match_available) === true || idleCandidates(row).length > 0
+  const candidates = idleCandidates(row)
+  const available = candidates.length > 0 && (booleanLike(row.scrapMatchAvailable ?? row.scrap_match_available) !== false)
   const status = idleDecisionStatus(row)
   return canOperateIdleDecision(row) && available && !['active', 'used', 'skipped'].includes(status)
 }
@@ -3210,20 +3659,185 @@ function designImportIsProcessing(interaction) {
 }
 function designImportNoDrawingRows(interaction) {
   if (designImportSheetType(interaction) !== 'hardware') return []
-  return designImportPreviewRows(interaction).filter((row) => {
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (cache && cache.noDrawingRows !== null) return cache.noDrawingRows
+  const rows = designImportPreviewRows(interaction).filter((row) => {
     const flag = firstText(designImportRowValue(row, 'drawing_flag', 'drawingFlag')).toLowerCase()
     const status = firstText(designImportRowValue(row, 'drawing_status', 'drawingStatus')).toLowerCase()
     return !['有图', 'has_drawing', 'available', 'true', '1'].includes(flag) && !['has_drawing', 'available'].includes(status)
   })
+  if (cache) cache.noDrawingRows = rows
+  return rows
+}
+function designImportCanEdit(interaction) {
+  if (!isDesignImportInteraction(interaction) || isDesignImportSubmitted(interaction) || designImportIsProcessing(interaction)) return false
+  const values = designImportValues(interaction)
+  return values.editable !== false && values.readOnly !== true && values.read_only !== true
+}
+function designImportIssueGroups(interaction) {
+  const values = designImportValues(interaction)
+  const rows = designImportPreviewRows(interaction)
+  const expanded = Boolean(expandedDesignImportIssues.value[designImportPreviewKey(interaction)])
+  const editable = designImportCanEdit(interaction)
+  const cache = designImportPreviewCacheEntry(interaction)
+  const cacheKey = `${expanded ? '1' : '0'}:${editable ? '1' : '0'}`
+  if (cache && cache.issueGroups.has(cacheKey)) return cache.issueGroups.get(cacheKey)
+  const groups = buildDesignUploadIssueGroups({
+    errors: values.errors,
+    missingItems: values.missingItems || values.missing_items,
+    warnings: [...normalizeList(values.warnings), ...collectDrawingCorrectionMessages(rows)],
+    rows,
+    sheetType: designImportSheetType(interaction),
+    editable,
+    expanded,
+    isDrawingCorrectionMessage
+  })
+  if (cache) cache.issueGroups.set(cacheKey, groups)
+  return groups
+}
+function designImportIssueCount(interaction) {
+  return designUploadIssueCount(designImportIssueGroups(interaction))
+}
+function designImportIssueHiddenCount(interaction) {
+  return designUploadHiddenIssueCount(designImportIssueGroups(interaction))
+}
+function toggleDesignImportIssues(interaction) {
+  const key = designImportPreviewKey(interaction)
+  expandedDesignImportIssues.value = {
+    ...expandedDesignImportIssues.value,
+    [key]: !expandedDesignImportIssues.value[key]
+  }
 }
 function designImportDrawingCorrectionWarnings(interaction) {
-  const rows = designImportPreviewRows(interaction)
+  return designImportIssueGroups(interaction).find((group) => group.key === 'drawing')?.items || []
+}
+function designImportCanApplyDrawingCorrection(interaction, message) {
+  return designImportCanEdit(interaction)
+    && isDrawingCorrectionMessage(message, designImportPreviewRows(interaction), designImportSheetType(interaction))
+}
+function designImportCellEditorKind(interaction, row, column) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  const rawRow = designImportRawRow(row)
+  const rowCache = cache?.editorKinds.get(rawRow)
+  if (rowCache?.has(column.key)) return rowCache.get(column.key)
+  const value = designUploadPreviewEditorKind(column.key, designImportSheetType(interaction), row)
+  if (cache && rawRow && typeof rawRow === 'object') {
+    const nextRowCache = rowCache || new Map()
+    nextRowCache.set(column.key, value)
+    cache.editorKinds.set(rawRow, nextRowCache)
+  }
+  return value
+}
+function designImportCellValue(interaction, row, column) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  const raw = designImportRawRow(row)
+  const displayRow = designImportRowSource(row)
+  const rowCache = cache?.cellValues.get(raw)
+  if (rowCache?.has(column.key)) return rowCache.get(column.key)
+  let value
+  if (column.key === 'material_type' && designImportSheetType(interaction) === 'hardware') {
+    const attachedShape = designImportAttachedOrderShape(displayRow)
+    value = attachedShape === '-' ? designImportRowValue(displayRow, 'material_type', 'materialType', 'type') : attachedShape
+  } else {
+    const aliases = {
+      qty: ['quantity', 'num'],
+      material_type: ['materialType', 'material_shape', 'materialShape'],
+      outer_diameter: ['outerDiameter'],
+      inner_diameter: ['innerDiameter'],
+      height: ['thickness'],
+      heat_treatment: ['heatTreatment'],
+      post_treatment: ['postTreatment']
+    }
+    const hasDisplayField = Object.prototype.hasOwnProperty.call(displayRow, column.key)
+    value = hasDisplayField
+      ? displayRow[column.key]
+      : designImportRowValue(displayRow, column.key, ...(aliases[column.key] || []))
+    if (!hasDisplayField && value === '' && displayRow !== raw) {
+      value = designImportRowValue(raw, column.key, ...(aliases[column.key] || []))
+    }
+  }
+  if (cache && raw && typeof raw === 'object') {
+    const nextRowCache = rowCache || new Map()
+    nextRowCache.set(column.key, value)
+    cache.cellValues.set(raw, nextRowCache)
+  }
+  return value
+}
+function designImportCalculationProcessRows(row, interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  const raw = designImportRawRow(row)
+  if (cache && raw && typeof raw === 'object' && cache.calculationRows.has(raw)) return cache.calculationRows.get(raw)
+  const rows = designUploadCalculationProcessRows(raw, designImportSheetType(interaction))
+  if (cache && raw && typeof raw === 'object') cache.calculationRows.set(raw, rows)
+  return rows
+}
+function designImportCellShapeOptions(interaction, row) {
+  return designImportSheetType(interaction) === 'steel'
+    ? DESIGN_IMPORT_STEEL_SHAPES
+    : DESIGN_IMPORT_HARDWARE_SHAPES
+}
+function designImportCellShapeIndex(interaction, row) {
+  const value = designImportCellValue(interaction, row, { key: 'material_type' })
+  return Math.max(designImportCellShapeOptions(interaction, row).findIndex((item) => item === value), 0)
+}
+function designImportCellBrandOptions(interaction, row) {
+  return designUploadPreviewBrandOptions(designImportCellValue(interaction, row, { key: 'brand' }))
+}
+function designImportCellBrandIndex(interaction, row) {
+  const value = firstText(designImportCellValue(interaction, row, { key: 'brand' }))
+  const index = designImportCellBrandOptions(interaction, row).indexOf(value)
+  return index >= 0 ? index : 0
+}
+function setDesignImportPreviewRows(interaction, rows) {
   const values = designImportValues(interaction)
-  const messages = Array.from(new Set([
-    ...normalizeList(values.warnings),
-    ...collectDrawingCorrectionMessages(rows)
-  ]))
-  return messages.filter((message) => isDrawingCorrectionMessage(message, rows, designImportSheetType(interaction)))
+  if (Array.isArray(values.previewRows)) values.previewRows = rows
+  else if (Array.isArray(values.preview_rows)) values.preview_rows = rows
+  else values.previewRows = rows
+  interaction.__preview = values
+  invalidateDesignImportPreviewCache(interaction)
+}
+function persistDesignImportPreviewRow(interaction, row) {
+  if (!interaction || !row) return
+  const rows = designImportPreviewRows(interaction)
+  const rowIndex = designImportPreviewSourceRowIndex(rows, row)
+  if (rowIndex < 0) return
+  const nextRows = rows.slice()
+  nextRows[rowIndex] = row
+  setDesignImportPreviewRows(interaction, nextRows)
+}
+function handleDesignImportPreviewCellChange(interaction, row, column, event = {}) {
+  if (!designImportCanEdit(interaction)) return
+  const sourceRows = designImportPreviewRows(interaction)
+  const rowIndex = designImportPreviewSourceRowIndex(sourceRows, row)
+  if (rowIndex < 0) return
+  const editorKind = designImportCellEditorKind(interaction, row, column)
+  const value = editorKind === 'shape'
+    ? designImportCellShapeOptions(interaction, row)[Number(event?.detail?.value || 0)] || ''
+    : editorKind === 'brand'
+      ? designImportCellBrandOptions(interaction, row)[Number(event?.detail?.value || 0)] || ''
+    : event?.detail?.value
+  const nextRows = applyDesignUploadPreviewFieldEdit(
+    sourceRows,
+    rowIndex,
+    column.key,
+    value,
+    designImportSheetType(interaction)
+  )
+  if (nextRows === sourceRows) return
+  setDesignImportPreviewRows(interaction, nextRows)
+  if (column.key === 'qty') updateDesignImportTotalQuantity(interaction)
+  const nextRow = nextRows[rowIndex]
+  if (designImportSheetType(interaction) === 'steel' && editorKind) designImportRecalculateSteelRow(nextRow, interaction)
+  syncDesignImportQuantityErrors(interaction)
+}
+function syncDesignImportQuantityErrors(interaction) {
+  const values = designImportValues(interaction)
+  const quantityErrors = designUploadPreviewQuantityErrors(designImportPreviewRows(interaction))
+  const retainedErrors = normalizeList(values.errors).filter((message) => !/请购数量必须为正整数/.test(firstText(message)))
+  values.errors = [...retainedErrors, ...quantityErrors]
+  interaction.__preview = values
+  invalidateDesignImportPreviewCache(interaction)
+  return quantityErrors
 }
 function designImportRowNumber(row = {}, index = 0) {
   return firstText(designImportRowValue(row, 'rowIndex', 'row_index'), index + 1)
@@ -3239,7 +3853,8 @@ function handleDesignImportDrawingCorrection(interaction, message) {
   }
   const values = designImportValues(interaction)
   if (result.quantityChanged) updateDesignImportTotalQuantity(interaction)
-  if (designImportSheetType(interaction) === 'steel') designImportRecalculateSteelRow(result.row)
+  persistDesignImportPreviewRow(interaction, result.row)
+  if (designImportSheetType(interaction) === 'steel') designImportRecalculateSteelRow(result.row, interaction)
   if (Array.isArray(values.warnings)) values.warnings = values.warnings.filter((item) => item !== message)
   toast.showSuccessToast('已按图纸修正对应行')
 }
@@ -3291,6 +3906,7 @@ function designImportSteelNumberText(row = {}, field) {
   return value.toFixed(4).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '')
 }
 function handleDesignImportSteelNumberChange(row, field, event = {}, interaction = null) {
+  if (interaction && !designImportCanEdit(interaction)) return
   const value = numberValue(event?.detail?.value, 0)
   const camelKey = {
     qty: 'quantity',
@@ -3299,10 +3915,15 @@ function handleDesignImportSteelNumberChange(row, field, event = {}, interaction
     unit_weight: 'unitWeight'
   }[field] || field
   designImportSteelSetAlias(row, field, camelKey, Math.max(0, value))
-  if (field === 'qty' && interaction) updateDesignImportTotalQuantity(interaction)
-  designImportRecalculateSteelRow(row)
+  if (field === 'qty' && interaction) {
+    updateDesignImportTotalQuantity(interaction)
+    syncDesignImportQuantityErrors(interaction)
+  }
+  persistDesignImportPreviewRow(interaction, row)
+  designImportRecalculateSteelRow(row, interaction)
 }
-function handleDesignImportSteelShapeChange(row, event = {}) {
+function handleDesignImportSteelShapeChange(row, event = {}, interaction = null) {
+  if (interaction && !designImportCanEdit(interaction)) return
   const value = DESIGN_IMPORT_STEEL_SHAPES[Number(event?.detail?.value || 0)] || '方料'
   designImportSteelSetAlias(row, 'material_shape', 'materialShape', value)
   designImportSteelSetAlias(row, 'material_type', 'materialType', value)
@@ -3314,25 +3935,34 @@ function handleDesignImportSteelShapeChange(row, event = {}) {
     designImportSteelClearAlias(row, 'width', 'width')
     if (value === '圆料') designImportSteelClearAlias(row, 'inner_diameter', 'innerDiameter')
   }
-  designImportRecalculateSteelRow(row)
+  persistDesignImportPreviewRow(interaction, row)
+  designImportRecalculateSteelRow(row, interaction)
 }
-function handleDesignImportSteelHeatTreatmentChange(row, event = {}) {
+function handleDesignImportSteelHeatTreatmentChange(row, event = {}, interaction = null) {
+  if (interaction && !designImportCanEdit(interaction)) return
   const value = DESIGN_IMPORT_HEAT_TREATMENTS[Number(event?.detail?.value || 0)] || ''
   designImportSteelSetAlias(row, 'heat_treatment', 'heatTreatment', value)
+  persistDesignImportPreviewRow(interaction, row)
 }
-function handleDesignImportSteelAgingChange(row, event = {}) {
+function handleDesignImportSteelAgingChange(row, event = {}, interaction = null) {
+  if (interaction && !designImportCanEdit(interaction)) return
   const value = DESIGN_IMPORT_AGING_TREATMENTS[Number(event?.detail?.value || 1)] || '否'
   designImportSteelSetAlias(row, 'post_treatment', 'postTreatment', value)
-  designImportRequestSteelReprice(row)
+  persistDesignImportPreviewRow(interaction, row)
+  designImportRequestSteelReprice(row, interaction)
 }
-function handleDesignImportSteelBrandChange(row, event = {}) {
+function handleDesignImportSteelBrandChange(row, event = {}, interaction = null) {
+  if (interaction && !designImportCanEdit(interaction)) return
   const value = DESIGN_IMPORT_STEEL_BRANDS[Number(event?.detail?.value || 0)] || ''
   designImportSteelSetAlias(row, 'brand', 'brand', value)
+  persistDesignImportPreviewRow(interaction, row)
 }
-function handleDesignImportSteelTextChange(row, field, event = {}) {
+function handleDesignImportSteelTextChange(row, field, event = {}, interaction = null) {
+  if (interaction && !designImportCanEdit(interaction)) return
   const value = firstText(event?.detail?.value)
   const camelKey = field === 'heat_treatment' ? 'heatTreatment' : field
   designImportSteelSetAlias(row, field, camelKey, value)
+  persistDesignImportPreviewRow(interaction, row)
 }
 function designImportSteelDimensionText(value) {
   const number = numberValue(value, 0)
@@ -3349,7 +3979,7 @@ function designImportRecalculateSteelPricing(row) {
 function designImportClearSteelPricing(row) {
   DESIGN_IMPORT_STEEL_PRICE_FIELDS.forEach((key) => { row[key] = null })
 }
-function designImportRecalculateSteelRow(row) {
+function designImportRecalculateSteelRow(row, interaction = null) {
   const shape = designImportSteelShape(row)
   const height = numberValue(designImportRowValue(row, 'height'), 0)
   const density = numberValue(designImportRowValue(row, 'density'), 0)
@@ -3372,9 +4002,9 @@ function designImportRecalculateSteelRow(row) {
   row.weight = Number((unitWeight * numberValue(designImportRowValue(row, 'qty', 'quantity'), 0)).toFixed(4))
   syncDrawingMatchFlags(row, 'steel')
   designImportRecalculateSteelPricing(row)
-  designImportRequestSteelReprice(row)
+  designImportRequestSteelReprice(row, interaction)
 }
-function designImportRequestSteelReprice(row) {
+function designImportRequestSteelReprice(row, interaction = null) {
   if (!row) return
   designImportClearSteelPricing(row)
   const aging = firstText(designImportRowValue(row, 'post_treatment', 'postTreatment'), '否')
@@ -3384,8 +4014,12 @@ function designImportRequestSteelReprice(row) {
   const token = (designImportSteelRepriceTokens.get(row) || 0) + 1
   designImportSteelRepriceTokens.set(row, token)
   row._steel_price_loading = true
+  const targetInteraction = interaction || activeDesignImportInteraction.value
+  const values = designImportRawValues(targetInteraction)
+  const authority = extractDesignUploadAuthority(values)
   void designUploadApi.reprice({
     sheetType: 'steel',
+    moldCode: firstText(authority.moldNo, values.moldCode, values.mold_code, values.moldNo, values.mold_no),
     previewRows: [{ ...row, _steel_price_loading: undefined }]
   }).then((response) => {
     if (designImportSteelRepriceTokens.get(row) !== token) return
@@ -3396,12 +4030,16 @@ function designImportRequestSteelReprice(row) {
       return
     }
     const data = response.data && typeof response.data === 'object' ? response.data : {}
-    const pricedRow = (data.previewRows || data.preview_rows || [])[0]
+    const directPreviewRows = data.previewRows || data.preview_rows
+    const repriceResult = designUploadRepriceResult(response)
+    const pricedRow = repriceResult.row || (Array.isArray(directPreviewRows) ? directPreviewRows[0] : null)
     if (pricedRow) Object.assign(row, pricedRow)
-    const warnings = normalizeList(data.warnings)
+    invalidateDesignImportPreviewCache(targetInteraction)
+    const warnings = repriceResult.warnings
     if (warnings.length) toast.showToast(warnings.join('；'))
   }).finally(() => {
     if (designImportSteelRepriceTokens.get(row) === token) row._steel_price_loading = false
+    invalidateDesignImportPreviewCache(targetInteraction)
   })
 }
 function buildDesignImportPreviewMap(state = {}) {
@@ -3419,6 +4057,15 @@ function buildDesignImportPreviewMap(state = {}) {
   })
   return map
 }
+function firstNonEmptyDesignImportList(...values) {
+  const lists = values
+    .map((value) => normalizeList(value))
+    .filter((list) => list.length)
+    .filter((list, index, all) => all.indexOf(list) === index)
+  if (!lists.length) return []
+  if (lists.length === 1) return lists[0]
+  return mergeDesignUploadPreviewRows(...lists)
+}
 function normalizeDesignImportPreview(source) {
   const data = record(source)
   const parseResult = record(data.parseResult || data.parse_result)
@@ -3430,7 +4077,20 @@ function normalizeDesignImportPreview(source) {
   const hasChangeType = hasOwnField(data, ['changeType', 'change_type']) || hasOwnField(parseResult, ['changeType', 'change_type'])
   const hasChangeSubType = hasOwnField(data, ['changeSubType', 'change_sub_type']) || hasOwnField(parseResult, ['changeSubType', 'change_sub_type'])
   const hasChangeReason = hasOwnField(data, ['changeReason', 'change_reason', 'reason']) || hasOwnField(parseResult, ['changeReason', 'change_reason', 'reason'])
-  const rows = normalizeList(data.previewRows || data.preview_rows || parseResult.previewRows || parseResult.preview_rows || data.rows || data.items)
+  const rows = firstNonEmptyDesignImportList(
+    data.previewRows,
+    data.preview_rows,
+    parseResult.previewRows,
+    parseResult.preview_rows,
+    data.rows,
+    data.items,
+    data.details,
+    parseResult.rows,
+    parseResult.items,
+    parseResult.details,
+    findArrayDeep(data, ['previewRows', 'preview_rows', 'rows', 'items', 'details', 'materials']),
+    findArrayDeep(parseResult, ['previewRows', 'preview_rows', 'rows', 'items', 'details', 'materials'])
+  )
   const key = firstText(data.idempotencyKey, data.idempotency_key, parseResult.idempotencyKey, parseResult.idempotency_key)
   const uploadSessionId = extractDesignUploadSessionId({ ...data, parseResult })
   const drawingProcessing = designUploadDrawingProcessing({ ...data, parseResult })
@@ -3473,8 +4133,27 @@ function normalizeDesignImportPreview(source) {
 function previewFromDesignImportWidget(widgets, interaction) {
   const widget = normalizeList(widgets).find((item) => firstText(item.type) === 'procurement.design_import.parse')
   if (!widget) return null
-  const section = normalizeList(widget.sections)[0] || {}
-  const rows = normalizeList(section.rows || widget.rows || widget.items)
+  const widgetData = record(widget.data || widget.payload || widget.result)
+  const sections = normalizeList(widget.sections).length
+    ? normalizeList(widget.sections)
+    : normalizeList(widgetData.sections)
+  const section = sections[0] || {}
+  const rows = firstNonEmptyDesignImportList(
+    section.rows,
+    section.items,
+    section.data,
+    widget.previewRows,
+    widget.preview_rows,
+    widget.rows,
+    widget.items,
+    widget.details,
+    widgetData.previewRows,
+    widgetData.preview_rows,
+    widgetData.rows,
+    widgetData.items,
+    widgetData.details,
+    findArrayDeep(widget, ['previewRows', 'preview_rows', 'rows', 'items', 'details', 'materials'])
+  )
   return {
     id: designImportInteractionKey(interaction),
     idempotencyKey: designImportInteractionKey(interaction),
@@ -3484,8 +4163,8 @@ function previewFromDesignImportWidget(widgets, interaction) {
     totalQuantity: '',
     statusLabel: firstText(normalizeList(widget.badges)[0], 'parsed'),
     previewRows: rows,
-    techRequirements: widget.techRequirements || widget.tech_requirements || widget.data?.techRequirements || widget.data?.tech_requirements,
-    toleranceRows: widget.toleranceRows || widget.tolerance_rows || widget.data?.toleranceRows || widget.data?.tolerance_rows,
+    techRequirements: widget.techRequirements || widget.tech_requirements || widgetData.techRequirements || widgetData.tech_requirements,
+    toleranceRows: widget.toleranceRows || widget.tolerance_rows || widgetData.toleranceRows || widgetData.tolerance_rows,
     errors: [],
     warnings: [],
     missingItems: []
@@ -3494,41 +4173,120 @@ function previewFromDesignImportWidget(widgets, interaction) {
 function designImportTitle(interaction) { return firstText(interaction?.title, '提交设计审批') }
 function designImportFileName(interaction) {
   const values = designImportValues(interaction)
-  const nested = firstText(
-    findFirstDeep(values, ['fileName', 'file_name', 'originalFileName', 'original_file_name', 'uploadFileName', 'upload_file_name', 'name']),
-    findFirstDeep(interaction, ['fileName', 'file_name', 'originalFileName', 'original_file_name', 'uploadFileName', 'upload_file_name', 'name'])
-  )
+  const direct = firstText(values.fileName, values.file_name, values.originalFilename, values.original_filename, values.displayFileName, values.display_file_name, values.originalFileName, values.original_file_name, values.uploadFileName, values.upload_file_name)
+  const nested = direct
+    || findFirstDeep(values, ['fileName', 'file_name', 'originalFileName', 'original_file_name', 'uploadFileName', 'upload_file_name', 'name'])
+    || findFirstDeep(interaction, ['fileName', 'file_name', 'originalFileName', 'original_file_name', 'uploadFileName', 'upload_file_name', 'name'])
   const fromContent = firstText(interaction?.__messageContent).match(/设计文件\s+(.+?)\s+已解析/)
-  return displayValue(firstText(values.fileName, values.file_name, values.originalFilename, values.original_filename, values.displayFileName, values.display_file_name, values.originalFileName, values.original_file_name, values.uploadFileName, values.upload_file_name, nested, fromContent?.[1]), '设计上传文件')
+  return displayValue(firstText(direct, nested, fromContent?.[1]), '设计上传文件')
 }
 function designImportSubtitle(interaction) {
   const values = designImportValues(interaction)
   const type = designImportSheetTypeLabel(interaction)
   const previewRows = designImportPreviewRows(interaction)
   const count = firstText(values.lineCount, values.line_count, values.previewRowCount, values.preview_row_count, values.totalRows, values.total_rows, previewRows.length || '')
-  const mold = firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no, findFirstDeep(values, ['moldCode', 'mold_code', 'moldNo', 'mold_no']), findFirstDeep(interaction, ['moldCode', 'mold_code', 'moldNo', 'mold_no']))
+  const directMold = firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no)
+  const mold = directMold
+    || findFirstDeep(values, ['moldCode', 'mold_code', 'moldNo', 'mold_no'])
+    || findFirstDeep(interaction, ['moldCode', 'mold_code', 'moldNo', 'mold_no'])
   return [type, count ? `${count} 条明细` : '', mold ? `模号 ${mold}` : ''].filter(Boolean).join(' · ')
 }
-function designImportPreviewKey(interaction) { return firstText(designImportInteractionKey(interaction), designImportFileName(interaction), JSON.stringify(designImportValues(interaction)).slice(0, 80)) }
+function designImportPreviewKey(interaction) {
+  const explicit = designImportInteractionKey(interaction)
+  if (explicit) return explicit
+  if (interaction && typeof interaction === 'object') {
+    const cached = designImportPreviewObjectKeys.get(interaction)
+    if (cached) return cached
+    const generated = `design-preview-${++designImportPreviewObjectKeySeed}`
+    designImportPreviewObjectKeys.set(interaction, generated)
+    return generated
+  }
+  return firstText(designImportFileName(interaction), 'design-preview')
+}
 function isDesignImportPreviewOpen(interaction) { return Boolean(expandedDesignImportPreviews.value[designImportPreviewKey(interaction)]) }
 function toggleDesignImportPreview(interaction) {
   const key = designImportPreviewKey(interaction)
-  expandedDesignImportPreviews.value = { ...expandedDesignImportPreviews.value, [key]: !expandedDesignImportPreviews.value[key] }
+  const opening = !expandedDesignImportPreviews.value[key]
+  expandedDesignImportPreviews.value = { ...expandedDesignImportPreviews.value, [key]: opening }
+  if (opening && !designImportPreviewPages.value[key]) {
+    designImportPreviewPages.value = { ...designImportPreviewPages.value, [key]: 1 }
+  }
+}
+
+const DESIGN_IMPORT_PREVIEW_PAGE_SIZE = 5
+function designImportPreviewPageCount(interaction) {
+  return Math.max(1, Math.ceil(designImportPreviewRows(interaction).length / DESIGN_IMPORT_PREVIEW_PAGE_SIZE))
+}
+function designImportPreviewCurrentPage(interaction) {
+  const key = designImportPreviewKey(interaction)
+  const count = designImportPreviewPageCount(interaction)
+  const page = Number(designImportPreviewPages.value[key]) || 1
+  return Math.min(Math.max(page, 1), count)
+}
+function designImportPreviewPageLabel(interaction) {
+  const count = designImportPreviewPageCount(interaction)
+  if (count <= 1) return ''
+  return `${designImportPreviewCurrentPage(interaction)}/${count}`
+}
+function changeDesignImportPreviewPage(interaction, offset) {
+  const key = designImportPreviewKey(interaction)
+  const nextPage = designImportPreviewCurrentPage(interaction) + Number(offset || 0)
+  const count = designImportPreviewPageCount(interaction)
+  designImportPreviewPages.value = {
+    ...designImportPreviewPages.value,
+    [key]: Math.min(Math.max(nextPage, 1), count)
+  }
+}
+function designImportPreviewPageStart(interaction) {
+  return (designImportPreviewCurrentPage(interaction) - 1) * DESIGN_IMPORT_PREVIEW_PAGE_SIZE
+}
+function designImportPreviewRowsForDisplay(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  const page = designImportPreviewCurrentPage(interaction)
+  if (!cache) return []
+  if (cache.pageRows.has(page)) return cache.pageRows.get(page)
+  const start = (page - 1) * DESIGN_IMPORT_PREVIEW_PAGE_SIZE
+  const rows = cache.rows.slice(start, start + DESIGN_IMPORT_PREVIEW_PAGE_SIZE)
+  cache.pageRows.set(page, rows)
+  return rows
+}
+function designImportPreviewDisplayRows(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  const page = designImportPreviewCurrentPage(interaction)
+  if (!cache) return []
+  if (cache.displayRows.has(page)) return cache.displayRows.get(page)
+  const start = (page - 1) * DESIGN_IMPORT_PREVIEW_PAGE_SIZE
+  const rows = designImportPreviewRowsForDisplay(interaction)
+    .map((row, index) => designImportPreviewRow(row, interaction, start + index))
+  cache.displayRows.set(page, rows)
+  return rows
 }
 
 const DESIGN_IMPORT_HARDWARE_COLUMNS = [
+  { key: 'rowIndex', label: 'NO.' },
+  { key: 'item_code_full', label: '编码' },
   { key: 'item_name', label: '名称' },
-  { key: 'item_code_full', label: '编号' },
   { key: 'spec_raw', label: '规格' },
-  { key: 'qty', label: '数量' },
   { key: 'brand', label: '品牌' },
+  { key: 'outer_diameter', label: '外直径(∅)' },
+  { key: 'inner_diameter', label: '内直径(∅)' },
+  { key: 'length', label: '长(L)' },
+  { key: 'width', label: '宽(W)' },
+  { key: 'height', label: '厚(T)' },
   { key: 'material_type', label: '类型' },
-  { key: 'drawing_flag', label: '图纸' },
-  { key: 'accounting_price', label: '核算价格' },
+  { key: 'paint_required', label: '喷漆要求' },
+  { key: 'qty', label: '请购数量' },
+  { key: 'drawing_flag', label: '预览' },
+  { key: 'material_mark', label: '材质' },
+  { key: 'effective_approved_unit_price', label: '有效已审批价' },
+  { key: 'accounting_unit_price', label: '核算单价' },
+  { key: 'accounting_amount', label: '核算金额' },
+  { key: 'total_price', label: '总价' },
   { key: 'calculation_process', label: '计算过程' },
   { key: 'remark', label: '备注' }
 ]
 const DESIGN_IMPORT_STEEL_COLUMNS = [
+  { key: 'rowIndex', label: 'NO.' },
   { key: 'item_code_full', label: '编码' },
   { key: 'item_name', label: '名称' },
   { key: 'material_mark', label: '材质' },
@@ -3539,9 +4297,9 @@ const DESIGN_IMPORT_STEEL_COLUMNS = [
   { key: 'length', label: '长(L)' },
   { key: 'width', label: '宽(W)' },
   { key: 'height', label: '厚(T)' },
-  { key: 'unit', label: '单位' },
-  { key: 'qty', label: '数量' },
   { key: 'material_type', label: '材料类型' },
+  { key: 'qty', label: '请购数量' },
+  { key: 'unit', label: '单位' },
   { key: 'milling_surface', label: '铣面' },
   { key: 'grinding', label: '研磨' },
   { key: 'chamfer_c', label: '倒角C' },
@@ -3568,6 +4326,56 @@ const DESIGN_IMPORT_STEEL_COLUMNS = [
   { key: 'remark', label: '备注' },
   { key: 'scrap_match_summary', label: '闲置料匹配' }
 ]
+const DESIGN_IMPORT_STEEL_ALWAYS_VISIBLE_COLUMNS = new Set([
+  'rowIndex',
+  'item_code_full',
+  'item_name',
+  'material_mark',
+  'spec_raw',
+  'brand',
+  'material_type',
+  'outer_diameter',
+  'inner_diameter',
+  'length',
+  'width',
+  'height',
+  'qty',
+  'unit',
+  'milling_surface',
+  'grinding',
+  'chamfer_c',
+  'heat_treatment',
+  'post_treatment',
+  'hardness',
+  'density',
+  'unit_weight',
+  'weight',
+  'angle_degree',
+  'deep_cooling',
+  'unit_price',
+  'material_amount',
+  'process_unit_price',
+  'process_amount',
+  'total_price',
+  'processing_technology',
+  'tolerance_tier',
+  'length_allowed_range',
+  'width_allowed_range',
+  'thickness_allowed_range',
+  'diagonal_tolerance',
+  'calculation_process',
+  'remark'
+])
+const DESIGN_IMPORT_WORKBENCH_COLUMN_WIDTHS = {
+  item_code_full: 180,
+  item_name: 150,
+  material_mark: 120,
+  spec_raw: 220,
+  qty: 105,
+  idle_quantity: 105,
+  purchase_quantity: 105,
+  drawing_flag: 100
+}
 const DESIGN_IMPORT_INTERNAL_COLUMNS = [
   'rowIndex', 'row_index', 'id', 'drawing_id', 'drawingId', 'drawing_pdf', 'drawingPdf',
   'drawing_file_path', 'drawingFilePath', 'drawing_preview_url', 'drawingPreviewUrl',
@@ -3585,20 +4393,25 @@ function normalizeDesignImportSheetType(value) {
   return text ? 'hardware' : ''
 }
 function designImportRowSource(row = {}) {
-  return {
-    ...record(row.displayValues),
-    ...record(row.display_values),
-    ...record(row.values),
-    ...record(row)
-  }
+  return row && typeof row === 'object' && !Array.isArray(row) ? row : {}
 }
 function designImportRowValue(row = {}, ...keys) {
-  const source = designImportRowSource(row)
-  for (const key of keys) {
-    const value = source[key]
-    if (value !== undefined && value !== null && String(value).trim() !== '') return value
-  }
-  return ''
+  return designUploadPreviewRowValue(designImportRowSource(row), ...keys)
+}
+function designImportPreviewSourceRowIndex(rows = [], row = {}) {
+  const rawRow = designImportRawRow(row)
+  const directIndex = rows.indexOf(rawRow)
+  if (directIndex >= 0) return directIndex
+  const sourceIndex = Number(row?.__sourceIndex)
+  if (Number.isInteger(sourceIndex) && sourceIndex >= 0 && sourceIndex < rows.length) return sourceIndex
+  const rowNumber = firstText(designImportRowValue(row, 'rowIndex', 'row_index', 'rowNo', 'row_no', 'seq', '序号', 'NO.', 'NO'))
+  const itemCode = firstText(designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'item_code', 'itemCode', 'material_no', 'materialNo', 'part_no', 'partNo', 'code', '编号', '编码', '料号'))
+  return rows.findIndex((candidate) => {
+    const candidateNumber = firstText(designImportRowValue(candidate, 'rowIndex', 'row_index', 'rowNo', 'row_no', 'seq', '序号', 'NO.', 'NO'))
+    const candidateCode = firstText(designImportRowValue(candidate, 'item_code_full', 'itemCodeFull', 'item_code', 'itemCode', 'material_no', 'materialNo', 'part_no', 'partNo', 'code', '编号', '编码', '料号'))
+    if (rowNumber && candidateNumber === rowNumber) return !itemCode || !candidateCode || candidateCode === itemCode
+    return Boolean(itemCode && candidateCode && candidateCode === itemCode)
+  })
 }
 function designImportRawRow(row = {}) { return record(row.__raw || row.raw || row) }
 function designImportDrawingReference(row = {}) {
@@ -3752,17 +4565,48 @@ async function previewDesignImportDrawing(row = {}, column = {}) {
   })
 }
 function inferDesignImportSheetTypeFromRows(rows = []) {
-  const firstRow = designImportRowSource(rows[0] || {})
-  const explicit = normalizeDesignImportSheetType(firstText(firstRow.sheetType, firstRow.sheet_type))
-  if (explicit) return explicit
-  const hasHardwareDrawing = ['drawing_flag', 'drawingFlag', 'drawing_id', 'drawingId', 'drawing_source', 'drawingSource', 'drawing_file_name', 'drawingFileName'].some((key) => firstText(firstRow[key]))
-  if (hasHardwareDrawing) return 'hardware'
-  const hasSteelFields = ['material_mark', 'materialMark', 'milling_surface', 'millingSurface', 'chamfer_c', 'chamferC', 'angle_degree', 'angleDegree', 'deep_cooling', 'deepCooling', 'width', 'height', 'length'].some((key) => firstText(firstRow[key]))
-  return hasSteelFields ? 'steel' : 'hardware'
+  const sourceRows = Array.isArray(rows) ? rows.filter((row) => row && typeof row === 'object') : []
+  for (const row of sourceRows) {
+    const explicit = firstText(designImportRowValue(row, 'sheetType', 'sheet_type', 'sheetTypeLabel', 'sheet_type_label'))
+    if (explicit) return normalizeDesignImportSheetType(explicit)
+  }
+  const categoryValues = sourceRows.flatMap((row) => [
+    designImportRowValue(row, 'material_category', 'materialCategory', 'material_category_label', 'materialCategoryLabel'),
+    designImportRowValue(row, 'biz_type', 'bizType', 'business_type', 'businessType'),
+  ])
+  const categoryText = categoryValues.map((value) => firstText(value).toLowerCase()).join('|')
+  if (/(钢料|钢材|钢板|steel|steel_plate)/i.test(categoryText)) return 'steel'
+  if (/(五金|附图订购|标准件|hardware|hardware_standard)/i.test(categoryText)) return 'hardware'
+
+  const hasHardwareMarker = sourceRows.some((row) => {
+    const materialType = firstText(designImportRowValue(row, 'material_type', 'materialType', 'hardware_type', 'hardwareType', 'type', 'drawing_part_category', 'drawingPartCategory'))
+    const hasDrawing = ['drawing_flag', 'drawingFlag', 'drawing_id', 'drawingId', 'drawing_source', 'drawingSource', 'drawing_file_name', 'drawingFileName'].some((key) => firstText(designImportRowValue(row, key)))
+    return /附图订购|标准件|五金|hardware/i.test(materialType) || hasDrawing
+  })
+  if (hasHardwareMarker) return 'hardware'
+
+  const steelOnlyFields = [
+    'milling_surface', 'millingSurface', 'grinding', 'grinding_required', 'grindingRequired',
+    'chamfer_c', 'chamferC', 'heat_treatment', 'heatTreatment', 'hardness', 'hardnessValue',
+    'density', 'unit_weight', 'unitWeight', 'post_treatment', 'postTreatment',
+    'angle_degree', 'angleDegree', 'deep_cooling', 'deepCooling', 'processing_technology',
+    'processingTechnology', 'material_amount', 'materialAmount', 'process_unit_price',
+    'processUnitPrice', 'process_amount', 'processAmount', 'tolerance_tier', 'toleranceTier',
+    'length_allowed_range', 'lengthAllowedRange', 'width_allowed_range', 'widthAllowedRange',
+    'thickness_allowed_range', 'thicknessAllowedRange', 'diagonal_tolerance', 'diagonalTolerance',
+  ]
+  const hasSteelFields = sourceRows.some((row) => steelOnlyFields.some((key) => firstText(designImportRowValue(row, key))))
+  return hasSteelFields ? 'steel' : (sourceRows.length ? 'hardware' : '')
 }
 function designImportSheetType(interaction) {
-  const values = designImportValues(interaction)
-  return normalizeDesignImportSheetType(firstText(values.sheetType, values.sheet_type, values.sheetTypeLabel, values.sheet_type_label, findFirstDeep(values, ['sheetType', 'sheet_type']))) || inferDesignImportSheetTypeFromRows(designImportPreviewRows(interaction))
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (cache?.sheetType !== null) return cache.sheetType
+  const values = cache?.values || designImportValues(interaction)
+  const explicit = firstText(values.sheetType, values.sheet_type, values.sheetTypeLabel, values.sheet_type_label)
+  const nested = explicit || findFirstDeep(values, ['sheetType', 'sheet_type'])
+  const type = normalizeDesignImportSheetType(nested) || inferDesignImportSheetTypeFromRows(cache?.rows || [])
+  if (cache) cache.sheetType = type
+  return type
 }
 function designImportDrawingText(row = {}) {
   const flag = firstText(designImportRowValue(row, 'drawing_flag', 'drawingFlag'))
@@ -3783,7 +4627,8 @@ function designImportAttachedOrderShape(row = {}) {
   const value = designImportRowValue(row, 'attached_order_material_shape', 'attachedOrderMaterialShape')
   if (value) return value
   const materialType = firstText(designImportRowValue(row, 'material_type', 'materialType'))
-  return materialType.includes('附图订购') ? '未识别' : '-'
+  const remark = firstText(designImportRowValue(row, 'remark', 'note', '备注'))
+  return materialType.includes('附图订购') || remark.includes('附图订购') ? '未识别' : '-'
 }
 function designImportFixedColumns(interaction) {
   return designImportSheetType(interaction) === 'steel' ? DESIGN_IMPORT_STEEL_COLUMNS : DESIGN_IMPORT_HARDWARE_COLUMNS
@@ -3793,9 +4638,64 @@ function designImportPreviewColumnsForRow(row = {}) {
   const keys = Object.keys(source).filter((key) => !designImportHiddenColumn(key)).slice(0, 8)
   return keys.map((key) => ({ key, label: designImportColumnLabel(key) }))
 }
-function designImportPreviewColumns(interaction) { return designImportFixedColumns(interaction) }
-function designImportTableStyle(interaction) { const count = Math.max(designImportPreviewColumns(interaction).length, 1); return `min-width:${Math.max(count * 150, 620)}rpx;` }
-function designImportRowStyle(interaction) { return `grid-template-columns: repeat(${Math.max(designImportPreviewColumns(interaction).length, 1)}, minmax(130rpx, 1fr));` }
+function designImportSteelColumnHasValue(rows, column) {
+  if (DESIGN_IMPORT_STEEL_ALWAYS_VISIBLE_COLUMNS.has(column.key)) return true
+  return rows.some((row) => {
+    const value = designImportRowValue(row, column.key)
+    if (value === undefined || value === null || value === '') return false
+    return !Array.isArray(value) || value.length > 0
+  })
+}
+function designImportSteelIdleMatchText(row = {}) {
+  const summary = firstText(
+    designImportRowValue(row, 'scrap_match_summary', 'scrapMatchSummary', 'idleScrapResultLabel', 'idle_scrap_result_label'),
+    designImportRowValue(row, 'scrap_decision_label', 'scrapDecisionLabel'),
+  )
+  if (summary) return summary
+  const candidates = normalizeList(designImportRowValue(row, 'scrap_match_candidates', 'scrapMatchCandidates', 'idleMatchCandidates', 'idle_match_candidates'))
+  return candidates.length ? `匹配到 ${candidates.length} 条闲置料` : '-'
+}
+function designImportPreviewColumns(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (!cache) return []
+  if (cache.columns !== null) return cache.columns
+  const sheetType = designImportSheetType(interaction)
+  const fullColumns = (sheetType === 'steel'
+    ? DESIGN_IMPORT_STEEL_COLUMNS.filter((column) => designImportSteelColumnHasValue(
+      cache.rows,
+      column,
+    )).filter((column) => column.key !== 'scrap_match_summary')
+    : DESIGN_IMPORT_HARDWARE_COLUMNS
+  )
+  const columns = [...fullColumns]
+  const quantityIndex = columns.findIndex((column) => column.key === 'qty')
+  const idleColumns = [{ key: 'idle_quantity', label: '闲置匹配' }, { key: 'purchase_quantity', label: '采购数量' }]
+  const insertAt = quantityIndex >= 0 ? quantityIndex + 1 : columns.length
+  cache.columns = [...columns.slice(0, insertAt), ...idleColumns, ...columns.slice(insertAt)]
+  return cache.columns
+}
+function designImportColumnWidths(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (!cache) return [150]
+  if (cache.columnWidths !== null) return cache.columnWidths
+  const columns = designImportPreviewColumns(interaction)
+  cache.columnWidths = (columns.length ? columns : [{ key: '' }]).map((column) => DESIGN_IMPORT_WORKBENCH_COLUMN_WIDTHS[column.key] || (column.key === 'calculation_process' ? 500 : 150))
+  return cache.columnWidths
+}
+function designImportTableStyle(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  const widths = designImportColumnWidths(interaction)
+  const style = `min-width:${Math.max(widths.reduce((total, width) => total + width, 0), 620)}rpx;`
+  if (cache && cache.tableStyle === null) cache.tableStyle = style
+  return cache?.tableStyle || style
+}
+function designImportRowStyle(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  const widths = designImportColumnWidths(interaction)
+  const style = `grid-template-columns:${widths.map((width) => `${width}rpx`).join(' ')};`
+  if (cache && cache.rowStyle === null) cache.rowStyle = style
+  return cache?.rowStyle || style
+}
 const DESIGN_IMPORT_DEFAULT_TOLERANCE_ROWS = [
   { seq: 1, spec: '500(含)以下', length_tol: '+0.3~+0.6', thick_tol: '+0.3~+0.5', diag_tol: '0~0.5' },
   { seq: 2, spec: '500-800(含)', length_tol: '+0.3~+0.8', thick_tol: '+0.6~+0.9', diag_tol: '0~0.5' },
@@ -3831,75 +4731,160 @@ function designImportSteelTolerance(row = {}, interaction = null) {
     diagonalTolerance: firstText(rule.diag_tol, rule.diagTol, '-')
   }
 }
-function designImportPreviewRow(row = {}, interaction = null) {
+function designImportPreviewRow(row = {}, interaction = null, index = 0) {
+  const rawRow = designImportRawRow(row)
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (cache && rawRow && typeof rawRow === 'object') {
+    const cached = cache.normalizedRows.get(rawRow)
+    if (cached) return cached
+  }
+  const isHardware = !interaction || designImportSheetType(interaction) === 'hardware'
   const tolerance = designImportSteelTolerance(row, interaction)
   const materialType = designImportRowValue(row, 'material_type', 'materialType', 'type')
-  return {
-    __raw: row,
-    item_name: designImportRowValue(row, 'item_name', 'itemName', 'material_name', 'materialName', 'name', 'part_name', 'partName'),
-    item_code_full: designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo', 'part_no', 'partNo', 'item_code', 'itemCode'),
-    spec_raw: designImportRowValue(row, 'spec_raw', 'specRaw', 'specification', 'spec'),
-    material_mark: designImportRowValue(row, 'material_mark', 'materialMark', 'material'),
-    brand: designImportRowValue(row, 'brand'),
-    outer_diameter: designImportRowValue(row, 'outer_diameter', 'outerDiameter'),
-    inner_diameter: designImportRowValue(row, 'inner_diameter', 'innerDiameter'),
-    length: designImportRowValue(row, 'length'),
-    width: designImportRowValue(row, 'width'),
-    height: designImportRowValue(row, 'height', 'thickness'),
-    unit: designImportRowValue(row, 'unit'),
-    qty: designImportRowValue(row, 'qty', 'quantity', 'num'),
-    material_type: materialType,
+  const rowNumber = designImportRowValue(row, 'rowIndex', 'row_index', 'seq', '序号')
+  const idleQuantity = designImportRowValue(row, '_scrap_reserved_quantity', 'scrapReservedQuantity', 'scrap_reserved_quantity', 'usedQuantity', 'used_quantity')
+  const purchaseQuantity = designImportRowValue(row, '_scrap_purchase_quantity_after_deduction', 'purchaseQuantityAfterDeduction', 'purchase_quantity_after_deduction', 'purchase_quantity', 'purchaseQuantity')
+  const remark = designImportRowValue(row, 'remark', 'note', '备注')
+  const materialCategory = designImportRowValue(row, 'material_category', 'materialCategory', 'material_category_label', 'materialCategoryLabel')
+  const materialCategoryLabel = designImportRowValue(row, 'material_category_label', 'materialCategoryLabel')
+  const calculationProcess = designUploadPreviewCalculationProcessValue(row)
+    || designImportRowValue(row, 'calculation_process', 'calculationProcess', 'hardwareCalculationProcess', 'hardware_calculation_process', 'steelCalculationProcess', 'steel_calculation_process', 'accounting_process', 'accountingProcess', '计算过程')
+  const result = {
+    __raw: rawRow,
+    __sourceIndex: index,
+    rowIndex: rowNumber === '' ? index + 1 : rowNumber,
+    item_name: designImportRowValue(row, 'item_name', 'itemName', 'material_name', 'materialName', 'name', 'part_name', 'partName', '名称'),
+    item_code_full: designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo', 'part_no', 'partNo', 'item_code', 'itemCode', '编号', '编码', '料号'),
+    spec_raw: designImportRowValue(row, 'spec_raw', 'specRaw', 'specification', 'spec', '规格'),
+    material_mark: designImportRowValue(row, 'attached_order_material_mark', 'attachedOrderMaterialMark', 'material_mark', 'materialMark', 'hardwareMaterialMark', 'hardware_material_mark', 'steelMaterialMark', 'steel_material_mark', 'material', 'mark', '材质'),
+    material_category: materialCategory,
+    material_category_label: materialCategoryLabel || materialCategory,
+    brand: designImportRowValue(row, 'brand', '品牌'),
+    outer_diameter: designImportRowValue(row, 'outer_diameter', 'outerDiameter', '外径', '外直径'),
+    inner_diameter: designImportRowValue(row, 'inner_diameter', 'innerDiameter', '内径', '内直径'),
+    length: designImportRowValue(row, 'length', '长', '长度'),
+    width: designImportRowValue(row, 'width', '宽', '宽度'),
+    height: designImportRowValue(row, 'height', 'thickness', '厚', '厚度'),
+    unit: designImportRowValue(row, 'unit', '单位'),
+    qty: designImportRowValue(row, 'qty', 'quantity', 'num', '请购数量', '数量', '数量(PCS)'),
+    idle_quantity: idleQuantity === '' ? 0 : idleQuantity,
+    purchase_quantity: purchaseQuantity === '' ? designImportRowValue(row, 'qty', 'quantity', 'num') : purchaseQuantity,
+    material_type: materialType || (firstText(remark).includes('附图订购') ? '附图订购' : ''),
+    paint_required: isHardware ? designUploadPaintRequirementLabel(row) : designImportRowValue(row, 'paint_required', 'paintRequired', '喷漆要求'),
     attached_order_material_shape: designImportAttachedOrderShape(row),
-    milling_surface: designImportRowValue(row, 'milling_surface', 'millingSurface'),
-    grinding: designImportRowValue(row, 'grinding'),
-    chamfer_c: designImportRowValue(row, 'chamfer_c', 'chamferC'),
-    heat_treatment: designImportRowValue(row, 'heat_treatment', 'heatTreatment'),
-    hardness: designImportRowValue(row, 'hardness', 'hrc', 'HRC'),
-    density: designImportRowValue(row, 'density'),
-    unit_weight: designImportRowValue(row, 'unit_weight', 'unitWeight'),
-    weight: designImportRowValue(row, 'weight'),
-    post_treatment: designImportRowValue(row, 'post_treatment', 'postTreatment'),
-    angle_degree: designImportRowValue(row, 'angle_degree', 'angleDegree'),
-    deep_cooling: designImportRowValue(row, 'deep_cooling', 'deepCooling'),
-    unit_price: designImportRowValue(row, 'unit_price', 'unitPrice', 'material_unit_price', 'materialUnitPrice'),
-    material_amount: designImportRowValue(row, 'material_amount', 'materialAmount'),
-    process_unit_price: designImportRowValue(row, 'process_unit_price', 'processUnitPrice'),
-    process_amount: designImportRowValue(row, 'process_amount', 'processAmount'),
-    total_price: designImportRowValue(row, 'total_price', 'totalPrice'),
-    calculation_process: designImportRowValue(row, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess', '计算过程'),
-    processing_technology: designImportRowValue(row, 'processing_technology', 'processingTechnology'),
-    tolerance_tier: firstText(designImportRowValue(row, 'tolerance_tier', 'toleranceTier'), tolerance.tier),
-    length_allowed_range: firstText(designImportRowValue(row, 'length_allowed_range', 'lengthAllowedRange'), tolerance.lengthRange),
-    width_allowed_range: firstText(designImportRowValue(row, 'width_allowed_range', 'widthAllowedRange'), tolerance.widthRange),
-    thickness_allowed_range: firstText(designImportRowValue(row, 'thickness_allowed_range', 'thicknessAllowedRange'), tolerance.thicknessRange),
-    diagonal_tolerance: firstText(designImportRowValue(row, 'diagonal_tolerance', 'diagonalTolerance'), tolerance.diagonalTolerance),
+    milling_surface: designImportRowValue(row, 'milling_surface', 'millingSurface', 'milling', 'milling_surface_required', 'millingSurfaceRequired', '铣面'),
+    grinding: designImportRowValue(row, 'grinding', 'grind', 'grinding_required', 'grindingRequired', '研磨'),
+    chamfer_c: designImportRowValue(row, 'chamfer_c', 'chamferC', 'chamfer', 'chamfer_c_required', 'chamferCRequired', '倒角C', '倒角'),
+    heat_treatment: designImportRowValue(row, 'heat_treatment', 'heatTreatment', 'steelHeatTreatment', 'steel_heat_treatment', 'heat_treat', '热处理'),
+    post_treatment: designImportRowValue(row, 'post_treatment', 'postTreatment', 'steelPostTreatment', 'steel_post_treatment', 'aging', 'agingTreatment', 'aging_treatment', '后处理', '时效处理', '时效'),
+    hardness: designImportRowValue(row, 'hardness', 'hardnessValue', 'hardness_value', 'hrc', 'HRC', '硬度'),
+    density: designImportRowValue(row, 'density', 'steelDensity', 'steel_density', '密度'),
+    unit_weight: designImportRowValue(row, 'unit_weight', 'unitWeight', 'unitGrossWeight', 'unit_gross_weight', 'steelUnitWeight', 'steel_unit_weight', '单件毛重', '单重'),
+    weight: designImportRowValue(row, 'weight', 'totalWeight', 'total_weight', 'grossWeight', 'gross_weight', 'steelWeight', 'steel_weight', 'weightValue', 'weight_value', '重量', '总重量'),
+    angle_degree: designImportRowValue(row, 'angle_degree', 'angleDegree', 'angle', 'degree', 'angleValue', 'angle_value', '角度'),
+    deep_cooling: designImportRowValue(row, 'deep_cooling', 'deepCooling', 'deep_cooling_required', 'deepCoolingRequired', '深冷'),
+    unit_price: designImportRowValue(row, 'unit_price', 'unitPrice', 'material_unit_price', 'materialUnitPrice', 'steelMaterialUnitPrice', 'steel_material_unit_price', '材料单价'),
+    material_amount: designImportRowValue(row, 'material_amount', 'materialAmount', 'steelMaterialAmount', 'steel_material_amount', '材料金额'),
+    process_unit_price: designImportRowValue(row, 'process_unit_price', 'processUnitPrice', 'steelProcessUnitPrice', 'steel_process_unit_price', 'process_price', 'processPrice', '工艺单价'),
+    process_amount: designImportRowValue(row, 'process_amount', 'processAmount', 'steelProcessAmount', 'steel_process_amount', '工艺金额'),
+    total_price: isHardware
+      ? designUploadHardwarePriceValue(row, 'hardware_total_price')
+      : designImportRowValue(row, 'total_price', 'totalPrice', 'total_amount', 'totalAmount', 'steelTotalAmount', 'steel_total_amount', '总金额', '总价'),
+    calculation_process: calculationProcess,
+    processing_technology: designImportRowValue(row, 'processing_technology', 'processingTechnology', 'steelProcessingTechnology', 'steel_processing_technology', 'processing', 'technology', 'processTechnology', '工艺', '加工工艺'),
+    tolerance_tier: firstText(designImportRowValue(row, 'tolerance_tier', 'toleranceTier', 'toleranceLevel', 'tolerance_level', '公差档位'), tolerance.tier),
+    length_allowed_range: firstText(designImportRowValue(row, 'length_allowed_range', 'lengthAllowedRange', 'lengthToleranceRange', 'length_tolerance_range', '长度允许范围'), tolerance.lengthRange),
+    width_allowed_range: firstText(designImportRowValue(row, 'width_allowed_range', 'widthAllowedRange', 'widthToleranceRange', 'width_tolerance_range', '宽度允许范围'), tolerance.widthRange),
+    thickness_allowed_range: firstText(designImportRowValue(row, 'thickness_allowed_range', 'thicknessAllowedRange', 'thicknessToleranceRange', 'thickness_tolerance_range', '厚度允许范围'), tolerance.thicknessRange),
+    diagonal_tolerance: firstText(designImportRowValue(row, 'diagonal_tolerance', 'diagonalTolerance', 'diagonalToleranceValue', 'diagonal_tolerance_value', '对角公差'), tolerance.diagonalTolerance),
     drawing_flag: designImportDrawingText(row),
-    accounting_price: designImportRowValue(row, 'attached_order_total_price', 'attachedOrderTotalPrice', 'accounting_unit_price', 'accountingUnitPrice', 'unit_price', 'unitPrice', '核算价格'),
+    effective_approved_unit_price: isHardware
+      ? designUploadHardwarePriceValue(row, 'hardware_effective_approved_unit_price')
+      : '',
+    effective_approved_total_price: isHardware
+      ? designImportRowValue(row, 'effective_approved_total_price', 'effectiveApprovedTotalPrice', 'hardwareEffectiveApprovedTotalPrice', 'hardware_effective_approved_total_price')
+      : '',
+    accounting_unit_price: isHardware
+      ? designUploadHardwarePriceValue(row, 'hardware_accounting_unit_price')
+      : '',
+    accounting_amount: isHardware
+      ? designUploadHardwarePriceValue(row, 'hardware_accounting_amount')
+      : '',
     scrap_match_summary: designImportRowValue(row, 'scrap_match_summary', 'scrapMatchSummary', 'idleScrapResultLabel', 'idle_scrap_result_label'),
-    remark: designImportRowValue(row, 'remark', 'note'),
+    scrap_match_candidates: designImportRowValue(row, 'scrap_match_candidates', 'scrapMatchCandidates', 'idleMatchCandidates', 'idle_match_candidates'),
+    scrap_decision_label: designImportRowValue(row, 'scrap_decision_label', 'scrapDecisionLabel'),
+    remark,
     supplier_id: designImportRowValue(row, 'supplier_id', 'supplierId'),
     supplier_name: designImportRowValue(row, 'supplier_name', 'supplierName'),
     supplier_source: designImportRowValue(row, 'supplier_source', 'supplierSource'),
     final_price_source: designImportRowValue(row, 'final_price_source', 'finalPriceSource'),
     attached_square_price_coverage: designImportRowValue(row, 'attachedSquarePriceCoverage', 'attached_square_price_coverage')
   }
+  if (cache && rawRow && typeof rawRow === 'object') cache.normalizedRows.set(rawRow, result)
+  return result
 }
 function designImportCellClass(row = {}, column = {}) {
   if (column.key === 'drawing_flag' && firstText(row.drawing_flag).includes('有图')) return designImportCanPreviewDrawing(row) ? 'has-drawing is-clickable' : 'has-drawing'
   return ''
 }
-function designImportPreviewRows(interaction) {
+function designImportPreviewRowsFromSources(values, interaction) {
+  const canonicalRows = [values.previewRows, values.preview_rows].map((source) => normalizeList(source)).filter((rows) => rows.length)
+  if (canonicalRows.length) return firstNonEmptyDesignImportList(...canonicalRows)
+  const directSources = [values.rows, values.items, values.details]
+  const directRows = directSources.map((source) => normalizeList(source)).filter((rows) => rows.length)
+  if (directRows.length) return firstNonEmptyDesignImportList(...directRows)
+  const nestedValues = findArrayDeep(values, ['previewRows', 'preview_rows', 'rows', 'items', 'details', 'materials'])
+  if (nestedValues.length) return firstNonEmptyDesignImportList(nestedValues)
+  const nestedInteraction = findArrayDeep(interaction, ['previewRows', 'preview_rows', 'rows', 'items', 'details', 'materials'])
+  return nestedInteraction.length ? firstNonEmptyDesignImportList(nestedInteraction) : []
+}
+function designImportPreviewCacheEntry(interaction) {
+  if (!interaction || typeof interaction !== 'object') return null
   const values = designImportValues(interaction)
-  return normalizeList(values.previewRows || values.preview_rows || values.rows || values.items || findArrayDeep(values, ['previewRows', 'preview_rows', 'rows', 'items', 'details']) || findArrayDeep(interaction, ['previewRows', 'preview_rows', 'rows', 'items', 'details']))
+  const cached = designImportPreviewCache.get(interaction)
+  if (cached && cached.values === values) return cached
+  const entry = {
+    values,
+    rows: designImportPreviewRowsFromSources(values, interaction),
+    columns: null,
+    columnWidths: null,
+    tableStyle: null,
+    rowStyle: null,
+    techRequirements: null,
+    toleranceColumns: null,
+    toleranceTableStyle: null,
+    toleranceRowStyle: null,
+    pageRows: new Map(),
+    displayRows: new Map(),
+    normalizedRows: new WeakMap(),
+    cellValues: new WeakMap(),
+    editorKinds: new WeakMap(),
+    calculationRows: new WeakMap(),
+    issueGroups: new Map(),
+    noDrawingRows: null,
+    totalQuantity: null,
+    sheetType: null
+  }
+  designImportPreviewCache.set(interaction, entry)
+  return entry
+}
+function invalidateDesignImportPreviewCache(interaction) {
+  if (interaction && typeof interaction === 'object') designImportPreviewCache.delete(interaction)
+}
+function designImportPreviewRows(interaction) {
+  return designImportPreviewCacheEntry(interaction)?.rows || []
 }
 function designImportSheetTypeLabel(interaction) { return ({ hardware: '五金', steel: '钢料', mold_repair: '修改图纸' })[designImportSheetType(interaction)] || '五金' }
 function designImportTotalQuantity(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
   const values = designImportValues(interaction)
   const explicit = firstText(values.totalQuantity, values.total_quantity)
   if (explicit) return explicit
-  const total = designImportPreviewRows(interaction).reduce((sum, row) => sum + numberValue(designImportRowValue(row, 'qty', 'quantity'), 0), 0)
-  if (!total) return '-'
-  return Number.isInteger(total) ? String(total) : total.toFixed(3).replace(/\.?0+$/, '')
+  if (cache?.totalQuantity !== null) return cache.totalQuantity
+  const total = (cache?.rows || []).reduce((sum, row) => sum + numberValue(designImportRowValue(row, 'qty', 'quantity'), 0), 0)
+  const result = !total ? '-' : Number.isInteger(total) ? String(total) : total.toFixed(3).replace(/\.?0+$/, '')
+  if (cache) cache.totalQuantity = result
+  return result
 }
 function designImportStatusLabel(interaction) {
   const values = designImportValues(interaction)
@@ -3921,15 +4906,19 @@ function designImportColumnLabel(key) {
   return map[key] || (/^[A-Za-z][A-Za-z0-9_]*$/.test(key) ? '其他信息' : key)
 }
 function designImportTechRequirements(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (cache?.techRequirements !== null) return cache.techRequirements
   const values = designImportValues(interaction)
-  const candidates = [
+  const directCandidates = [
     values.techRequirements,
     values.tech_requirements,
     values.technicalRequirements,
-    values.technical_requirements,
-    findFirstDeep(values, ['techRequirements', 'tech_requirements', 'technicalRequirements', 'technical_requirements'])
+    values.technical_requirements
   ]
-  const raw = candidates.find((item) => item !== undefined && item !== null && item !== '')
+  const direct = directCandidates.find((item) => item !== undefined && item !== null && item !== '')
+  const raw = direct !== undefined
+    ? direct
+    : findFirstDeep(values, ['techRequirements', 'tech_requirements', 'technicalRequirements', 'technical_requirements'])
   const source = typeof raw === 'string' ? { requirements: raw.split(/\r?\n|；|;/).filter(Boolean) } : Array.isArray(raw) ? { requirements: raw } : record(raw)
   const requirements = normalizeList(source.requirements || source.items || source.lines)
     .map((item) => firstText(item.text, item.content, item.label, item))
@@ -3942,14 +4931,36 @@ function designImportTechRequirements(interaction) {
     const text = typeof item === 'string' ? item : firstText(item?.text, item?.content, item?.requirement, item?.name)
     if (text && !requirements.includes(text)) requirements.push(text)
   }))
-  return {
+  const result = {
     requirements,
     toleranceRows: resolvedToleranceRows
   }
+  if (cache) cache.techRequirements = result
+  return result
 }
-function designImportToleranceColumns(interaction) { return designImportPreviewColumnsForRow(designImportTechRequirements(interaction).toleranceRows[0] || {}) }
-function designImportToleranceTableStyle(interaction) { const count = Math.max(designImportToleranceColumns(interaction).length, 1); return `min-width:${Math.max(count * 150, 620)}rpx;` }
-function designImportToleranceRowStyle(interaction) { return `grid-template-columns: repeat(${Math.max(designImportToleranceColumns(interaction).length, 1)}, minmax(130rpx, 1fr));` }
+function designImportToleranceColumns(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (cache && cache.toleranceColumns !== null) return cache.toleranceColumns
+  const columns = designImportPreviewColumnsForRow(designImportTechRequirements(interaction).toleranceRows[0] || {})
+  if (cache) cache.toleranceColumns = columns
+  return columns
+}
+function designImportToleranceTableStyle(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (cache && cache.toleranceTableStyle !== null) return cache.toleranceTableStyle
+  const count = Math.max(designImportToleranceColumns(interaction).length, 1)
+  const style = `min-width:${Math.max(count * 150, 620)}rpx;`
+  if (cache) cache.toleranceTableStyle = style
+  return style
+}
+function designImportToleranceRowStyle(interaction) {
+  const cache = designImportPreviewCacheEntry(interaction)
+  if (cache && cache.toleranceRowStyle !== null) return cache.toleranceRowStyle
+  const count = Math.max(designImportToleranceColumns(interaction).length, 1)
+  const style = `grid-template-columns: repeat(${count}, minmax(130rpx, 1fr));`
+  if (cache) cache.toleranceRowStyle = style
+  return style
+}
 function designImportRawValues(interaction) {
   return {
     ...record(interaction?.values || interaction?.draftData || interaction?.draft_data),
@@ -4265,6 +5276,11 @@ async function submitDesignImportConfirm() {
     toast.showErrorToast('图纸处理完成前不能提交设计审批')
     return
   }
+  const quantityErrors = syncDesignImportQuantityErrors(interaction)
+  if (quantityErrors.length) {
+    toast.showErrorToast(quantityErrors[0])
+    return
+  }
   const importValues = designImportRawValues(interaction)
   const changeSubmit = designImportIsChangeSubmit(interaction)
   if (Boolean(importValues.duplicateUpload ?? importValues.duplicate_upload)) {
@@ -4445,6 +5461,9 @@ onUnload(() => {
 .quality-dispatch-title { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; word-break:break-word; }
 .quality-dispatch-stage,.quality-dispatch-status { width:auto; max-width:100%; padding:5rpx 12rpx; border-radius:999rpx; background:#e2e8f0; color:#334155; font-size:20rpx; line-height:1.3; font-weight:900; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .quality-dispatch-status { flex:0 0 auto; background:#eff6ff; color:#1d4ed8; }
+.quality-dispatch-status.pending_dispatch { background:#fff7ed; color:#c2410c; }
+.quality-dispatch-status.processing { background:#eff6ff; color:#1d4ed8; }
+.quality-dispatch-status.archived { background:#f1f5f9; color:#64748b; }
 .quality-dispatch-content { color:#334155; font-size:22rpx; line-height:1.5; word-break:break-word; }
 .quality-dispatch-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
 .quality-dispatch-meta view { min-width:0; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; }
@@ -4458,7 +5477,23 @@ onUnload(() => {
 .quality-dispatch-timeline text { display:block; color:#64748b; font-size:19rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .quality-dispatch-timeline text:first-child { color:#0f172a; font-weight:900; }
 .quality-dispatch-action { width:100%; height:62rpx; min-height:62rpx; margin:0; border:0; border-radius:10rpx; background:#2563eb; color:#fff; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.quality-dispatch-action.readonly { background:#f1f5f9; color:#475569; border:1rpx solid #cbd5e1; }
+.quality-dispatch-filters { padding:14rpx 22rpx 0; display:grid; gap:12rpx; }
+.quality-dispatch-filter-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.quality-dispatch-filter-field { min-width:0; display:grid; gap:5rpx; }
+.quality-dispatch-filter-field > text { color:#64748b; font-size:19rpx; }
+.quality-dispatch-filter-field input,.quality-dispatch-picker-value { width:100%; min-height:58rpx; padding:0 12rpx; border:1rpx solid #cbd5e1; border-radius:8rpx; background:#fff; color:#334155; font-size:21rpx; line-height:58rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-filter-field input { height:58rpx; }
+.quality-dispatch-filter-footer { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.quality-dispatch-filter-footer > text { color:#64748b; font-size:20rpx; }
 .drawing-anomaly-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
+.drawing-anomaly-filters { padding:16rpx 22rpx 0; display:grid; gap:10rpx; }
+.drawing-anomaly-search { min-width:0; min-height:64rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
+.drawing-anomaly-search input { min-width:0; flex:1; height:62rpx; color:#0f172a; font-size:21rpx; }
+.drawing-anomaly-date-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; gap:10rpx; align-items:stretch; }
+.drawing-anomaly-date-filters picker { min-width:0; }
+.drawing-anomaly-date { min-height:58rpx; padding:0 12rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; color:#475569; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.drawing-anomaly-date-filters .small-btn { height:58rpx; min-height:58rpx; padding:0 12rpx; font-size:20rpx; }
 .drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
 .drawing-anomaly-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
 .drawing-anomaly-card-head > view { flex:1; min-width:0; display:grid; gap:8rpx; }
@@ -4670,7 +5705,30 @@ onUnload(() => {
 .design-upload-preview-stats text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
 .design-upload-preview-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:18rpx; }
 .design-upload-preview-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
+.design-import-preview-pagination { display:flex; align-items:center; justify-content:center; gap:12rpx; margin-top:10rpx; }
+.design-import-preview-page-btn { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; gap:4rpx; color:#2563eb; font-size:19rpx; font-weight:800; }
+.design-import-preview-page-btn[disabled] { opacity:.45; }
+.design-import-preview-page-label { min-width:64rpx; color:#64748b; font-size:20rpx; text-align:center; }
 .design-upload-preview-empty { display:block; padding:16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; }
+.design-import-issues { margin:12rpx 0; padding:12rpx; border:1rpx solid #fed7aa; border-radius:12rpx; background:#fffaf5; }
+.design-import-issues-head { display:flex; align-items:center; justify-content:space-between; gap:10rpx; }
+.design-import-issues-head view { min-width:0; display:grid; gap:3rpx; }
+.design-import-issues-head text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.design-import-issues-head text:last-child { color:#9a3412; font-size:19rpx; }
+.design-import-issues-head button { flex:0 0 auto; height:44rpx; min-height:44rpx; margin:0; padding:0 10rpx; border:1rpx solid #fdba74; border-radius:8rpx; background:#fff; color:#c2410c; font-size:19rpx; }
+.design-import-issue-groups { margin-bottom:0; }
+.design-import-issue-group { padding:10rpx; border:1rpx solid #fde68a; border-radius:10rpx; background:#fff; }
+.design-import-issue-group-drawing-anomaly { border-color:#fecaca; background:#fff1f2; }
+.design-import-issue-group-automatic { border-color:#bbf7d0; background:#f0fdf4; }
+.design-import-issue-group-drawing { border-color:#fde68a; background:#fffbeb; }
+.design-import-issue-group-other { border-color:#cbd5e1; background:#f8fafc; }
+.design-import-issue-group-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8rpx; }
+.design-import-issue-group-head text:first-child { color:#334155; font-size:20rpx; line-height:1.35; font-weight:900; }
+.design-import-issue-group-head text:last-child { flex:0 0 auto; max-width:65%; color:#64748b; font-size:18rpx; line-height:1.35; text-align:right; word-break:break-word; }
+.design-import-issue-group-drawing-anomaly .design-import-issue-group-head text:first-child { color:#b91c1c; }
+.design-import-issue-group-automatic .design-import-issue-group-head text:first-child { color:#15803d; }
+.design-import-issue-group-drawing .design-import-issue-group-head text:first-child { color:#b45309; }
+.design-import-issue-items { margin-top:8rpx; display:grid; gap:8rpx; }
 .design-import-correction-list { margin-bottom:12rpx; display:grid; gap:10rpx; }
 .design-import-correction-item { display:flex; align-items:center; gap:12rpx; padding:12rpx; border:1rpx solid #fcd34d; border-radius:10rpx; background:#fffbeb; color:#92400e; font-size:20rpx; line-height:1.4; }
 .design-import-correction-item > text { flex:1; min-width:0; word-break:break-word; }
@@ -4694,6 +5752,18 @@ onUnload(() => {
 .design-import-steel-field > input,.design-import-steel-picker { width:100%; height:54rpx; min-height:54rpx; padding:0 12rpx; border:1rpx solid #cbd5e1; border-radius:8rpx; background:#f8fafc; color:#0f172a; font-size:21rpx; box-sizing:border-box; }
 .design-import-steel-picker { display:flex; align-items:center; justify-content:space-between; gap:8rpx; }
 .design-import-steel-picker text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.design-import-table-editor { width:100%; min-height:48rpx; margin:0; padding:8rpx; border:1rpx solid #bfdbfe; border-radius:6rpx; background:#f8fbff; color:#0f172a; font-size:19rpx; line-height:1.3; box-sizing:border-box; }
+.design-import-table-editor[disabled] { opacity:.6; }
+.design-import-table-picker { min-height:48rpx; padding:8rpx; border:1rpx solid #bfdbfe; border-radius:6rpx; background:#f8fbff; display:flex; align-items:center; justify-content:space-between; gap:5rpx; box-sizing:border-box; }
+.design-import-table-picker text { flex:1; min-width:0; color:#1d4ed8; font-size:19rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.design-import-calculation-process-cell { min-width:0; padding:10rpx; border-right:1rpx solid #e2e8f0; box-sizing:border-box; }
+.design-import-calculation-process-cell:last-child { border-right:0; }
+.design-import-calculation-process { width:100%; min-width:0; display:grid; gap:4rpx; }
+.design-import-calculation-process-line { min-width:0; display:grid; grid-template-columns:108rpx minmax(0,1fr); gap:6rpx; align-items:start; line-height:1.35; }
+.design-import-calculation-process-cell text { display:block; min-width:0; padding:0; border-right:0; font-size:19rpx !important; line-height:1.35; box-sizing:border-box; }
+.design-import-calculation-process-label { color:#64748b !important; font-weight:700 !important; white-space:nowrap; }
+.design-import-calculation-process-formula { min-width:0; color:#334155 !important; font-weight:500 !important; word-break:break-word; overflow-wrap:anywhere; }
+.design-import-calculation-process-empty { color:#64748b; font-size:19rpx; }
 .design-import-steel-summary { min-width:0; padding:10rpx 12rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; display:grid; gap:4rpx; color:#475569; font-size:19rpx; line-height:1.35; word-break:break-word; }
 .design-import-rematch { margin-top:12rpx; padding:12rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; color:#9a3412; display:flex; align-items:center; justify-content:space-between; gap:10rpx; font-size:20rpx; }
 .design-import-rematch button { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #fdba74; border-radius:8rpx; background:#fff; color:#c2410c; font-size:20rpx; }

@@ -153,7 +153,7 @@ test('mobile design upload exposes change-submit and preserves parsed order type
   assert.match(directPage, /:disabled="Boolean\(currentCard\.moldNo\)"/)
   assert.match(directPage, /function designUploadMoldCode\(card = currentCard\)[\s\S]*?card\?\.moldNo[\s\S]*?card\?\.moldCode/)
   assert.match(directPage, /function validatePayloadFromCard[\s\S]*?moldCode: designUploadMoldCode\(card\)/)
-  assert.equal((directPage.match(/moldCode: designUploadMoldCode\(currentCard\)/g) || []).length, 2)
+  assert.equal((directPage.match(/moldCode: designUploadMoldCode\(currentCard\)/g) || []).length, 3)
   assert.match(directPage, /v-if="isChangeSubmit"[\s\S]*?v-model="currentCard\.changeReason"/)
   assert.match(directPage, /isChangeSubmit\.value[\s\S]*?trimText\(currentCard\.changeType\) && trimText\(currentCard\.changeReason\)[\s\S]*?: trimText\(currentCard\.expectedDate\)/)
   assert.match(directPage, /if \(isChangeSubmit\.value && !trimText\(currentCard\.changeType\)\)/)

@@ -29,7 +29,8 @@ test('design AI file picker supports Android App-Plus content URIs', () => {
   assert.match(picker, /chooseFile/)
   assert.match(picker, /extension = extensions/)
   assert.doesNotMatch(picker, /replaceAll/)
-  assert.match(uploadPage, /if \(position <= 0\)[\s\S]*?inputStream\.read\(\)/)
+  assert.match(uploadPage, /from '\.\.\/utils\/androidFilePicker'/)
+  assert.match(uploadPage, /chooseFileCompat\(\{[\s\S]*?extensions: sheetType\.value === 'mold_repair' \? \['\.dxf'\] : \['\.xls', '\.xlsx', '\.csv'\]/)
 })
 
 test('shared Android picker remains syntactically valid', () => {
@@ -65,6 +66,6 @@ test('both design AI pages use the shared cross-platform picker', () => {
     assert.match(page, /await chooseFileCompat\(/)
     assert.match(page, /normalizeChosenFile\(result\)/)
     assert.match(page, /uni\.showModal\(\{[\s\S]*?title: '文件选择失败'/)
-    assert.ok(page.includes('/\\.(xls|xlsx|csv)$/i.test(file.name)'))
+    assert.match(page, /designUploadFileValidationReason\(sheetType, file\.name\)/)
   }
 })

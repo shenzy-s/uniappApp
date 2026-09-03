@@ -1,6 +1,7 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
 // 设计与异常页面属于不同微信小程序分包，不能直接引用异常分包的模块。
 // 使用主包共享 API，确保设计分包运行时能解析该依赖。
+import { exceptionApi } from '../../../../api/quality/exception'
 import { qualityRepairApi } from '../../../../api/quality/repair'
 
 // 兼容入口复用统一封装；其 Web 同源契约仍为：
@@ -57,6 +58,15 @@ export const qualityDispatchApi = {
       return success(payload, '方案确认成功')
     } catch (error) {
       return failure(error, '方案确认失败')
+    }
+  },
+
+  async uploadAttachment(filePath, fileName = '') {
+    try {
+      const data = await exceptionApi.uploadAttachment(filePath, fileName)
+      return { code: API_CODE_SUCCESS, message: '附件上传成功', data }
+    } catch (error) {
+      return failure(error, '附件上传失败')
     }
   }
 }

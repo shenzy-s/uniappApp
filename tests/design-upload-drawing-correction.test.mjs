@@ -49,7 +49,7 @@ test('shared drawing correction updates steel rows and clears mismatch flags', a
 
 test('standalone mobile design upload exposes actionable drawing correction', () => {
   assert.match(uploadSource, /collectDrawingCorrectionMessages\(importableRows\)/, 'row correction messages should be promoted to the result notices')
-  assert.match(uploadSource, /drawingCorrectionWarnings\.length/, 'standalone upload should render correction warnings')
+  assert.match(uploadSource, /canApplyDrawingCorrection\(message\)/, 'standalone upload should expose correction only for the matching row')
   assert.match(uploadSource, /handleDrawingCorrection\(message\)/, 'standalone upload should provide a correction action')
   assert.match(uploadSource, /recalculateSteelRow\(result\.row\)/, 'steel correction should recalculate and reprice the row')
 })
@@ -60,6 +60,7 @@ test('AI steel upload edits the submitted preview rows', () => {
   assert.match(aiSource, /designUploadApi\.reprice/, 'AI steel edits should call the ERP repricing endpoint')
   assert.match(aiSource, /previewRows:\s*designImportPreviewRows\(interaction\)/, 'approval confirmation should submit the edited preview rows')
   assert.match(aiSource, /handleDesignImportDrawingCorrection\(message\.interaction, warning\)/, 'AI upload should provide a drawing correction action')
+  assert.match(aiSource, /designImportCanApplyDrawingCorrection\(message\.interaction, warning\)/, 'AI upload should expose correction only for the matching row')
 })
 
 test('manager AI steel upload matches the design AI correction flow', () => {
@@ -69,4 +70,5 @@ test('manager AI steel upload matches the design AI correction flow', () => {
   assert.match(managerAiSource, /designUploadApi\.reprice/, 'manager AI steel edits should call the ERP repricing endpoint')
   assert.match(managerAiSource, /previewRows:\s*designImportPreviewRows\(interaction\)/, 'manager approval should submit the edited preview rows')
   assert.match(managerAiSource, /handleDesignImportDrawingCorrection\(message\.interaction, warning\)/, 'manager AI upload should provide a drawing correction action')
+  assert.match(managerAiSource, /designImportCanApplyDrawingCorrection\(message\.interaction, warning\)/, 'manager AI upload should expose correction only for the matching row')
 })

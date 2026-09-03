@@ -105,5 +105,5 @@ test('all mobile design approval entry points use the shared Web-compatible adap
   assert.match(orderPage, /orderTypeLabel\(item\.typeLabel\)/)
   assert.match(orderPage, /orderSourceLabel\(item\.sourceLabel\)/)
   assert.match(managerPage, /workflowStatus\(row = \{\}\) \{ return designApprovalStatusLabel/)
-  assert.match(uploadPage, /designCodeLabel\(rowValue\(item, 'final_price_source'/)
+  assert.match(uploadPage, /steelPriceSourceText\(item\)/)
 })

@@ -107,6 +107,13 @@
               <text class="repair-approval-meta">{{ repairApprovalNextActionText(repairCard) }}</text>
               <text v-if="repairCard.approvalBatchId" class="repair-approval-meta">当前批次：{{ repairCard.approvalBatchId }}</text>
               <text v-if="repairCard.workflowInstanceId" class="repair-approval-meta">工作流实例：{{ repairCard.workflowInstanceId }}</text>
+              <text v-if="repairCard.currentNodeName" class="repair-approval-meta">当前环节：{{ repairCard.currentNodeName }}</text>
+              <text v-if="repairCard.baselineRequiredCount || repairCard.baselineMatchedCount" class="repair-approval-meta">
+                正式底图：{{ repairCard.baselineMatchedCount }}/{{ repairCard.baselineRequiredCount }} 已匹配
+              </text>
+              <text v-if="repairCard.baselineMissingParts.length" class="repair-approval-meta repair-approval-warning">
+                缺少正式底图：{{ repairCard.baselineMissingParts.join('、') }}
+              </text>
               <view v-if="repairCard.approvalBatches.length" class="repair-approval-batches">
                 <view v-for="batch in repairCard.approvalBatches" :key="batch.batchId + '-' + batch.batchType" class="repair-approval-batch">
                   <view class="repair-approval-batch-head">
@@ -114,7 +121,9 @@
                     <text :class="repairApprovalStatusClass(batch.approvalStatus)">{{ repairApprovalStatusLabel(batch.approvalStatus) }}</text>
                   </view>
                   <text>{{ batch.itemCount }} 项</text>
+                  <text v-if="batch.uploadItemCount">本次上传 {{ batch.uploadItemCount }} 项</text>
                   <text v-if="batch.inboundCount">已入库 {{ batch.inboundCount }} 项</text>
+                  <text v-if="batch.currentNodeName">当前环节：{{ batch.currentNodeName }}</text>
                   <text v-if="batch.blockedReason">{{ batch.blockedReason }}</text>
                 </view>
               </view>
@@ -152,20 +161,29 @@
                 </view>
               </scroll-view>
             </view>
-            <view v-if="noticeList.length" class="notice-list">
-              <view v-for="(item, index) in noticeList" :key="`${item.type}-${index}`" :class="item.type === 'error' ? 'notice-box danger' : 'notice-box warning'">
-                <text>{{ item.text }}</text>
+            <view v-if="uploadIssueGroups.length" class="upload-issue-panel">
+              <view class="upload-issue-head">
+                <view>
+                  <text class="upload-issue-title">解析提醒</text>
+                  <text class="upload-issue-count">共 {{ uploadIssueCount }} 条</text>
+                </view>
+                <button v-if="uploadIssueHiddenCount" class="upload-issue-toggle" @click="uploadIssuesExpanded = !uploadIssuesExpanded">
+                  {{ uploadIssuesExpanded ? '收起提醒' : `展开全部（还有 ${uploadIssueHiddenCount} 条）` }}
+                </button>
               </view>
-            </view>
-            <view v-if="drawingAnomalyWarnings.length" class="notice-box drawing-anomaly-notice">
-              <text class="drawing-anomaly-title">图纸异常 {{ drawingAnomalyWarnings.length }} 条</text>
-              <text>异常项已跳过，其余图纸继续处理</text>
-              <text v-for="message in drawingAnomalyWarnings" :key="message">{{ message }}</text>
-            </view>
-            <view v-if="drawingCorrectionWarnings.length" class="drawing-correction-list">
-              <view v-for="message in drawingCorrectionWarnings" :key="message" class="drawing-correction-item">
-                <text>{{ message }}</text>
-                <button class="drawing-correction-button" @click="handleDrawingCorrection(message)">按图纸修正</button>
+              <view class="upload-issue-groups">
+                <view v-for="group in uploadIssueGroups" :key="group.key" :class="`upload-issue-group upload-issue-group-${group.key}`">
+                  <view class="upload-issue-group-head">
+                    <text>{{ group.title }}</text>
+                    <text>{{ group.items.length }} 条 · {{ group.hint }}</text>
+                  </view>
+                  <view class="upload-issue-list">
+                    <view v-for="message in group.visibleItems" :key="message" class="upload-issue-item">
+                      <text>{{ message }}</text>
+                      <button v-if="group.key === 'drawing' && canApplyDrawingCorrection(message)" class="drawing-correction-button" @click="handleDrawingCorrection(message)">按图纸修正</button>
+                    </view>
+                  </view>
+                </view>
               </view>
             </view>
 
@@ -444,7 +462,14 @@
               <view v-if="sheetType === 'hardware'" class="main-fields quantity-fields">
                 <view class="field-cell primary">
                   <text>请购数量</text>
-                  <text>{{ numberText(rowValue(item, 'qty', 'quantity')) }}{{ displayText(rowValue(item, 'unit'), '') }}</text>
+                  <input
+                    :value="rowValue(item, 'qty', 'quantity')"
+                    class="hardware-edit-input quantity-edit-input"
+                    type="digit"
+                    :disabled="!canEditCurrentPreview"
+                    @blur="handleHardwareQuantityChange(item, $event)"
+                  />
+                  <text class="field-unit">{{ displayText(rowValue(item, 'unit'), '') }}</text>
                 </view>
                 <view class="field-cell">
                   <text>闲置匹配</text>
@@ -458,10 +483,11 @@
               <view v-else class="main-fields quantity-fields">
                 <view class="field-cell primary">
                   <text>请购数量</text>
-                  <input
+                    <input
                     v-model="item.qty"
                     class="steel-quantity-input"
                     type="digit"
+                    :disabled="!canEditCurrentPreview"
                     @blur="handleSteelQuantityChange(item)"
                   />
                 </view>
@@ -479,7 +505,7 @@
                 <view class="steel-control-grid">
                   <view class="steel-control-field">
                     <text>材料类型</text>
-                    <picker :range="materialShapeOptions" :value="materialShapeIndex(item)" @change="handleMaterialShapeChange(item, $event)">
+                    <picker :range="materialShapeOptions" :value="materialShapeIndex(item)" :disabled="!canEditCurrentPreview" @change="handleMaterialShapeChange(item, $event)">
                       <view class="steel-picker">
                         <text>{{ materialShape(item) }}</text>
                         <uni-icons type="down" size="15" color="#2563eb" />
@@ -488,7 +514,7 @@
                   </view>
                   <view class="steel-control-field">
                     <text>热处理</text>
-                    <picker :range="heatTreatmentOptions" range-key="text" :value="heatTreatmentIndex(item)" @change="handleHeatTreatmentChange(item, $event)">
+                    <picker :range="heatTreatmentOptions" range-key="text" :value="heatTreatmentIndex(item)" :disabled="!canEditCurrentPreview" @change="handleHeatTreatmentChange(item, $event)">
                       <view class="steel-picker">
                         <text>{{ heatTreatmentLabel(item) }}</text>
                         <uni-icons type="down" size="15" color="#2563eb" />
@@ -500,34 +526,34 @@
                 <view class="steel-dimension-grid">
                   <view v-if="isRoundMaterial(item)" class="steel-number-field">
                     <text>外直径(∅)</text>
-                    <input v-model="item.outer_diameter" type="digit" @blur="handleSteelDimensionChange(item, 'outer_diameter')" />
+                    <input v-model="item.outer_diameter" type="digit" :disabled="!canEditCurrentPreview" @blur="handleSteelDimensionChange(item, 'outer_diameter')" />
                   </view>
                   <view v-if="materialShape(item) === '圆环料'" class="steel-number-field">
                     <text>内直径(∅)</text>
-                    <input v-model="item.inner_diameter" type="digit" @blur="handleSteelDimensionChange(item, 'inner_diameter')" />
+                    <input v-model="item.inner_diameter" type="digit" :disabled="!canEditCurrentPreview" @blur="handleSteelDimensionChange(item, 'inner_diameter')" />
                   </view>
                   <view v-if="materialShape(item) === '方料'" class="steel-number-field">
                     <text>长(L)</text>
-                    <input v-model="item.length" type="digit" @blur="handleSteelDimensionChange(item, 'length')" />
+                    <input v-model="item.length" type="digit" :disabled="!canEditCurrentPreview" @blur="handleSteelDimensionChange(item, 'length')" />
                   </view>
                   <view v-if="materialShape(item) === '方料'" class="steel-number-field">
                     <text>宽(W)</text>
-                    <input v-model="item.width" type="digit" @blur="handleSteelDimensionChange(item, 'width')" />
+                    <input v-model="item.width" type="digit" :disabled="!canEditCurrentPreview" @blur="handleSteelDimensionChange(item, 'width')" />
                   </view>
                   <view class="steel-number-field">
                     <text>厚(T)</text>
-                    <input v-model="item.height" type="digit" @blur="handleSteelDimensionChange(item, 'height')" />
+                    <input v-model="item.height" type="digit" :disabled="!canEditCurrentPreview" @blur="handleSteelDimensionChange(item, 'height')" />
                   </view>
                   <view class="steel-number-field">
                     <text>密度</text>
-                    <input v-model="item.density" type="digit" @blur="handleSteelDimensionChange(item, 'density')" />
+                    <input v-model="item.density" type="digit" :disabled="!canEditCurrentPreview" @blur="handleSteelDimensionChange(item, 'density')" />
                   </view>
                 </view>
 
                 <view class="steel-control-grid secondary">
                   <view class="steel-control-field">
                     <text>品牌</text>
-                    <picker :range="brandOptions" range-key="text" :value="brandIndex(item)" @change="handleBrandChange(item, $event)">
+                    <picker :range="brandOptions" range-key="text" :value="brandIndex(item)" :disabled="!canEditCurrentPreview" @change="handleBrandChange(item, $event)">
                       <view class="steel-picker">
                         <text>{{ brandLabel(item) }}</text>
                         <uni-icons type="down" size="15" color="#2563eb" />
@@ -552,6 +578,7 @@
                 </view>
 
                 <view class="steel-process-grid">
+                  <view><text>单位</text><text>{{ displayText(rowValue(item, 'unit', 'unitName', 'unit_name')) }}</text></view>
                   <view><text>铣面</text><text>{{ displayText(rowValue(item, 'milling_surface', 'millingSurface')) }}</text></view>
                   <view><text>研磨</text><text>{{ displayText(rowValue(item, 'grinding')) }}</text></view>
                   <view><text>倒角</text><text>{{ displayText(rowValue(item, 'chamfer_c', 'chamferC')) }}</text></view>
@@ -561,18 +588,63 @@
                 </view>
               </view>
 
+              <view v-if="sheetType === 'hardware'" class="hardware-editor">
+                <view class="hardware-editor-head">
+                  <view>
+                    <text>五金明细修正</text>
+                    <text>可修改品牌、图纸识别的尺寸和附图类型</text>
+                  </view>
+                </view>
+                <view class="hardware-control-grid">
+                  <view class="hardware-control-field">
+                    <text>品牌</text>
+                    <input
+                      :value="rowValue(item, 'brand')"
+                      placeholder="可自定义品牌"
+                      class="hardware-edit-input"
+                      :disabled="!canEditCurrentPreview"
+                      @blur="handleHardwareTextChange(item, 'brand', $event)"
+                    />
+                  </view>
+                </view>
+                <view v-if="hardwareDimensionFields(item).length" class="hardware-dimension-grid">
+                  <view v-for="field in hardwareDimensionFields(item)" :key="field.key" class="hardware-control-field">
+                    <text>{{ field.label }}</text>
+                    <input
+                      :value="rowValue(item, field.key, field.alias)"
+                      type="digit"
+                      class="hardware-edit-input"
+                      :disabled="!canEditCurrentPreview"
+                      @blur="handleHardwareDimensionChange(item, field.key, $event)"
+                    />
+                  </view>
+                </view>
+              </view>
+
               <view v-if="sheetType === 'steel'" class="pricing-fields">
                 <view class="pricing-field">
-                  <text>核算单价</text>
-                  <text>{{ item._steel_price_loading ? '核算中' : accountingUnitPriceText(item) }}</text>
+                  <text>核算单价(元/KG)</text>
+                  <text>{{ item._steel_price_loading ? '核算中' : steelPriceText(item, 'unit_price', 4) }}</text>
                 </view>
                 <view class="pricing-field">
                   <text>核算金额</text>
-                  <text>{{ item._steel_price_loading ? '核算中' : accountingAmountText(item) }}</text>
+                  <text>{{ item._steel_price_loading ? '核算中' : steelPriceText(item, 'material_amount', 2) }}</text>
+                </view>
+                <view class="pricing-field">
+                  <text>工艺单价</text>
+                  <text>{{ item._steel_price_loading ? '核算中' : steelPriceText(item, 'process_unit_price', 4) }}</text>
+                </view>
+                <view class="pricing-field">
+                  <text>工艺金额</text>
+                  <text>{{ item._steel_price_loading ? '核算中' : steelPriceText(item, 'process_amount', 2) }}</text>
+                </view>
+                <view class="pricing-field">
+                  <text>总金额</text>
+                  <text>{{ item._steel_price_loading ? '核算中' : steelPriceText(item, 'total_price', 2) }}</text>
                 </view>
                 <view class="pricing-field">
                   <text>价格来源</text>
-                  <text>{{ designCodeLabel(rowValue(item, 'final_price_source', 'finalPriceSource')) }}</text>
+                  <text>{{ steelPriceSourceText(item) }}</text>
                 </view>
               </view>
 
@@ -591,7 +663,13 @@
 
               <view v-if="sheetType === 'steel'" class="calculation-field">
                 <text>计算过程</text>
-                <text>{{ accountingCalculation(item) }}</text>
+                <view v-if="calculationProcessRows(item).length" class="calculation-process-rows">
+                  <view v-for="(line, lineIndex) in calculationProcessRows(item)" :key="`${lineIndex}-${line.label}-${line.formula}`" class="calculation-process-row">
+                    <text class="calculation-process-row-label">{{ line.label || '说明' }}</text>
+                    <text class="calculation-process-row-formula">{{ line.formula }}</text>
+                  </view>
+                </view>
+                <text v-else class="calculation-process-empty">暂无核价过程</text>
               </view>
 
               <view v-if="sheetType === 'hardware' && isAttachedOrderRow(item)" class="attached-order-fields">
@@ -601,7 +679,7 @@
                 </view>
                 <view class="attached-order-field">
                   <text>附图类型</text>
-                  <picker :range="attachedOrderShapeOptions" :value="attachedOrderShapeIndex(item)" @change="handleAttachedOrderShapeChange(item, $event)">
+                  <picker :range="attachedOrderShapeOptions" :value="attachedOrderShapeIndex(item)" :disabled="!canEditCurrentPreview" @change="handleAttachedOrderShapeChange(item, $event)">
                     <view class="attached-order-picker">
                       <text>{{ attachedOrderShape(item) }}</text>
                       <uni-icons type="down" size="15" color="#2563eb" />
@@ -610,24 +688,34 @@
                 </view>
               </view>
 
-              <view v-if="sheetType === 'hardware'" class="pricing-fields">
+              <view v-if="sheetType === 'hardware'" class="pricing-fields hardware-pricing-fields">
+                <view class="pricing-field">
+                  <text>有效已审批价</text>
+                  <text>{{ hardwarePriceText(item, 'hardware_effective_approved_unit_price', 4) }}</text>
+                </view>
                 <view class="pricing-field">
                   <text>核算单价</text>
-                  <text>{{ accountingUnitPriceText(item) }}</text>
+                  <text>{{ hardwarePriceText(item, 'hardware_accounting_unit_price', 4) }}</text>
                 </view>
                 <view class="pricing-field">
                   <text>核算金额</text>
-                  <text>{{ accountingAmountText(item) }}</text>
+                  <text>{{ hardwarePriceText(item, 'hardware_accounting_amount', 2) }}</text>
                 </view>
-                <view v-if="isAttachedOrderRow(item)" class="pricing-field">
+                <view class="pricing-field">
                   <text>总价</text>
-                  <text>{{ attachedOrderTotalText(item) }}</text>
+                  <text>{{ hardwarePriceText(item, 'hardware_total_price', 2) }}</text>
                 </view>
               </view>
 
               <view v-if="sheetType === 'hardware'" class="calculation-field">
                 <text>计算过程</text>
-                <text>{{ accountingCalculation(item) }}</text>
+                <view v-if="calculationProcessRows(item).length" class="calculation-process-rows">
+                  <view v-for="(line, lineIndex) in calculationProcessRows(item)" :key="`${lineIndex}-${line.label}-${line.formula}`" class="calculation-process-row">
+                    <text class="calculation-process-row-label">{{ line.label || '说明' }}</text>
+                    <text class="calculation-process-row-formula">{{ line.formula }}</text>
+                  </view>
+                </view>
+                <text v-else class="calculation-process-empty">暂无核价过程</text>
               </view>
 
               <view v-if="sheetType === 'hardware'" class="material-meta">
@@ -931,6 +1019,28 @@ import {
   designDrawingStatusLabel,
   normalizeDesignApprovalConfig
 } from '../utils/designApproval'
+import {
+  buildDesignUploadIssueGroups,
+  designUploadHiddenIssueCount,
+  designUploadIssueCount,
+  designUploadUploadFeedback
+} from '../utils/designUploadMessages'
+import {
+  applyDesignUploadPreviewFieldEdit,
+  designUploadCalculationProcessRows,
+  designUploadHardwarePriceValue,
+  designUploadPaintRequirementLabel,
+  designUploadPreviewEditorKind,
+  designUploadPreviewRowValue,
+  DESIGN_UPLOAD_HARDWARE_SHAPE_OPTIONS,
+  DESIGN_UPLOAD_EDITOR_BRAND_OPTIONS,
+  DESIGN_UPLOAD_EDITOR_HEAT_TREATMENT_OPTIONS,
+  designUploadRepriceResult,
+  mergeDesignUploadPreviewRows,
+  resolveDesignUploadPreviewRows
+} from '../utils/designUploadPreviewEditor'
+import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
+import { DESIGN_UPLOAD_FILENAME_HINT, designUploadFileValidationReason } from '../utils/designUploadFileRules'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -951,6 +1061,7 @@ const submitting = ref(false)
 const sheetType = ref('hardware')
 const previewRows = ref([])
 const listExpanded = ref(false)
+const uploadIssuesExpanded = ref(false)
 const approvalPopup = ref(null)
 const approvalPickerOpen = ref(false)
 const approvalPickerLoading = ref(false)
@@ -1023,7 +1134,7 @@ const hardwareExtraProcessingFees = computed(() => {
 const sheetTypeOptions = [
   { text: '五金清单', tabText: '五金', value: 'hardware', short: '五', desc: '标准件、外购件清单', accept: 'Excel/CSV' },
   { text: '钢料清单', tabText: '钢料', value: 'steel', short: '钢', desc: '钢料明细与重量预览', accept: 'Excel/CSV' },
-  { text: '修图改图', tabText: '修图改图', value: 'mold_repair', short: '修', desc: '图纸识别并创建异常', accept: 'DXF/PDF' },
+  { text: '修图改图', tabText: '修图改图', value: 'mold_repair', short: '修', desc: '图纸识别并创建异常', accept: 'DXF' },
 ]
 const orderTypeOptions = [
   { text: '新模', value: 'new_model' },
@@ -1058,7 +1169,7 @@ const purchaseReasonOptions = [
   { text: '制程改善', value: 'process_improvement' },
   { text: '其他异常', value: 'other_abnormal' },
 ]
-const attachedOrderShapeOptions = ['方料', '圆料', '未识别']
+const attachedOrderShapeOptions = ['方料', '圆料', '待确认', '未识别']
 const materialShapeOptions = ['方料', '圆料', '圆环料']
 const heatTreatmentOptions = [
   { text: '未选择', value: '' },
@@ -1130,6 +1241,15 @@ const canConfirmImport = computed(() => Boolean(currentCard.sessionId && current
     : trimText(currentCard.expectedDate)
       && (currentCard.designOrderType !== 'repair_other' || trimText(currentCard.purchaseReason)))))
 const showFloatingActions = computed(() => hasUploadResult.value && sheetType.value !== 'mold_repair')
+const canEditCurrentPreview = computed(() => Boolean(
+  currentCard.sessionId
+  && !currentCard.requestNo
+  && !currentCard.drawingProcessing
+  && sheetType.value !== 'mold_repair'
+  && currentCard.editable !== false
+  && currentCard.readOnly !== true
+  && currentCard.read_only !== true
+))
 const currentSheetType = computed(() => sheetTypeOptions.find((item) => item.value === sheetType.value) || sheetTypeOptions[0])
 const showDrawingProgress = computed(() => Boolean(currentCard.drawingProcessing))
 const drawingProgressPercent = computed(() => {
@@ -1224,6 +1344,17 @@ const noticeList = computed(() => {
       .map((text) => ({ type: 'warning', text })),
   ].filter((item) => trimText(item.text))
 })
+const uploadIssueGroups = computed(() => buildDesignUploadIssueGroups({
+  errors: sheetType.value === 'mold_repair' ? repairCard.errors : currentCard.errors,
+  missingItems: sheetType.value === 'mold_repair' ? repairCard.missingItems : currentCard.missingItems,
+  warnings: sheetType.value === 'mold_repair' ? repairCard.warnings : currentCard.warnings,
+  rows: sheetType.value === 'mold_repair' ? repairCard.exceptions : currentCard.previewRows,
+  sheetType: currentCard.sheetType || sheetType.value,
+  expanded: uploadIssuesExpanded.value,
+  isDrawingCorrectionMessage
+}))
+const uploadIssueCount = computed(() => designUploadIssueCount(uploadIssueGroups.value))
+const uploadIssueHiddenCount = computed(() => designUploadHiddenIssueCount(uploadIssueGroups.value))
 const drawingCorrectionWarnings = computed(() => {
   if (sheetType.value === 'mold_repair') return []
   const messages = uniqueMessages([
@@ -1281,11 +1412,15 @@ function createEmptyCard() {
     moldCodeMatched: false,
     warnings: [],
     errors: [],
+    missingItems: [],
     validationWarnings: [],
     validationErrors: [],
     previewRows: [],
     canImport: false,
     parseCanImport: false,
+    editable: true,
+    readOnly: false,
+    read_only: false,
     duplicateUpload: false,
     duplicateRequestNo: '',
     drawingProcessing: false,
@@ -1322,18 +1457,24 @@ function createEmptyRepairCard() {
     fileName: '',
     factoryModel: '',
     oldDxf: '',
+    baselineRequiredCount: 0,
+    baselineMatchedCount: 0,
+    baselineMissingParts: [],
     summaryModify: 0,
     summaryAdd: 0,
     summaryDelete: 0,
     totalExceptions: 0,
     exceptions: [],
+    items: [],
     warnings: [],
     errors: [],
+    missingItems: [],
     statusText: '',
     approvalBatchId: null,
     approvalGroupToken: '',
     approvalStatus: 'draft',
     workflowInstanceId: null,
+    currentNodeName: '',
     canSubmitApproval: false,
     approvalBatches: [],
   }
@@ -1433,11 +1574,12 @@ function payloadValue(source = {}, ...keys) {
 }
 
 function resolvePreviewRows(source = {}) {
+  const collections = []
   for (const item of designPayloadObjects(source)) {
     const rows = firstArrayValue(item.previewRows, item.preview_rows, item.rows, item.items, item.details, item.materials)
-    if (rows.length) return rows
+    if (rows.length) collections.push(rows)
   }
-  return []
+  return mergeDesignUploadPreviewRows(resolveDesignUploadPreviewRows(source), ...collections)
 }
 
 function normalizeProcessingFeeRules(value) {
@@ -1655,6 +1797,7 @@ function normalizeCard(rawSource = {}) {
       ...collectDrawingCorrectionMessages(importableRows)
     ]),
     errors: normalizeList(source.errors),
+    missingItems: normalizeList(source.missingItems || source.missing_items),
     validationWarnings: normalizeList(source.validationWarnings || source.validation_warnings),
     validationErrors: normalizeList(source.validationErrors || source.validation_errors),
     previewRows: importableRows,
@@ -1662,6 +1805,9 @@ function normalizeCard(rawSource = {}) {
       && !drawingProcessing
       && !quantityErrors.length,
     parseCanImport: Boolean(source.parseCanImport ?? source.parse_can_import ?? source.canImport ?? source.can_import),
+    editable: source.editable !== false,
+    readOnly: source.readOnly === true || source.read_only === true,
+    read_only: source.read_only === true,
     duplicateUpload: Boolean(source.duplicateUpload ?? source.duplicate_upload),
     duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
     drawingProcessing: designUploadDrawingProcessing(source),
@@ -1720,36 +1866,75 @@ function normalizeRepairApprovalBatches(value) {
       groupToken: item.groupToken ?? item.group_token ?? '',
       approvalStatus: item.approvalStatus ?? item.approval_status ?? 'draft',
       itemCount: Number(item.itemCount ?? item.item_count ?? 0),
+      uploadItemCount: Number(item.uploadItemCount ?? item.upload_item_count ?? 0) || null,
       inboundCount: Number(item.inboundCount ?? item.inbound_count ?? 0),
       isInbound: Boolean(item.isInbound ?? item.is_inbound),
       canApprove: Boolean(item.canApprove ?? item.can_approve),
       canSubmitApproval: Boolean(item.canSubmitApproval ?? item.can_submit_approval),
       blockedReason: item.blockedReason ?? item.blocked_reason ?? '',
+      workflowInstanceId: Number(item.workflowInstanceId ?? item.workflow_instance_id ?? 0) || null,
+      currentNodeName: item.currentNodeName ?? item.current_node_name ?? '',
     }))
 }
 
+function resolveMoldRepairPayload(source = {}) {
+  return designPayloadObjects(source).find((item) => [
+    item.fileName,
+    item.file_name,
+    item.factoryModel,
+    item.factory_model,
+    item.baselineRequiredCount,
+    item.baseline_required_count,
+    item.baselineMatchedCount,
+    item.baseline_matched_count,
+    item.baselineMissingParts,
+    item.baseline_missing_parts,
+    item.summaryModify,
+    item.summary_modify,
+    item.summaryAdd,
+    item.summary_add,
+    item.summaryDelete,
+    item.summary_delete,
+    item.totalExceptions,
+    item.total_exceptions,
+    item.exceptions,
+    item.items,
+    item.approvalBatchId,
+    item.approval_batch_id,
+    item.approvalBatches,
+    item.approval_batches,
+  ].some((value) => value !== undefined && value !== null)) || source
+}
+
 function normalizeRepairCard(source = {}, fileName = '') {
-  const exceptions = normalizeRepairExceptions(source.exceptions)
+  const payload = resolveMoldRepairPayload(source)
+  const exceptions = normalizeRepairExceptions(payload.exceptions)
   const quantityErrors = quantityValidationMessages(exceptions)
   return {
     ...createEmptyRepairCard(),
-    fileName: source.fileName ?? source.file_name ?? fileName,
-    factoryModel: source.factoryModel ?? source.factory_model ?? '',
-    oldDxf: source.oldDxf ?? source.old_dxf ?? '',
-    summaryModify: Number(source.summaryModify ?? source.summary_modify ?? 0),
-    summaryAdd: Number(source.summaryAdd ?? source.summary_add ?? 0),
-    summaryDelete: Number(source.summaryDelete ?? source.summary_delete ?? 0),
-    totalExceptions: Number(source.totalExceptions ?? source.total_exceptions ?? 0),
-    exceptions: normalizeRepairExceptions(source.exceptions),
-    warnings: normalizeList(source.warnings),
-    errors: uniqueMessages([...normalizeList(source.errors), ...quantityErrors]),
-    statusText: source.message ?? source.statusText ?? source.status_text ?? '已处理',
-    approvalBatchId: Number(source.approvalBatchId ?? source.approval_batch_id ?? 0) || null,
-    approvalGroupToken: source.approvalGroupToken ?? source.approval_group_token ?? '',
-    approvalStatus: source.approvalStatus ?? source.approval_status ?? 'draft',
-    workflowInstanceId: Number(source.workflowInstanceId ?? source.workflow_instance_id ?? 0) || null,
-    canSubmitApproval: Boolean(source.canSubmitApproval ?? source.can_submit_approval),
-    approvalBatches: normalizeRepairApprovalBatches(source.approvalBatches ?? source.approval_batches),
+    fileName: payload.fileName ?? payload.file_name ?? fileName,
+    factoryModel: payload.factoryModel ?? payload.factory_model ?? '',
+    oldDxf: payload.oldDxf ?? payload.old_dxf ?? '',
+    baselineRequiredCount: Number(payload.baselineRequiredCount ?? payload.baseline_required_count ?? 0),
+    baselineMatchedCount: Number(payload.baselineMatchedCount ?? payload.baseline_matched_count ?? 0),
+    baselineMissingParts: normalizeList(payload.baselineMissingParts || payload.baseline_missing_parts),
+    summaryModify: Number(payload.summaryModify ?? payload.summary_modify ?? 0),
+    summaryAdd: Number(payload.summaryAdd ?? payload.summary_add ?? 0),
+    summaryDelete: Number(payload.summaryDelete ?? payload.summary_delete ?? 0),
+    totalExceptions: Number(payload.totalExceptions ?? payload.total_exceptions ?? 0),
+    exceptions,
+    items: Array.isArray(payload.items) ? payload.items : [],
+    warnings: normalizeList(payload.warnings),
+    errors: uniqueMessages([...normalizeList(payload.errors), ...quantityErrors]),
+    missingItems: normalizeList(payload.missingItems || payload.missing_items),
+    statusText: payload.message ?? payload.statusText ?? payload.status_text ?? payloadValue(source, 'message', 'msg') ?? '已处理',
+    approvalBatchId: Number(payload.approvalBatchId ?? payload.approval_batch_id ?? 0) || null,
+    approvalGroupToken: payload.approvalGroupToken ?? payload.approval_group_token ?? '',
+    approvalStatus: payload.approvalStatus ?? payload.approval_status ?? 'draft',
+    workflowInstanceId: Number(payload.workflowInstanceId ?? payload.workflow_instance_id ?? 0) || null,
+    currentNodeName: payload.currentNodeName ?? payload.current_node_name ?? '',
+    canSubmitApproval: Boolean(payload.canSubmitApproval ?? payload.can_submit_approval),
+    approvalBatches: normalizeRepairApprovalBatches(payload.approvalBatches ?? payload.approval_batches),
   }
 }
 
@@ -1758,6 +1943,7 @@ function applyCard(source, options = {}) {
   Object.assign(repairCard, createEmptyRepairCard())
   previewRows.value = [...currentCard.previewRows]
   listExpanded.value = false
+  uploadIssuesExpanded.value = false
   loaded.value = true
   if (options.reprice !== false) repriceDefaultedAgingRows()
 }
@@ -1955,8 +2141,20 @@ function designUploadFailureMessage(source = {}, fallback = '设计上传处理�
 
 function responseHasUsableDesignPayload(response = {}) {
   if (sheetType.value === 'mold_repair') {
-    const payload = response.data || response
-    return Boolean(payload?.factoryModel || payload?.factory_model || Number(payload?.totalExceptions || payload?.total_exceptions || 0) > 0 || Array.isArray(payload?.exceptions))
+    const payload = resolveMoldRepairPayload(response)
+    const hasExceptions = Array.isArray(payload?.exceptions) && payload.exceptions.length > 0
+    const hasItems = Array.isArray(payload?.items) && payload.items.length > 0
+    return Boolean(
+      payload?.factoryModel
+      || payload?.factory_model
+      || payload?.fileName
+      || payload?.file_name
+      || Number(payload?.totalExceptions || payload?.total_exceptions || 0) > 0
+      || Number(payload?.baselineRequiredCount || payload?.baseline_required_count || 0) > 0
+      || Number(payload?.baselineMatchedCount || payload?.baseline_matched_count || 0) > 0
+      || hasExceptions
+      || hasItems
+    )
   }
   const parsedCard = normalizeCard(response.data || response)
   return Boolean(parsedCard.previewRows.length)
@@ -1968,6 +2166,11 @@ function applyRepairCard(source, fileName) {
   loaded.value = true
   previewRows.value = []
   listExpanded.value = false
+  uploadIssuesExpanded.value = false
+}
+
+function selectedFileName(file = {}) {
+  return trimText(file?.name || file?.file?.name || file?.fileName || file?.originalFilename)
 }
 
 function clearResult() {
@@ -1977,6 +2180,7 @@ function clearResult() {
   Object.assign(repairCard, createEmptyRepairCard())
   previewRows.value = []
   listExpanded.value = false
+  uploadIssuesExpanded.value = false
   loaded.value = false
 }
 
@@ -2035,201 +2239,27 @@ function toggleListExpanded() {
   listExpanded.value = !listExpanded.value
 }
 
-function isAndroidApp() {
-  const info = uni.getSystemInfoSync?.() || {}
-  return info.platform === 'android' && typeof plus !== 'undefined'
-}
-
-function chooseErrorMessage(error) {
-  const message = trimText(error?.errMsg || error?.message || error)
-  if (!message || /cancel/i.test(message) || message.includes('取消')) return ''
-  return message
-}
-
-function chooseFileCompat() {
-  return new Promise((resolve, reject) => {
-    if (isAndroidApp()) {
-      chooseAndroidFile().then(resolve).catch(reject)
-      return
-    }
-    const extensions = sheetType.value === 'mold_repair' ? ['dxf', 'dwg', 'pdf', 'zip'] : ['xls', 'xlsx', 'csv']
-    const options = {
-      count: 1,
-      type: 'all',
-      extension: extensions,
-      success: resolve,
-      fail: (error) => {
-        if (isAndroidApp()) {
-          chooseAndroidFile().then(resolve).catch(reject)
-          return
-        }
-        reject(error)
-      },
-    }
-    if (typeof uni.chooseFile === 'function') {
-      uni.chooseFile(options)
-      return
-    }
-    if (typeof uni.chooseMessageFile === 'function') {
-      uni.chooseMessageFile({ ...options, type: 'file' })
-      return
-    }
-    reject(new Error(isAndroidApp() ? '当前 Android 运行环境不支持文件选择' : '当前平台不支持选择文件'))
-  })
-}
-
-function chooseAndroidFile() {
-  return new Promise((resolve, reject) => {
-    try {
-      const main = plus.android.runtimeMainActivity()
-      const Intent = plus.android.importClass('android.content.Intent')
-      const intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-      intent.addCategory(Intent.CATEGORY_OPENABLE)
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      intent.setType('*/*')
-      main.onActivityResult = (requestCode, resultCode, data) => {
-        if (requestCode !== 8138) return
-        try {
-          if (resultCode !== -1 || !data) {
-            reject(new Error('已取消选择文件'))
-            return
-          }
-          plus.android.importClass(data)
-          const uri = data.getData()
-          if (!uri) {
-            reject(new Error('未获取到文件路径'))
-            return
-          }
-          resolveAndroidUri(uri).then(resolve).catch(reject)
-        } catch (error) {
-          reject(error)
-        }
-      }
-      main.startActivityForResult(intent, 8138)
-    } catch (error) {
-      reject(error)
-    }
-  })
-}
-
-function androidUriDisplayName(uri) {
-  try {
-    const main = plus.android.runtimeMainActivity()
-    const resolver = main.getContentResolver()
-    plus.android.importClass(resolver)
-    const OpenableColumns = plus.android.importClass('android.provider.OpenableColumns')
-    const cursor = resolver.query(uri, null, null, null, null)
-    if (!cursor) return ''
-    plus.android.importClass(cursor)
-    try {
-      const index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-      if (index >= 0 && cursor.moveToFirst()) return trimText(cursor.getString(index))
-    } finally {
-      cursor.close()
-    }
-  } catch (error) {
-    return ''
+function isAllowedDesignUploadFile(file = {}) {
+  const fileName = selectedFileName(file)
+  const reason = designUploadFileValidationReason(sheetType.value, fileName)
+  if (reason === 'filename') {
+    toast.showErrorToast(`文件名错误：${fileName}，${DESIGN_UPLOAD_FILENAME_HINT}`)
+    return false
   }
-  return ''
-}
-
-function normalizeAndroidFileName(uri) {
-  const displayName = androidUriDisplayName(uri)
-  if (displayName) return displayName
-  const raw = trimText(uri?.getLastPathSegment?.() || uri)
-  const decoded = decodeURIComponent(raw.split('/').pop() || raw)
-  return decoded || '设计上传文件'
-}
-
-function sanitizeCacheFileName(fileName) {
-  return trimText(fileName || `design-upload-${Date.now()}`).replace(/[\\/:*?"<>|]+/g, '_')
-}
-
-function copyAndroidUriToCache(uri, fileName) {
-  return new Promise((resolve, reject) => {
-    let inputStream
-    let outputStream
-    let inputChannel
-    let outputChannel
-    try {
-      const main = plus.android.runtimeMainActivity()
-      const resolver = main.getContentResolver()
-      plus.android.importClass(resolver)
-      inputStream = resolver.openInputStream(uri)
-      if (!inputStream) {
-        reject(new Error('无法读取所选文件'))
-        return
-      }
-      plus.android.importClass(inputStream)
-      const File = plus.android.importClass('java.io.File')
-      const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
-      const outFile = new File(main.getCacheDir(), `${Date.now()}_${sanitizeCacheFileName(fileName)}`)
-      outputStream = new FileOutputStream(outFile)
-      plus.android.importClass(outputStream)
-      try {
-        const Channels = plus.android.importClass('java.nio.channels.Channels')
-        inputChannel = Channels.newChannel(inputStream)
-        outputChannel = outputStream.getChannel()
-        plus.android.importClass(inputChannel)
-        plus.android.importClass(outputChannel)
-        let position = 0
-        let copied = Number(outputChannel.transferFrom(inputChannel, position, 1024 * 1024))
-        while (copied > 0) {
-          position += copied
-          copied = Number(outputChannel.transferFrom(inputChannel, position, 1024 * 1024))
-        }
-        // Android 9's DocumentsUI can report zero from transferFrom even when the URI has data.
-        if (position <= 0) {
-          let value = inputStream.read()
-          while (value !== -1) {
-            outputStream.write(value)
-            value = inputStream.read()
-          }
-        }
-      } catch (channelError) {
-        let value = inputStream.read()
-        while (value !== -1) {
-          outputStream.write(value)
-          value = inputStream.read()
-        }
-      }
-      outputStream.flush()
-      resolve(outFile.getAbsolutePath())
-    } catch (error) {
-      reject(error)
-    } finally {
-      try { inputChannel?.close?.() } catch (error) {}
-      try { outputChannel?.close?.() } catch (error) {}
-      try { inputStream?.close?.() } catch (error) {}
-      try { outputStream?.close?.() } catch (error) {}
-    }
-  })
-}
-
-async function resolveAndroidUri(uri) {
-  const fileName = normalizeAndroidFileName(uri)
-  const scheme = trimText(uri?.getScheme?.()).toLowerCase()
-  if (scheme === 'file') {
-    return { tempFiles: [{ path: uri.getPath(), name: fileName }] }
+  if (reason === 'extension') {
+    toast.showErrorToast(sheetType.value === 'mold_repair' ? '修图改图仅支持 DXF 文件' : '设计料单仅支持 XLS、XLSX、CSV 文件')
+    return false
   }
-  const cachedPath = await copyAndroidUriToCache(uri, fileName)
-  return { tempFiles: [{ path: cachedPath, name: fileName }] }
-}
-
-function normalizeChosenFile(result = {}) {
-  const file = result.tempFiles?.[0] || result.tempFilePaths?.[0]
-  if (typeof file === 'string') return { path: file, name: file.split(/[\\/]/).pop() || '设计上传文件' }
-  return {
-    path: file?.path || file?.tempFilePath || '',
-    name: file?.name || file?.file?.name || file?.path?.split(/[\\/]/).pop() || file?.tempFilePath?.split(/[\\/]/).pop() || '设计上传文件',
-  }
+  return true
 }
 
 async function chooseUploadFile() {
   if (uploading.value) return
   let chosen
   try {
-    chosen = normalizeChosenFile(await chooseFileCompat())
+    chosen = normalizeChosenFile(await chooseFileCompat({
+      extensions: sheetType.value === 'mold_repair' ? ['.dxf'] : ['.xls', '.xlsx', '.csv']
+    }))
   } catch (error) {
     const message = chooseErrorMessage(error)
     if (message) toast.showErrorToast(`选择文件失败：${message}`)
@@ -2239,21 +2269,23 @@ async function chooseUploadFile() {
     toast.showErrorToast('未选择文件')
     return
   }
+  if (!isAllowedDesignUploadFile(chosen)) return
   await uploadSelectedFile(chosen)
 }
 
 async function uploadSelectedFile(file) {
   uploading.value = true
   try {
+    const fileName = selectedFileName(file)
     const response = sheetType.value === 'mold_repair'
-      ? await designUploadApi.uploadMoldRepair(file.path, file.name)
-      : await designUploadApi.parse(file.path, sheetType.value, file.name)
+      ? await designUploadApi.uploadMoldRepair(file.path, fileName)
+      : await designUploadApi.parse(file.path, sheetType.value, fileName)
     if (response.code !== API_CODE_SUCCESS && !responseHasUsableDesignPayload(response)) {
       toast.showErrorToast(designUploadFailureMessage(response, '设计上传处理失败'))
       return
     }
     if (sheetType.value === 'mold_repair') {
-      applyRepairCard(response.data || response, file.name)
+      applyRepairCard(response, fileName)
       toast.showSuccessToast(response.message || '修图改图已处理')
     } else {
       const parsedCard = normalizeCard(response.data || response)
@@ -2265,7 +2297,12 @@ async function uploadSelectedFile(file) {
       if (parsedCard.drawingProcessing) {
         applyCard(parsedCard)
         startDrawingStatusPolling(parsedCard.sessionId)
-        toast.showSuccessToast('文件已解析，正在后台处理图纸')
+        toast.showSuccessToast(designUploadUploadFeedback({
+          fileName,
+          rowCount: parsedCard.previewRows.length,
+          groups: uploadIssueGroups.value,
+          processing: true
+        }))
         return
       }
       const checkedCard = await validateCurrentCard(parsedCard)
@@ -2273,7 +2310,11 @@ async function uploadSelectedFile(file) {
       if (checkedCard.errors.length) {
         toast.showErrorToast(checkedCard.errors[0] || '设计上传校验未通过')
       } else {
-        toast.showSuccessToast(`已解析文件：${file.name}`)
+        toast.showSuccessToast(designUploadUploadFeedback({
+          fileName,
+          rowCount: checkedCard.previewRows.length,
+          groups: uploadIssueGroups.value
+        }))
       }
     }
   } catch (error) {
@@ -2995,6 +3036,11 @@ function handleDrawingCorrection(message) {
   toast.showSuccessToast('已按图纸修正对应行')
 }
 
+function canApplyDrawingCorrection(message) {
+  return canEditCurrentPreview.value
+    && isDrawingCorrectionMessage(message, currentCard.previewRows, currentCard.sheetType || sheetType.value)
+}
+
 function rowSubtitle(item = {}) {
   const code = displayText(rowValue(item, 'item_code_full', 'material_no', 'materialNo', 'part_no', 'partNo'), '')
   const spec = displayText(rowValue(item, 'spec_raw', 'specRaw', 'specification'), '')
@@ -3043,11 +3089,77 @@ function attachedOrderShapeIndex(item = {}) {
   return index >= 0 ? index : attachedOrderShapeOptions.length - 1
 }
 
+function applyCurrentPreviewEdit(item, columnKey, value) {
+  if (!canEditCurrentPreview.value) return false
+  const rowIndex = currentCard.previewRows.indexOf(item)
+  if (rowIndex < 0) return false
+  const nextRows = applyDesignUploadPreviewFieldEdit(
+    currentCard.previewRows,
+    rowIndex,
+    columnKey,
+    value,
+    sheetType.value
+  )
+  if (nextRows === currentCard.previewRows) return false
+  currentCard.previewRows = nextRows
+  previewRows.value = [...nextRows]
+  currentCard.totalQuantity = nextRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0)
+  const quantityErrors = quantityValidationMessages(nextRows)
+  currentCard.errors = (currentCard.errors || []).filter((message) => !String(message).includes('请购数量必须为正整数'))
+  if (quantityErrors.length) currentCard.errors = uniqueMessages([...(currentCard.errors || []), ...quantityErrors])
+  currentCard.canImport = Boolean(
+    (currentCard.parseCanImport ?? currentCard.parse_can_import)
+    && !currentCard.drawingProcessing
+    && !(currentCard.errors || []).length
+  )
+  if (sheetType.value === 'hardware') syncHardwareAccounting(nextRows[rowIndex])
+  return true
+}
+
+function handleHardwareQuantityChange(item, event = {}) {
+  applyCurrentPreviewEdit(item, 'hardware_qty', event?.detail?.value)
+}
+
+function handleHardwareTextChange(item, field, event = {}) {
+  applyCurrentPreviewEdit(item, field === 'brand' ? 'hardware_brand' : field, event?.detail?.value)
+}
+
+function handleHardwareDimensionChange(item, field, event = {}) {
+  applyCurrentPreviewEdit(item, `hardware_${field}`, event?.detail?.value)
+}
+
+function hardwareDimensionFields(item = {}) {
+  const candidates = [
+    { key: 'outer_diameter', alias: 'outerDiameter', label: '外直径(∅)' },
+    { key: 'inner_diameter', alias: 'innerDiameter', label: '内直径(∅)' },
+    { key: 'length', alias: '', label: '长(L)' },
+    { key: 'width', alias: '', label: '宽(W)' },
+    { key: 'height', alias: 'thickness', label: '厚(T)' },
+  ]
+  const drawing = rowValue(item, 'drawing_dimension_value', 'drawingDimensionValue')
+  const drawingSource = drawing && typeof drawing === 'object' ? drawing : {}
+  return candidates.filter((field) => rowValue(item, field.key, field.alias) !== '' || drawingSource[field.key] !== undefined || drawingSource[field.alias] !== undefined)
+}
+
+function syncHardwareAccounting(item = {}) {
+  const unitPrice = designUploadHardwarePriceValue(item, 'hardware_accounting_unit_price')
+  if (unitPrice === null) return
+  const amount = Number((unitPrice * purchaseQuantity(item)).toFixed(2))
+  item.accounting_amount = amount
+  item.accountingAmount = amount
+  if (!isAttachedOrderRow(item)) {
+    item.total_price = amount
+    item.totalPrice = amount
+  }
+}
+
 function handleAttachedOrderShapeChange(item, event) {
+  if (!canEditCurrentPreview.value) return
   const index = Number(event?.detail?.value ?? attachedOrderShapeOptions.length - 1)
   const value = attachedOrderShapeOptions[index] || '未识别'
   item.attached_order_material_shape = value
   item.attachedOrderMaterialShape = value
+  if (canEditCurrentPreview.value) applyCurrentPreviewEdit(item, 'hardware_type', value)
 }
 
 function materialShape(item = {}) {
@@ -3065,6 +3177,7 @@ function isRoundMaterial(item = {}) {
 }
 
 function handleMaterialShapeChange(item, event) {
+  if (!canEditCurrentPreview.value) return
   const index = Number(event?.detail?.value ?? 0)
   const value = materialShapeOptions[index] || '方料'
   item.material_shape = value
@@ -3099,6 +3212,7 @@ function heatTreatmentLabel(item = {}) {
 }
 
 function handleHeatTreatmentChange(item, event) {
+  if (!canEditCurrentPreview.value) return
   const index = Number(event?.detail?.value ?? 0)
   const value = heatTreatmentOptions[index]?.value || ''
   item.heat_treatment = value
@@ -3116,11 +3230,13 @@ function brandLabel(item = {}) {
 }
 
 function handleBrandChange(item, event) {
+  if (!canEditCurrentPreview.value) return
   const index = Number(event?.detail?.value ?? 0)
   item.brand = brandOptions[index]?.value || '国产'
 }
 
 function handleSteelDimensionChange(item, field) {
+  if (!canEditCurrentPreview.value) return
   const value = optionalNumber(item[field])
   item[field] = value === null ? null : Math.max(0, value)
   const aliases = {
@@ -3132,6 +3248,7 @@ function handleSteelDimensionChange(item, field) {
 }
 
 function handleSteelQuantityChange(item) {
+  if (!canEditCurrentPreview.value) return
   const rawQuantity = item.qty ?? item.quantity
   if (!isPositiveInteger(rawQuantity)) {
     const rowNo = Number(item.rowIndex)
@@ -3208,12 +3325,17 @@ function recalculateSteelPricing(item) {
 // price is never shown next to new dimensions.
 const STEEL_PRICE_FIELDS = [
   'unit_price', 'unitPrice', 'material_unit_price', 'materialUnitPrice',
-  'material_amount', 'materialAmount', 'total_price', 'totalPrice',
+  'material_amount', 'materialAmount', 'process_unit_price', 'processUnitPrice',
+  'process_amount', 'processAmount', 'total_price', 'totalPrice',
   'final_price_source', 'finalPriceSource', 'steel_surcharge_amount', 'steelSurchargeAmount',
   'steel_base_unit_price', 'steelBaseUnitPrice', 'steel_surcharge_piece_fee', 'steelSurchargePieceFee',
   'steel_surcharge_rule_ids', 'steelSurchargeRuleIds',
   'steel_aging_price_id', 'steelAgingPriceId', 'steel_aging_unit_price', 'steelAgingUnitPrice',
-  'steel_aging_partner_id', 'steelAgingPartnerId', 'steel_aging_partner_name', 'steelAgingPartnerName',
+  'steel_aging_amount', 'steelAgingAmount', 'steel_aging_partner_id', 'steelAgingPartnerId',
+  'steel_aging_partner_name', 'steelAgingPartnerName', 'steel_long_fee_rule_id', 'steelLongFeeRuleId',
+  'steel_long_fee_price', 'steelLongFeePrice', 'steel_long_fee_amount', 'steelLongFeeAmount',
+  'steel_price_id', 'steelPriceId', 'steel_price_supplier_binding_id', 'steelPriceSupplierBindingId',
+  'steel_base_amount', 'steelBaseAmount', 'steel_split_weight', 'steelSplitWeight',
 ]
 
 function clearSteelPricing(item) {
@@ -3255,6 +3377,7 @@ async function repriceSteelRow(item) {
     const response = await designUploadApi.reprice({
       sheetType: 'steel',
       previewRows: [payload],
+      moldCode: designUploadMoldCode(currentCard),
     })
     if (repriceTokens.get(item) !== token) return
     if (response.code !== API_CODE_SUCCESS) {
@@ -3263,9 +3386,11 @@ async function repriceSteelRow(item) {
       return
     }
     const data = response.data && typeof response.data === 'object' ? response.data : {}
-    const pricedRow = (data.previewRows || data.preview_rows || [])[0]
+    const directPreviewRows = data.previewRows || data.preview_rows
+    const repriceResult = designUploadRepriceResult(response)
+    const pricedRow = repriceResult.row || firstArrayValue(directPreviewRows)[0]
     if (pricedRow) Object.assign(item, pricedRow)
-    const warnings = normalizeList(data.warnings)
+    const warnings = repriceResult.warnings
     if (warnings.length) toast.showToast(warnings.join('；'))
   } finally {
     if (repriceTokens.get(item) === token) item._steel_price_loading = false
@@ -3390,48 +3515,21 @@ function purchaseQuantity(item = {}) {
   return value === '' ? numberValue(rowValue(item, 'qty', 'quantity')) : numberValue(value)
 }
 
-function accountingUnitPrice(item = {}) {
-  return optionalNumber(rowValue(item, 'accounting_unit_price', 'accountingUnitPrice', 'unit_price', 'unitPrice'))
+function hardwarePriceText(item = {}, columnKey = '', precision = 2) {
+  return optionalNumberText(designUploadHardwarePriceValue(item, columnKey), precision)
 }
 
-function accountingUnitPriceText(item = {}) {
-  return optionalNumberText(accountingUnitPrice(item), 4)
+function steelPriceText(item = {}, columnKey = '', precision = 2) {
+  return optionalNumberText(rowValue(item, columnKey), precision)
 }
 
-function accountingAmount(item = {}) {
-  const explicit = optionalNumber(rowValue(
-    item,
-    'accounting_amount',
-    'accountingAmount',
-    'total_price',
-    'totalPrice',
-    'total_amount',
-    'totalAmount'
-  ))
-  if (explicit !== null) return explicit
-  const unitPrice = accountingUnitPrice(item)
-  return unitPrice === null ? null : unitPrice * purchaseQuantity(item)
+function steelPriceSourceText(item = {}) {
+  const source = trimText(rowValue(item, 'final_price_source', 'finalPriceSource', 'price_source', 'priceSource'))
+  return source ? designCodeLabel(source) : '-'
 }
 
-function accountingAmountText(item = {}) {
-  return optionalNumberText(accountingAmount(item), 2)
-}
-
-function attachedOrderTotalText(item = {}) {
-  return optionalNumberText(rowValue(
-    item,
-    'attached_order_total_price',
-    'attachedOrderTotalPrice',
-    'total_price',
-    'totalPrice'
-  ), 2)
-}
-
-function accountingCalculation(item = {}) {
-  const explicit = rowValue(item, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess')
-  if (explicit !== '') return displayText(explicit)
-  const unitPrice = accountingUnitPrice(item)
-  return unitPrice === null ? '-' : `${optionalNumberText(unitPrice, 4)} × ${optionalNumberText(purchaseQuantity(item), 3)}`
+function calculationProcessRows(item = {}) {
+  return designUploadCalculationProcessRows(item, sheetType.value)
 }
 
 function drawingFileName(item = {}) {
@@ -3598,11 +3696,7 @@ async function previewDrawing(item = {}) {
 }
 
 function rowValue(item = {}, ...keys) {
-  for (const key of keys) {
-    const value = item[key]
-    if (value !== undefined && value !== null && String(value).trim() !== '') return value
-  }
-  return ''
+  return designUploadPreviewRowValue(item, ...keys)
 }
 
 function weightText(item = {}) {
@@ -3690,6 +3784,28 @@ onLoad(initPage)
 .input-placeholder,.input-placeholder-text { color:#94a3b8; font-weight:600; }
 .input-value { color:#0f172a; font-weight:800; }
 .notice-list { margin-top:14rpx; display:flex; flex-direction:column; gap:10rpx; }
+.upload-issue-panel { margin-top:14rpx; padding:14rpx; border:2rpx solid #fed7aa; border-radius:14rpx; background:#fffaf5; }
+.upload-issue-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.upload-issue-head > view { min-width:0; display:grid; gap:4rpx; }
+.upload-issue-title { color:#0f172a; font-size:25rpx; font-weight:900; }
+.upload-issue-count { color:#9a3412; font-size:20rpx; }
+.upload-issue-toggle { flex:0 0 auto; height:50rpx; min-height:50rpx; margin:0; padding:0 12rpx; border:2rpx solid #fdba74; border-radius:10rpx; background:#fff; color:#c2410c; font-size:20rpx; font-weight:800; }
+.upload-issue-groups { margin-top:12rpx; display:grid; gap:10rpx; }
+.upload-issue-group { padding:12rpx; border:2rpx solid #fde68a; border-radius:12rpx; background:#fff; }
+.upload-issue-group-drawing-anomaly { border-color:#fecaca; background:#fff1f2; }
+.upload-issue-group-automatic { border-color:#bbf7d0; background:#f0fdf4; }
+.upload-issue-group-drawing { border-color:#fde68a; background:#fffbeb; }
+.upload-issue-group-other { border-color:#cbd5e1; background:#f8fafc; }
+.upload-issue-group-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10rpx; }
+.upload-issue-group-head text:first-child { color:#334155; font-size:21rpx; line-height:1.35; font-weight:900; }
+.upload-issue-group-head text:last-child { flex:0 0 auto; max-width:66%; color:#64748b; font-size:19rpx; line-height:1.35; text-align:right; word-break:break-word; }
+.upload-issue-group-drawing-anomaly .upload-issue-group-head text:first-child { color:#b91c1c; }
+.upload-issue-group-automatic .upload-issue-group-head text:first-child { color:#15803d; }
+.upload-issue-group-drawing .upload-issue-group-head text:first-child { color:#b45309; }
+.upload-issue-list { margin-top:8rpx; display:grid; gap:8rpx; }
+.upload-issue-item { display:flex; align-items:center; gap:10rpx; min-width:0; padding:10rpx; border-radius:10rpx; background:rgba(255,255,255,.82); color:#475569; font-size:21rpx; line-height:1.4; }
+.upload-issue-item > text { flex:1; min-width:0; word-break:break-word; }
+.upload-issue-item .drawing-correction-button { min-width:138rpx; }
 .notice-box { margin-top:14rpx; padding:14rpx; border-radius:12rpx; font-size:23rpx; line-height:1.45; }
 .notice-box.warning { background:#fffbeb; color:#92400e; }
 .notice-box.info { background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
@@ -3702,6 +3818,7 @@ onLoad(initPage)
 .repair-approval-head,.repair-approval-batch-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .repair-approval-title { color:#1e3a8a; font-size:24rpx; font-weight:900; }
 .repair-approval-meta { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
+.repair-approval-warning { color:#b45309; }
 .repair-approval-batches { display:flex; flex-direction:column; gap:10rpx; margin-top:12rpx; }
 .repair-approval-batch { padding:12rpx; border-radius:10rpx; background:#fff; border:2rpx solid #e2e8f0; color:#475569; font-size:21rpx; line-height:1.45; }
 .repair-approval-batch > text { display:block; margin-top:6rpx; }
@@ -3779,6 +3896,17 @@ button::after { border:0; }
 .repair-receiver { display:block; margin-top:12rpx; font-size:21rpx; line-height:1.45; color:#64748b; }
 .repair-status-detail { display:flex; flex-direction:column; gap:6rpx; margin-top:12rpx; padding:12rpx 14rpx; border-left:5rpx solid #93c5fd; background:#f8fafc; color:#475569; font-size:21rpx; line-height:1.45; }
 .steel-editor { margin-top:14rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; }
+.hardware-editor { margin-top:14rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; }
+.hardware-editor-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; margin-bottom:12rpx; }
+.hardware-editor-head view { min-width:0; display:grid; gap:4rpx; }
+.hardware-editor-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
+.hardware-editor-head text:last-child { color:#64748b; font-size:20rpx; line-height:1.4; }
+.hardware-control-grid,.hardware-dimension-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
+.hardware-dimension-grid { margin-top:12rpx; }
+.hardware-control-field { min-width:0; }
+.hardware-control-field > text { display:block; margin-bottom:8rpx; color:#64748b; font-size:20rpx; }
+.hardware-edit-input { width:100%; height:64rpx; padding:0 14rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; background:#f8fafc; color:#0f172a; font-size:23rpx; font-weight:800; box-sizing:border-box; }
+.hardware-edit-input[disabled],.steel-number-field input[disabled] { opacity:.6; }
 .steel-control-grid,.steel-dimension-grid,.steel-weight-grid,.steel-process-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
 .steel-control-grid.secondary { margin-top:12rpx; }
 .steel-control-field,.steel-number-field { min-width:0; }
@@ -3814,7 +3942,6 @@ button::after { border:0; }
 .pricing-field { min-width:0; padding:13rpx 14rpx; border-right:2rpx solid #eef2f7; }
 .pricing-field:nth-child(2n) { border-right:0; }
 .pricing-field:nth-child(n+3) { border-top:2rpx solid #eef2f7; }
-.pricing-field:nth-child(3) { grid-column:1 / 3; border-right:0; }
 .pricing-field text:first-child { display:block; font-size:20rpx; color:#64748b; }
 .pricing-field text:last-child { display:block; margin-top:6rpx; font-size:24rpx; color:#0f172a; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .row-tolerance { margin-top:12rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; overflow:hidden; }

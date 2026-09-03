@@ -16,12 +16,13 @@
             <button
               v-if="notifications.length"
               class="icon-action"
+              :class="{ 'is-disabled': loading || Boolean(markingId) }"
               :disabled="loading || Boolean(markingId)"
               @click="markAllRead"
             >
               <uni-icons type="trash" size="16" color="#475569" />
             </button>
-            <button class="icon-action" :disabled="loading" @click="refreshNotifications">
+            <button class="icon-action" :class="{ 'is-disabled': loading }" :disabled="loading" @click="refreshNotifications">
               <uni-icons type="refreshempty" size="17" color="#2563eb" />
             </button>
             <button class="icon-action" @click="closePanel">
@@ -49,6 +50,7 @@
                 <button
                   v-if="hasOpenHandler"
                   class="read-button primary"
+                  :class="{ 'is-disabled': Boolean(markingId) }"
                   :disabled="Boolean(markingId)"
                   @click="openNotification(notification)"
                 >
@@ -56,6 +58,7 @@
                 </button>
                 <button
                   class="read-button"
+                  :class="{ 'is-disabled': markingId === notificationId(notification) || markingId === '__all__' }"
                   :disabled="markingId === notificationId(notification) || markingId === '__all__'"
                   @click="markRead(notification)"
                 >
@@ -413,5 +416,5 @@ defineExpose({ refresh: refreshNotifications, markRead })
 .read-button { flex: 0 0 auto; width: auto; min-width: 128rpx; height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #bfdbfe; border-radius: 10rpx; background: #fff; color: #2563eb; font-size: 22rpx; font-weight: 800; }
 .read-button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 .read-button::after { border: 0; }
-button[disabled] { opacity: .55; }
+.icon-action.is-disabled,.read-button.is-disabled { opacity: .55; }
 </style>

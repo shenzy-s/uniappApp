@@ -14,7 +14,7 @@
     <view class="progress-stage-list">
       <view v-for="(stage, index) in steps" :key="stage" :class="stageClass(index)">
         <view class="stage-marker"><uni-icons v-if="index < progress.stepIndex || progress.state === 'completed'" type="checkmarkempty" size="14" color="#fff" /><text v-else>{{ index + 1 }}</text></view>
-        <text>{{ stage.replace(/^正在/, '') }}</text>
+        <text class="progress-stage-label">{{ stage.replace(/^正在/, '') }}</text>
       </view>
     </view>
     <text v-if="progress.error" class="progress-error">{{ progress.error }}</text>
@@ -58,7 +58,7 @@ function stageClass(index) {
 .is-failed .progress-fill { background:#dc2626; }
 .progress-stage-list { margin-top:20rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; }
 .progress-stage { min-width:0; display:grid; justify-items:center; gap:8rpx; color:#94a3b8; font-size:18rpx; line-height:1.3; text-align:center; }
-.progress-stage text { overflow:hidden; max-width:100%; text-overflow:ellipsis; white-space:nowrap; }
+.progress-stage-label { display:block; overflow:hidden; max-width:100%; text-overflow:ellipsis; white-space:nowrap; }
 .progress-stage.is-active { color:#1d4ed8; font-weight:800; }
 .progress-stage.is-completed { color:#15803d; font-weight:800; }
 .progress-stage.is-failed { color:#b91c1c; font-weight:800; }
@@ -69,6 +69,6 @@ function stageClass(index) {
 .progress-error { display:block; margin-top:16rpx; color:#b91c1c; font-size:21rpx; line-height:1.45; }
 @media (max-width: 380px) {
   .progress-stage-list { grid-template-columns:repeat(2, minmax(0, 1fr)); row-gap:14rpx; }
-  .progress-stage text { white-space:normal; }
+  .progress-stage-label { white-space:normal; }
 }
 </style>

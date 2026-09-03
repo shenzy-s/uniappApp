@@ -533,10 +533,11 @@ export const designAiConversationApi = {
     }
   },
 
-  async listPendingQualityDispatch(limit = 50) {
+  async listPendingQualityDispatch(limit = 50, includeArchived = false) {
     try {
-      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
-      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100)
+      const archivedQuery = includeArchived ? '&includeArchived=true' : ''
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}${archivedQuery}`)
       return success(data)
     } catch (error) {
       return failure(error, '品质分发待办读取失败', { data: [] })

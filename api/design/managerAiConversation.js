@@ -352,18 +352,19 @@ function normalizeDesignUploadOptions(sheetTypeOrOptions = 'hardware', legacyBus
     ? sheetTypeOrOptions
     : { sheetType: sheetTypeOrOptions, businessType: legacyBusinessType }
   const sheetType = hasText(options.sheetType) ? String(options.sheetType).trim() : 'hardware'
-  const businessType = hasText(options.businessType) ? String(options.businessType).trim() : 'new_model'
+  const requestedBusinessType = hasText(options.businessType) ? String(options.businessType).trim() : 'new_model'
+  const businessType = sheetType === 'mold_repair' ? 'repair_other' : requestedBusinessType
   const designOrderType = businessType === 'new_model' ? 'new_model' : 'repair_other'
   const designOrderSubType = businessType === 'repair_model' || businessType === 'change_model'
     ? businessType
     : ''
 
   return {
+    ...options,
     sheetType,
     businessType,
     designOrderType,
-    designOrderSubType,
-    ...options
+    designOrderSubType
   }
 }
 
@@ -533,10 +534,11 @@ export const designManagerAiConversationApi = {
     }
   },
 
-  async listPendingQualityDispatch(limit = 50) {
+  async listPendingQualityDispatch(limit = 50, includeArchived = false) {
     try {
-      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
-      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100)
+      const archivedQuery = includeArchived ? '&includeArchived=true' : ''
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}${archivedQuery}`)
       return success(data)
     } catch (error) {
       return failure(error, '品质分发待办读取失败', { data: [] })

@@ -35,4 +35,20 @@ test('wechat-facing AI pages do not emit unsupported WXSS selectors', () => {
     assert.doesNotMatch(style, /::(?:after|before)/, `${relativePath} contains a pseudo-element unsupported by WXSS`)
     assert.doesNotMatch(style, /\s>\s/, `${relativePath} contains a child selector unsupported by WXSS`)
   }
+
+  const progressCard = readFileSync(new URL('../pages/design/components/DesignUploadProgressCard.vue', import.meta.url), 'utf8')
+  assert.match(progressCard, /class="progress-stage-label"/)
+  assert.doesNotMatch(progressCard, /\.progress-stage\s+text/)
+
+  const notificationBell = readFileSync(new URL('../components/agent-notification-bell/agent-notification-bell.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(notificationBell, /button\[disabled\]/)
+  assert.match(notificationBell, /is-disabled/)
+
+  const workbenchReminder = readFileSync(new URL('../components/workbench-reminder/workbench-reminder.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(workbenchReminder, /\.primary-action\[disabled\]/)
+  assert.doesNotMatch(workbenchReminder, /\.detail-row\s+text:(?:first|last)-child/)
+  assert.match(workbenchReminder, /class="detail-label"/)
+  assert.match(workbenchReminder, /class="detail-value"/)
+  assert.match(workbenchReminder, /uni\.getWindowInfo/)
+  assert.match(workbenchReminder, /\.primary-action\.is-disabled/)
 })

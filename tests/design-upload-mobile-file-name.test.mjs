@@ -21,12 +21,29 @@ test("design upload mobile preserves the selected file name during upload", () =
   assert.match(apiSource, /\/design\/upload\/ai-check/, "mobile design upload should expose the same validation endpoint as the web flow");
   assert.match(apiSource, /ERP 后端服务未连接或正在重启/, "upload failures from a stopped ERP backend should show a clear mobile message");
   assert.match(apiSource, /econnrefused\|proxy request timed out/i, "upload errors should recognize proxy/backend connectivity failures");
-  assert.match(pageSource, /designUploadApi\.parse\(file\.path,\s*sheetType\.value,\s*file\.name\)/, "parse upload should pass the selected file name");
+  assert.match(pageSource, /function selectedFileName\(file = \{\}\)[\s\S]*file\?\.name \|\| file\?\.file\?\.name/, "upload page should normalize browser and wrapped File names");
+  assert.match(pageSource, /const fileName = selectedFileName\(file\)[\s\S]*designUploadApi\.parse\(file\.path,\s*sheetType\.value,\s*fileName\)/, "parse upload should pass the normalized selected file name");
   assert.match(pageSource, /file\?\.name \|\| file\?\.file\?\.name/, "H5 chooseFile should preserve nested File.name when uni wraps the browser file object");
   assert.match(pageSource, /const checkedCard = await validateCurrentCard\(parsedCard\)[\s\S]*?applyCard\(checkedCard\)/, "mobile design upload should validate parsed rows before enabling import");
   assert.match(pageSource, /const canConfirmImport = computed\(\(\) => Boolean\(currentCard\.sessionId && currentCard\.canImport && !currentCard\.errors\.length/, "mobile design upload should disable confirm import when validation errors exist");
   assert.match(pageSource, /async function confirmImport\(\)[\s\S]*?const checkedCard = await validateCurrentCard\(currentCard\)[\s\S]*?if \(checkedCard\.errors\.length \|\| !checkedCard\.canImport\)/, "mobile design upload should revalidate before opening approval");
-  assert.match(pageSource, /designUploadApi\.uploadMoldRepair\(file\.path,\s*file\.name\)/, "mold repair upload should pass the selected file name");
+  assert.match(pageSource, /designUploadApi\.uploadMoldRepair\(file\.path,\s*fileName\)/, "mold repair upload should pass the normalized selected file name");
+});
+
+test("design upload unwraps nested mold repair results and keeps the Web result contract", () => {
+  assert.match(pageSource, /function resolveMoldRepairPayload\(source = \{\}\)/, "mold repair responses should have a dedicated payload resolver");
+  assert.match(pageSource, /const payload = resolveMoldRepairPayload\(source\)/, "mold repair normalization should use the resolved nested payload");
+  for (const field of [
+    "baselineRequiredCount",
+    "baselineMatchedCount",
+    "baselineMissingParts",
+    "items",
+    "currentNodeName",
+  ]) {
+    assert.match(pageSource, new RegExp(field), `mold repair result should preserve ${field}`);
+  }
+  assert.match(pageSource, /const payload = resolveMoldRepairPayload\(response\)[\s\S]*const hasExceptions = Array\.isArray\(payload\?\.exceptions\) && payload\.exceptions\.length > 0/, "nested mold repair payloads should count as usable responses");
+  assert.match(pageSource, /applyRepairCard\(response, fileName\)/, "mold repair upload should normalize the complete response envelope");
 });
 
 test("design upload mobile handles generic interface errors and alternate row payloads", () => {
