@@ -469,6 +469,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+// #ifdef APP-PLUS
+import * as XLSXApp from 'xlsx-js-style'
+// #endif
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { deviceWorkReportApi } from '../../api/scheduling/deviceWorkReport'
 import { workerConfigApi } from '../../api/scheduling/workerConfig'
@@ -1453,7 +1456,12 @@ function readFileArrayBuffer(file) {
 // #ifndef MP-WEIXIN
 async function parseWorkerImportFile(file) {
   const buffer = await readFileArrayBuffer(file)
+  // #ifdef APP-PLUS
+  const XLSXModule = XLSXApp
+  // #endif
+  // #ifndef APP-PLUS
   const XLSXModule = await import('xlsx-js-style')
+  // #endif
   const XLSX = XLSXModule.default || XLSXModule
   const workbook = XLSX.read(buffer, { type: 'array' })
   const firstSheetName = workbook.SheetNames.find((name) => {
