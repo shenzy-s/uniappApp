@@ -2063,7 +2063,7 @@ function normalizePriceApprovalDetail(value = {}) {
         instance.current_node_name,
         '总经理审批'
       ),
-      processName: firstText(
+      processName: approvalProcessLabel(firstText(
         instance.processName,
         instance.process_name,
         source.processName,
@@ -2072,10 +2072,22 @@ function normalizePriceApprovalDetail(value = {}) {
         request.process_name,
         selected.processName,
         selected.process_name,
+        instance.processCode,
+        instance.process_code,
+        source.processCode,
+        source.process_code,
+        request.processCode,
+        request.process_code,
+        selected.processCode,
+        selected.process_code,
+        selectedRoute.processCode,
+        selectedRoute.process_code,
+        authoritativeSelected.processCode,
+        authoritativeSelected.process_code,
         approvalBusinessTypeLabel({
           businessType: firstText(source.businessType, source.business_type, authoritativeSelected.businessType, authoritativeSelected.business_type, selected.businessType, selected.business_type)
         })
-      ),
+      )),
       initiatorName: firstText(
         instance.initiatorName,
         instance.initiator_name,
@@ -2771,6 +2783,18 @@ function priceApprovalStatus(row = {}) {
   return firstText(row.statusLabel, row.status_label, row.status, row.state, payload.statusLabel, payload.status_label, payload.status, '待审批')
 }
 
+const APPROVAL_PROCESS_LABELS = Object.freeze({
+  design_new_model_approval: '设计新模审批',
+  design_modify_model_approval: '设计改模审批',
+  outsource_order_approval: '委外订单审批',
+  purchase_manual_dispatch_approval: '人工直派审批'
+})
+
+function approvalProcessLabel(value = '') {
+  const text = firstText(value)
+  return APPROVAL_PROCESS_LABELS[text.toLowerCase()] || text
+}
+
 function approvalBusinessTypeLabel(row = {}) {
   const payload = record(row.payload)
   const type = firstText(
@@ -2785,7 +2809,8 @@ function approvalBusinessTypeLabel(row = {}) {
     design_order: '设计订单审批',
     outsource_order: '委外下单审批',
     outsource_order_approval: '委外下单审批',
-    purchase_price_approval: '价格审批'
+    purchase_price_approval: '价格审批',
+    purchase_manual_dispatch: '人工直派审批'
   }[type] || 'ERP审批'
 }
 

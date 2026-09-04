@@ -473,6 +473,9 @@ import { API_CODE_SUCCESS } from '../../constants/app'
 import { deviceWorkReportApi } from '../../api/scheduling/deviceWorkReport'
 import { workerConfigApi } from '../../api/scheduling/workerConfig'
 import { authGuard } from '../../router/guard'
+// #ifdef APP-PLUS
+import * as XLSXModule from 'xlsx-js-style'
+// #endif
 
 const paging = ref(null)
 const formPopup = ref(null)
@@ -1453,8 +1456,14 @@ function readFileArrayBuffer(file) {
 // #ifndef MP-WEIXIN
 async function parseWorkerImportFile(file) {
   const buffer = await readFileArrayBuffer(file)
+  let XLSX
+  // #ifdef APP-PLUS
+  XLSX = XLSXModule.default || XLSXModule
+  // #endif
+  // #ifndef APP-PLUS
   const XLSXModule = await import('xlsx-js-style')
-  const XLSX = XLSXModule.default || XLSXModule
+  XLSX = XLSXModule.default || XLSXModule
+  // #endif
   const workbook = XLSX.read(buffer, { type: 'array' })
   const firstSheetName = workbook.SheetNames.find((name) => {
     const sheet = workbook.Sheets[name]

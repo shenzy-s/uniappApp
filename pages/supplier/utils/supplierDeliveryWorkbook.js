@@ -1,5 +1,10 @@
 import { ERP_WEB_URL } from '../../../constants/app'
 
+// #ifdef APP-PLUS
+import * as QRCodeModule from 'qrcode'
+import * as ExcelJSModule from 'exceljs/dist/exceljs.min.js'
+// #endif
+
 const HIDDEN_HISTORICAL_COLUMNS = new Set(['deliveredQuantity', 'remainingQuantity'])
 
 const DEFAULT_COLUMNS = [
@@ -278,8 +283,14 @@ function uniqueSheetName(workbook, deliveryNo, index) {
 
 async function qrDataUrl(content) {
   if (!content) return ''
+  let QRCode
+  // #ifdef APP-PLUS
+  QRCode = QRCodeModule.default || QRCodeModule
+  // #endif
+  // #ifndef APP-PLUS
   const QRCodeModule = await import('qrcode')
-  const QRCode = QRCodeModule.default || QRCodeModule
+  QRCode = QRCodeModule.default || QRCodeModule
+  // #endif
   return QRCode.toDataURL(content, {
     errorCorrectionLevel: 'M',
     margin: 1,
@@ -435,8 +446,14 @@ export function supplierDeliveryExportBatches(order = {}) {
 export async function buildSupplierOrderDeliveryWorkbook(order = {}) {
   const batches = supplierDeliveryExportBatches(order)
   if (!batches.length) throw new Error('当前订单没有可导出的 ERP 发货记录')
+  let ExcelJS
+  // #ifdef APP-PLUS
+  ExcelJS = ExcelJSModule.default || ExcelJSModule
+  // #endif
+  // #ifndef APP-PLUS
   const ExcelJSModule = await import('exceljs/dist/exceljs.min.js')
-  const ExcelJS = ExcelJSModule.default || ExcelJSModule
+  ExcelJS = ExcelJSModule.default || ExcelJSModule
+  // #endif
   const workbook = new ExcelJS.Workbook()
   for (let index = 0; index < batches.length; index += 1) {
     const batch = batches[index]

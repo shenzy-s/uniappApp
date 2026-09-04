@@ -1416,7 +1416,9 @@ function approvalKey(row = {}) { return firstText(row.taskId, row.task_id, row.r
 function approvalNo(row = {}) { return firstText(row.businessNo, row.business_no, row.requestNo, row.request_no, row.businessKey, row.orderNo, row.order_no, '待审批单据') }
 function approvalTitle(row = {}) { return firstText(row.title, row.summary, row.description, row.businessTypeLabel, '采购审批') }
 function approvalStatus(row = {}) { return firstText(row.statusLabel, row.status_label, row.status, '待审批') }
-function approvalBusinessType(row = {}) { return firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.business_type, row.processName, '采购审批') }
+function approvalBusinessType(row = {}) {
+  return localizedApprovalBusinessType(firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.business_type, row.processName, '采购审批'))
+}
 function approvalMoldNo(row = {}) { const direct = firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code); if (direct) return direct; const candidate = firstText(row.title, row.summary).split(/\s+/)[0]; return /^[A-Za-z0-9_-]+$/.test(candidate) ? candidate : '' }
 function approvalNodeName(row = {}) { return firstText(row.nodeName, row.node_name, row.currentNodeName, row.current_node_name) }
 function hasTaskId(row = {}) { return Boolean(firstText(row.taskId, row.task_id)) }
@@ -2056,11 +2058,25 @@ const APPROVAL_BUSINESS_TYPE_LABELS = Object.freeze({
   design_order: '设计采购申请',
   purchase_request: '采购申请',
   outsource_order: '委外订单',
-  outsource_order_approval: '委外订单'
+  outsource_order_approval: '委外订单',
+  purchase_manual_dispatch: '人工直派审批'
 })
 const APPROVAL_URGENCY_LABELS = Object.freeze({ normal: '普通', urgent: '加急', very_urgent: '特急' })
 const APPROVAL_SUMMARY_STATUS_LABELS = Object.freeze({ ...WORKFLOW_STATUS_LABELS, pending: '审批中' })
-const APPROVAL_PROCESS_LABELS = Object.freeze({ design_new_model_approval: '设计新模审批', design_modify_model_approval: '设计改模审批', outsource_order_approval: '委外订单审批' })
+const APPROVAL_PROCESS_LABELS = Object.freeze({
+  design_new_model_approval: '设计新模审批',
+  design_modify_model_approval: '设计改模审批',
+  outsource_order_approval: '委外订单审批',
+  purchase_manual_dispatch_approval: '人工直派审批'
+})
+function localizedApprovalBusinessType(value = '') {
+  const text = firstText(value)
+  return APPROVAL_BUSINESS_TYPE_LABELS[text.toLowerCase()] || text
+}
+function localizedApprovalProcess(value = '') {
+  const text = firstText(value)
+  return APPROVAL_PROCESS_LABELS[text.toLowerCase()] || text
+}
 function approvalDetailValue(detail = {}, ...keys) {
   const request = record(detail.request)
   const task = record(detail.task)
@@ -2090,8 +2106,8 @@ function detailEntries(detail = {}) {
     { key: 'partnerName', label: businessType.includes('outsource') ? '加工商' : '供应商', value: approvalDetailValue(detail, 'processorName', 'processor_name', 'supplierName', 'supplier_name', 'partnerName', 'partner_name') },
     { key: 'amount', label: '金额', value: approvalDetailValue(detail, 'totalAmount', 'total_amount', 'amount', 'awardAmount', 'award_amount') },
     { key: 'submitter', label: '发起人', value: approvalDetailValue(detail, 'submitterName', 'submitter_name', 'createdByName', 'created_by_name', 'applicantName', 'applicant_name') },
-    { key: 'businessType', label: '业务类型', value: APPROVAL_BUSINESS_TYPE_LABELS[businessType] || businessType },
-    { key: 'processCode', label: '审批流程', value: APPROVAL_PROCESS_LABELS[processCode] || processCode },
+    { key: 'businessType', label: '业务类型', value: localizedApprovalBusinessType(businessType) },
+    { key: 'processCode', label: '审批流程', value: localizedApprovalProcess(processCode) },
     { key: 'nodeName', label: '当前节点', value: approvalDetailValue(detail, 'nodeName', 'node_name', 'currentNodeName', 'current_node_name') },
     { key: 'status', label: '状态', value: WORKFLOW_STATUS_LABELS[String(status).toLowerCase()] || status }
   ].filter((entry) => entry.value)
@@ -2208,7 +2224,7 @@ function purchaseContextSummaryEntries() {
     ['department', '申请部门', approvalContextValue('departmentName', 'department_name', 'deptName', 'dept_name', 'department')],
     ['estimatedAmount', '预估金额', approvalContextValue('estimatedAmount', 'estimated_amount', 'estimateAmount', 'estimate_amount', 'totalAmount', 'total_amount')],
     ['expectedDate', '期望到货日期', approvalContextValue('expectedDate', 'expected_date', 'expectArrivalDate', 'expect_arrival_date')],
-    ['businessType', '业务类型', APPROVAL_BUSINESS_TYPE_LABELS[businessType] || businessType],
+    ['businessType', '业务类型', localizedApprovalBusinessType(businessType)],
     ['urgency', '加急状态', APPROVAL_URGENCY_LABELS[urgency] || urgency],
     ['totalQuantity', '总数量', approvalContextValue('totalQuantity', 'total_quantity') ?? (totalQuantity || rows.length)],
     ['currentNode', '当前节点', pendingNode ? workflowNodeTitle(pendingNode) : approvalContextValue('nodeName', 'node_name', 'currentNodeName', 'current_node_name')],
