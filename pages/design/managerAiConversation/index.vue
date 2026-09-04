@@ -7850,9 +7850,10 @@ onUnload(() => {
 .design-import-steel-field > input,.design-import-steel-picker { width:100%; height:54rpx; min-height:54rpx; padding:0 12rpx; border:1rpx solid #cbd5e1; border-radius:8rpx; background:#f8fafc; color:#0f172a; font-size:21rpx; box-sizing:border-box; }
 .design-import-steel-picker { display:flex; align-items:center; justify-content:space-between; gap:8rpx; }
 .design-import-steel-picker text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.design-import-table-editor { width:100%; min-height:48rpx; margin:0; padding:8rpx; border:1rpx solid #bfdbfe; border-radius:6rpx; background:#f8fbff; color:#0f172a; font-size:19rpx; line-height:1.3; box-sizing:border-box; }
+.design-import-table-editor,.design-import-table-picker { width:100%; height:54rpx; min-height:54rpx; margin:0; padding:0 8rpx; border:1rpx solid #bfdbfe; border-radius:6rpx; background:#f8fbff; font-size:19rpx; line-height:1.3; box-sizing:border-box; }
+.design-import-table-editor { color:#0f172a; }
 .design-import-table-editor[disabled] { opacity:.6; }
-.design-import-table-picker { min-height:48rpx; padding:8rpx; border:1rpx solid #bfdbfe; border-radius:6rpx; background:#f8fbff; display:flex; align-items:center; justify-content:space-between; gap:5rpx; box-sizing:border-box; }
+.design-import-table-picker { display:flex; align-items:center; justify-content:space-between; gap:5rpx; }
 .design-import-table-picker text { flex:1; min-width:0; color:#1d4ed8; font-size:19rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .design-import-calculation-process-cell { min-width:0; padding:10rpx; border-right:1rpx solid #e2e8f0; box-sizing:border-box; }
 .design-import-calculation-process-cell:last-child { border-right:0; }

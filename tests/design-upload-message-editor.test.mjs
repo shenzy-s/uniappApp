@@ -111,6 +111,7 @@ test('design workbench brand pickers follow Web options and preserve existing va
     assert.match(source, /:range="designImportCellBrandOptions\(message\.interaction, row\)"/)
     assert.match(source, /:value="designImportCellBrandIndex\(message\.interaction, row\)"/)
     assert.match(source, /editorKind === 'brand'[\s\S]*designImportCellBrandOptions\(interaction, row\)/)
+    assert.match(source, /\.design-import-table-editor,\.design-import-table-picker \{[^}]*height:54rpx;[^}]*min-height:54rpx;[^}]*padding:0 8rpx;/)
   }
 })
 
