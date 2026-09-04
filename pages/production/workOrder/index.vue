@@ -65,6 +65,20 @@
             </button>
           </view>
 
+          <view v-if="selectedCount" class="batch-toolbar">
+            <text class="batch-summary">已选 {{ selectedCount }} 条工单</text>
+            <view class="batch-actions">
+              <button v-if="canEdit" class="batch-btn" :disabled="selectedCount !== 1" @click="batchAction('repair')">发起整修</button>
+              <button v-if="canEdit" class="batch-btn" :disabled="selectedCount !== 1" @click="batchAction('reschedule')">重排申请</button>
+              <button v-if="canReport" class="batch-btn" :disabled="selectedCount !== 1" @click="batchAction('report')">报工</button>
+              <button class="batch-btn" :disabled="selectedCount !== 1" @click="batchAction('electronic')">电子工单</button>
+              <button v-if="canEdit" class="batch-btn" :disabled="selectedCount !== 1" @click="batchAction('edit')">修改</button>
+              <button class="batch-btn" :disabled="selectedCount !== 1" @click="batchAction('detail')">详细</button>
+              <button v-if="canRemove" class="batch-btn danger" @click="batchDelete">删除</button>
+              <button class="batch-clear" @click="clearSelection">取消选择</button>
+            </view>
+          </view>
+
           <view class="list-head">
             <view>
               <text class="section-title">工单列表</text>
@@ -92,6 +106,9 @@
       <view v-else class="order-list">
         <view v-for="(item, index) in orderRows" :key="rowKey(item, index)" class="order-card" @click="openDetail(item)">
           <view class="order-head">
+            <button class="select-check" :class="{ checked: isSelected(item) }" aria-label="选择工单" @click.stop="toggleSelection(item)">
+              <uni-icons v-if="isSelected(item)" type="checkmarkempty" size="15" color="#ffffff" />
+            </button>
             <view :class="statusBadgeClass(item.status)">
               <text>{{ statusShortText(item.status) }}</text>
             </view>
@@ -220,40 +237,72 @@
       <view class="popup-panel detail-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">执行详情</text>
+            <text class="popup-title">工单执行详情</text>
             <text class="popup-subtitle">{{ displayText(executionDetail.orderNo || executionDetail.workOrderNo || executionRow.orderNo) }}</text>
           </view>
           <button class="popup-close" @click="closeExecutionDetail">
             <uni-icons type="closeempty" size="24" color="#64748b" />
           </button>
         </view>
+        <view class="execution-quick-actions">
+          <button v-for="item in executionQuickActions" :key="item.key" :class="[item.tone, { disabled: executionActionDisabled(item.key) }]" @click="openExecutionAction(item.key)">{{ item.label }}</button>
+        </view>
         <scroll-view scroll-y class="detail-scroll">
-          <view class="detail-grid">
-            <view class="detail-item"><text>工单号</text><text>{{ displayText(executionDetail.orderNo || executionDetail.workOrderNo || executionRow.orderNo) }}</text></view>
-            <view class="detail-item"><text>项目号</text><text>{{ displayText(executionDetail.projectNo || executionRow.projectNo) }}</text></view>
-            <view class="detail-item"><text>模具编号</text><text>{{ displayText(executionDetail.moldNo || executionRow.moldNo) }}</text></view>
-            <view class="detail-item"><text>模具类型</text><text>{{ moldTypeText(executionDetail.moldType ?? executionRow.moldType) }}</text></view>
-            <view class="detail-item"><text>零件编号</text><text>{{ displayText(executionDetail.partNo || executionRow.partNo) }}</text></view>
-            <view class="detail-item"><text>零件数量</text><text>{{ qtyText(executionDetail.partQuantity ?? executionRow.partQuantity) }}</text></view>
-            <view class="detail-item"><text>执行状态</text><text>{{ displayText(executionDetail.statusLabel, statusText(executionDetail.status ?? executionRow.status)) }}</text></view>
-            <view class="detail-item"><text>当前工序</text><text>{{ displayText(executionDetail.operationName || executionRow.operationName) }}</text></view>
-            <view class="detail-item"><text>进度</text><text>{{ progressText(executionDetail.progress ?? executionRow.progress) }}</text></view>
-            <view class="detail-item"><text>计划数量</text><text>{{ qtyText(executionDetail.planQuantity ?? executionRow.planQuantity) }}</text></view>
-            <view class="detail-item"><text>完成数量</text><text>{{ qtyText(executionDetail.completedQuantity ?? executionRow.completedQuantity) }}</text></view>
-            <view class="detail-item"><text>合格数量</text><text>{{ qtyText(executionDetail.qualifiedQuantity ?? executionRow.qualifiedQuantity) }}</text></view>
-            <view class="detail-item"><text>不合格数量</text><text>{{ qtyText(executionDetail.unqualifiedQuantity ?? executionRow.unqualifiedQuantity) }}</text></view>
-            <view class="detail-item"><text>异常状态</text><text>{{ abnormalStatusText(executionDetail.abnormalStatus ?? executionRow.abnormalStatus) }}</text></view>
-            <view class="detail-item"><text>计划开始</text><text>{{ dateText(resolvePlanStartTime(executionDetail.orderNo ? executionDetail : executionRow)) }}</text></view>
-            <view class="detail-item"><text>计划结束</text><text>{{ dateText((executionDetail.planEndTime ?? executionRow.planEndTime) || (executionDetail.requiredEndTime ?? executionRow.requiredEndTime)) }}</text></view>
-            <view class="detail-item"><text>实际开始</text><text>{{ dateText(executionDetail.actualStartTime ?? executionRow.actualStartTime) }}</text></view>
-            <view class="detail-item"><text>实际结束</text><text>{{ dateText(executionDetail.actualEndTime ?? executionRow.actualEndTime) }}</text></view>
-            <view class="detail-item"><text>整修单号</text><text>{{ displayText(executionDetail.repairOrderNo || executionRow.repairOrderNo) }}</text></view>
-            <view class="detail-item wide"><text>执行说明</text><text>{{ displayText(executionDetail.executionSummary || executionDetail.remark || executionRow.remark) }}</text></view>
+          <view class="execution-summary">
+            <view class="execution-summary-main">
+              <text class="execution-order-no">{{ displayText(executionOrder.orderNo, '未生成工单号') }}</text>
+              <text class="execution-order-meta">{{ displayText(executionOrder.projectNo) }} · {{ displayText(executionOrder.moldNo) }} · {{ displayText(executionOrder.partNo) }}</text>
+              <text class="execution-order-meta">{{ displayText(executionOrder.partName || executionOrder.operationName, '未维护零件/工序') }}</text>
+            </view>
+            <text :class="statusClass(executionOrder.status)">{{ statusText(executionOrder.status) }}</text>
+          </view>
+          <view class="execution-metric-grid">
+            <view class="execution-metric-item"><text>计划数量</text><text>{{ qtyText(executionOrder.planQuantity) }}</text></view>
+            <view class="execution-metric-item"><text>完工数量</text><text>{{ qtyText(executionOrder.completedQuantity) }}</text></view>
+            <view class="execution-metric-item"><text>合格数量</text><text>{{ qtyText(executionOrder.qualifiedQuantity) }}</text></view>
+            <view class="execution-metric-item"><text>不合格数量</text><text>{{ qtyText(executionOrder.unqualifiedQuantity) }}</text></view>
+            <view class="execution-metric-item"><text>归档状态</text><text>{{ executionOrder.archivedAt ? '已归档' : '未归档' }}</text></view>
+          </view>
+
+          <view class="execution-section">
+            <view class="execution-section-head"><text class="execution-section-title">1. 主流程节点</text><text class="execution-current">当前：{{ displayText(executionCurrentNode.label, '未识别') }}</text></view>
+            <text class="execution-description">{{ displayText(executionCurrentNode.description, '展示工单从下达、领料、开工到归档的执行进度。') }}</text>
+            <view class="execution-node-list">
+              <view v-for="(node, index) in executionNodes" :key="node.code || index" :class="`execution-node ${nodeStateClass(node)}`">
+                <view class="execution-node-index">{{ String(index + 1).padStart(2, '0') }}</view>
+                <view class="execution-node-main"><text class="execution-node-title">{{ nodeDisplayTitle(node) }}</text><text class="execution-node-summary">{{ displayText(node.summary) }}</text></view>
+                <view class="execution-node-side"><text class="execution-node-status">{{ displayText(node.statusLabel, '未开始') }}</text><text class="execution-node-count">{{ node.historyCount || 0 }} 条记录</text></view>
+              </view>
+            </view>
+          </view>
+
+          <view class="execution-section">
+            <view class="execution-section-head"><text class="execution-section-title">2. 辅助物料动作</text><text class="execution-current">{{ executionMaterialActions.length }} 条记录</text></view>
+            <view class="execution-action-grid">
+              <view v-for="card in executionMaterialCards" :key="card.key" class="execution-action-card"><text class="execution-action-name">{{ card.name }}</text><text class="execution-action-value">{{ qtyText(card.quantity) }}</text><text class="execution-action-desc">{{ card.description }}</text></view>
+            </view>
+          </view>
+
+          <view class="execution-section">
+            <view class="execution-section-head"><text class="execution-section-title">3. 异常 / 整修 / 重排</text><text :class="executionOrder.abnormalStatus > 0 ? 'execution-danger' : 'execution-current'">{{ abnormalStatusText(executionOrder.abnormalStatus) }}</text></view>
+            <view class="execution-branch-grid">
+              <view class="execution-branch-card"><text class="execution-branch-title">整修</text><text class="execution-branch-value">{{ displayText(executionOrder.repairOrderNo, '当前未发起整修') }}</text><text class="execution-branch-desc">{{ executionOrder.repairOrderNo ? '已关联整修单，可继续查看处理进度。' : '发现加工异常时可从此工单发起整修。' }}</text></view>
+              <view class="execution-branch-card"><text class="execution-branch-title">重排</text><text class="execution-branch-value">{{ rescheduleStatusText(executionOrder.rescheduleRequestStatus) }}</text><text class="execution-branch-desc">{{ displayText(executionOrder.rescheduleRequestReason, '当前未提交重排申请') }}</text></view>
+            </view>
+          </view>
+
+          <view class="execution-section">
+            <view class="execution-section-head"><text class="execution-section-title">4. 历史与追溯</text><text class="execution-current">{{ executionHistoryCount }} 条记录</text></view>
+            <view class="execution-history-group"><text class="execution-history-title">报工历史</text><view v-if="executionWorkReports.length" v-for="(item, index) in executionWorkReports" :key="item.id || index" class="execution-history-row"><text>{{ displayText(item.reportTypeLabel || item.reportTypeName || item.reportType, '报工') }}</text><text>{{ qtyText(item.completedQuantity ?? item.quantity) }} · {{ dateText(item.createdAt || item.endTime || item.startTime) }}</text></view><text v-else class="execution-empty">暂无报工记录</text></view>
+            <view class="execution-history-group"><text class="execution-history-title">物料预占</text><view v-if="executionReservations.length" v-for="(item, index) in executionReservations" :key="item.id || index" class="execution-history-row"><text>{{ displayText(item.materialNo || item.materialName, '物料') }}</text><text>预占 {{ qtyText(item.reservedQuantity) }} · {{ displayText(item.reservationStatusLabel, '未处理') }}</text></view><text v-else class="execution-empty">暂无物料预占记录</text></view>
+            <view class="execution-history-group"><text class="execution-history-title">物料动作</text><view v-if="executionMaterialActions.length" v-for="(item, index) in executionMaterialActions" :key="item.id || index" class="execution-history-row"><text>{{ displayText(item.actionLabel || item.actionType, '物料动作') }} {{ qtyText(item.quantity) }}</text><text>{{ displayText(item.materialNo || item.materialName) }} · {{ dateText(item.createdAt) }}</text></view><text v-else class="execution-empty">暂无退料、补料或损耗记录</text></view>
+            <view class="execution-history-group"><text class="execution-history-title">归档</text><text class="execution-empty">{{ archiveSummaryText(executionOrder) }}</text></view>
           </view>
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeExecutionDetail">关闭</button>
-          <button class="primary-soft-btn action-btn" @click="goReport(executionRow)">报工</button>
+          <button class="primary-soft-btn action-btn" :class="{ 'action-disabled': executionActionDisabled('reschedule') }" @click="openExecutionAction('reschedule')">申请重排</button>
+          <button class="primary-soft-btn action-btn" :class="{ 'action-disabled': !canReport }" @click="openExecutionAction('report')">报工</button>
           <button class="primary-btn action-btn" @click="goElectronicOrder(executionRow)">电子工单</button>
         </view>
       </view>
@@ -285,6 +334,70 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="reportPopup" type="bottom" background-color="#ffffff" :is-mask-click="!reportSaving">
+      <view class="popup-panel form-panel report-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">工单执行</text>
+            <text class="popup-subtitle">{{ displayText(reportForm.orderNo) }}</text>
+          </view>
+          <button class="popup-close" :disabled="reportSaving" @click="closeReportPopup">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="form-scroll">
+          <view class="field-grid">
+            <view class="field-block"><text class="label">工单号</text><uni-easyinput v-model="reportForm.orderNo" disabled :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">模具编号</text><uni-easyinput v-model="reportForm.moldNo" disabled :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-grid">
+            <view class="field-block"><text class="label">零件编号</text><uni-easyinput v-model="reportForm.partNo" disabled :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">零件名称</text><uni-easyinput v-model="reportForm.partName" disabled :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-block"><text class="label">工艺名称</text><uni-easyinput v-model="reportForm.processName" disabled :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-grid">
+            <view class="field-block"><text class="label">计划数量</text><uni-easyinput v-model="reportForm.planQuantity" disabled :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">已完工数量</text><uni-easyinput v-model="reportForm.completedQuantity" disabled :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-block"><text class="label">待完工数量</text><uni-easyinput v-model="reportForm.remainingQuantity" disabled :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block">
+            <text class="label required">执行类型</text>
+            <uni-data-checkbox v-model="reportForm.reportType" mode="button" :localdata="reportTypeOptions" selected-color="#2f7df6" @change="onReportTypeChange" />
+          </view>
+          <view v-if="[3, 5].includes(Number(reportForm.reportType))" class="field-block">
+            <text class="label required">{{ Number(reportForm.reportType) === 5 ? '质检数量' : '完工数量' }}</text>
+            <uni-easyinput v-model="reportForm.reportQuantity" type="digit" :placeholder="reportQuantityPlaceholder()" :input-border="false" :styles="inputStyles" />
+          </view>
+          <view v-if="Number(reportForm.reportType) === 5" class="field-grid">
+            <view class="field-block"><text class="label required">合格数量</text><uni-easyinput v-model="reportForm.qualifiedQuantity" type="digit" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label required">不合格数量</text><uni-easyinput v-model="reportForm.unqualifiedQuantity" type="digit" :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <template v-if="Number(reportForm.reportType) === 5 && toNumber(reportForm.qualifiedQuantity, 0) > 0">
+            <view class="divider-row"><text>成品入库</text></view>
+            <view class="field-block">
+              <text class="label required">成品仓库</text>
+              <picker class="warehouse-picker" :range="finishedWarehouseOptions" range-key="displayName" :value="selectedFinishedWarehouseIndex" @change="onFinishedWarehouseChange">
+                <view class="picker-control">
+                  <text :class="reportForm.finishedInventoryWarehouseId ? 'picker-text' : 'picker-placeholder'">{{ selectedFinishedWarehouseText }}</text>
+                  <uni-icons type="right" size="18" color="#64748b" />
+                </view>
+              </picker>
+            </view>
+            <view class="field-block">
+              <view class="field-head"><text class="label required">入库数量</text><text class="field-limit">上限 {{ qtyText(reportForm.qualifiedQuantity) }}</text></view>
+              <uni-easyinput v-model="reportForm.finishedInventoryQuantity" type="digit" :input-border="false" :styles="inputStyles" />
+            </view>
+          </template>
+          <view class="field-block"><text class="label">工时</text><uni-easyinput v-model="reportForm.workHours" type="digit" placeholder="可填写工时" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="reportForm.remark" type="textarea" placeholder="可填写本次执行说明" :input-border="false" :styles="inputStyles" /></view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" :disabled="reportSaving" @click="closeReportPopup">取消</button>
+          <button class="primary-btn action-btn" :disabled="reportSaving" @click="submitReportPopup">{{ reportSaving ? '提交中...' : '确定' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff" @change="onDetailPopupChange">
       <view class="popup-panel detail-panel">
         <view class="popup-head">
@@ -301,6 +414,7 @@
             <view class="detail-item"><text>工单号</text><text>{{ displayText(detail.orderNo) }}</text></view>
             <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
             <view class="detail-item"><text>项目号</text><text>{{ displayText(detail.projectNo) }}</text></view>
+            <view class="detail-item"><text>来源类型</text><text>{{ displayText(detail.sourceType) }}</text></view>
             <view class="detail-item"><text>模号</text><text>{{ displayText(detail.moldNo) }}</text></view>
             <view class="detail-item"><text>模具名称</text><text>{{ displayText(detail.moldName) }}</text></view>
             <view class="detail-item"><text>模具类型</text><text>{{ moldTypeText(detail.moldType) }}</text></view>
@@ -308,8 +422,10 @@
             <view class="detail-item"><text>零件编号</text><text>{{ displayText(detail.partNo) }}</text></view>
             <view class="detail-item"><text>零件数量</text><text>{{ qtyText(detail.partQuantity) }}</text></view>
             <view class="detail-item"><text>工艺</text><text>{{ displayText(detail.processName) }}</text></view>
+            <view class="detail-item"><text>工序编号</text><text>{{ displayText(detail.operationNo) }}</text></view>
             <view class="detail-item"><text>工序</text><text>{{ displayText(detail.operationName) }}</text></view>
             <view class="detail-item"><text>排产单号</text><text>{{ displayText(detail.scheduleNo) }}</text></view>
+            <view class="detail-item"><text>排产状态</text><text>{{ displayText(detail.scheduleStatus) }}</text></view>
             <view class="detail-item"><text>BOM版本</text><text>{{ displayText(detail.bomVersion) }}</text></view>
             <view class="detail-item"><text>优先级</text><text>{{ displayText(detail.priority) }}</text></view>
             <view class="detail-item"><text>计划工时</text><text>{{ displayText(detail.planHours) }}</text></view>
@@ -324,6 +440,7 @@
             <view class="detail-item"><text>实际结束</text><text>{{ dateText(detail.actualEndTime) }}</text></view>
             <view class="detail-item"><text>异常状态</text><text>{{ abnormalStatusText(detail.abnormalStatus) }}</text></view>
             <view class="detail-item"><text>整修单号</text><text>{{ displayText(detail.repairOrderNo) }}</text></view>
+            <view class="detail-item"><text>返工工单</text><text>{{ displayText(detail.parentOrderNo) }}</text></view>
             <view class="detail-item"><text>创建时间</text><text>{{ dateText(detail.createdAt) }}</text></view>
             <view class="detail-item"><text>更新时间</text><text>{{ dateText(detail.updatedAt) }}</text></view>
             <view class="detail-item wide"><text>冲突原因</text><text>{{ displayText(detail.conflictReason) }}</text></view>
@@ -471,28 +588,24 @@
         </view>
         <scroll-view scroll-y class="form-scroll">
           <view class="field-grid">
-            <view class="field-block"><text class="label required">工单号</text><uni-easyinput v-model="form.orderNo" placeholder="请输入工单号" :input-border="false" :styles="inputStyles" /></view>
-            <view class="field-block"><text class="label">项目号</text><uni-easyinput v-model="form.projectNo" placeholder="请输入项目号" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label required">工单号</text><uni-easyinput v-model="form.orderNo" disabled :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">模具编号</text><uni-easyinput v-model="form.moldNo" disabled :input-border="false" :styles="inputStyles" /></view>
           </view>
           <view class="field-grid">
-            <view class="field-block"><text class="label">模号</text><uni-easyinput v-model="form.moldNo" placeholder="请输入模号" :input-border="false" :styles="inputStyles" /></view>
-            <view class="field-block"><text class="label">零件号</text><uni-easyinput v-model="form.partNo" placeholder="请输入零件号" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">零件名称</text><uni-easyinput v-model="form.partName" disabled :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">工艺名称</text><uni-easyinput v-model="form.processName" disabled :input-border="false" :styles="inputStyles" /></view>
           </view>
           <view class="field-grid">
-            <view class="field-block"><text class="label">零件名称</text><uni-easyinput v-model="form.partName" placeholder="请输入零件名称" :input-border="false" :styles="inputStyles" /></view>
-            <view class="field-block"><text class="label">工序名称</text><uni-easyinput v-model="form.operationName" placeholder="请输入工序名称" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">实际开始</text><uni-easyinput :model-value="dateText(form.actualStartTime)" disabled :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">实际结束</text><uni-easyinput :model-value="dateText(form.actualEndTime)" disabled :input-border="false" :styles="inputStyles" /></view>
           </view>
           <view class="field-grid">
             <view class="field-block"><text class="label required">计划数量</text><uni-easyinput v-model="form.planQuantity" type="digit" placeholder="请输入计划数量" :input-border="false" :styles="inputStyles" /></view>
-            <view class="field-block"><text class="label">优先级</text><uni-easyinput v-model="form.priority" type="number" placeholder="请输入优先级" :input-border="false" :styles="inputStyles" /></view>
-          </view>
-          <view class="field-block">
-            <text class="label">状态</text>
-            <uni-data-checkbox v-model="form.status" mode="button" :localdata="formStatusOptions" selected-color="#2f7df6" />
+            <view class="field-block"><text class="label">计划工时</text><uni-easyinput v-model="form.planHours" type="digit" placeholder="请输入计划工时" :input-border="false" :styles="inputStyles" /></view>
           </view>
           <view class="field-grid">
-            <view class="field-block"><text class="label">计划开始</text><uni-easyinput v-model="form.planStartTime" placeholder="YYYY-MM-DD HH:mm" :input-border="false" :styles="inputStyles" /></view>
-            <view class="field-block"><text class="label">计划结束</text><uni-easyinput v-model="form.planEndTime" placeholder="YYYY-MM-DD HH:mm" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">预留时间</text><uni-easyinput v-model="form.reserveHours" type="digit" placeholder="请输入预留时间" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">优先级</text><uni-easyinput v-model="form.priority" type="number" placeholder="请输入优先级" :input-border="false" :styles="inputStyles" /></view>
           </view>
           <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="form.remark" type="textarea" placeholder="请输入备注" :input-border="false" :styles="inputStyles" /></view>
         </scroll-view>
@@ -509,6 +622,7 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { workOrderApi } from '../api/work/workOrder'
+import { workOrderReportApi } from '../../work-order-report/api/work/workOrderReport'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
@@ -520,6 +634,7 @@ const formPopup = ref(null)
 const generatePopup = ref(null)
 const executionPopup = ref(null)
 const reschedulePopup = ref(null)
+const reportPopup = ref(null)
 const orderRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -538,6 +653,7 @@ const detail = ref({})
 const executionDetail = ref({})
 const executionRow = ref({})
 const actionRow = ref({})
+const selectedIds = ref(new Set())
 const queryForm = reactive({ orderNo: '', projectNo: '', moldNo: '', moldType: '', partNo: '', operationName: '', status: '', eventType: '' })
 const candidateQuery = reactive({ moldNo: '', partNo: '', partName: '' })
 const form = reactive(createForm())
@@ -545,14 +661,65 @@ const candidateList = ref([])
 const selectedCandidateIds = ref(new Set())
 const candidatePendingPoolTotal = ref(0)
 const rescheduleForm = reactive({ reason: '', expectedTime: '' })
+const reportSaving = ref(false)
+const reportForm = reactive(createReportForm())
+const finishedWarehouseOptions = ref([])
 const toast = useToast()
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
+const executionOrder = computed(() => {
+  const nested = executionDetail.value?.workOrder
+  if (nested && Object.keys(nested).length) return nested
+  if (executionDetail.value && Object.keys(executionDetail.value).length) return executionDetail.value
+  return executionRow.value || {}
+})
+const executionCurrentNode = computed(() => executionDetail.value.currentNode || {})
+const executionNodes = computed(() => {
+  const mainCodes = new Set(['reservation', 'issue', 'start', 'finish', 'quality', 'archive'])
+  const rows = (Array.isArray(executionDetail.value.nodeSummary) ? executionDetail.value.nodeSummary : []).filter((item) => mainCodes.has(item?.code))
+  if (rows.length) return rows
+  return [
+    { code: 'reservation', title: '物料预占', statusLabel: '待预占', summary: '等待工单物料预占', historyCount: 0 },
+    { code: 'issue', title: '领料/出库', statusLabel: '待领料', summary: '完成领料后进入可投产状态', historyCount: 0 },
+    { code: 'start', title: '开工', statusLabel: '未开工', summary: '现场开始加工执行', historyCount: 0 },
+    { code: 'finish', title: '完工', statusLabel: '待完工', summary: '登记本次计划加工数量', historyCount: 0 },
+    { code: 'quality', title: '质检', statusLabel: '待质检', summary: '确认合格品和不合格品数量', historyCount: 0 },
+    { code: 'archive', title: '归档', statusLabel: '未归档', summary: '完成业务闭环并冻结执行数据', historyCount: 0 },
+  ]
+})
+const executionMaterialActions = computed(() => Array.isArray(executionDetail.value.materialActions) ? executionDetail.value.materialActions : [])
+const executionMaterialCards = computed(() => {
+  const totals = executionDetail.value.materialActionSummary?.totals || {}
+  return [
+    { key: 'return', name: '退料', quantity: totals.return || 0, description: '记录多领、剩余或异常中止后的退库数量。' },
+    { key: 'supplement', name: '补料', quantity: totals.supplement || 0, description: '记录加工追加、设计变更或返修追加领料。' },
+    { key: 'loss', name: '损耗', quantity: totals.loss || 0, description: '记录非正常耗用、报废或超额消耗数量。' },
+  ]
+})
+const executionQuickActions = computed(() => [
+  { key: 'start', label: '开工', tone: 'execution-action-primary' },
+  { key: 'finish', label: '完工', tone: 'execution-action-soft' },
+  { key: 'quality', label: '质检', tone: 'execution-action-soft' },
+  { key: 'archive', label: '归档', tone: 'execution-action-soft' },
+  { key: 'reschedule', label: '申请重排', tone: 'execution-action-warn' },
+  { key: 'repair', label: '发起整修', tone: 'execution-action-danger' },
+  { key: 'issue', label: '领料', tone: 'execution-action-soft' },
+  { key: 'return', label: '退料', tone: 'execution-action-soft' },
+  { key: 'supplement', label: '补料', tone: 'execution-action-soft' },
+  { key: 'loss', label: '损耗', tone: 'execution-action-soft' },
+])
+const executionReservations = computed(() => {
+  const order = executionOrder.value
+  return Array.isArray(order.materialReservations) ? order.materialReservations : (Array.isArray(executionDetail.value.materialReservations) ? executionDetail.value.materialReservations : [])
+})
+const executionWorkReports = computed(() => Array.isArray(executionDetail.value.workReports) ? executionDetail.value.workReports : [])
+const executionHistoryCount = computed(() => executionReservations.value.length + executionMaterialActions.value.length + executionWorkReports.value.length + (executionOrder.value.archivedAt ? 1 : 0))
 const statusOptions = [
   { text: '全部', value: '' },
   { text: '待开工', value: 0 },
   { text: '进行中', value: 1 },
   { text: '暂停', value: 2 },
   { text: '已完成', value: 3 },
+  { text: '已关闭', value: 4 },
   { text: '待质检', value: 5 },
 ]
 const eventTypeOptions = [
@@ -565,10 +732,26 @@ const eventTypeOptions = [
   { text: '整修', value: 'repair' },
 ]
 const formStatusOptions = statusOptions.filter((item) => item.value !== '')
+const reportTypeOptions = computed(() => [
+  { text: '开工', value: 1, disabled: Number(reportForm.status) !== 0 },
+  { text: '完工', value: 3, disabled: Number(reportForm.status) !== 1 || toNumber(reportForm.remainingQuantity, 0) <= 0 },
+  { text: '关闭', value: 4, disabled: Number(reportForm.status) !== 1 },
+  { text: '质检', value: 5, disabled: Number(reportForm.status) !== 5 || toNumber(reportForm.pendingInspectionQuantity, 0) <= 0 },
+])
+const selectedFinishedWarehouseIndex = computed(() => {
+  const index = finishedWarehouseOptions.value.findIndex((item) => Number(item.id) === Number(reportForm.finishedInventoryWarehouseId))
+  return index >= 0 ? index : 0
+})
+const selectedFinishedWarehouseText = computed(() => {
+  const item = finishedWarehouseOptions.value[selectedFinishedWarehouseIndex.value]
+  return item?.displayName || '请选择成品库'
+})
 const canAdd = computed(() => hasAnyPermission(['production:workOrder:add']))
 const canEdit = computed(() => hasAnyPermission(['production:workOrder:edit']))
 const canRemove = computed(() => hasAnyPermission(['production:workOrder:remove']))
 const canReport = computed(() => hasAnyPermission(['production:workReport:add']))
+const selectedRows = computed(() => rows.value.filter((item) => selectedIds.value.has(String(item.id))))
+const selectedCount = computed(() => selectedRows.value.length)
 const activeFilterCount = computed(() => (hasText(keyword.value) ? 1 : 0) + (hasText(queryForm.orderNo) ? 1 : 0) + (hasText(queryForm.projectNo) ? 1 : 0) + (hasText(queryForm.moldNo) ? 1 : 0) + (hasText(queryForm.moldType) ? 1 : 0) + (hasText(queryForm.partNo) ? 1 : 0) + (hasText(queryForm.operationName) ? 1 : 0) + (queryForm.status !== '' ? 1 : 0) + (queryForm.eventType !== '' ? 1 : 0))
 const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 个生产工单`)
@@ -583,7 +766,9 @@ const boardCards = computed(() => {
   const execution = overviewExecution.value
   const abnormal = overviewAbnormal.value
   const totalWorkOrders = workOrderTotal.value
-  const completed = pickNumber(summary, ['completedWorkOrders', 'completed_work_orders'], 0)
+  const runningFallback = rows.value.filter((item) => Number(item?.status) === 1).length
+  const completedFallback = rows.value.filter((item) => Number(item?.status) === 3).length
+  const completed = pickNumber(summary, ['completedWorkOrders', 'completed_work_orders'], completedFallback)
   const plan = pickNumber(summary, ['planQuantity', 'plan_quantity'], sumRows('planQuantity'))
   const completedQuantity = pickNumber(summary, ['completedQuantity', 'completed_quantity'], sumRows('completedQuantity'))
   const completedRate = pickNumber(summary, ['completionRate', 'completion_rate'], plan ? Math.round((completedQuantity / plan) * 100) : 0)
@@ -598,7 +783,7 @@ const boardCards = computed(() => {
     {
       key: 'running',
       label: '进行中工单',
-      value: pickNumber(summary, ['inProgressWorkOrders', 'in_progress_work_orders'], 0),
+      value: pickNumber(summary, ['inProgressWorkOrders', 'in_progress_work_orders'], runningFallback),
       foot: `今日总工单 ${totalWorkOrders} / 今日开工 ${pickNumber(execution, ['todayStartedWorkOrders', 'today_started_work_orders'], 0)}`,
       tone: 'warning'
     },
@@ -663,7 +848,10 @@ const candidateAlertText = computed(() => {
 const candidateAlertClass = computed(() => candidateSelectableCount.value ? 'candidate-alert info' : 'candidate-alert warning')
 
 function createForm() {
-  return { id: '', orderNo: '', projectNo: '', moldNo: '', partNo: '', partName: '', operationName: '', planQuantity: '', priority: '', status: 0, planStartTime: '', planEndTime: '', remark: '' }
+  return { id: '', orderNo: '', projectNo: '', moldNo: '', partNo: '', partName: '', processName: '', operationName: '', planQuantity: '', planHours: '', reserveHours: '', priority: '', status: 0, actualStartTime: '', actualEndTime: '', planStartTime: '', planEndTime: '', remark: '' }
+}
+function createReportForm() {
+  return { orderId: '', orderNo: '', moldNo: '', partNo: '', partName: '', processName: '', status: 0, reportType: 1, planQuantity: 0, completedQuantity: 0, remainingQuantity: 0, pendingInspectionQuantity: 0, reportQuantity: 0, qualifiedQuantity: 0, unqualifiedQuantity: 0, finishedInventoryWarehouseId: undefined, finishedInventoryQuantity: 0, workHours: 0, remark: '' }
 }
 function trimText(value) { return value == null ? '' : String(value).trim() }
 function hasText(value) { return trimText(value).length > 0 }
@@ -683,6 +871,24 @@ function sumRows(field) {
 function dateText(value) { if (!value) return '-'; const text = String(value).replace('T', ' '); return text.length >= 16 ? text.slice(0, 16) : text }
 function progressText(value) { return `${Math.max(0, Math.min(100, toNumber(value, 0)))}%` }
 function dataOf(response) { return response?.data || response?.result || response || {} }
+function pageOf(response) {
+  const candidates = [response, response?.data, response?.result, response?.data?.data, response?.result?.data]
+  return candidates.find((item) => item && (Array.isArray(item.rows) || Array.isArray(item.list) || Array.isArray(item.records))) || {}
+}
+function rowsOf(response) {
+  const page = pageOf(response)
+  if (Array.isArray(page.rows)) return page.rows
+  if (Array.isArray(page.list)) return page.list
+  if (Array.isArray(page.records)) return page.records
+  const data = dataOf(response)
+  return Array.isArray(data) ? data : []
+}
+function totalOf(response, fallback = 0) {
+  const page = pageOf(response)
+  const value = page.total ?? response?.total ?? response?.data?.total ?? response?.result?.total
+  const totalValue = Number(value)
+  return Number.isFinite(totalValue) ? totalValue : fallback
+}
 function pickNumber(source, keys, fallback = 0) {
   for (const key of keys) {
     const value = source?.[key]
@@ -698,6 +904,7 @@ function normalizeOrder(row = {}) {
     id: row.id,
     moldId: row.moldId ?? row.mold_id,
     partId: row.partId ?? row.part_id,
+    sourceType: row.sourceType ?? row.source_type ?? '',
     orderNo: row.orderNo ?? row.order_no ?? '',
     projectNo: row.projectNo ?? row.project_no ?? '',
     scheduleNo: row.scheduleNo ?? row.schedule_no ?? '',
@@ -708,6 +915,9 @@ function normalizeOrder(row = {}) {
     partName: row.partName ?? row.part_name ?? '',
     partQuantity: row.partQuantity ?? row.part_quantity,
     processName: row.processName ?? row.process_name ?? '',
+    operationId: row.operationId ?? row.operation_id,
+    operationNo: row.operationNo ?? row.operation_no ?? '',
+    operationSequence: row.operationSequence ?? row.operation_sequence,
     operationName: row.operationName ?? row.operation_name ?? '',
     planQuantity: row.planQuantity ?? row.plan_quantity,
     completedQuantity: row.completedQuantity ?? row.completed_quantity,
@@ -727,6 +937,8 @@ function normalizeOrder(row = {}) {
     actualEndTime: row.actualEndTime ?? row.actual_end_time,
     requiredEndTime: row.requiredEndTime ?? row.required_end_time,
     progress: row.progress,
+    scheduleStatus: row.scheduleStatus ?? row.schedule_status,
+    scheduleFeedbackTime: row.scheduleFeedbackTime ?? row.schedule_feedback_time,
     conflictFlag: row.conflictFlag ?? row.conflict_flag,
     conflictReason: row.conflictReason ?? row.conflict_reason,
     abnormalStatus: row.abnormalStatus ?? row.abnormal_status,
@@ -735,6 +947,20 @@ function normalizeOrder(row = {}) {
     rescheduleRequestTime: row.rescheduleRequestTime ?? row.reschedule_request_time,
     repairOrderId: row.repairOrderId ?? row.repair_order_id,
     repairOrderNo: row.repairOrderNo ?? row.repair_order_no,
+    designChangeImpactFlag: row.designChangeImpactFlag ?? row.design_change_impact_flag,
+    designChangeImpactNote: row.designChangeImpactNote ?? row.design_change_impact_note,
+    isReworkOrder: row.isReworkOrder ?? row.is_rework_order,
+    parentOrderId: row.parentOrderId ?? row.parent_order_id,
+    parentOrderNo: row.parentOrderNo ?? row.parent_order_no,
+    reworkOrderCount: row.reworkOrderCount ?? row.rework_order_count,
+    materialReservations: Array.isArray(row.materialReservations) ? row.materialReservations : (Array.isArray(row.material_reservations) ? row.material_reservations : []),
+    materialActions: Array.isArray(row.materialActions) ? row.materialActions : (Array.isArray(row.material_actions) ? row.material_actions : []),
+    archivedAt: row.archivedAt ?? row.archived_at,
+    archivedBy: row.archivedBy ?? row.archived_by,
+    archivedByName: row.archivedByName ?? row.archived_by_name,
+    archiveReason: row.archiveReason ?? row.archive_reason ?? '',
+    statusLabel: row.statusLabel ?? row.status_label ?? '',
+    executionSummary: row.executionSummary ?? row.execution_summary ?? '',
     createdAt: row.createdAt ?? row.created_at,
     updatedAt: row.updatedAt ?? row.updated_at,
     remark: row.remark || '',
@@ -834,8 +1060,11 @@ function buildPayload() {
     moldNo: trimText(form.moldNo) || undefined,
     partNo: trimText(form.partNo) || undefined,
     partName: trimText(form.partName) || undefined,
+    processName: trimText(form.processName) || undefined,
     operationName: trimText(form.operationName) || undefined,
     planQuantity: hasText(form.planQuantity) ? toNumber(form.planQuantity, 0) : undefined,
+    planHours: hasText(form.planHours) ? toNumber(form.planHours, 0) : undefined,
+    reserveHours: hasText(form.reserveHours) ? toNumber(form.reserveHours, 0) : undefined,
     priority: hasText(form.priority) ? toNumber(form.priority, 0) : undefined,
     status: toNumber(form.status, 0),
     planStartTime: trimText(form.planStartTime) || undefined,
@@ -844,6 +1073,47 @@ function buildPayload() {
   }
 }
 function rowKey(item, index) { return item.id || item.orderNo || String(index) }
+function isSelected(item = {}) { return Boolean(item.id) && selectedIds.value.has(String(item.id)) }
+function toggleSelection(item = {}) {
+  if (!item.id) return
+  const next = new Set(selectedIds.value)
+  const key = String(item.id)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  selectedIds.value = next
+}
+function clearSelection() { selectedIds.value = new Set() }
+function batchAction(action) {
+  const item = selectedRows.value[0]
+  if (!item || selectedCount.value !== 1) return
+  if (action === 'repair') handleCreateRepair(item)
+  else if (action === 'reschedule') openReschedule(item)
+  else if (action === 'report') goReport(item)
+  else if (action === 'electronic') goElectronicOrder(item)
+  else if (action === 'edit') openForm(item)
+  else if (action === 'detail') openDetail(item)
+}
+function batchDelete() {
+  const items = selectedRows.value.filter((item) => item.id)
+  if (!items.length) return
+  uni.showModal({
+    title: '删除生产工单',
+    content: `确认删除已选 ${items.length} 条工单？`,
+    confirmText: '删除',
+    confirmColor: '#dc2626',
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        await Promise.all(items.map((item) => workOrderApi.delete(item.id)))
+        clearSelection()
+        toast.showSuccessToast('删除成功')
+        refreshList()
+      } catch (error) {
+        toast.showErrorToast(error?.message || '删除失败')
+      }
+    },
+  })
+}
 function buildQuery(pageNo, pageSize) {
   const query = { pageNum: pageNo, pageSize }
   const text = trimText(keyword.value)
@@ -859,6 +1129,31 @@ function buildQuery(pageNo, pageSize) {
   if (queryForm.status !== '') query.status = queryForm.status
   if (queryForm.eventType !== '') query.eventType = queryForm.eventType
   return query
+}
+function matchesEventType(item = {}, eventType = '') {
+  if (!eventType) return true
+  if (eventType === 'start') return Boolean(item.actualStartTime)
+  if (eventType === 'finish') return Boolean(item.actualEndTime)
+  if (eventType === 'quality') return toNumber(item.qualifiedQuantity, 0) > 0 || toNumber(item.unqualifiedQuantity, 0) > 0 || Number(item.status) === 3
+  if (eventType === 'pause') return Number(item.status) === 2
+  if (eventType === 'reschedule') return Number(item.rescheduleRequestStatus) > 0 || Number(item.abnormalStatus) === 4
+  if (eventType === 'repair') return Boolean(item.repairOrderNo) || Number(item.abnormalStatus) === 1
+  return true
+}
+function matchesTextQuery(item = {}) {
+  const keywordText = trimText(keyword.value).toLowerCase()
+  const fields = [item.orderNo, item.projectNo, item.moldNo, item.partNo, item.partName, item.operationNo, item.operationName]
+    .map((value) => trimText(value).toLowerCase())
+  if (keywordText && !fields.some((value) => value.includes(keywordText))) return false
+  const filters = [
+    ['orderNo', queryForm.orderNo],
+    ['projectNo', queryForm.projectNo],
+    ['moldNo', queryForm.moldNo],
+    ['moldType', queryForm.moldType],
+    ['partNo', queryForm.partNo],
+    ['operationName', queryForm.operationName],
+  ]
+  return filters.every(([field, value]) => !hasText(value) || trimText(item[field]).toLowerCase().includes(trimText(value).toLowerCase()))
 }
 async function loadOverview() {
   try {
@@ -878,12 +1173,17 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
   if (!initialized.value) { completePaging([], 0, pageSize); return }
   loading.value = true
   try {
+    if (pageNo === 1) clearSelection()
     if (pageNo === 1) await loadOverview()
     const response = await workOrderApi.list(buildQuery(pageNo, pageSize))
-    const pageRows = (Array.isArray(response.rows) ? response.rows : []).map(normalizeOrder)
-    total.value = Number(response.total ?? pageRows.length) || 0
+    const serverRows = rowsOf(response).map(normalizeOrder)
+    const pageRows = serverRows.filter((item) => matchesTextQuery(item) && matchesEventType(item, queryForm.eventType))
+    const serverTotal = totalOf(response, serverRows.length)
+    // Event type is derived from execution history on the client; keep the
+    // server total so z-paging continues loading until all pages are checked.
+    total.value = serverTotal
     loaded.value = true
-    completePaging(pageNo === 1 ? pageRows : [...rows.value, ...pageRows], total.value, pageSize, pageRows)
+    completePaging(pageNo === 1 ? pageRows : [...rows.value, ...pageRows], total.value, pageSize, pageRows, serverRows.length)
   } catch (error) {
     loaded.value = true
     completePagingError(error?.message || '加载生产工单失败')
@@ -892,9 +1192,9 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
     loading.value = false
   }
 }
-function completePaging(list, totalCount, pageSize, pageList = list) {
+function completePaging(list, totalCount, pageSize, pageList = list, sourceCount = pageList.length) {
   rows.value = list
-  const noMore = list.length >= totalCount || pageList.length < pageSize
+  const noMore = list.length >= totalCount || sourceCount < pageSize
   if (paging.value?.completeByNoMore) { paging.value.completeByNoMore(pageList, noMore); return }
   paging.value?.completeByTotal?.(pageList, totalCount)
 }
@@ -1061,8 +1361,97 @@ function handleDelete(item) {
     },
   })
 }
-function goReport(item) {
-  uni.navigateTo({ url: `/pages/work-order-report/detail?id=${encodeURIComponent(item.id)}` })
+function goReport(item, reportType) {
+  if (!item?.id) {
+    toast.showToast('未获取到工单 ID')
+    return
+  }
+  const order = normalizeOrder(item)
+  Object.assign(reportForm, createReportForm(), {
+    orderId: order.id,
+    orderNo: order.orderNo,
+    moldNo: order.moldNo,
+    partNo: order.partNo,
+    partName: order.partName,
+    processName: order.processName,
+    status: order.status,
+    planQuantity: toNumber(order.planQuantity, 0),
+    completedQuantity: toNumber(order.completedQuantity, 0),
+    remainingQuantity: Math.max(toNumber(order.planQuantity, 0) - toNumber(order.completedQuantity, 0), 0),
+    pendingInspectionQuantity: Math.max(toNumber(order.completedQuantity, 0) - toNumber(order.qualifiedQuantity, 0) - toNumber(order.unqualifiedQuantity, 0), 0),
+    reportType: Number(reportType) || (Number(order.status) === 1 ? 3 : Number(order.status) === 5 ? 5 : 1),
+  })
+  syncReportQuantity()
+  reportPopup.value?.open?.('bottom')
+}
+function syncReportQuantity() {
+  const type = Number(reportForm.reportType)
+  if (type === 3) reportForm.reportQuantity = reportForm.remainingQuantity
+  else if (type === 5) {
+    reportForm.reportQuantity = reportForm.pendingInspectionQuantity
+    reportForm.qualifiedQuantity = reportForm.pendingInspectionQuantity
+    reportForm.unqualifiedQuantity = 0
+  } else reportForm.reportQuantity = 0
+}
+function onReportTypeChange(event) {
+  const value = Number(event?.detail?.value ?? event?.value ?? reportForm.reportType)
+  const option = reportTypeOptions.value.find((item) => Number(item.value) === value)
+  if (option?.disabled) {
+    toast.showToast('当前工单状态不支持该执行类型')
+    return
+  }
+  reportForm.reportType = value
+  syncReportQuantity()
+}
+function reportQuantityPlaceholder() {
+  const max = Number(reportForm.reportType) === 5 ? reportForm.pendingInspectionQuantity : reportForm.remainingQuantity
+  return `上限 ${qtyText(max)}`
+}
+function closeReportPopup() { if (!reportSaving.value) reportPopup.value?.close?.() }
+async function submitReportPopup() {
+  if (reportSaving.value) return
+  const type = Number(reportForm.reportType)
+  const option = reportTypeOptions.value.find((item) => Number(item.value) === type)
+  if (!option || option.disabled) {
+    toast.showToast('当前工单状态不支持该执行类型')
+    return
+  }
+  const quantity = toNumber(reportForm.reportQuantity, 0)
+  if ([3, 5].includes(type) && quantity <= 0) {
+    toast.showToast(type === 5 ? '质检数量必须大于 0' : '完工数量必须大于 0')
+    return
+  }
+  if (type === 3 && quantity > toNumber(reportForm.remainingQuantity, 0)) {
+    toast.showToast(`完工数量不能大于待完工数量（${qtyText(reportForm.remainingQuantity)}）`)
+    return
+  }
+  if (type === 5 && quantity !== toNumber(reportForm.pendingInspectionQuantity, 0)) {
+    toast.showToast(`质检数量必须等于待质检数量（${qtyText(reportForm.pendingInspectionQuantity)}）`)
+    return
+  }
+  if (type === 5 && toNumber(reportForm.qualifiedQuantity, 0) + toNumber(reportForm.unqualifiedQuantity, 0) !== quantity) {
+    toast.showToast('合格数量 + 不合格数量必须等于质检数量')
+    return
+  }
+  reportSaving.value = true
+  try {
+    await workOrderReportApi.create({
+      orderId: reportForm.orderId,
+      orderNo: reportForm.orderNo,
+      reportType: type,
+      reportQuantity: [3, 5].includes(type) ? quantity : 0,
+      qualifiedQuantity: type === 5 ? toNumber(reportForm.qualifiedQuantity, 0) : 0,
+      unqualifiedQuantity: type === 5 ? toNumber(reportForm.unqualifiedQuantity, 0) : 0,
+      remark: trimText(reportForm.remark) || undefined,
+    })
+    toast.showSuccessToast('执行成功')
+    closeReportPopup()
+    refreshList()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '执行失败')
+  } finally {
+    reportSaving.value = false
+  }
 }
 function reportFromDetail() {
   const current = detail.value
@@ -1075,9 +1464,24 @@ async function openExecutionDetail(row = {}) {
   executionDetail.value = {}
   try {
     const response = await workOrderApi.getExecutionDetail(row.id)
-    executionDetail.value = normalizeOrder({ ...row, ...dataOf(response) })
+    const payload = dataOf(response) || {}
+    const payloadOrder = normalizeOrder(payload.workOrder || payload.order || payload)
+    executionDetail.value = {
+      ...payload,
+      ...payloadOrder,
+      workOrder: payloadOrder,
+      currentNode: payload.currentNode || {},
+      nodeSummary: Array.isArray(payload.nodeSummary) ? payload.nodeSummary : [],
+      materialReservationSummary: payload.materialReservationSummary || {},
+      materialAllocationSummary: payload.materialAllocationSummary || {},
+      materialActions: Array.isArray(payload.materialActions) ? payload.materialActions : [],
+      materialActionSummary: payload.materialActionSummary || {},
+      workReports: Array.isArray(payload.workReports) ? payload.workReports : [],
+      actionState: payload.actionState || {},
+      deletePolicy: payload.deletePolicy || {},
+    }
   } catch (error) {
-    executionDetail.value = row
+    executionDetail.value = { ...normalizeOrder(row), workOrder: normalizeOrder(row), nodeSummary: [], materialActions: [], workReports: [] }
     toast.showToast(error?.message || '执行详情加载失败，已显示工单基础信息')
   }
   executionPopup.value?.open?.('bottom')
@@ -1087,6 +1491,91 @@ function onExecutionPopupChange(event) {
   if (!event?.show) {
     executionDetail.value = {}
     executionRow.value = {}
+  }
+}
+function nodeStateClass(node = {}) {
+  const status = String(node.statusType || '').toLowerCase()
+  if (status === 'success') return 'done'
+  if (status === 'warning' || status === 'danger') return 'current'
+  return 'pending'
+}
+function nodeDisplayTitle(node = {}) {
+  return {
+    reservation: '下工单',
+    issue: '领料 / 出库',
+    start: '开工 / 进行中',
+    finish: '完工',
+    quality: '质检',
+    archive: '归档',
+  }[node.code] || displayText(node.title)
+}
+function executionActionDisabled(action) {
+  const state = executionDetail.value.actionState || {}
+  const permissionKey = {
+    start: 'canStart',
+    finish: 'canFinish',
+    quality: 'canQuality',
+    archive: 'canArchive',
+    reschedule: 'canReschedule',
+    repair: 'canCreateRepair',
+    issue: 'canMaterialAction',
+    return: 'canMaterialAction',
+    supplement: 'canMaterialAction',
+    loss: 'canMaterialAction',
+  }[action]
+  return Boolean(permissionKey && state[permissionKey] === false)
+}
+function archiveSummaryText(item = {}) {
+  if (!item.archivedAt) return '当前尚未归档'
+  return `${dateText(item.archivedAt)} · ${displayText(item.archiveReason, '已归档')}`
+}
+function openExecutionAction(action) {
+  const item = executionOrder.value
+  if (!item?.id) return
+  const state = executionDetail.value.actionState || {}
+  const actionMeta = {
+    start: { allowed: state.canStart, reason: state.startBlockReason, reportType: 1 },
+    finish: { allowed: state.canFinish, reason: state.finishBlockReason, reportType: 3 },
+    quality: { allowed: state.canQuality, reason: state.qualityBlockReason, reportType: 5 },
+    reschedule: { allowed: state.canReschedule, reason: state.rescheduleBlockReason },
+    repair: { allowed: state.canCreateRepair, reason: state.repairBlockReason },
+    archive: { allowed: state.canArchive, reason: state.archiveBlockReason },
+    report: { allowed: canReport.value, reason: '当前账号没有报工权限' },
+  }[action] || {}
+  if (actionMeta.allowed === false) {
+    toast.showToast(actionMeta.reason || '当前状态不支持此操作')
+    return
+  }
+  if (['issue', 'return', 'supplement', 'loss'].includes(action)) {
+    return goElectronicOrder(item)
+  }
+  executionPopup.value?.close?.()
+  if (action === 'reschedule') return openReschedule(item)
+  if (action === 'repair') return handleCreateRepair(item)
+  if (action === 'start' || action === 'finish' || action === 'quality') return goReport(item, actionMeta.reportType)
+  if (action === 'report') return goReport(item)
+  if (action === 'electronic') return goElectronicOrder(item)
+  if (action === 'archive') {
+    uni.showModal({
+      title: '归档工单',
+      content: `确认归档 ${displayText(item.orderNo, '当前工单')}？归档后将冻结普通执行动作。`,
+      confirmText: '归档',
+      success: async (res) => {
+        if (!res.confirm) return
+        actionSaving.value = true
+        try {
+          await workOrderApi.archive({ orderId: item.id, archiveReason: '移动端执行详情归档' })
+          toast.showSuccessToast('工单已归档')
+          await openExecutionDetail(item)
+          refreshList()
+        } catch (error) {
+          toast.showErrorToast(error?.message || '归档工单失败')
+        } finally {
+          actionSaving.value = false
+        }
+      },
+    })
+    return
   }
 }
 function goElectronicOrder(item = {}) {
@@ -1229,11 +1718,16 @@ function moldTypeText(value) {
   if (!text) return '-'
   const map = {
     new: '新模开发',
+    new_mold: '新模开发',
+    new_mold_development: '新模开发',
     repair: '模具改模',
+    repair_modify: '模具改模',
+    modify: '模具改模',
     trial: '试模',
     normal: '常规',
     spare: '备模制作',
     backup: '备模制作',
+    other: '其他',
   }
   return map[text] || text
 }
@@ -1271,7 +1765,7 @@ onShow(() => { if (initialized.value && loaded.value) refreshList() })
 .board-label { display:block; font-size:22rpx; line-height:1.25; font-weight:800; color:#64748b; }
 .board-value { display:block; margin-top:8rpx; font-size:34rpx; line-height:1.1; font-weight:900; color:#0f172a; }
 .board-foot { display:block; margin-top:8rpx; font-size:20rpx; line-height:1.35; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.query-toolbar,.quick-row,.list-head,.order-head,.metric-grid,.info-grid,.card-foot,.card-actions,.filter-actions,.form-actions,.popup-head { display:flex; }
+.query-toolbar,.quick-row,.list-head,.order-head,.metric-grid,.info-grid,.card-foot,.card-actions,.filter-actions,.form-actions,.popup-head,.batch-toolbar,.batch-actions { display:flex; }
 .query-toolbar { align-items:center; gap:14rpx; margin-top:18rpx; }
 .search-bar { flex:1; min-width:0; padding:0 !important; }
 .search-bar :deep(.uni-searchbar) { padding:0 !important; }
@@ -1283,6 +1777,13 @@ button::after { border:0; }
 .quick-row { gap:12rpx; margin-top:18rpx; overflow-x:auto; white-space:nowrap; }
 .quick-chip { flex-shrink:0; height:58rpx; padding:0 22rpx; border-radius:999rpx; background:#fff; border:2rpx solid #dbe5f1; color:#475569; font-size:23rpx; font-weight:900; }
 .quick-chip.active { background:#eff6ff; border-color:#93c5fd; color:#2563eb; }
+.batch-toolbar { align-items:center; gap:12rpx; margin-top:14rpx; padding:14rpx 16rpx; border:2rpx solid #bfdbfe; border-radius:16rpx; background:#eff6ff; }
+.batch-summary { flex-shrink:0; color:#1d4ed8; font-size:22rpx; font-weight:800; }
+.batch-actions { flex:1; align-items:center; justify-content:flex-end; gap:8rpx; flex-wrap:wrap; }
+.batch-btn,.batch-clear { height:52rpx; margin:0; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:12rpx; background:#fff; color:#2563eb; font-size:20rpx; font-weight:800; line-height:48rpx; }
+.batch-btn.danger { border-color:#fecaca; color:#dc2626; background:#fef2f2; }
+.batch-btn[disabled] { opacity:.5; }
+.batch-clear { border-color:transparent; background:transparent; color:#64748b; padding:0 8rpx; }
 .list-head { margin-top:18rpx; padding:0 2rpx; align-items:center; justify-content:space-between; gap:16rpx; }
 .section-title { display:block; font-size:32rpx; line-height:1.3; font-weight:900; color:#0f172a; }
 .section-tip,.empty-desc,.popup-subtitle { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.45; color:#64748b; }
@@ -1293,6 +1794,8 @@ button::after { border:0; }
 .order-list { padding:0 24rpx; display:flex; flex-direction:column; gap:16rpx; }
 .order-card { padding:22rpx; }
 .order-head { align-items:center; gap:12rpx; }
+.select-check { flex-shrink:0; width:42rpx; height:42rpx; margin:0; padding:0; border:2rpx solid #cbd5e1; border-radius:8rpx; display:flex; align-items:center; justify-content:center; background:#fff; box-sizing:border-box; }
+.select-check.checked { border-color:#2563eb; background:#2563eb; }
 .status-badge { flex-shrink:0; width:58rpx; height:58rpx; border-radius:18rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }
 .status-badge-success { background:#ecfdf5; color:#16a34a; }
 .status-badge-primary { background:#eff6ff; color:#2563eb; }
@@ -1347,6 +1850,53 @@ button::after { border:0; }
 .filter-actions,.form-actions { gap:14rpx; margin-top:24rpx; }
 .detail-panel,.form-panel { min-height:72vh; }
 .detail-scroll,.form-scroll { max-height:60vh; }
+.execution-quick-actions { display:flex; flex-wrap:wrap; gap:10rpx; margin:0 0 18rpx; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; }
+.execution-quick-actions button { height:54rpx; margin:0; padding:0 16rpx; border:2rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:21rpx; font-weight:800; line-height:50rpx; }
+.execution-quick-actions button.disabled,.execution-quick-actions button[disabled] { border-color:#d1d5db; background:#f1f5f9; color:#94a3b8; opacity:1; }
+.execution-quick-actions .execution-action-primary { background:#2563eb; border-color:#2563eb; color:#fff; }
+.execution-quick-actions .execution-action-warn { background:#fff7ed; border-color:#fed7aa; color:#c2410c; }
+.execution-quick-actions .execution-action-danger { background:#fef2f2; border-color:#fecaca; color:#dc2626; }
+.execution-summary { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; margin-bottom:14rpx; padding:18rpx; border-radius:16rpx; background:#eff6ff; border:2rpx solid #bfdbfe; }
+.execution-summary-main { flex:1; min-width:0; }
+.execution-order-no { display:block; color:#0f172a; font-size:30rpx; line-height:1.25; font-weight:900; word-break:break-all; }
+.execution-order-meta { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.execution-metric-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; margin-bottom:14rpx; }
+.execution-metric-item { min-width:0; padding:14rpx 16rpx; border:2rpx solid #e2e8f0; border-radius:14rpx; background:#f8fafc; }
+.execution-metric-item:last-child { grid-column:1 / -1; }
+.execution-metric-item text:first-child { display:block; color:#64748b; font-size:20rpx; font-weight:800; }
+.execution-metric-item text:last-child { display:block; margin-top:6rpx; color:#0f172a; font-size:28rpx; line-height:1.15; font-weight:900; }
+.execution-section { margin-top:18rpx; padding:18rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fff; }
+.execution-section-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.execution-section-title { color:#0f172a; font-size:27rpx; line-height:1.3; font-weight:900; }
+.execution-current { flex-shrink:0; color:#2563eb; font-size:20rpx; font-weight:800; }
+.execution-danger { flex-shrink:0; color:#dc2626; font-size:20rpx; font-weight:800; }
+.execution-description { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.4; }
+.execution-node-list { margin-top:14rpx; display:flex; flex-direction:column; gap:10rpx; }
+.execution-node { display:flex; align-items:flex-start; gap:10rpx; padding:14rpx; border-radius:14rpx; border:2rpx solid #e2e8f0; background:#f8fafc; }
+.execution-node.done { border-color:#bbf7d0; background:#f0fdf4; }
+.execution-node.current { border-color:#bfdbfe; background:#eff6ff; }
+.execution-node-index { width:42rpx; height:42rpx; flex-shrink:0; border-radius:12rpx; display:flex; align-items:center; justify-content:center; background:#e2e8f0; color:#475569; font-size:18rpx; font-weight:900; }
+.execution-node.done .execution-node-index { background:#22c55e; color:#fff; }
+.execution-node.current .execution-node-index { background:#2563eb; color:#fff; }
+.execution-node-main { flex:1; min-width:0; }
+.execution-node-title { display:block; color:#0f172a; font-size:23rpx; font-weight:900; }
+.execution-node-summary { display:block; margin-top:5rpx; color:#64748b; font-size:20rpx; line-height:1.35; word-break:break-all; }
+.execution-node-side { flex-shrink:0; text-align:right; }
+.execution-node-status { display:block; color:#2563eb; font-size:20rpx; font-weight:800; }
+.execution-node-count { display:block; margin-top:5rpx; color:#94a3b8; font-size:18rpx; }
+.execution-action-grid,.execution-branch-grid { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:14rpx; }
+.execution-action-card,.execution-branch-card { min-width:0; padding:14rpx; border-radius:14rpx; border:2rpx solid #e2e8f0; background:#f8fafc; }
+.execution-action-name,.execution-branch-title { display:block; color:#64748b; font-size:20rpx; font-weight:800; }
+.execution-action-value { display:block; margin-top:6rpx; color:#0f172a; font-size:30rpx; line-height:1.1; font-weight:900; }
+.execution-action-desc,.execution-branch-desc { display:block; margin-top:8rpx; color:#64748b; font-size:19rpx; line-height:1.35; word-break:break-all; }
+.execution-branch-value { display:block; margin-top:7rpx; color:#0f172a; font-size:22rpx; line-height:1.3; font-weight:900; word-break:break-all; }
+.execution-history-group { margin-top:14rpx; padding-top:12rpx; border-top:2rpx solid #eef2f7; }
+.execution-history-title { display:block; color:#334155; font-size:21rpx; font-weight:900; }
+.execution-history-row { display:flex; justify-content:space-between; gap:10rpx; margin-top:8rpx; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; color:#475569; font-size:19rpx; line-height:1.35; }
+.execution-history-row text:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.execution-history-row text:last-child { flex-shrink:0; color:#64748b; }
+.execution-empty { display:block; margin-top:8rpx; color:#94a3b8; font-size:20rpx; line-height:1.4; }
+.form-actions .action-disabled,.form-actions button[disabled] { border-color:#d1d5db; background:#f1f5f9; color:#94a3b8; opacity:1; }
 .detail-item { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }

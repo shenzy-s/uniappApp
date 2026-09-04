@@ -129,6 +129,13 @@ export const workOrderApi = {
     )
   },
 
+  async archive(data) {
+    return ensureSuccess(
+      await http.post('/production/workOrder/archive', data),
+      '归档工单失败'
+    )
+  },
+
   async createRepairFromWorkOrder(data) {
     return ensureSuccess(
       await http.post('/production/workOrder/abnormal/repair', data),
