@@ -1383,6 +1383,30 @@ function goReport(item, reportType) {
   })
   syncReportQuantity()
   reportPopup.value?.open?.('bottom')
+  if (Number(reportForm.reportType) === 5) loadFinishedWarehouseOptions()
+}
+function normalizeWarehouse(row = {}) {
+  const warehouseNo = trimText(row.warehouseNo ?? row.warehouse_no)
+  const warehouseName = trimText(row.warehouseName ?? row.warehouse_name)
+  return { id: row.id, displayName: [warehouseNo, warehouseName].filter(Boolean).join(' ') || '未命名仓库' }
+}
+async function loadFinishedWarehouseOptions() {
+  try {
+    const response = await workOrderReportApi.listFinishedWarehouses()
+    finishedWarehouseOptions.value = rowsOf(response).map(normalizeWarehouse).filter((item) => item.id != null)
+    if (!reportForm.finishedInventoryWarehouseId && finishedWarehouseOptions.value.length === 1) {
+      reportForm.finishedInventoryWarehouseId = finishedWarehouseOptions.value[0].id
+    }
+    if (!reportForm.finishedInventoryQuantity) reportForm.finishedInventoryQuantity = reportForm.qualifiedQuantity
+  } catch (error) {
+    finishedWarehouseOptions.value = []
+    toast.showErrorToast(error?.message || '加载成品仓库失败')
+  }
+}
+function onFinishedWarehouseChange(event) {
+  const index = Number(event?.detail?.value ?? event?.value)
+  const item = finishedWarehouseOptions.value[index]
+  if (item) reportForm.finishedInventoryWarehouseId = item.id
 }
 function syncReportQuantity() {
   const type = Number(reportForm.reportType)
@@ -1391,6 +1415,7 @@ function syncReportQuantity() {
     reportForm.reportQuantity = reportForm.pendingInspectionQuantity
     reportForm.qualifiedQuantity = reportForm.pendingInspectionQuantity
     reportForm.unqualifiedQuantity = 0
+    reportForm.finishedInventoryQuantity = reportForm.pendingInspectionQuantity
   } else reportForm.reportQuantity = 0
 }
 function onReportTypeChange(event) {
@@ -1433,6 +1458,16 @@ async function submitReportPopup() {
     toast.showToast('合格数量 + 不合格数量必须等于质检数量')
     return
   }
+  const qualifiedQuantity = toNumber(reportForm.qualifiedQuantity, 0)
+  const inventoryQuantity = toNumber(reportForm.finishedInventoryQuantity, 0)
+  if (type === 5 && qualifiedQuantity > 0 && !reportForm.finishedInventoryWarehouseId) {
+    toast.showToast('质检合格后请选择成品入库仓库')
+    return
+  }
+  if (type === 5 && qualifiedQuantity > 0 && (inventoryQuantity <= 0 || inventoryQuantity > qualifiedQuantity)) {
+    toast.showToast(`入库数量须大于 0 且不超过合格数量（${qtyText(qualifiedQuantity)}）`)
+    return
+  }
   reportSaving.value = true
   try {
     await workOrderReportApi.create({
@@ -1440,8 +1475,11 @@ async function submitReportPopup() {
       orderNo: reportForm.orderNo,
       reportType: type,
       reportQuantity: [3, 5].includes(type) ? quantity : 0,
-      qualifiedQuantity: type === 5 ? toNumber(reportForm.qualifiedQuantity, 0) : 0,
+      qualifiedQuantity: type === 5 ? qualifiedQuantity : 0,
       unqualifiedQuantity: type === 5 ? toNumber(reportForm.unqualifiedQuantity, 0) : 0,
+      finishedInventoryWarehouseId: type === 5 && qualifiedQuantity > 0 ? reportForm.finishedInventoryWarehouseId : undefined,
+      finishedInventoryQuantity: type === 5 && qualifiedQuantity > 0 ? inventoryQuantity : undefined,
+      workHours: toNumber(reportForm.workHours, 0),
       remark: trimText(reportForm.remark) || undefined,
     })
     toast.showSuccessToast('执行成功')
