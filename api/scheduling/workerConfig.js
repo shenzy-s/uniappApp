@@ -66,6 +66,20 @@ export const workerConfigApi = {
     )
   },
 
+  updateRange(payload = {}) {
+    return execute(
+      () => schedulingHttp.put('/scheduling/api/worker-config/worker-shifts/range/', payload),
+      '更新人员排班日期范围失败'
+    )
+  },
+
+  removeWorkerShifts(workerShiftIds = []) {
+    return execute(
+      () => schedulingHttp.delete('/scheduling/api/worker-config/worker-shifts/batch/', { worker_shift_ids: workerShiftIds }),
+      '批量删除人员排班失败'
+    )
+  },
+
   syncAssignments(payload = {}) {
     return execute(
       () => schedulingHttp.put('/scheduling/api/worker-config/assignments/sync/', payload),
