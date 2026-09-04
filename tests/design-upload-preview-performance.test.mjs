@@ -27,8 +27,11 @@ test('design workbench preview limits rendering and caches derived row data', ()
     assert.doesNotMatch(cacheBlock, /findArrayDeep\(interaction/)
 
     const sheetTypeBlock = sourceSlice(page, 'function designImportSheetType(interaction)', 'function designImportDrawingText')
-    assert.match(sheetTypeBlock, /cache\?\.sheetType !== null/)
+    assert.match(sheetTypeBlock, /cache && cache\.sheetType !== null/)
     assert.match(sheetTypeBlock, /cache\.sheetType = type/)
+    assert.match(page, /cache && cache\.totalQuantity !== null/)
+    assert.match(page, /cache && cache\.techRequirements !== null/)
+    assert.doesNotMatch(page, /if \(cache\?\.(?:sheetType|totalQuantity|techRequirements) !== null\)/)
 
     const columnsBlock = sourceSlice(page, 'function designImportPreviewColumns(interaction)', 'function designImportColumnWidths')
     assert.match(columnsBlock, /const columns = \[\.\.\.fullColumns\]/)

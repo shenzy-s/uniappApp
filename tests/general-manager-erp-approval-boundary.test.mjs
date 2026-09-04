@@ -38,6 +38,26 @@ test('总经理审批区允许委外流程任务且不再按价格审批过滤',
   )
 })
 
+test('总经理审批详情本地化人工直派业务类型和流程编码', () => {
+  const page = read('pages/generalManager/aiConversation/index.vue')
+  const start = page.indexOf('const APPROVAL_PROCESS_LABELS')
+  const end = page.indexOf('function priceApprovalDetailKey', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
+
+  const firstText = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') || ''
+  const record = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  const labels = new Function(
+    'firstText',
+    'record',
+    `${page.slice(start, end)}; return { approvalProcessLabel, approvalBusinessTypeLabel }`
+  )(firstText, record)
+
+  assert.equal(labels.approvalProcessLabel('purchase_manual_dispatch_approval'), '人工直派审批')
+  assert.equal(labels.approvalBusinessTypeLabel({ businessType: 'purchase_manual_dispatch' }), '人工直派审批')
+  assert.equal(labels.approvalProcessLabel('unknown_process_code'), 'unknown_process_code')
+})
+
 test('总经理审批接口保留 FastAPI 结构化错误且不会显示 object Object', async () => {
   const source = read('api/generalManager/aiConversation.js')
     .replace(/import \{[\s\S]*?\} from '\.\.\/\.\.\/constants\/app'\r?\n/, '')

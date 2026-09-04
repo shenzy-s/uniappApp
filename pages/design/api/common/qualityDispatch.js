@@ -1,7 +1,8 @@
-import { API_CODE_SUCCESS } from '../../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../constants/app'
 // 设计与异常页面属于不同微信小程序分包，不能直接引用异常分包的模块。
-// 品质处理 API 位于设计分包；附件上传复用主包共享 API。
-import { exceptionApi } from '../../../../api/quality/exception'
+// 品质处理与附件上传依赖均保留在设计分包内，避免小程序运行时跨包解析失败。
+import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
+import { uploadMultipartFile } from '../design/uploadFileCompat'
 import { qualityRepairApi } from '../quality/repair.js'
 
 // 兼容入口复用统一封装；其 Web 同源契约仍为：
@@ -31,6 +32,68 @@ function success(payload, fallback) {
 
 function failure(error, fallback) {
   return { code: 500, message: error?.message || fallback, data: {} }
+}
+
+function normalizeText(value) {
+  return value == null ? '' : String(value).trim()
+}
+
+function buildUploadUrl(path) {
+  const base = String(BASE_URL || '').replace(/\/$/, '')
+  const suffix = path.startsWith('/') ? path : `/${path}`
+  return `${base}${suffix}`
+}
+
+function normalizeAttachmentUpload(value) {
+  const data = typeof value === 'string' ? JSON.parse(value) : value
+  if (Number(data?.code) !== Number(API_CODE_SUCCESS) || !normalizeText(data?.fileName)) {
+    throw new Error(data?.msg || data?.message || '附件上传失败')
+  }
+  const rawUrl = data.url || data.fileName
+  return {
+    fileName: data.fileName,
+    url: /^https?:\/\//i.test(rawUrl) ? rawUrl : buildUploadUrl(rawUrl)
+  }
+}
+
+async function uploadAttachmentFile(filePath, fileName = '') {
+  const token = normalizeText(uni.getStorageSync(STORAGE_KEY_TOKEN))
+  const header = token ? { Authorization: `Bearer ${token}` } : {}
+  const url = buildUploadUrl('/common/upload')
+  const prepared = await prepareNamedWechatUpload(filePath, fileName)
+
+  try {
+    const nativeUpload = uploadMultipartFile({
+      url,
+      filePath: prepared.filePath,
+      fileName,
+      name: 'file',
+      formData: fileName ? { fileName } : {},
+      header
+    })
+    if (nativeUpload) return await nativeUpload.then(normalizeAttachmentUpload)
+
+    return await new Promise((resolve, reject) => {
+      const uploadOptions = {
+        url,
+        filePath: prepared.filePath,
+        name: 'file',
+        header,
+        success: (res) => {
+          try {
+            resolve(normalizeAttachmentUpload(res.data))
+          } catch (error) {
+            reject(error instanceof Error ? error : new Error('附件上传响应解析失败'))
+          }
+        },
+        fail: (error) => reject(new Error(error?.errMsg || '附件上传失败'))
+      }
+      if (fileName) uploadOptions.formData = { fileName }
+      uni.uploadFile(uploadOptions)
+    })
+  } finally {
+    await prepared.cleanup()
+  }
 }
 
 export const qualityDispatchApi = {
@@ -63,7 +126,7 @@ export const qualityDispatchApi = {
 
   async uploadAttachment(filePath, fileName = '') {
     try {
-      const data = await exceptionApi.uploadAttachment(filePath, fileName)
+      const data = await uploadAttachmentFile(filePath, fileName)
       return { code: API_CODE_SUCCESS, message: '附件上传成功', data }
     } catch (error) {
       return failure(error, '附件上传失败')

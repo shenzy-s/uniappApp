@@ -36,6 +36,32 @@
           <view><text>异常</text><text>{{ failedCount }}</text></view>
         </view>
 
+        <view class="realtime-card">
+          <view class="realtime-head">
+            <view>
+              <text>设备实时状态</text>
+              <text>{{ summary.total || rowsCount }} 台设备</text>
+            </view>
+            <text class="source-pill">{{ sourceLabel }}</text>
+          </view>
+          <view class="realtime-controls">
+            <view class="switch-control">
+              <text>自动刷新</text>
+              <switch :checked="autoRefresh" color="#2563eb" @change="changeAutoRefresh" />
+            </view>
+            <view class="switch-control">
+              <text>自动同步</text>
+              <switch :checked="autoSyncEnabled" color="#2563eb" @change="changeAutoSync" />
+            </view>
+            <picker :range="refreshIntervalOptions" range-key="text" @change="changeRefreshInterval">
+              <view class="interval-picker">
+                <text>{{ refreshInterval }}秒</text>
+                <uni-icons type="down" size="14" color="#64748b" />
+              </view>
+            </picker>
+          </view>
+        </view>
+
         <view class="search-card">
           <uni-easyinput
             v-model="searchText"
@@ -44,7 +70,7 @@
             :styles="inputStyles"
             @confirm="reloadRows"
           />
-          <button class="icon-btn" :disabled="loading" @click="reloadData">
+          <button class="icon-btn" :disabled="loading" @click="refreshRuntimeStatus">
             <uni-icons type="refresh" size="18" color="#2563eb" />
           </button>
         </view>
@@ -61,12 +87,17 @@
           </view>
           <view>
             <text>数据来源</text>
-            <text>{{ sourceText(dataSource) }}</text>
+            <text>{{ sourceLabel }}</text>
           </view>
           <view>
             <text>自动同步</text>
             <text>{{ autoSyncText }}</text>
           </view>
+        </view>
+
+        <view v-if="errorText" class="error-box">
+          <uni-icons type="info-filled" size="17" color="#dc2626" />
+          <text>{{ errorText }}</text>
         </view>
 
         <view class="auto-report-card">
@@ -75,7 +106,7 @@
               <text>自动报工</text>
               <text>{{ autoReportStatusText }}</text>
             </view>
-            <button class="small-btn" :disabled="loading" @click="reloadData">{{ requestSource === 'device_event' ? '执行同步' : '刷新自动报工' }}</button>
+            <button class="small-btn" :disabled="loading" @click="refreshAutoReport">{{ requestSource === 'device_event' ? '执行同步并自动报工' : '刷新自动报工' }}</button>
           </view>
 
           <view v-if="syncErrorText" class="warning-box">{{ syncErrorText }}</view>
@@ -87,7 +118,7 @@
               placeholder="CSV 路径，不填则使用默认路径"
               :input-border="false"
               :styles="inputStyles"
-              @confirm="reloadData"
+              @confirm="refreshAutoReport"
             />
           </view>
 
@@ -99,7 +130,7 @@
           </view>
 
           <view class="auto-meta">
-            <view><text>当前来源</text><text>{{ sourceText(dataSource) }}</text></view>
+            <view><text>当前来源</text><text>{{ sourceLabel }}</text></view>
             <view><text>CSV 路径</text><text>{{ displayCsvPath }}</text></view>
             <view><text>文件名</text><text>{{ displayText(autoReportMeta.sourceFile) }}</text></view>
             <view><text>触发原因</text><text>{{ displayTriggerReason }}</text></view>
@@ -153,6 +184,7 @@
           <view><text>基础状态</text><text>{{ displayText(item.machine_status, '-') }}</text></view>
           <view><text>加工数量</text><text>{{ numberText(item.easy_part_count) }}</text></view>
           <view><text>已加工</text><text>{{ hourText(item.current_processed_hours) }}</text></view>
+          <view><text>轮次</text><text>{{ displayText(item.cycle_no) }}</text></view>
         </view>
 
         <view class="part-box">
@@ -160,10 +192,16 @@
           <text>{{ dateText(item.process_start_time) }} ~ {{ dateText(item.estimated_end_time) }}</text>
         </view>
 
+        <view class="telemetry-grid">
+          <view><text>原始状态</text><text>{{ displayText(item.raw_status_code) }}</text></view>
+          <view><text>设备时间</text><text>{{ dateText(item.device_time) }}</text></view>
+          <view><text>服务时间</text><text>{{ dateText(item.server_time) }}</text></view>
+        </view>
+
         <view class="card-footer">
           <text>上报 {{ dateText(item.updated_at || item.device_time || item.server_time) }}</text>
           <view class="link-text">
-            <text>产出历史</text>
+            <text>历史件数</text>
             <uni-icons type="right" size="14" color="#2563eb" />
           </view>
         </view>
@@ -176,8 +214,8 @@
       <view class="popup-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">{{ displayText(currentDevice.resource_id, '设备') }} 产出历史</text>
-            <text class="popup-subtitle">累计产出 {{ numberText(history.total_quantity) }} / {{ historySourceText }}</text>
+            <text class="popup-title">{{ displayText(currentDevice.resource_id, '设备') }} 历史件数</text>
+            <text class="popup-subtitle">{{ displayText(currentDevice.part_name, '暂无当前程序/零件') }}</text>
           </view>
           <button class="popup-close" @click="closeHistory">
             <uni-icons type="closeempty" size="22" color="#64748b" />
@@ -185,21 +223,58 @@
         </view>
 
         <view class="history-filter">
-          <uni-data-select v-model="historyGroupBy" :localdata="historyGroupOptions" :clear="false" @change="loadHistory" />
-          <uni-datetime-picker v-model="historyRange" type="daterange" :clear-icon="true" @change="loadHistory" />
+          <uni-datetime-picker
+            v-model="historyRange"
+            type="datetimerange"
+            :clear-icon="false"
+            @change="loadHistory"
+          />
+          <button class="history-refresh" :disabled="historyLoading" @click="loadHistory">
+            <uni-icons type="refresh" size="16" color="#2563eb" />
+          </button>
         </view>
 
         <view v-if="historyLoading" class="inline-state">产出历史加载中...</view>
-        <view v-else-if="!historyRowsCount" class="inline-state">暂无产出历史</view>
-        <view v-else class="history-list">
-          <view v-for="row in historyRows" :key="row.time" class="history-row">
-            <view>
-              <text>{{ historyTimeText(row.time) }}</text>
-              <text>{{ row.time }}</text>
-            </view>
-            <text>{{ numberText(row.quantity) }}</text>
+        <template v-else>
+          <view class="history-stats">
+            <view><text>今日件数</text><text>{{ numberText(historySummary.todayQuantity) }}</text></view>
+            <view><text>指定范围</text><text>{{ numberText(historySummary.rangeQuantity) }}</text></view>
+            <view><text>近7天件数</text><text>{{ numberText(historySummary.sevenDayQuantity) }}</text></view>
+            <view><text>最近采样</text><text>{{ dateText(historySummary.lastSampleTime) }}</text></view>
           </view>
-        </view>
+
+          <view class="trend-section">
+            <view class="trend-head">
+              <text>近7天趋势</text>
+              <text>{{ historySourceText }}</text>
+            </view>
+            <view v-if="historySevenDayRows.length" class="trend-chart">
+              <view v-for="row in historySevenDayRows" :key="row.time" class="trend-column">
+                <text>{{ numberText(row.quantity) }}</text>
+                <view class="trend-track"><view :style="{ height: historyBarHeight(row.quantity) }"></view></view>
+                <text>{{ shortHistoryDate(row.time) }}</text>
+              </view>
+            </view>
+            <view v-else class="inline-state compact">近7天暂无产出</view>
+          </view>
+
+          <view class="history-list">
+            <view class="history-list-title">
+              <text>当前筛选范围明细</text>
+              <text>{{ historyGroupText }}</text>
+            </view>
+            <view v-if="!historyRowsCount" class="inline-state compact">暂无产出历史</view>
+            <template v-else>
+              <view v-for="row in historyRows" :key="row.time" class="history-row">
+                <view>
+                  <text>{{ historyTimeText(row.time) }}</text>
+                  <text>{{ dateText(row.time) }}</text>
+                </view>
+                <text>{{ numberText(row.quantity) }}</text>
+              </view>
+            </template>
+          </view>
+        </template>
       </view>
     </uni-popup>
   </view>
@@ -207,7 +282,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { deviceRuntimeApi } from '../../api/scheduling/deviceRuntime'
 import { authGuard } from '../../router/guard'
@@ -218,6 +293,10 @@ const historyPopup = ref(null)
 const initialized = ref(false)
 const loaded = ref(false)
 const loading = ref(false)
+const autoRefresh = ref(true)
+const autoSyncEnabled = ref(true)
+const refreshInterval = ref(3)
+const errorText = ref('')
 const rows = ref([])
 const visibleRows = ref([])
 const summary = ref({})
@@ -235,9 +314,14 @@ const sourceFilter = ref('database')
 const currentDevice = ref({})
 const history = ref({})
 const historyRows = ref([])
+const historySevenDayRows = ref([])
+const historySummary = ref({ todayQuantity: 0, rangeQuantity: 0, sevenDayQuantity: 0, lastSampleTime: '' })
 const historyLoading = ref(false)
 const historyGroupBy = ref('day')
 const historyRange = ref([])
+
+let refreshTimer = null
+let dataRequesting = false
 
 const inputStyles = {
   backgroundColor: '#f8fafc',
@@ -256,22 +340,31 @@ const statusOptions = [
 ]
 
 const sourceOptions = [
-  { text: '数据库', value: 'database' },
-  { text: '快照', value: 'snapshot' },
-  { text: '同步设备事件', value: 'device_event' },
+  { text: '数据库直读', value: 'database' },
+  { text: '读取快照', value: 'snapshot' },
+  { text: '立即同步CSV', value: 'device_event' },
 ]
 
-const historyGroupOptions = [
-  { text: '按天', value: 'day' },
-  { text: '按小时', value: 'hour' },
+const refreshIntervalOptions = [
+  { text: '3秒', value: 3 },
+  { text: '5秒', value: 5 },
+  { text: '10秒', value: 10 },
 ]
 
 const failedCount = computed(() => summary.value.failed || summary.value.failure || 0)
 const rowsCount = computed(() => safeRows(rows.value).length)
 const autoReportRowsCount = computed(() => safeRows(autoReportRows.value).length)
 const historyRowsCount = computed(() => safeRows(historyRows.value).length)
-const autoSyncText = computed(() => syncStatus.value?.enabled === false ? '关闭' : '开启')
-const historySourceText = computed(() => sourceText(history.value?.source))
+const autoSyncText = computed(() => autoSyncEnabled.value ? '开启' : '关闭')
+const sourceLabel = computed(() => {
+  if (syncStatus.value?.running) return '后台采样中'
+  if (dataSource.value === 'snapshot') return '快照模式'
+  if (dataSource.value === 'device_event') return '设备采样'
+  return '数据库直读'
+})
+const historySourceText = computed(() => sourceText(history.value?.source || dataSource.value))
+const historyGroupText = computed(() => historyGroupBy.value === 'hour' ? '按小时' : '按天')
+const historyBarMax = computed(() => Math.max(1, ...safeRows(historySevenDayRows.value).map((row) => Number(row.quantity) || 0)))
 const syncRunning = computed(() => Boolean(syncStatus.value?.running))
 const syncErrorText = computed(() => String(syncStatus.value?.last_error || '').trim())
 const csvStatusText = computed(() => {
@@ -346,8 +439,49 @@ function dateText(value) {
 }
 
 function historyTimeText(value) {
-  const text = String(value || '')
+  const text = String(value || '').replace('T', ' ')
   return historyGroupBy.value === 'hour' ? text.slice(5, 16) : text.slice(5, 10)
+}
+
+function shortHistoryDate(value) {
+  return String(value || '').replace('T', ' ').slice(5, 10)
+}
+
+function historyBarHeight(value) {
+  const quantity = Math.max(0, Number(value) || 0)
+  if (!quantity) return '0%'
+  return `${Math.max(8, Math.round((quantity / historyBarMax.value) * 100))}%`
+}
+
+function padDatePart(value) {
+  return String(value).padStart(2, '0')
+}
+
+function formatDateTime(value) {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())} ${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}:${padDatePart(date.getSeconds())}`
+}
+
+function defaultHistoryRange() {
+  const end = new Date()
+  const start = new Date(end)
+  start.setDate(start.getDate() - 6)
+  start.setHours(0, 0, 0, 0)
+  return [formatDateTime(start), formatDateTime(end)]
+}
+
+function toApiDateTime(value) {
+  const text = String(value || '').trim()
+  return text ? text.replace(' ', 'T') : ''
+}
+
+function inferHistoryGroupBy(range) {
+  if (!Array.isArray(range) || range.length !== 2) return 'day'
+  const start = new Date(String(range[0]).replace(' ', 'T')).getTime()
+  const end = new Date(String(range[1]).replace(' ', 'T')).getTime()
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'day'
+  return end - start <= 48 * 60 * 60 * 1000 ? 'hour' : 'day'
 }
 
 function normalizedRuntime(row = {}) {
@@ -435,24 +569,29 @@ function completePaging(pageNo, pageSize) {
 
 async function queryRows(pageNo = 1, pageSize = 12) {
   if (!loaded.value) {
-    await loadData()
+    await loadData(false, requestSource.value)
   }
   completePaging(pageNo, pageSize)
 }
 
-async function loadData() {
-  loading.value = true
+async function loadData(silent = false, requestedSource = 'database') {
+  if (dataRequesting) return false
+  dataRequesting = true
+  if (!silent) loading.value = true
   try {
-    const params = { auto_sync: '1' }
-    const selectedSource = requestSource.value || sourceFilter.value
+    const params = { auto_sync: autoSyncEnabled.value ? '1' : '0' }
+    const selectedSource = requestedSource || requestSource.value || sourceFilter.value
     if (selectedSource && selectedSource !== 'database') params.source = selectedSource
     if (inputPath.value) params.input = inputPath.value
     const response = await deviceRuntimeApi.status(params)
     if (response.code !== API_CODE_SUCCESS) {
-      uni.showToast({ title: response.msg || '加载失败', icon: 'none' })
+      errorText.value = response.msg || '加载设备状态失败'
+      loaded.value = true
+      if (!silent) uni.showToast({ title: errorText.value, icon: 'none' })
+      return false
     }
     const data = response.data || {}
-    rows.value = Array.isArray(data.rows) ? data.rows : []
+    rows.value = (Array.isArray(data.rows) ? data.rows : []).slice().sort((a, b) => String(a.resource_id || '').localeCompare(String(b.resource_id || '')))
     summary.value = data.summary || {}
     syncStatus.value = data.sync_status || {}
     resetAutoReportPayload(data)
@@ -460,8 +599,11 @@ async function loadData() {
     dataSource.value = data.source || selectedSource || sourceFilter.value
     sourceFilter.value = dataSource.value || sourceFilter.value
     loaded.value = true
+    errorText.value = ''
+    return true
   } finally {
-    loading.value = false
+    dataRequesting = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -469,22 +611,72 @@ function reloadRows() {
   paging.value?.reload()
 }
 
-function changeSource(value) {
-  requestSource.value = value || 'database'
-  reloadData()
+function syncVisibleRows() {
+  const list = safeRows(filteredRows.value)
+  const visibleCount = Math.max(12, safeRows(visibleRows.value).length)
+  visibleRows.value = list.slice(0, visibleCount)
 }
 
-async function reloadData() {
-  loaded.value = false
-  rows.value = []
-  await loadData()
+function changeSource(value) {
+  requestSource.value = value || 'database'
+  reloadData(false, requestSource.value)
+}
+
+async function reloadData(silent = false, requestedSource = requestSource.value) {
+  const refreshed = await loadData(silent, requestedSource)
+  if (!refreshed) return
+  if (silent) {
+    syncVisibleRows()
+    return
+  }
   reloadRows()
+}
+
+function refreshAutoReport() {
+  reloadData(false, requestSource.value)
+}
+
+function refreshRuntimeStatus() {
+  reloadData(false, 'database')
+}
+
+function stopPolling() {
+  if (!refreshTimer) return
+  clearInterval(refreshTimer)
+  refreshTimer = null
+}
+
+function startPolling() {
+  stopPolling()
+  if (!autoRefresh.value || !initialized.value) return
+  refreshTimer = setInterval(() => {
+    reloadData(true, 'database')
+  }, refreshInterval.value * 1000)
+}
+
+function changeAutoRefresh(event) {
+  autoRefresh.value = Boolean(event?.detail?.value)
+  startPolling()
+}
+
+function changeAutoSync(event) {
+  autoSyncEnabled.value = Boolean(event?.detail?.value)
+}
+
+function changeRefreshInterval(event) {
+  const index = Number(event?.detail?.value || 0)
+  refreshInterval.value = Number(refreshIntervalOptions[index]?.value || 3)
+  startPolling()
 }
 
 async function openHistory(item) {
   currentDevice.value = item || {}
-  historyRange.value = []
+  historyRange.value = defaultHistoryRange()
   historyGroupBy.value = 'day'
+  history.value = {}
+  historyRows.value = []
+  historySevenDayRows.value = []
+  historySummary.value = { todayQuantity: 0, rangeQuantity: 0, sevenDayQuantity: 0, lastSampleTime: '' }
   historyPopup.value?.open()
   await loadHistory()
 }
@@ -498,18 +690,55 @@ async function loadHistory() {
   if (!resourceId) return
   historyLoading.value = true
   try {
-    const [start, end] = Array.isArray(historyRange.value) ? historyRange.value : []
-    const response = await deviceRuntimeApi.outputHistory({
-      resource_id: resourceId,
-      start,
-      end,
-      group_by: historyGroupBy.value,
-    })
-    if (response.code !== API_CODE_SUCCESS) {
-      uni.showToast({ title: response.msg || '加载失败', icon: 'none' })
+    const now = new Date()
+    const todayStart = new Date(now)
+    todayStart.setHours(0, 0, 0, 0)
+    const sevenDayStart = new Date(now)
+    sevenDayStart.setDate(sevenDayStart.getDate() - 6)
+    sevenDayStart.setHours(0, 0, 0, 0)
+    const range = Array.isArray(historyRange.value) && historyRange.value.length === 2
+      ? historyRange.value
+      : defaultHistoryRange()
+    historyRange.value = range
+    historyGroupBy.value = inferHistoryGroupBy(range)
+
+    const [todayResponse, sevenDayResponse, rangeResponse] = await Promise.all([
+      deviceRuntimeApi.outputHistory({
+        resource_id: resourceId,
+        start: toApiDateTime(formatDateTime(todayStart)),
+        end: toApiDateTime(formatDateTime(now)),
+        group_by: 'hour',
+      }),
+      deviceRuntimeApi.outputHistory({
+        resource_id: resourceId,
+        start: toApiDateTime(formatDateTime(sevenDayStart)),
+        end: toApiDateTime(formatDateTime(now)),
+        group_by: 'day',
+      }),
+      deviceRuntimeApi.outputHistory({
+        resource_id: resourceId,
+        start: toApiDateTime(range[0]),
+        end: toApiDateTime(range[1]),
+        group_by: historyGroupBy.value,
+      }),
+    ])
+    const failedResponse = [todayResponse, sevenDayResponse, rangeResponse].find((response) => response.code !== API_CODE_SUCCESS)
+    if (failedResponse) {
+      uni.showToast({ title: failedResponse.msg || '加载产出历史失败', icon: 'none' })
+      return
     }
-    history.value = response.data || {}
-    historyRows.value = Array.isArray(history.value.trend) ? history.value.trend : []
+    const todayData = todayResponse.data || {}
+    const sevenDayData = sevenDayResponse.data || {}
+    const rangeData = rangeResponse.data || {}
+    history.value = rangeData
+    historySummary.value = {
+      todayQuantity: Number(todayData.total_quantity || 0),
+      rangeQuantity: Number(rangeData.total_quantity || 0),
+      sevenDayQuantity: Number(sevenDayData.total_quantity || 0),
+      lastSampleTime: rangeData.last_sample_time || sevenDayData.last_sample_time || todayData.last_sample_time || '',
+    }
+    historySevenDayRows.value = safeRows(sevenDayData.trend).map((row) => ({ ...row, quantity: Number(row.quantity || 0) }))
+    historyRows.value = safeRows(rangeData.trend).map((row) => ({ ...row, quantity: Number(row.quantity || 0) }))
   } finally {
     historyLoading.value = false
   }
@@ -519,6 +748,7 @@ onMounted(async () => {
   initialized.value = await authGuard(['scheduling:deviceRuntime:list', 'scheduling:deviceStatus:list', 'scheduling:machine:list'])
   if (initialized.value) {
     paging.value?.reload()
+    startPolling()
   }
 })
 
@@ -526,14 +756,18 @@ onShow(() => {
   if (initialized.value && !loaded.value) {
     paging.value?.reload()
   }
+  startPolling()
 })
+
+onHide(stopPolling)
+onUnload(stopPolling)
 </script>
 
 <style scoped>
 .page { min-height:100vh; background:#f4f7fb; }
 .page-paging { height:100vh; }
 .top-panel { padding:24rpx 24rpx 10rpx; }
-.summary-card,.search-card,.filter-card,.sync-card,.auto-report-card,.device-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
+.summary-card,.realtime-card,.search-card,.filter-card,.sync-card,.auto-report-card,.device-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
 .summary-card { padding:24rpx; display:flex; align-items:center; gap:18rpx; }
 .summary-main { flex:1; min-width:0; }
 .breadcrumb { display:block; color:#2563eb; font-size:22rpx; font-weight:800; }
@@ -547,6 +781,17 @@ onShow(() => {
 .stats-grid text { display:block; }
 .stats-grid text:first-child { color:#64748b; font-size:20rpx; }
 .stats-grid text:last-child { margin-top:8rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
+.realtime-card { margin-top:18rpx; padding:18rpx; }
+.realtime-head,.realtime-controls,.switch-control,.interval-picker { display:flex; align-items:center; }
+.realtime-head { justify-content:space-between; gap:16rpx; }
+.realtime-head > view { min-width:0; display:flex; align-items:baseline; gap:12rpx; }
+.realtime-head > view text:first-child { color:#0f172a; font-size:26rpx; font-weight:900; }
+.realtime-head > view text:last-child { color:#64748b; font-size:20rpx; }
+.source-pill { flex:none; padding:6rpx 12rpx; border-radius:12rpx; background:#fff7ed; color:#c2410c; font-size:20rpx; font-weight:800; }
+.realtime-controls { margin-top:16rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; justify-content:space-between; gap:10rpx; }
+.switch-control { min-width:0; gap:6rpx; color:#475569; font-size:21rpx; }
+.switch-control switch { transform:scale(.72); transform-origin:center; margin:0 -8rpx; }
+.interval-picker { width:104rpx; height:52rpx; padding:0 12rpx; box-sizing:border-box; justify-content:space-between; border:2rpx solid #dbe5f1; border-radius:14rpx; color:#0f172a; font-size:21rpx; font-weight:800; }
 .search-card { margin-top:18rpx; padding:12rpx; display:flex; align-items:center; gap:12rpx; }
 .search-card :deep(.uni-easyinput) { flex:1; min-width:0; }
 .icon-btn,.popup-close { border:0; padding:0; margin:0; background:transparent; display:flex; align-items:center; justify-content:center; }
@@ -557,6 +802,8 @@ onShow(() => {
 .sync-card text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sync-card text:first-child { color:#64748b; font-size:20rpx; }
 .sync-card text:last-child { margin-top:6rpx; color:#0f172a; font-size:22rpx; font-weight:800; }
+.error-box { margin-top:14rpx; padding:14rpx 16rpx; border:2rpx solid #fecaca; border-radius:16rpx; background:#fef2f2; color:#b91c1c; display:flex; align-items:flex-start; gap:10rpx; font-size:22rpx; line-height:1.45; }
+.error-box text { flex:1; min-width:0; word-break:break-all; }
 .auto-report-card { margin-top:14rpx; padding:18rpx; }
 .section-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
 .section-head view { min-width:0; }
@@ -603,7 +850,7 @@ onShow(() => {
 .runtime-badge.success { color:#15803d; background:#dcfce7; }
 .runtime-badge.failed { color:#be123c; background:#ffe4e6; }
 .runtime-badge.unknown { color:#64748b; background:#f1f5f9; }
-.metric-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(3,1fr); gap:12rpx; }
+.metric-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(2,1fr); gap:12rpx; }
 .metric-grid view { min-width:0; padding:14rpx; background:#f8fafc; border:2rpx solid #e2e8f0; border-radius:16rpx; }
 .metric-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .metric-grid text:first-child { color:#64748b; font-size:20rpx; }
@@ -611,17 +858,40 @@ onShow(() => {
 .part-box { margin-top:16rpx; padding:16rpx; background:#f8fafc; border-radius:16rpx; }
 .part-box text { display:block; color:#334155; font-size:22rpx; line-height:1.45; word-break:break-all; }
 .part-box text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
+.telemetry-grid { margin-top:12rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; display:grid; grid-template-columns:.75fr 1fr 1fr; gap:10rpx; }
+.telemetry-grid view { min-width:0; }
+.telemetry-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.telemetry-grid text:first-child { color:#94a3b8; font-size:19rpx; }
+.telemetry-grid text:last-child { margin-top:4rpx; color:#475569; font-size:20rpx; font-weight:800; }
 .card-footer { margin-top:16rpx; display:flex; align-items:center; justify-content:space-between; gap:16rpx; color:#64748b; font-size:22rpx; }
 .link-text { display:flex; align-items:center; gap:4rpx; color:#2563eb; font-weight:800; }
-.popup-panel { max-height:78vh; padding:24rpx; border-radius:28rpx 28rpx 0 0; box-sizing:border-box; overflow-y:auto; }
+.popup-panel { max-height:82vh; padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:28rpx 28rpx 0 0; box-sizing:border-box; overflow-y:auto; }
 .popup-head { display:flex; align-items:center; justify-content:space-between; gap:18rpx; padding-bottom:18rpx; border-bottom:2rpx solid #eef2f7; }
 .popup-title { display:block; color:#0f172a; font-size:32rpx; font-weight:900; }
 .popup-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
 .popup-close { width:64rpx; height:64rpx; border-radius:999rpx; background:#f8fafc; }
-.history-filter { margin-top:18rpx; display:grid; grid-template-columns:180rpx 1fr; gap:12rpx; align-items:center; }
-.history-filter :deep(.uni-select),.history-filter :deep(.uni-date-x) { border-color:#dbe5f1; border-radius:16rpx; }
+.history-filter { margin-top:18rpx; display:grid; grid-template-columns:1fr 64rpx; gap:12rpx; align-items:center; }
+.history-filter :deep(.uni-date-x) { border-color:#dbe5f1; border-radius:16rpx; }
+.history-refresh { width:64rpx; height:64rpx; min-height:64rpx; padding:0; margin:0; border:2rpx solid #bfdbfe; border-radius:16rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
+.history-refresh[disabled] { opacity:.55; }
 .inline-state { padding:50rpx 20rpx; color:#64748b; text-align:center; font-size:24rpx; }
+.history-stats { margin-top:18rpx; display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
+.history-stats view { min-width:0; padding:14rpx; border:2rpx solid #e2e8f0; border-radius:14rpx; background:#f8fafc; }
+.history-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.history-stats text:first-child { color:#64748b; font-size:20rpx; }
+.history-stats text:last-child { margin-top:6rpx; color:#0f172a; font-size:24rpx; font-weight:900; }
+.trend-section { margin-top:22rpx; padding-top:18rpx; border-top:2rpx solid #eef2f7; }
+.trend-head,.history-list-title { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.trend-head text:first-child,.history-list-title text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
+.trend-head text:last-child,.history-list-title text:last-child { color:#64748b; font-size:20rpx; }
+.trend-chart { height:230rpx; margin-top:16rpx; display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); align-items:end; gap:8rpx; }
+.trend-column { min-width:0; height:100%; display:flex; flex-direction:column; align-items:center; }
+.trend-column > text:first-child { height:30rpx; color:#2563eb; font-size:18rpx; font-weight:900; }
+.trend-column > text:last-child { margin-top:7rpx; color:#64748b; font-size:17rpx; white-space:nowrap; }
+.trend-track { width:24rpx; height:150rpx; margin-top:4rpx; border-radius:8rpx 8rpx 3rpx 3rpx; background:#eef2f7; display:flex; align-items:flex-end; overflow:hidden; }
+.trend-track view { width:100%; min-height:0; border-radius:8rpx 8rpx 3rpx 3rpx; background:#2563eb; }
 .history-list { margin-top:18rpx; }
+.history-list-title { padding-bottom:8rpx; }
 .history-row { padding:18rpx 0; border-bottom:2rpx solid #eef2f7; display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
 .history-row view { min-width:0; }
 .history-row text { display:block; }

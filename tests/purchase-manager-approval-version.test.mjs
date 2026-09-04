@@ -40,3 +40,22 @@ test('purchase manager reads the reviewed version from every supported ERP detai
   assert.equal(adapter.approvalReviewedVersion({}, {}, { version: '11' }), '11')
   assert.equal(adapter.approvalReviewedVersion({ approvalVersion: '12' }, {}, { version: 'stale' }), '12')
 })
+
+test('purchase manager localizes manual dispatch approval labels', () => {
+  const start = pageSource.indexOf('const APPROVAL_BUSINESS_TYPE_LABELS')
+  const end = pageSource.indexOf('function approvalDetailValue', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
+
+  const firstText = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '')
+  const workflowStatusLabels = {}
+  const labels = new Function(
+    'firstText',
+    'WORKFLOW_STATUS_LABELS',
+    `${pageSource.slice(start, end)}; return { localizedApprovalBusinessType, localizedApprovalProcess }`
+  )(firstText, workflowStatusLabels)
+
+  assert.equal(labels.localizedApprovalBusinessType('purchase_manual_dispatch'), '人工直派审批')
+  assert.equal(labels.localizedApprovalProcess('purchase_manual_dispatch_approval'), '人工直派审批')
+  assert.equal(labels.localizedApprovalProcess('unknown_process_code'), 'unknown_process_code')
+})
