@@ -4600,7 +4600,7 @@ function inferDesignImportSheetTypeFromRows(rows = []) {
 }
 function designImportSheetType(interaction) {
   const cache = designImportPreviewCacheEntry(interaction)
-  if (cache?.sheetType !== null) return cache.sheetType
+  if (cache && cache.sheetType !== null) return cache.sheetType
   const values = cache?.values || designImportValues(interaction)
   const explicit = firstText(values.sheetType, values.sheet_type, values.sheetTypeLabel, values.sheet_type_label)
   const nested = explicit || findFirstDeep(values, ['sheetType', 'sheet_type'])
@@ -4880,7 +4880,7 @@ function designImportTotalQuantity(interaction) {
   const values = designImportValues(interaction)
   const explicit = firstText(values.totalQuantity, values.total_quantity)
   if (explicit) return explicit
-  if (cache?.totalQuantity !== null) return cache.totalQuantity
+  if (cache && cache.totalQuantity !== null) return cache.totalQuantity
   const total = (cache?.rows || []).reduce((sum, row) => sum + numberValue(designImportRowValue(row, 'qty', 'quantity'), 0), 0)
   const result = !total ? '-' : Number.isInteger(total) ? String(total) : total.toFixed(3).replace(/\.?0+$/, '')
   if (cache) cache.totalQuantity = result
@@ -4907,7 +4907,7 @@ function designImportColumnLabel(key) {
 }
 function designImportTechRequirements(interaction) {
   const cache = designImportPreviewCacheEntry(interaction)
-  if (cache?.techRequirements !== null) return cache.techRequirements
+  if (cache && cache.techRequirements !== null) return cache.techRequirements
   const values = designImportValues(interaction)
   const directCandidates = [
     values.techRequirements,

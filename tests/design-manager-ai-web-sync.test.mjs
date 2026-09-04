@@ -197,7 +197,10 @@ test("quality dispatch stage attachments use the shared upload contract", () => 
   assert.match(popup, /attachments: stageAttachments\.value/);
   assert.match(popup, /uploadingAttachment/);
   assert.match(popup, /removeStageAttachment/);
-  assert.match(qualityApi, /exceptionApi\.uploadAttachment/);
+  assert.match(qualityApi, /uploadMultipartFile/);
+  assert.match(qualityApi, /buildUploadUrl\('\/common\/upload'\)/);
+  assert.match(qualityApi, /uni\.uploadFile\(uploadOptions\)/);
+  assert.doesNotMatch(qualityApi, /from ['"]\.\.\/\.\.\/\.\.\/\.\.\/api\//);
 });
 
 test("design manager mobile session creation only sends the web-compatible context fields", () => {
