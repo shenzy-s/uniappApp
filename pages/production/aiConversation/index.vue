@@ -2091,6 +2091,9 @@
         </view>
         <view class="preplan-dialog-toolbar">
           <text>{{ preplanDialogToolbarText(activePreplanSection) }}</text>
+          <text v-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-project-due">
+            项目交期：{{ activePreplanSection.projectDueDate || '未设置' }}
+          </text>
           <view v-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-actions">
             <button @click="preplanDueOpen = !preplanDueOpen">委外交期</button>
             <button @click="togglePreplanAddPanel">添加委外</button>
@@ -2226,13 +2229,19 @@
           <view v-else-if="!activePreplanRows.length && activePreplanSection.variant !== 'approval'" class="preplan-dialog-empty">{{ activePreplanSection.emptyText || '暂无明细' }}</view>
           <view v-else-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-section">
             <view v-if="preplanDueOpen" class="preplan-due-panel">
-              <text>默认委外交期（必填）</text>
+              <view class="preplan-due-field-head">
+                <text>委外交期 <text class="preplan-required-mark">*</text></text>
+                <text>必填；应用于本次确认的全部委外工单</text>
+              </view>
               <picker mode="date" :value="preplanDefaultDueDate" @change="changePreplanDefaultDueDate">
                 <view :class="preplanDefaultDueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
                   {{ preplanDefaultDueDate || '年 / 月 / 日' }}
                 </view>
               </picker>
-              <text>必填；单张工单未单独设置时使用默认交期</text>
+              <button class="preplan-due-clear" :disabled="!preplanDefaultDueDate" @click="setPreplanDefaultDueDate('')">清空</button>
+              <text class="preplan-due-project-hint">
+                无委外项时自动使用项目交期 {{ activePreplanSection.projectDueDate || '（未设置）' }}；有委外项时请单独填写委外交期。
+              </text>
             </view>
             <view v-if="preplanDueTask" class="preplan-due-progress">
               <view class="preplan-due-progress-head">
@@ -2355,9 +2364,14 @@
                         </view>
                         <view v-if="openedSkippedGroups.includes(costSheetApprovalRowToggleKey(boardGroup.key, row, index))" class="preplan-approval-detail">
                           <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
+                          <text v-if="costSheetApprovalSourceText(row)" class="preplan-approval-source">来源预排产：{{ costSheetApprovalSourceText(row) }}</text>
                           <label class="preplan-reason-field">
                             <text>委外原因</text>
-                            <view class="preplan-reason-value">{{ costSheetApprovalReason(row) }}</view>
+                            <input
+                              :value="costSheetApprovalReasonValue(row)"
+                              :disabled="costSheetPreplanApprovalDone(row) || !costSheetSelectedOutsourceItems(row).length"
+                              @input="updatePreplanApprovalReason(row, $event)"
+                            />
                           </label>
                           <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
                             <button
@@ -3043,6 +3057,7 @@ const preplanDueDateMap = ref({})
 const preplanMoldDueEditor = ref({ moldNo: '', dueDate: '' })
 const preplanMoldDueRefreshing = ref(false)
 const preplanOperationSelectionMap = ref({})
+const preplanReasonOverrides = ref({})
 const preplanApprovalPartSearch = ref('')
 const preplanApprovalPartFilter = ref('all')
 const preplanApprovalFilterOptions = [
@@ -11967,6 +11982,7 @@ function costSheetPreplanApprovalSection(result = {}) {
     mandatoryOutsourceCount: counts.mandatory,
     capacitySuggestedCount: counts.capacitySuggested,
     relatedWorkOrderCount: rows.length,
+    projectDueDate: costSheetProjectDueDate(result, rows),
     emptyText: '暂无可审批转正式排产的工单',
     variant: 'approval'
   }
@@ -12034,6 +12050,7 @@ async function openPreplanDialog(section = {}) {
   preplanOperationSelectionMap.value = {}
   preplanApprovalPartSearch.value = ''
   preplanApprovalPartFilter.value = 'all'
+  preplanReasonOverrides.value = {}
   preplanAddOpen.value = false
   preplanAddScope.value = 'operation'
   preplanAddSelectedRowKey.value = ''
@@ -12389,6 +12406,23 @@ function costSheetDefaultApprovalDueDate(result = {}, rows = []) {
   const rowDueDates = Array.from(new Set(normalizeList(rows).map((row) => costSheetApprovalDueDate(row)).filter(Boolean)))
   return rowDueDates.length === 1 ? rowDueDates[0] : ''
 }
+function costSheetProjectDueDate(result = {}, rows = []) {
+  const dueKeys = [
+    'projectDueDate',
+    'project_due_date',
+    'plannedDueTime',
+    'planned_due_time',
+    'plannedDueDate',
+    'planned_due_date'
+  ]
+  const resultSources = [result, record(result.summary), record(result.preplanSummary), record(result.preplan_summary), record(result.data)].filter(Boolean)
+  const resultDueDate = normalizeDateText(firstText(...resultSources.flatMap((source) => dueKeys.map((key) => source?.[key]))))
+  if (resultDueDate) return resultDueDate
+  const rowDueDates = Array.from(new Set(normalizeList(rows)
+    .map((row) => normalizeDateText(firstText(...dueKeys.map((key) => row?.[key]))))
+    .filter(Boolean)))
+  return rowDueDates.length === 1 ? rowDueDates[0] : ''
+}
 function costSheetSuggestedFormalScheduleTrigger(rows = []) {
   const candidates = normalizeList(rows)
     .filter((row) => firstText(row.materialStatus, row.material_status).toLowerCase() !== 'arrived')
@@ -12663,7 +12697,7 @@ function buildPreplanDueItems(rows = []) {
   return normalizeList(rows).flatMap((row) => {
     const preplanOrderId = costSheetPreplanOrderId(row)
     if (!Number.isFinite(preplanOrderId)) return []
-    const reason = costSheetApprovalReason(row)
+    const reason = costSheetApprovalReasonValue(row)
     const selectedItems = costSheetSelectedOutsourceItems(row)
     if (!selectedItems.length) {
       const rowKey = costSheetPreplanRowKey(row)
@@ -13398,6 +13432,26 @@ function costSheetOutsourceItemText(item = {}) {
 }
 function costSheetApprovalProcessText(row = {}) {
   return costSheetApprovalScopeSummary(row)
+}
+function costSheetApprovalSourceText(row = {}) {
+  return firstText(
+    row.sourcePreplanNo,
+    row.source_preplan_no,
+    row.sourcePreplanOrderNo,
+    row.source_preplan_order_no,
+    row.sourcePreplanId,
+    row.source_preplan_id
+  )
+}
+function costSheetApprovalReasonValue(row = {}) {
+  const key = costSheetPreplanRowKey(row)
+  return (key && preplanReasonOverrides.value[key]) || costSheetApprovalReason(row)
+}
+function updatePreplanApprovalReason(row = {}, event = {}) {
+  const key = costSheetPreplanRowKey(row)
+  if (!key) return
+  const value = firstText(event?.detail?.value, event?.target?.value)
+  preplanReasonOverrides.value = { ...preplanReasonOverrides.value, [key]: value }
 }
 function costSheetApprovalReason(row = {}) {
   if (costSheetApprovalWholeSelected(row)) return '生管审批选择委外'
@@ -14381,6 +14435,7 @@ onUnload(() => {
 .preplan-dialog-toolbar { flex:0 0 auto; min-height:82rpx; padding:0 26rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
 .preplan-dialog-toolbar text { color:#0f172a; font-size:24rpx; font-weight:900; }
 .preplan-dialog-toolbar text + text { color:#64748b; font-size:22rpx; font-weight:700; }
+.preplan-dialog-project-due { flex:0 0 auto; color:#64748b !important; font-size:20rpx !important; font-weight:700 !important; white-space:nowrap; }
 .preplan-dialog-actions { flex:0 0 auto; display:flex; align-items:center; gap:12rpx; }
 .preplan-dialog-actions button { height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:20rpx; font-weight:800; line-height:44rpx; }
 .preplan-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 26rpx 24rpx; box-sizing:border-box; background:#fff; }
@@ -14498,6 +14553,13 @@ onUnload(() => {
 .preplan-due-panel { margin-bottom:14rpx; padding:16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; gap:10rpx; }
 .preplan-due-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
 .preplan-due-panel text:last-child { font-size:19rpx; font-weight:700; color:#64748b; }
+.preplan-due-field-head { display:flex; align-items:baseline; justify-content:space-between; gap:12rpx; }
+.preplan-due-field-head > text:first-child { color:#334155; font-size:22rpx; font-weight:900; }
+.preplan-due-field-head > text:last-child { color:#64748b; font-size:19rpx; font-weight:700; }
+.preplan-required-mark { color:#dc2626 !important; font-size:22rpx !important; }
+.preplan-due-clear { width:max-content; height:42rpx; min-height:42rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; font-weight:800; }
+.preplan-due-clear[disabled] { opacity:.45; }
+.preplan-due-project-hint { display:block; font-size:19rpx !important; line-height:1.45; font-weight:700 !important; }
 .preplan-due-panel input { width:50%; min-width:360rpx; height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; box-sizing:border-box; }
 .preplan-due-panel picker { width:50%; min-width:360rpx; }
 .preplan-date-picker { height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; line-height:48rpx; box-sizing:border-box; }
@@ -14580,6 +14642,7 @@ onUnload(() => {
 .preplan-approval-head > view:last-child text { color:#1d4ed8; font-size:20rpx; font-weight:900; white-space:nowrap; }
 .preplan-approval-detail { margin-top:12rpx; padding-top:12rpx; border-top:1rpx dashed #cbd5e1; }
 .preplan-approval-process { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.35; word-break:break-word; }
+.preplan-approval-source { display:block; margin-top:7rpx; color:#64748b; font-size:19rpx; line-height:1.35; word-break:break-word; }
 .preplan-reason-field { margin-top:12rpx; display:grid; gap:8rpx; }
 .preplan-reason-field text { color:#64748b; font-size:20rpx; font-weight:800; }
 .preplan-reason-field input { height:46rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; box-sizing:border-box; }
