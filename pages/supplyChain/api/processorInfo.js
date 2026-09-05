@@ -14,5 +14,7 @@ export const processorInfoApi = {
   async status(id, status) { return ok(await http.put(`/supply-chain/processor-info/processors/${id}/status`, { status }), '修改状态失败') },
   async remove(id) { return ok(await http.delete(`/supply-chain/processor-info/processors/${id}`), '删除加工方失败') },
   async saveProcessPrices(id, items) { return ok(await http.put(`/supply-chain/processor-info/${id}/process-prices`, { items }), '保存工序报价失败') },
+  async deleteProcessPrice(id, priceId) { return ok(await http.delete(`/supply-chain/processor-info/${id}/process-prices/${priceId}`), '删除工序报价失败') },
   async saveMaterialPrices(id, items) { return ok(await http.put(`/supply-chain/processor-info/${id}/material-prices`, { items }), '保存材质报价失败') },
+  async deleteMaterialPrice(id, priceId) { return ok(await http.delete(`/supply-chain/processor-info/${id}/material-prices/${priceId}`), '删除材质报价失败') },
 }

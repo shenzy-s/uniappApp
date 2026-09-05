@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict'
+﻿import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
@@ -12,6 +12,7 @@ test('processor maintenance pages are registered in a dedicated subpackage', () 
   assert.ok(pkg)
   assert.deepEqual(pkg.pages.map((item) => item.path), [
     'processorInfo/index',
+    'processorInfo/detail',
     'processorRejectReason/index',
     'processorMaterialReceiptExceptionReason/index',
     'processorInquiryTiming/index',
@@ -61,4 +62,28 @@ test('processor account can fall back to the self-scoped detail endpoint', () =>
   const page = read('pages/supplyChain/processorInfo/index.vue')
   assert.match(api, /processor-info\/self/)
   assert.match(page, /api\.self\(\)/)
+})
+
+test('processor list opens a detail page with Web maintenance sections', () => {
+  const list = read('pages/supplyChain/processorInfo/index.vue')
+  const detail = read('pages/supplyChain/processorInfo/detail.vue')
+  assert.match(list, /navigateTo\(\{url:`\/pages\/supplyChain\/processorInfo\/detail\?id=/)
+  for (const label of ['基本信息', '对账方式', '工序标价', '热处理材质']) assert.match(detail, new RegExp(label))
+  assert.match(detail, /saveProcessPrices/)
+  assert.match(detail, /saveMaterialPrices/)
+  assert.match(detail, /reconcilePriceApi\.configs/)
+  assert.match(detail, /detailCanEdit/)
+  assert.match(detail, /openBasicForm/)
+  assert.doesNotMatch(detail, /class="nav-title"/)
+  assert.match(detail, /class="secondary edit-basic"/)
+  assert.match(detail, /v-model="row\.taxRate"/)
+  assert.match(detail, /taxIncluded/)
+  assert.match(detail, /deleteProcess\(/)
+  assert.match(detail, /deleteMaterial\(/)
+  assert.match(detail, /@click="addProcess"/)
+  assert.match(detail, /@click="addMaterial"/)
+  assert.match(detail, /function addProcess/)
+  assert.match(detail, /function addMaterial/)
+  assert.match(read('pages/supplyChain/api/processorInfo.js'), /deleteProcessPrice/)
+  assert.match(read('pages/supplyChain/api/processorInfo.js'), /deleteMaterialPrice/)
 })
