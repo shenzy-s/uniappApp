@@ -42,16 +42,38 @@
               <text v-if="!externalBizTypeScope.length" class="muted">正在读取 ERP 身份范围</text>
             </view>
           </view>
+          <scroll-view v-if="isInternalUser" scroll-x class="business-tab-scroll" :show-scrollbar="false">
+            <view class="business-tab-list">
+              <button
+                v-for="item in statementTypeTabs"
+                :key="item.value"
+                :class="activeBizTypeTab === item.value ? 'type-tab active' : 'type-tab'"
+                @click="selectStatementTypeTab(item.value)"
+              >
+                <text>{{ item.text }}</text>
+              </button>
+            </view>
+          </scroll-view>
           <view class="query-toolbar">
             <button v-if="canGenerate" class="generate-btn" @click="openGenerate">
               <uni-icons type="plusempty" size="18" color="#ffffff" />
               <text>未对账明细</text>
             </button>
-            <button :class="filterVisible ? 'filter-btn active' : 'filter-btn'" @click="openFilter">
-              <uni-icons type="tune" size="18" :color="filterVisible ? '#2563eb' : '#64748b'" />
+            <button :class="filterButtonActive ? 'filter-btn active' : 'filter-btn'" @click="openFilter">
+              <uni-icons type="tune" size="18" :color="filterButtonActive ? '#2563eb' : '#64748b'" />
               <text>筛选</text>
+              <text v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</text>
             </button>
           </view>
+
+          <scroll-view v-if="activeFilterTags.length" scroll-x class="active-filter-scroll" :show-scrollbar="false">
+            <view class="active-filter-list">
+              <button v-for="item in activeFilterTags" :key="item.key" @click="clearAppliedFilter(item.key)">
+                <text>{{ item.label }}</text>
+                <uni-icons type="closeempty" size="13" color="#2563eb" />
+              </button>
+            </view>
+          </scroll-view>
 
           <view v-if="canLaunchReconcile && (launchCandidateOverviewLoading || launchCandidateGroups.length)" class="launch-overview">
             <view class="launch-overview-head">
@@ -203,13 +225,26 @@
           </button>
         </view>
         <scroll-view scroll-y class="filter-scroll">
-          <view class="field-block"><text class="label">对账进度</text><uni-data-checkbox v-model="queryForm.lifecycleStage" mode="button" :localdata="lifecycleStageOptions" selected-color="#2563eb" /></view>
-          <view class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="queryForm.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
-          <view class="field-block"><text class="label">账期月份</text><uni-easyinput v-model="queryForm.statementMonth" placeholder="例如 2026-06" :input-border="false" :styles="inputStyles" /></view>
-          <view v-if="isInternalUser" class="field-block"><text class="label">伙伴名称</text><uni-easyinput v-model="queryForm.partnerName" placeholder="供应商/加工方名称" :input-border="false" :styles="inputStyles" /></view>
-          <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模具号" :input-border="false" :styles="inputStyles" /></view>
-          <view class="field-block"><text class="label">来源单号</text><uni-easyinput v-model="queryForm.sourceNo" placeholder="采购/发货/入库/退货单号" :input-border="false" :styles="inputStyles" /></view>
-          <view class="field-block"><text class="label">状态</text><uni-data-checkbox v-model="queryForm.status" mode="button" :localdata="statusOptions" selected-color="#2563eb" /></view>
+          <view class="field-block"><text class="label">对账进度</text><uni-data-checkbox v-model="filterDraft.lifecycleStage" mode="button" :localdata="lifecycleStageOptions" selected-color="#2563eb" /></view>
+          <view v-if="!isInternalUser" class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="filterDraft.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
+          <view class="field-block">
+            <text class="label">账期月份</text>
+            <view class="filter-month-control">
+              <picker class="filter-month-picker" mode="date" fields="month" :value="filterMonthPickerValue" @change="selectFilterMonth">
+                <view class="picker-field filter-month-field">
+                  <text :class="filterDraft.statementMonth ? '' : 'picker-placeholder'">{{ filterDraft.statementMonth || '选择月份' }}</text>
+                  <uni-icons type="calendar" size="17" color="#64748b" />
+                </view>
+              </picker>
+              <button v-if="filterDraft.statementMonth" class="field-clear-btn" @click.stop="clearFilterMonth">
+                <uni-icons type="closeempty" size="16" color="#64748b" />
+              </button>
+            </view>
+          </view>
+          <view v-if="isInternalUser" class="field-block"><text class="label">伙伴名称</text><uni-easyinput v-model="filterDraft.partnerName" placeholder="供应商/加工方名称" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="filterDraft.moldNo" placeholder="请输入模具号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">来源单号</text><uni-easyinput v-model="filterDraft.sourceNo" placeholder="采购/发货/入库/退货单号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">状态</text><uni-data-checkbox v-model="filterDraft.status" mode="button" :localdata="statusOptions" selected-color="#2563eb" /></view>
         </scroll-view>
         <view class="filter-actions filter-footer">
           <button class="ghost-btn action-btn" @click="resetFilter">重置</button>
@@ -300,33 +335,69 @@
             </view>
           </view>
 
+          <button v-if="hasInternalApproval" class="approval-shortcut" @click="openApprovalFlow">
+            <view>
+              <text>审批流程</text>
+              <text>{{ approvalCurrentNodeText }}</text>
+            </view>
+            <view>
+              <text v-if="approvalNeedsAction">待我处理</text>
+              <uni-icons type="right" size="18" color="#2563eb" />
+            </view>
+          </button>
+
           <view v-if="statementContinuation.readOnly || statementContinuation.staleTask" class="continuation-alert">
             <text>{{ statementContinuation.readOnly ? '当前仅可只读查看 ERP 最新版本' : '原任务已失效，已切换至 ERP 当前任务' }}</text>
             <text v-if="statementContinuation.requestedTaskId">原任务：{{ statementContinuation.requestedTaskId }}</text>
           </view>
 
-          <view v-if="!isInternalReviewScopedDetail && linkedStatementExceptions.length" class="detail-section">
-            <view class="detail-section-head"><text>关联异常与协商证据</text><text>{{ linkedStatementExceptions.length }} 条</text></view>
-            <view v-for="exception in linkedStatementExceptions" :key="exception.id || exception.exceptionNo || exception.exception_no" class="exception-evidence-row">
-              <text>{{ displayText(exception.exceptionNo || exception.exception_no, '异常单') }} · {{ displayText(exception.typeLabel || exception.type_label || exception.exceptionTypeLabel || exception.exception_type_label || exception.type, '异常') }}</text>
-              <text>状态：{{ displayText(exception.negotiationStatusLabel || exception.negotiation_status_label || exception.statusLabel || exception.status_label, '状态未返回') }}</text>
-              <text v-if="exception.settlementAmount !== undefined || exception.settlement_amount !== undefined">影响金额：{{ currencyMoney(exception.settlementAmount ?? exception.settlement_amount, detailStatement) }}</text>
-              <text>证据：{{ exceptionEvidenceText(exception) }}</text>
-              <text>数量变更：{{ exceptionOrderChangeText(exception) }}</text>
-              <view v-if="exceptionEvidenceItems(exception).length" class="exception-evidence-details">
-                <view v-for="(evidence, evidenceIndex) in exceptionEvidenceItems(exception)" :key="evidence.id || `${exception.id || 'exception'}-evidence-${evidenceIndex}`">
-                  <text>{{ evidenceTypeText(evidence.evidenceType || evidence.evidence_type) }} · {{ evidenceSpeakerText(evidence.speakerType || evidence.speaker_type) }}</text>
-                  <text>{{ evidenceTimeText(evidence.occurredAt || evidence.occurred_at || evidence.createdAt || evidence.created_at) }}</text>
-                  <text>{{ evidenceContentText(evidence.content ?? evidence.contentSnapshot ?? evidence.content_snapshot) }}</text>
-                  <text>附件 {{ evidenceAttachmentCount(evidence.attachmentIds || evidence.attachment_ids || evidence.attachments) }} 个</text>
-                </view>
+          <view v-if="!isInternalReviewScopedDetail && linkedStatementExceptions.length" class="detail-section exception-section">
+            <view class="exception-summary">
+              <view>
+                <text>关联异常 {{ linkedStatementExceptions.length }} 条</text>
+                <text>已确认对账调整 {{ confirmedAdjustmentExceptions.length }} 条 · 合计 {{ currencyMoney(detailStatement.adjustmentAmount ?? detailStatement.adjustment_amount, detailStatement) }}</text>
               </view>
-              <view v-if="exceptionOrderChangeRows(exception).length" class="exception-order-change-details">
-                <view v-for="(change, changeIndex) in exceptionOrderChangeRows(exception)" :key="change.id || change.quantityChangeRequestId || change.quantity_change_request_id || changeIndex">
-                  <text>变更申请：{{ displayText(change.quantityChangeRequestId || change.quantity_change_request_id || change.changeNo || change.change_no) }}</text>
-                  <text>变更前 {{ displayText(change.beforeQuantity ?? change.before_quantity) }} → 目标 {{ displayText(change.targetQuantity ?? change.target_quantity) }}</text>
-                  <text>影响数量：{{ displayText(change.affectedQuantity ?? change.affected_quantity) }} · 关联协商：{{ displayText(change.negotiationId || change.negotiation_id) }}</text>
+              <button @click="exceptionListExpanded = !exceptionListExpanded">
+                <text>{{ exceptionListExpanded ? '收起异常' : '查看异常' }}</text>
+                <uni-icons :type="exceptionListExpanded ? 'up' : 'down'" size="16" color="#b45309" />
+              </button>
+            </view>
+            <view v-if="exceptionListExpanded" class="exception-list">
+              <view v-for="exception in linkedStatementExceptions" :key="exception.id || exception.exceptionNo || exception.exception_no" class="exception-evidence-row">
+                <view class="exception-row-head">
+                  <view>
+                    <text>{{ displayText(exception.exceptionNo || exception.exception_no, '异常单') }}</text>
+                    <text>{{ displayText(exception.typeLabel || exception.type_label || exception.exceptionTypeLabel || exception.exception_type_label || exception.type, '异常') }}</text>
+                  </view>
+                  <text>{{ exceptionStatusText(exception) }}</text>
                 </view>
+                <view class="exception-row-facts">
+                  <text v-if="exception.settlementAmount !== undefined || exception.settlement_amount !== undefined">影响金额 {{ currencyMoney(exception.settlementAmount ?? exception.settlement_amount, detailStatement) }}</text>
+                  <text>证据 {{ exceptionEvidenceText(exception) }}</text>
+                  <text>数量变更 {{ exceptionOrderChangeRows(exception).length }} 条</text>
+                </view>
+                <button class="exception-expand-btn" @click="toggleExceptionEvidence(exception, 'statement')">
+                  {{ exceptionEvidenceExpanded(exception, 'statement') ? '收起证据' : '查看证据' }}
+                </button>
+                <template v-if="exceptionEvidenceExpanded(exception, 'statement')">
+                  <text>数量变更：{{ exceptionOrderChangeText(exception) }}</text>
+                  <view v-if="exceptionEvidenceItems(exception).length" class="exception-evidence-details">
+                    <view v-for="(evidence, evidenceIndex) in exceptionEvidenceItems(exception)" :key="evidence.id || `${exception.id || 'exception'}-evidence-${evidenceIndex}`">
+                      <text>{{ evidenceTypeText(evidence.evidenceType || evidence.evidence_type) }} · {{ evidenceSpeakerText(evidence.speakerType || evidence.speaker_type) }}</text>
+                      <text>{{ evidenceTimeText(evidence.occurredAt || evidence.occurred_at || evidence.createdAt || evidence.created_at) }}</text>
+                      <text>{{ evidenceContentText(evidence.content ?? evidence.contentSnapshot ?? evidence.content_snapshot) }}</text>
+                      <text>附件 {{ evidenceAttachmentCount(evidence.attachmentIds || evidence.attachment_ids || evidence.attachments) }} 个</text>
+                    </view>
+                  </view>
+                  <view v-if="exceptionOrderChangeRows(exception).length" class="exception-order-change-details">
+                    <view v-for="(change, changeIndex) in exceptionOrderChangeRows(exception)" :key="change.id || change.quantityChangeRequestId || change.quantity_change_request_id || changeIndex">
+                      <text>变更申请：{{ displayText(change.quantityChangeRequestId || change.quantity_change_request_id || change.changeNo || change.change_no) }}</text>
+                      <text>变更前 {{ displayText(change.beforeQuantity ?? change.before_quantity) }} → 目标 {{ displayText(change.targetQuantity ?? change.target_quantity) }}</text>
+                      <text>影响数量：{{ displayText(change.affectedQuantity ?? change.affected_quantity) }} · 关联协商：{{ displayText(change.negotiationId || change.negotiation_id) }}</text>
+                    </view>
+                  </view>
+                  <view v-if="!exceptionEvidenceItems(exception).length && !exceptionOrderChangeRows(exception).length" class="exception-empty">该异常暂无可见协商证据</view>
+                </template>
               </view>
             </view>
           </view>
@@ -506,20 +577,21 @@
                 <text>税率：{{ taxRateText(item.taxRate) }}</text>
                 <text>税务校验：{{ taxPolicyStatusText(item.taxPolicyCheckStatus) }}</text>
               </view>
-              <view v-if="exceptionsForDetail(item).length" class="exception-evidence-list">
-                <view v-for="exception in exceptionsForDetail(item)" :key="exception.id || exception.exceptionNo || exception.exception_no" class="exception-evidence-row">
-                  <text>{{ displayText(exception.exceptionNo || exception.exception_no, '异常单') }} · {{ displayText(exception.negotiationStatusLabel || exception.negotiation_status_label || exception.statusLabel || exception.status_label, '状态未返回') }}</text>
-                  <text>证据：{{ exceptionEvidenceText(exception) }}</text>
-                  <text>数量变更：{{ exceptionOrderChangeText(exception) }}</text>
-                  <view v-if="exceptionEvidenceItems(exception).length" class="exception-evidence-details">
-                    <view v-for="(evidence, evidenceIndex) in exceptionEvidenceItems(exception)" :key="evidence.id || `${exception.id || 'exception'}-row-evidence-${evidenceIndex}`">
-                      <text>{{ evidenceTypeText(evidence.evidenceType || evidence.evidence_type) }} · {{ evidenceSpeakerText(evidence.speakerType || evidence.speaker_type) }}</text>
-                      <text>{{ evidenceTimeText(evidence.occurredAt || evidence.occurred_at || evidence.createdAt || evidence.created_at) }}</text>
-                      <text>{{ evidenceContentText(evidence.content ?? evidence.contentSnapshot ?? evidence.content_snapshot) }}</text>
-                      <text>附件 {{ evidenceAttachmentCount(evidence.attachmentIds || evidence.attachment_ids || evidence.attachments) }} 个</text>
-                    </view>
+              <view v-if="exceptionsForDetail(item).length" class="exception-reference-list">
+                <view v-for="exception in exceptionsForDetail(item)" :key="exception.id || exception.exceptionNo || exception.exception_no" class="exception-reference-row">
+                  <view>
+                    <text>{{ displayText(exception.exceptionNo || exception.exception_no, '异常单') }} · {{ exceptionStatusText(exception) }}</text>
+                    <text>证据 {{ exceptionEvidenceText(exception) }} · 数量变更 {{ exceptionOrderChangeRows(exception).length }} 条</text>
                   </view>
-                  <view v-if="exceptionOrderChangeRows(exception).length" class="exception-order-change-details">
+                  <button @click="toggleExceptionEvidence(exception, `detail-${item.id || item.ledgerId || item.ledger_id || 'row'}`)">
+                    {{ exceptionEvidenceExpanded(exception, `detail-${item.id || item.ledgerId || item.ledger_id || 'row'}`) ? '收起' : '证据' }}
+                  </button>
+                  <view v-if="exceptionEvidenceExpanded(exception, `detail-${item.id || item.ledgerId || item.ledger_id || 'row'}`)" class="exception-reference-detail">
+                    <text>数量变更：{{ exceptionOrderChangeText(exception) }}</text>
+                    <view v-for="(evidence, evidenceIndex) in exceptionEvidenceItems(exception)" :key="evidence.id || `${exception.id || 'exception'}-row-evidence-${evidenceIndex}`">
+                      <text>{{ evidenceTypeText(evidence.evidenceType || evidence.evidence_type) }} · {{ evidenceSpeakerText(evidence.speakerType || evidence.speaker_type) }} · {{ evidenceTimeText(evidence.occurredAt || evidence.occurred_at || evidence.createdAt || evidence.created_at) }}</text>
+                      <text>{{ evidenceContentText(evidence.content ?? evidence.contentSnapshot ?? evidence.content_snapshot) }} · 附件 {{ evidenceAttachmentCount(evidence.attachmentIds || evidence.attachment_ids || evidence.attachments) }} 个</text>
+                    </view>
                     <view v-for="(change, changeIndex) in exceptionOrderChangeRows(exception)" :key="change.id || change.quantityChangeRequestId || change.quantity_change_request_id || changeIndex">
                       <text>变更前 {{ displayText(change.beforeQuantity ?? change.before_quantity) }} → 目标 {{ displayText(change.targetQuantity ?? change.target_quantity) }}</text>
                       <text>影响数量：{{ displayText(change.affectedQuantity ?? change.affected_quantity) }} · 关联协商：{{ displayText(change.negotiationId || change.negotiation_id) }}</text>
@@ -598,11 +670,29 @@
         <scroll-view scroll-y class="generate-scroll" :show-scrollbar="false">
           <view class="field-block"><text class="label required-label">月份</text><picker mode="selector" :range="candidateMonthOptions" :value="candidateMonthIndex" @change="selectGenerateMonth"><view class="picker-field">{{ candidateMonthLabel(generateForm.statementMonth) || '选择月份' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">业务类型</text><picker mode="selector" :range="generateBizTypes" range-key="text" :value="generateBizTypeIndex" @change="selectGenerateBizType"><view class="picker-field">{{ generateBizTypes[generateBizTypeIndex]?.text || '选择业务类型' }}</view></picker></view>
-          <view class="field-block"><text class="label required-label">供应商/加工方</text><picker mode="selector" :range="supplierOptions" range-key="fullName" :value="generatePartnerIndex" @change="selectGeneratePartner"><view class="picker-field">{{ generateForm.partnerName || '选择供应商/加工方' }}</view></picker></view>
+          <view class="field-block">
+            <text class="label required-label">供应商/加工方</text>
+            <button class="selector-button" @click="openCandidateSelector('partner')">
+              <view><text>{{ generateForm.partnerName || '选择供应商/加工方' }}</text><text v-if="selectedGeneratePartnerCode">{{ selectedGeneratePartnerCode }}</text></view>
+              <uni-icons type="right" size="17" color="#94a3b8" />
+            </button>
+          </view>
           <view class="field-block"><text class="label required-label">发起口径</text><uni-data-checkbox v-model="generateForm.scopeType" mode="button" :localdata="scopeTypeOptions" selected-color="#2563eb" @change="handleCandidateScopeChange" /></view>
-          <view class="field-block"><text :class="generateForm.scopeType === 'mold_batch' ? 'label required-label' : 'label'">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '全部模具' }}</view></picker></view>
+          <view class="field-block">
+            <text :class="generateForm.scopeType === 'mold_batch' ? 'label required-label' : 'label'">模具</text>
+            <button class="selector-button" @click="openCandidateSelector('mold')">
+              <view><text>{{ selectedMold?.moldNo || (generateForm.scopeType === 'mold_batch' ? '选择模具' : '全部模具') }}</text><text v-if="selectedMold?.projectNo">项目 {{ selectedMold.projectNo }}</text></view>
+              <uni-icons type="right" size="17" color="#94a3b8" />
+            </button>
+          </view>
           <template v-if="showCandidateAssemblyFields">
-            <view class="field-block"><text :class="generateForm.scopeType === 'mold_batch' ? 'label required-label' : 'label'">组装单</text><picker mode="selector" :range="assemblyOptions" range-key="assemblyNo" :value="assemblyOptionIndex" @change="selectCandidateAssembly"><view class="picker-field">{{ selectedAssembly?.assemblyNo || '全部组装单' }}</view></picker></view>
+            <view class="field-block">
+              <text :class="generateForm.scopeType === 'mold_batch' ? 'label required-label' : 'label'">组装单</text>
+              <button class="selector-button" :disabled="!candidateFilters.moldId" @click="openCandidateSelector('assembly')">
+                <view><text>{{ selectedAssembly?.assemblyNo || (candidateFilters.moldId ? '选择组装单' : '请先选择模具') }}</text><text v-if="selectedAssembly?.projectNo">项目 {{ selectedAssembly.projectNo }}</text></view>
+                <uni-icons type="right" size="17" color="#94a3b8" />
+              </button>
+            </view>
             <view v-if="showCandidateAssemblyStatus" class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
           </template>
           <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="generateForm.remark" type="textarea" placeholder="可不填" :input-border="false" :styles="inputStyles" /></view>
@@ -629,7 +719,12 @@
               <view class="candidate-card-head">
                 <text>{{ candidateSelected(row) ? '☑' : row.eligible === true ? '□' : '×' }}</text>
                 <view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ candidatePartnerFullName(row) }}</text></view>
-                <text :title="candidateAmountTitle(row)">结算基数 {{ currencyMoney(reconcileCandidateSignedValue(row, 'amountWithTax'), row) }}</text>
+                <view class="candidate-head-amount" :title="candidateAmountTitle(row)"><text>本次结算</text><text>{{ candidateSettlementResultText(candidateSettlementAmount(row), row) }}</text></view>
+              </view>
+              <view class="candidate-status-row">
+                <text :class="candidateIsReturn(row) ? 'candidate-status danger' : 'candidate-status success'">{{ reconcileCandidateActionText(row) }}</text>
+                <text v-if="showCandidateQualityGate" :class="candidateQualityStatusText(row) === '已放行' ? 'candidate-status success' : 'candidate-status warning'">{{ candidateQualityStatusText(row) }}</text>
+                <text :class="row.eligible === true ? 'candidate-status primary' : 'candidate-status danger'">{{ row.eligible === true ? '可发起' : '已阻断' }}</text>
               </view>
               <text>{{ candidateBusinessMeta(row) }}</text>
               <text>{{ candidateSubjectText(row) }} · 数量 {{ reconcileCandidateSignedValue(row, 'quantity') }}</text>
@@ -637,13 +732,19 @@
               <text>{{ generateForm.bizType === 'material' ? '项目/模具' : '项目/模具/组装单' }}：{{ candidateScopeText(row) }}</text>
               <text>含税单价：{{ currencyMoney(row.unitPrice, row) }}</text>
               <text v-if="showCandidateAssemblyStatus">组装状态：{{ assemblyStatusText(row.assemblyStatus ?? row.assembly_status) }}</text>
-              <text>{{ candidateBusinessAdjustmentText(row) }} · {{ candidateSettlementResultText(candidateSettlementAmount(row), row) }}</text>
+              <view class="candidate-money-row"><text>结算基数 {{ currencyMoney(reconcileCandidateSignedValue(row, 'amountWithTax'), row) }}</text><text>{{ candidateBusinessAdjustmentText(row) }}</text></view>
               <text v-if="showCandidateQualityGate">品质放行：{{ candidateQualityStatusText(row) }}{{ candidateQualityConfirmationText(row) }}</text>
               <text>异常 {{ displayText(row.exceptionCount ?? row.exception_count, '0') }} 条 · 未解决 {{ displayText(row.unresolvedSettlementExceptionCount ?? row.unresolved_settlement_exception_count, '0') }} 条</text>
               <text v-if="showCandidateCarryoverFields">{{ periodInclusionText(row) }}</text>
               <text v-if="showCandidateCarryoverFields">{{ periodInclusionBasisText(row, generateForm.statementMonth) }}</text>
               <text v-if="row.eligible !== true" class="candidate-block-reason">{{ candidateBlockedReason(row) }}</text>
-              <button @click.stop="openCandidateDocumentChain(row)">查看单据链</button>
+              <view class="candidate-card-actions">
+                <button @click.stop="toggleCandidateBreakdown(row)">{{ candidateBreakdownExpanded(row) ? '收起构成' : '查看构成' }}</button>
+                <button @click.stop="openCandidateDocumentChain(row)">查看单据链</button>
+              </view>
+              <view v-if="candidateBreakdownExpanded(row)" class="candidate-breakdown">
+                <view v-for="item in candidateSettlementBreakdown(row)" :key="item.label"><text>{{ item.label }}</text><text>{{ item.value }}</text></view>
+              </view>
             </view>
             <button v-if="candidateHasMore" class="ghost-btn candidate-load-more" :disabled="candidateLoadingMore" @click="loadMoreCandidates">
               {{ candidateLoadingMore ? '加载中...' : `加载更多（已加载 ${candidateRows.length}/${candidateTotal}）` }}
@@ -704,10 +805,45 @@
             </view>
           </view>
         </scroll-view>
-        <view class="filter-actions generate-actions">
-          <button class="ghost-btn action-btn" @click="closeGenerate">取消</button>
-          <button class="primary-btn action-btn" :disabled="previewLoading || !selectedCandidateRows.length" @click="previewStatement">{{ previewLoading ? '预览中...' : '预览并确认生成' }}</button>
+        <view class="candidate-sticky-footer">
+          <button class="candidate-sticky-summary" @click="candidateSummaryExpanded = !candidateSummaryExpanded">
+            <view><text>已选 {{ selectedCandidateLedgerIds.length }} 条流水</text><text>{{ candidateSettlementResultText(candidateSelectedSettlementAmount) }}</text></view>
+            <uni-icons :type="candidateSummaryExpanded ? 'down' : 'up'" size="17" color="#2563eb" />
+          </button>
+          <view v-if="candidateSummaryExpanded" class="candidate-sticky-detail">
+            <text>候选 {{ selectedCandidateRows.length }} 个 · 数量 {{ candidateSelectedQuantity }}</text>
+            <text>结算基数 {{ candidateCurrencyMoney(candidateSelectedBaseAmount) }} · {{ candidateSelectedAdjustmentText }}</text>
+            <view><button v-if="selectableCandidateRows.length" @click="toggleAllCandidates">{{ allCandidatesSelected ? '取消全选' : '全选已加载' }}</button><button v-if="candidateHasMore" :disabled="candidateLoadingMore" @click="selectAllCandidatePages">全选全部可发起</button></view>
+          </view>
+          <text v-if="candidatePreviewDisabledReason" class="candidate-action-hint">{{ candidatePreviewDisabledReason }}</text>
+          <view class="filter-actions generate-actions">
+            <button class="ghost-btn action-btn" @click="closeGenerate">取消</button>
+            <button class="primary-btn action-btn" :disabled="previewLoading || !selectedCandidateRows.length" @click="previewStatement">{{ previewLoading ? '预览中...' : '预览并确认生成' }}</button>
+          </view>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="candidateSelectorPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel selector-panel">
+        <view class="popup-head">
+          <view><text class="popup-title">{{ candidateSelectorTitle }}</text><text class="popup-subtitle">{{ candidateSelectorSubtitle }}</text></view>
+          <button class="popup-close" @click="closeCandidateSelector"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
+        </view>
+        <uni-search-bar v-model="candidateSelectorKeyword" class="selector-search" radius="18" :placeholder="candidateSelectorPlaceholder" cancel-button="none" />
+        <scroll-view scroll-y class="selector-scroll">
+          <button v-if="candidateSelectorCanClear" class="selector-row clear-row" @click="clearCandidateSelector">
+            <view><text>{{ candidateSelectorClearLabel }}</text><text>不限制当前筛选范围</text></view>
+            <uni-icons type="closeempty" size="16" color="#64748b" />
+          </button>
+          <button v-for="item in filteredCandidateSelectorOptions" :key="`${candidateSelectorMode}-${item.id}`" class="selector-row" @click="selectCandidateSelectorOption(item)">
+            <view><text>{{ candidateSelectorPrimaryText(item) }}</text><text>{{ candidateSelectorSecondaryText(item) }}</text></view>
+            <uni-icons type="right" size="16" color="#94a3b8" />
+          </button>
+          <view v-if="candidateSelectorLoading" class="selector-empty"><text>正在加载...</text></view>
+          <view v-else-if="candidateSelectorError" class="selector-empty error"><text>{{ candidateSelectorError }}</text><button @click="retryCandidateSelector">重新加载</button></view>
+          <view v-else-if="!filteredCandidateSelectorOptions.length" class="selector-empty"><text>没有匹配的选项</text></view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -838,6 +974,33 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="approvalPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel approval-flow-panel">
+        <view class="popup-head">
+          <view><text class="popup-title">审批流程</text><text class="popup-subtitle">{{ displayText(detailStatement.statementNo) }} · {{ approvalCurrentNodeText }}</text></view>
+          <button class="popup-close" @click="approvalPopup?.close()"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
+        </view>
+        <view class="approval-flow-overview">
+          <view><text>当前节点</text><text>{{ approvalCurrentNodeText }}</text></view>
+          <view><text>对账单位</text><text>{{ displayText(detailStatement.partnerName) }}</text></view>
+          <view><text>金额 / 月份</text><text>{{ statementSettlementResultText(detailStatement) }} / {{ displayText(detailStatement.statementMonth) }}</text></view>
+        </view>
+        <scroll-view scroll-y class="approval-flow-scroll">
+          <view v-if="approvalFlowGroups.length">
+            <view v-for="(group, groupIndex) in approvalFlowGroups" :key="`popup-${group.key}`" class="approval-phase">
+              <view class="approval-phase-head"><text>{{ approvalGroupName(group) }}</text><text>{{ group.parallel ? '并行阶段' : '串行阶段' }}</text></view>
+              <view v-for="(node, nodeIndex) in group.nodes" :key="`popup-${approvalNodeCode(node) || nodeIndex}-${nodeIndex}`" class="timeline-node">
+                <text>{{ groupIndex + 1 }}{{ group.nodes.length > 1 ? `.${nodeIndex + 1}` : '' }}</text>
+                <view><text>{{ approvalNodeName(node) }}</text><text>{{ approvalNodePersonText(node) }} · {{ approvalNodeStateLabel(node) }}</text><text v-if="approvalNodeTimeText(node)">{{ approvalNodeTimeText(node) }}</text><text v-if="approvalNodeComment(node)">意见：{{ approvalNodeComment(node) }}</text></view>
+              </view>
+            </view>
+          </view>
+          <view v-else class="mini-empty">暂未读取到审批节点</view>
+        </scroll-view>
+        <view class="form-actions"><button class="primary-btn action-btn" @click="approvalPopup?.close()">关闭</button></view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="disputePopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel dispute-panel">
         <view class="popup-head"><view><text class="popup-title">提出异议</text><text class="popup-subtitle">整单或单条异议均提交至 ERP</text></view><button class="popup-close" @click="disputePopup?.close()"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
@@ -918,7 +1081,9 @@ const generatePopup = ref(null)
 const previewPopup = ref(null)
 const chainPopup = ref(null)
 const reviewPopup = ref(null)
+const approvalPopup = ref(null)
 const disputePopup = ref(null)
+const candidateSelectorPopup = ref(null)
 const rows = ref([])
 const total = ref(0)
 const externalWorkbenchSummary = ref(null)
@@ -926,6 +1091,7 @@ const initialized = ref(false)
 const firstShowHandled = ref(false)
 const loaded = ref(false)
 const filterVisible = ref(false)
+const activeBizTypeTab = ref('all')
 const detailLoading = ref(false)
 const detailOpen = ref(false)
 const detailRequestVersion = ref(0)
@@ -936,6 +1102,8 @@ const statementContinuation = ref({})
 const erpTimelineEvents = ref([])
 const sourceChainLoading = ref(false)
 const sourceChainData = ref({ statement: null, detail: null, chain: null, visibleScope: '' })
+const exceptionListExpanded = ref(false)
+const expandedExceptionEvidenceKeys = ref(new Set())
 const detailReviewTarget = ref(null)
 const detailReviewRows = ref([])
 const detailReviewSaving = ref(false)
@@ -959,6 +1127,8 @@ const pagingStyle = {}
 pagingStyle.height = '100vh'
 // #endif
 const supplierOptions = ref([])
+const partnerOptionsLoading = ref(false)
+const partnerOptionsError = ref('')
 const candidateMonthOptions = ref([])
 const completeCandidateMonths = ref([])
 const launchBootstrap = ref({})
@@ -971,8 +1141,16 @@ const candidateRequestVersion = ref(0)
 const candidateRows = ref([])
 const candidateTotal = ref(0)
 const candidateSelectionMap = ref(new Map())
+const expandedCandidateBreakdownKeys = ref(new Set())
+const candidateSummaryExpanded = ref(false)
 const moldOptions = ref([])
 const assemblyOptions = ref([])
+const moldOptionsLoading = ref(false)
+const moldOptionsError = ref('')
+const assemblyOptionsLoading = ref(false)
+const assemblyOptionsError = ref('')
+const candidateSelectorMode = ref('partner')
+const candidateSelectorKeyword = ref('')
 const candidateFilters = reactive({ moldId: '', assemblyId: '', assemblyStatus: '' })
 const previewRows = ref([])
 const previewSummary = ref({})
@@ -983,7 +1161,8 @@ const approvalLaunchLoading = ref(false)
 const approvalLaunchVisible = ref(false)
 const previewLoading = ref(false)
 const generateLoading = ref(false)
-const queryForm = reactive({ statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', lifecycleStage: 'all' })
+const queryForm = reactive(defaultQueryForm())
+const filterDraft = reactive(defaultQueryForm())
 const generateForm = reactive({ statementMonth: '', bizType: 'material', partnerId: '', partnerName: '', statementTemplateCode: 'default', scopeType: 'partner_month', remark: '' })
 const generateIdempotencyState = ref({ fingerprint: undefined, key: newIdempotencyKey() })
 const RECONCILE_WORKFLOW_PROCESS_CODE = 'purchase_reconcile_internal_approval'
@@ -1086,6 +1265,20 @@ const filterBizTypeOptions = computed(() => {
   const scope = new Set(externalBizTypeScope.value)
   return bizTypeOptions.filter((item) => !item.value || scope.has(item.value))
 })
+const filterButtonActive = computed(() => filterVisible.value || activeFilterCount.value > 0)
+const activeFilterTags = computed(() => {
+  const tags = []
+  if (queryForm.lifecycleStage !== 'all') tags.push({ key: 'lifecycleStage', label: lifecycleStageOptions.find((item) => item.value === queryForm.lifecycleStage)?.text || queryForm.lifecycleStage })
+  if (!isInternalUser.value && queryForm.bizType) tags.push({ key: 'bizType', label: bizTypeText(queryForm.bizType) })
+  if (queryForm.statementMonth) tags.push({ key: 'statementMonth', label: queryForm.statementMonth })
+  if (isInternalUser.value && trimText(queryForm.partnerName)) tags.push({ key: 'partnerName', label: `伙伴：${trimText(queryForm.partnerName)}` })
+  if (trimText(queryForm.moldNo)) tags.push({ key: 'moldNo', label: `模具：${trimText(queryForm.moldNo)}` })
+  if (trimText(queryForm.sourceNo)) tags.push({ key: 'sourceNo', label: `来源：${trimText(queryForm.sourceNo)}` })
+  if (queryForm.status) tags.push({ key: 'status', label: statusOptions.value.find((item) => item.value === queryForm.status)?.text || queryForm.status })
+  return tags
+})
+const activeFilterCount = computed(() => activeFilterTags.value.length)
+const filterMonthPickerValue = computed(() => validStatementMonth(filterDraft.statementMonth) ? filterDraft.statementMonth : currentMonthText())
 const isProcessorEntry = computed(() => isExternalUser.value && externalActorType.value === 'processor')
 const isSupplierEntry = computed(() => isExternalUser.value && externalActorType.value === 'supplier')
 const externalWorkbenchTitle = computed(() => isProcessorEntry.value ? '加工方对账工作台' : isSupplierEntry.value ? '供应商对账工作台' : '外部对账工作台')
@@ -1170,6 +1363,26 @@ const selectedAssembly = computed(() => assemblyOptions.value.find((item) => Str
 const assemblyOptionIndex = computed(() => Math.max(0, assemblyOptions.value.findIndex((item) => String(item.id) === String(candidateFilters.assemblyId))))
 const selectedAssemblyStatus = computed(() => assemblyStatusOptions.find((item) => String(item.value) === String(candidateFilters.assemblyStatus)) || assemblyStatusOptions[0])
 const assemblyStatusIndex = computed(() => Math.max(0, assemblyStatusOptions.findIndex((item) => String(item.value) === String(candidateFilters.assemblyStatus))))
+const selectedGeneratePartner = computed(() => supplierOptions.value.find((item) => String(item.id) === String(generateForm.partnerId)) || null)
+const selectedGeneratePartnerCode = computed(() => trimText(selectedGeneratePartner.value?.partnerCode || selectedGeneratePartner.value?.partner_code || selectedGeneratePartner.value?.companyCode || selectedGeneratePartner.value?.company_code))
+const candidateSelectorTitle = computed(() => ({ partner: '选择供应商/加工方', mold: '选择模具', assembly: '选择组装单' })[candidateSelectorMode.value] || '选择')
+const candidateSelectorSubtitle = computed(() => ({ partner: '支持按名称或编码搜索', mold: '支持按模具号或项目号搜索', assembly: '支持按组装单号或项目号搜索' })[candidateSelectorMode.value] || '')
+const candidateSelectorPlaceholder = computed(() => ({ partner: '搜索名称或编码', mold: '搜索模具号或项目号', assembly: '搜索组装单号或项目号' })[candidateSelectorMode.value] || '搜索')
+const candidateSelectorCanClear = computed(() => ['mold', 'assembly'].includes(candidateSelectorMode.value) && generateForm.scopeType !== 'mold_batch')
+const candidateSelectorClearLabel = computed(() => candidateSelectorMode.value === 'mold' ? '全部模具' : '全部组装单')
+const candidateSelectorLoading = computed(() => candidateSelectorMode.value === 'partner' ? partnerOptionsLoading.value : candidateSelectorMode.value === 'mold' ? moldOptionsLoading.value : assemblyOptionsLoading.value)
+const candidateSelectorError = computed(() => candidateSelectorMode.value === 'partner' ? partnerOptionsError.value : candidateSelectorMode.value === 'mold' ? moldOptionsError.value : assemblyOptionsError.value)
+const filteredCandidateSelectorOptions = computed(() => {
+  const source = candidateSelectorMode.value === 'partner' ? supplierOptions.value : candidateSelectorMode.value === 'mold' ? moldOptions.value : assemblyOptions.value
+  const keyword = trimText(candidateSelectorKeyword.value).toLowerCase()
+  return source.filter((item) => !keyword || candidateSelectorSearchText(item).includes(keyword))
+})
+const candidatePreviewDisabledReason = computed(() => {
+  if (previewLoading.value) return '正在生成预览'
+  if (!selectedCandidateRows.value.length) return '请选择可发起流水'
+  if (selectedCandidateLedgerIds.value.length > RECONCILE_CANDIDATE_SELECTION_LIMIT) return `一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水`
+  return ''
+})
 const monthlyScopeLabel = computed(() => ['part_outsource', 'process_outsource'].includes(generateForm.bizType) ? '加工方月结' : '供应商月结')
 const candidatePeriodRuleText = computed(() => generateForm.bizType === 'part_outsource'
   ? `包含${generateForm.statementMonth || '目标月份'}流水，以及上月未对账且在本月组装完成的流水`
@@ -1193,6 +1406,23 @@ const linkedStatementExceptions = computed(() => {
       const negotiationId = item?.negotiationId ?? item?.negotiation_id
       if (!negotiationId && !evidenceCount && !(Array.isArray(orderChanges) && orderChanges.length)) return
       const key = item?.id || item?.exceptionNo || item?.exception_no
+      if (!key || seen.has(String(key))) return
+      seen.add(String(key))
+      rows.push(item)
+    })
+  })
+  return rows
+})
+const confirmedAdjustmentExceptions = computed(() => {
+  const seen = new Set()
+  const rows = []
+  ;(detail.value.exceptions || []).forEach((group) => {
+    const items = Array.isArray(group?.items) ? group.items : [group]
+    items.forEach((item) => {
+      const impactStatus = trimText(item?.settlementImpactStatus || item?.settlement_impact_status)
+      const impactType = trimText(item?.settlementImpactType || item?.settlement_impact_type)
+      if (impactStatus !== 'confirmed_to_reconcile' || !['deduction', 'compensation', 'manual_adjustment'].includes(impactType)) return
+      const key = item?.id || `${item?.relatedDocNo || item?.related_doc_no}-${item?.settlementAmount ?? item?.settlement_amount}-${item?.type || ''}`
       if (!key || seen.has(String(key))) return
       seen.add(String(key))
       rows.push(item)
@@ -1235,6 +1465,14 @@ const approvalFlowNodes = computed(() => {
 })
 const approvalFlowGroups = computed(() => groupApprovalNodesByPhase(approvalFlowNodes.value))
 const hasInternalApproval = computed(() => isInternalUser.value && detailStatement.value.bizType !== 'outsource' && (approvalFlowNodes.value.length > 0 || workflowAllowedActions.value.length > 0))
+const approvalCurrentNodeText = computed(() => {
+  const current = approvalFlowNodes.value.find((node) => approvalNodeStatus(node) === 'pending')
+    || approvalFlowNodes.value.find((node) => approvalNodeCode(node) === currentWorkflowNodeCode.value)
+  if (current) return `${approvalNodeName(current)} · ${approvalNodeStateLabel(current)}`
+  if (currentWorkflowNodeCode.value) return currentWorkflowNodeCode.value
+  return approvalFlowNodes.value.length ? '流程已完成' : '暂未读取到节点'
+})
+const approvalNeedsAction = computed(() => canHandleDispute.value || hasWorkflowActionPanel.value || approvalMissingReviewRows.value.length > 0)
 const workflowActionContext = computed(() => trimText(statementContinuation.value?.actionContext || statementContinuation.value?.action_context || detailWorkflow.value?.actionContext || detailWorkflow.value?.action_context || 'standard'))
 const authoritativeExternalDispute = computed(() => {
   const latestId = Number(detail.value?.externalWorkbench?.progress?.latestDisputeId || detail.value?.externalWorkbench?.progress?.latest_dispute_id || detailStatement.value.latestDisputeId || 0)
@@ -1330,14 +1568,28 @@ const approvalLaunchNodes = computed(() => {
 const approvalParallelLaunchNodes = computed(() => approvalLaunchNodes.value.filter(isReconcileParallelStartNode))
 const approvalSerialLaunchNodes = computed(() => approvalLaunchNodes.value.filter((node) => !isReconcileParallelStartNode(node)))
 
+function defaultQueryForm() {
+  return { statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', lifecycleStage: 'all' }
+}
+
+function currentMonthText() {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
+
+function validStatementMonth(value) {
+  const month = trimText(value)
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+}
+
 function buildParams(pageNo, pageSize) {
   return {
     pageNum: pageNo,
     pageSize,
-    statementMonth: queryForm.statementMonth,
-    partnerName: queryForm.partnerName,
-    moldNo: queryForm.moldNo,
-    sourceNo: queryForm.sourceNo,
+    statementMonth: validStatementMonth(queryForm.statementMonth) ? queryForm.statementMonth : '',
+    partnerName: trimText(queryForm.partnerName),
+    moldNo: trimText(queryForm.moldNo),
+    sourceNo: trimText(queryForm.sourceNo),
     bizType: queryForm.bizType,
     status: queryForm.status,
     lifecycleStage: queryForm.lifecycleStage === 'all' ? '' : queryForm.lifecycleStage,
@@ -1399,12 +1651,45 @@ function reloadList() {
   }
   if (canGenerate.value) loadLaunchCandidateOverview()
 }
-function openFilter() { filterPopup.value?.open('bottom') }
+function openFilter() {
+  Object.assign(filterDraft, queryForm)
+  filterPopup.value?.open('bottom')
+}
 function closeFilter() { filterPopup.value?.close() }
 function onFilterPopupChange(event) { filterVisible.value = !!event.show }
-function confirmFilter() { closeFilter(); reload() }
+function selectFilterMonth(event) { filterDraft.statementMonth = trimText(event?.detail?.value) }
+function clearFilterMonth() { filterDraft.statementMonth = '' }
+function confirmFilter() {
+  if (filterDraft.statementMonth && !validStatementMonth(filterDraft.statementMonth)) {
+    toast.showToast('请选择正确的账期月份')
+    return
+  }
+  Object.assign(queryForm, defaultQueryForm(), filterDraft)
+  activeBizTypeTab.value = queryForm.bizType || 'all'
+  closeFilter()
+  reload()
+}
 function resetFilter() {
-  Object.assign(queryForm, { statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', lifecycleStage: 'all' })
+  Object.assign(queryForm, defaultQueryForm())
+  Object.assign(filterDraft, defaultQueryForm())
+  activeBizTypeTab.value = 'all'
+  closeFilter()
+  reload()
+}
+function selectStatementTypeTab(value) {
+  if (!isInternalUser.value) return
+  const tab = statementTypeTabs.find((item) => item.value === value)
+  if (!tab || activeBizTypeTab.value === tab.value) return
+  activeBizTypeTab.value = tab.value
+  queryForm.bizType = tab.value === 'all' ? '' : tab.value
+  filterDraft.bizType = queryForm.bizType
+  reload()
+}
+function clearAppliedFilter(key) {
+  if (!Object.prototype.hasOwnProperty.call(queryForm, key)) return
+  queryForm[key] = key === 'lifecycleStage' ? 'all' : ''
+  filterDraft[key] = queryForm[key]
+  if (key === 'bizType') activeBizTypeTab.value = 'all'
   reload()
 }
 
@@ -1414,6 +1699,8 @@ async function openDetail(row, options = {}) {
     return
   }
   const requestVersion = ++detailRequestVersion.value
+  exceptionListExpanded.value = false
+  expandedExceptionEvidenceKeys.value = new Set()
   detailOpen.value = true
   detailPopup.value?.open('bottom')
   detail.value = { statement: normalizeRow(row), details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} }
@@ -1467,6 +1754,9 @@ function clearDetailContext() {
   detailReviewSubmittingKey.value = ''
   internalDisputeActionState.value = null
   sourceChainData.value = { statement: null, detail: null, chain: null, visibleScope: '' }
+  exceptionListExpanded.value = false
+  expandedExceptionEvidenceKeys.value = new Set()
+  approvalPopup.value?.close()
 }
 function onDetailPopupChange(event = {}) {
   if (event.show) {
@@ -1497,6 +1787,8 @@ async function openGenerate() {
   candidatePageNum.value = 0
   candidateHasMore.value = false
   candidateSelectionMap.value = new Map()
+  expandedCandidateBreakdownKeys.value = new Set()
+  candidateSummaryExpanded.value = false
   previewRows.value = []
   previewSummary.value = {}
   previewPayload.value = null
@@ -1505,7 +1797,10 @@ async function openGenerate() {
   generatePopup.value?.open('bottom')
   await Promise.all([loadLaunchBootstrap(), loadMoldOptions()])
 }
-function closeGenerate() { generatePopup.value?.close() }
+function closeGenerate() {
+  candidateSelectorPopup.value?.close()
+  generatePopup.value?.close()
+}
 function closePreview(reopenGenerate = true) {
   previewPopup.value?.close()
   if (reopenGenerate) setTimeout(() => generatePopup.value?.open('bottom'), 0)
@@ -1528,12 +1823,71 @@ async function selectGenerateBizType(event) {
 }
 function selectGeneratePartner(event) {
   const partner = supplierOptions.value[Number(event.detail.value)] || {}
+  applyGeneratePartner(partner)
+}
+function applyGeneratePartner(partner = {}) {
   generateForm.partnerId = partner.id || ''
   generateForm.partnerName = partner.fullName || partner.partnerName || ''
   generateForm.statementTemplateCode = partner.statementTemplateCode || partner.statement_template_code || 'default'
   refreshCandidatesAfterCriteriaChange()
 }
+function openCandidateSelector(mode) {
+  if (mode === 'assembly' && !candidateFilters.moldId) {
+    toast.showToast('请先选择模具')
+    return
+  }
+  candidateSelectorMode.value = mode
+  candidateSelectorKeyword.value = ''
+  candidateSelectorPopup.value?.open('bottom')
+}
+function closeCandidateSelector() { candidateSelectorPopup.value?.close() }
+function candidateSelectorSearchText(item = {}) {
+  return [
+    item.fullName,
+    item.partnerName,
+    item.partnerCode,
+    item.partner_code,
+    item.companyCode,
+    item.company_code,
+    item.moldNo,
+    item.projectNo,
+    item.assemblyNo,
+  ].map(trimText).filter(Boolean).join(' ').toLowerCase()
+}
+function candidateSelectorPrimaryText(item = {}) {
+  if (candidateSelectorMode.value === 'partner') return displayText(item.fullName || item.partnerName)
+  if (candidateSelectorMode.value === 'mold') return displayText(item.moldNo)
+  return displayText(item.assemblyNo)
+}
+function candidateSelectorSecondaryText(item = {}) {
+  if (candidateSelectorMode.value === 'partner') return displayText(item.partnerCode || item.partner_code || item.companyCode || item.company_code, '未维护编码')
+  return item.projectNo ? `项目 ${item.projectNo}` : candidateSelectorMode.value === 'assembly' && item.moldNo ? `模具 ${item.moldNo}` : '未维护项目号'
+}
+async function selectCandidateSelectorOption(item = {}) {
+  if (candidateSelectorMode.value === 'partner') {
+    applyGeneratePartner(item)
+  } else if (candidateSelectorMode.value === 'mold') {
+    await applyCandidateMold(item)
+  } else {
+    applyCandidateAssembly(item)
+  }
+  closeCandidateSelector()
+}
+async function clearCandidateSelector() {
+  if (!candidateSelectorCanClear.value) return
+  if (candidateSelectorMode.value === 'mold') await applyCandidateMold({})
+  else applyCandidateAssembly({})
+  closeCandidateSelector()
+}
+async function retryCandidateSelector() {
+  if (candidateSelectorMode.value === 'partner') await loadLaunchBootstrap()
+  if (candidateSelectorMode.value === 'mold') await loadMoldOptions()
+  if (candidateSelectorMode.value === 'assembly') await loadCandidateAssemblyOptions(candidateFilters.moldId)
+}
 async function loadLaunchBootstrap() {
+  partnerOptionsLoading.value = true
+  partnerOptionsError.value = ''
+  supplierOptions.value = []
   try {
     const [bootstrapRes, companiesRes] = await Promise.all([
       reconcileStatementApi.launchBootstrap(),
@@ -1547,7 +1901,10 @@ async function loadLaunchBootstrap() {
     generateForm.statementMonth = launchBootstrap.value.initialMonth || launchBootstrap.value.initial_month || candidateMonthOptions.value[0] || ''
     applyBootstrapCandidates()
   } catch (error) {
+    partnerOptionsError.value = error.message || '加载供应商/加工方失败'
     toast.showErrorToast(error.message || '加载 ERP 对账发起数据失败')
+  } finally {
+    partnerOptionsLoading.value = false
   }
 }
 async function loadLaunchCandidateOverview() {
@@ -1603,6 +1960,7 @@ function normalizeCandidateCompany(item = {}) {
     id: item.id ?? item.ID,
     partnerName: item.partnerName ?? item.partner_name ?? item.name ?? '',
     fullName: item.fullName ?? item.full_name ?? item.name ?? item.partnerName ?? item.partner_name ?? '',
+    partnerCode: item.partnerCode ?? item.partner_code ?? item.companyCode ?? item.company_code ?? item.code ?? '',
     statementTemplateCode: item.statementTemplateCode ?? item.statement_template_code ?? 'default',
   }
 }
@@ -1635,27 +1993,40 @@ function candidateMonthLabel(month) {
   return completeCandidateMonths.value.includes(month) ? month : `${month}（数据未完整）`
 }
 async function loadMoldOptions() {
+  moldOptionsLoading.value = true
+  moldOptionsError.value = ''
   try {
     const res = await reconcileStatementApi.listMolds({ pageNum: 1, pageSize: 1000 })
     moldOptions.value = (res?.rows || res?.data?.rows || res?.data || []).map((item) => ({
       id: Number(item.id ?? item.moldId ?? item.mold_id),
       moldNo: item.moldNo ?? item.mold_no ?? item.code ?? '',
+      projectNo: item.projectNo ?? item.project_no ?? '',
     })).filter((item) => item.id && item.moldNo)
   } catch (error) {
     moldOptions.value = []
+    moldOptionsError.value = error.message || '加载模具失败'
+  } finally {
+    moldOptionsLoading.value = false
   }
 }
 async function loadCandidateAssemblyOptions(moldId) {
   assemblyOptions.value = []
+  assemblyOptionsError.value = ''
   if (!moldId || !showCandidateAssemblyFields.value) return
+  assemblyOptionsLoading.value = true
   try {
     const res = await reconcileStatementApi.listAssemblies({ pageNum: 1, pageSize: 1000, moldId })
     assemblyOptions.value = (res?.rows || res?.data?.rows || res?.data || []).map((row) => ({
       id: Number(row.id ?? row.assemblyId ?? row.assembly_id),
       assemblyNo: row.assemblyNo ?? row.assembly_no ?? '',
+      projectNo: row.projectNo ?? row.project_no ?? '',
+      moldNo: row.moldNo ?? row.mold_no ?? selectedMold.value?.moldNo ?? '',
     })).filter((row) => row.id && row.assemblyNo)
   } catch (error) {
     assemblyOptions.value = []
+    assemblyOptionsError.value = error.message || '加载组装单失败'
+  } finally {
+    assemblyOptionsLoading.value = false
   }
 }
 async function handleCandidateScopeChange() {
@@ -1665,13 +2036,19 @@ async function handleCandidateScopeChange() {
 }
 async function selectCandidateMold(event) {
   const item = candidateMoldOptions.value[Number(event.detail.value)] || {}
+  await applyCandidateMold(item)
+}
+async function applyCandidateMold(item = {}) {
   candidateFilters.moldId = item.id || ''
   candidateFilters.assemblyId = ''
   await loadCandidateAssemblyOptions(item.id)
   refreshCandidatesAfterCriteriaChange()
 }
 function selectCandidateAssembly(event) {
-  candidateFilters.assemblyId = assemblyOptions.value[Number(event.detail.value)]?.id || ''
+  applyCandidateAssembly(assemblyOptions.value[Number(event.detail.value)] || {})
+}
+function applyCandidateAssembly(item = {}) {
+  candidateFilters.assemblyId = item.id || ''
   refreshCandidatesAfterCriteriaChange()
 }
 function selectAssemblyStatus(event) {
@@ -1964,6 +2341,29 @@ function settlementResultText(value, source = {}, externalView = false) {
 }
 function candidateSettlementResultText(value, source = {}) {
   return settlementResultText(value, Object.keys(source || {}).length ? source : selectedCandidateRows.value[0] || candidateRows.value[0] || {}, false)
+}
+function candidateSettlementBreakdown(row = {}) {
+  const adjustment = candidateRowAdjustment(row)
+  return [
+    { label: '结算基数', value: currencyMoney(reconcileCandidateSignedValue(row, 'amountWithTax'), row) },
+    { label: '扣/补金额', value: candidateBusinessAdjustmentText(row) },
+    { label: '应付调整', value: settlementAdjustmentDirectionText(adjustment, row, false) },
+    { label: '本次结算', value: candidateSettlementResultText(candidateSettlementAmount(row), row) },
+  ]
+}
+function candidateBreakdownKey(row = {}) {
+  return candidateSelectionKey(row) || String(row.ledgerNo || row.ledger_no || row.id || '')
+}
+function candidateBreakdownExpanded(row = {}) {
+  return expandedCandidateBreakdownKeys.value.has(candidateBreakdownKey(row))
+}
+function toggleCandidateBreakdown(row = {}) {
+  const key = candidateBreakdownKey(row)
+  if (!key) return
+  const next = new Set(expandedCandidateBreakdownKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedCandidateBreakdownKeys.value = next
 }
 function candidateSelected(row = {}) {
   return candidateSelectionMap.value.has(candidateSelectionKey(row))
@@ -2653,6 +3053,13 @@ function approvalNodeTimeText(node = {}) {
 }
 function approvalNodeComment(node = {}) {
   return trimText(node.actionComment || node.action_comment || node.remark || node.comment)
+}
+function openApprovalFlow() {
+  if (!hasInternalApproval.value) {
+    toast.showToast('当前对账单暂无审批流程')
+    return
+  }
+  approvalPopup.value?.open('bottom')
 }
 function groupApprovalNodesByPhase(nodes = []) {
   const groups = []
@@ -3723,6 +4130,34 @@ function reviewConfirmed(review = {}) {
 function reviewRoleText(review = {}) {
   return displayText(review.reviewRoleLabel || review.review_role_label || approvalRoleLabel(review.reviewRole || review.review_role), '当前角色')
 }
+function exceptionStatusText(exception = {}) {
+  const explicit = trimText(exception.negotiationStatusLabel || exception.negotiation_status_label || exception.statusLabel || exception.status_label)
+  if (explicit) return explicit
+  const status = trimText(exception.negotiationStatus || exception.negotiation_status || exception.status).toLowerCase()
+  return {
+    open: '待处理',
+    pending: '待处理',
+    processing: '处理中',
+    acknowledged: '已确认',
+    confirmed_to_reconcile: '已确认入账',
+    resolved: '已处理',
+    closed: '已关闭',
+    archived: '已归档',
+  }[status] || displayText(status, '状态未返回')
+}
+function exceptionEvidenceKey(exception = {}, scope = 'statement') {
+  return `${scope}:${exception.id || exception.exceptionNo || exception.exception_no || exception.negotiationId || exception.negotiation_id || 'exception'}`
+}
+function exceptionEvidenceExpanded(exception = {}, scope = 'statement') {
+  return expandedExceptionEvidenceKeys.value.has(exceptionEvidenceKey(exception, scope))
+}
+function toggleExceptionEvidence(exception = {}, scope = 'statement') {
+  const key = exceptionEvidenceKey(exception, scope)
+  const next = new Set(expandedExceptionEvidenceKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedExceptionEvidenceKeys.value = next
+}
 function exceptionEvidenceItems(exception = {}) {
   const summary = exception.evidenceSummary || exception.evidence_summary || {}
   const rows = summary.items || exception.evidenceItems || exception.evidence_items || []
@@ -3913,6 +4348,8 @@ onLoad(async (options = {}) => {
   if (options.bizType) {
     queryForm.bizType = trimText(options.bizType)
   }
+  activeBizTypeTab.value = statementTypeTabs.some((item) => item.value === queryForm.bizType) ? queryForm.bizType : 'all'
+  Object.assign(filterDraft, queryForm)
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
   activeRoleKeys.value = getCurrentRoleKeys()
   if (initialized.value) uni.setNavigationBarTitle({ title: pageTitle.value })
@@ -3959,12 +4396,18 @@ button::after { border:0; }
 .type-tab,.status-tab { min-width:122rpx; height:62rpx; margin-right:12rpx; padding:0 20rpx; border-radius:31rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
 .type-tab.active,.status-tab.active { color:#fff; border-color:#2563eb; background:#2563eb; box-shadow:0 10rpx 22rpx rgba(37,99,235,.22); }
 .type-tab text,.status-tab text { font-size:25rpx; font-weight:900; line-height:1; }
+.business-tab-scroll { width:100%; margin-top:18rpx; white-space:nowrap; }
+.business-tab-list { min-width:100%; display:inline-flex; align-items:center; padding:2rpx 0 8rpx; }
 .query-toolbar { margin-top:22rpx; display:flex; align-items:center; justify-content:flex-end; }
 .generate-btn { min-width:132rpx; height:82rpx; margin:0 0 0 12rpx; padding:0 16rpx; border:0; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .generate-btn text { margin-left:4rpx; font-size:22rpx; font-weight:900; line-height:1.2; white-space:nowrap; }
 .filter-btn { height:82rpx; margin:0 0 0 12rpx; padding:0 22rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .filter-btn text { margin-left:8rpx; font-size:26rpx; font-weight:900; }
+.filter-btn .filter-count { min-width:34rpx; height:34rpx; margin-left:8rpx; padding:0 7rpx; border-radius:17rpx; background:#2563eb; color:#fff; font-size:19rpx; line-height:34rpx; box-sizing:border-box; }
 .filter-btn.active { border-color:#93c5fd; background:#eff6ff; color:#2563eb; }
+.active-filter-scroll { width:100%; margin-top:14rpx; white-space:nowrap; }
+.active-filter-list { min-width:100%; display:inline-flex; gap:10rpx; }
+.active-filter-list button { width:auto; height:52rpx; margin:0; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; gap:6rpx; font-size:20rpx; }
 .list-head { margin-top:20rpx; display:flex; align-items:flex-end; justify-content:space-between; }
 .section-title { display:block; color:#0f172a; font-size:34rpx; font-weight:900; }
 .statement-list { padding:18rpx 24rpx 0; }
@@ -4019,11 +4462,11 @@ button::after { border:0; }
 .status-pill.warning { border-color:#fed7aa; background:#fff7ed; color:#ea580c; }
 .status-pill.danger { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
 .status-pill text { font-size:22rpx; font-weight:900; }
-.metric-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(3, 1fr); }
-.metric-item { min-height:104rpx; margin-right:10rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; overflow:hidden; }
+.metric-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
+.metric-item { min-height:104rpx; margin-right:0; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; overflow:hidden; }
 .metric-item:last-child { margin-right:0; }
-.metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }
-.metric-value { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.metric-item.primary { grid-column:1 / -1; background:#eff6ff; border-color:#bfdbfe; }
+.metric-value { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.35; overflow:visible; white-space:normal; word-break:break-word; }
 .metric-item.primary .metric-value { color:#2563eb; }
 .metric-label { display:block; margin-top:10rpx; color:#64748b; font-size:22rpx; }
 .info-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(3, 1fr); }
@@ -4056,13 +4499,44 @@ button::after { border:0; }
 .filter-scroll { flex:1; min-height:0; margin-top:8rpx; }
 .label { display:block; margin-bottom:12rpx; color:#334155; font-size:24rpx; font-weight:900; }
 .picker-field { min-height:76rpx; padding:0 22rpx; border-radius:18rpx; background:#f8fafc; color:#0f172a; font-size:26rpx; display:flex; align-items:center; box-sizing:border-box; }
+.filter-month-control { position:relative; padding-right:68rpx; }
+.filter-month-picker { display:block; }
+.filter-month-field { justify-content:space-between; }
+.picker-placeholder { color:#94a3b8; }
+.field-clear-btn { position:absolute; top:0; right:0; width:58rpx; height:76rpx; margin:0; padding:0; border:0; border-radius:14rpx; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.selector-button { width:100%; min-height:76rpx; margin:0; padding:10rpx 18rpx 10rpx 22rpx; border:0; border-radius:18rpx; background:#f8fafc; color:#0f172a; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; text-align:left; }
+.selector-button[disabled] { color:#94a3b8; opacity:1; }
+.selector-button > view { flex:1; min-width:0; display:grid; gap:4rpx; }
+.selector-button > view text { color:inherit; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.selector-button > view text + text { color:#64748b; font-size:19rpx; }
+.selector-panel { height:78vh; display:flex; flex-direction:column; }
+.selector-search { flex-shrink:0; margin-top:16rpx; padding:0; }
+.selector-scroll { flex:1; min-height:0; margin-top:12rpx; }
+.selector-row { width:100%; min-height:84rpx; margin:0; padding:14rpx 8rpx; border:0; border-bottom:2rpx solid #eef2f7; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:space-between; text-align:left; box-sizing:border-box; }
+.selector-row > view { flex:1; min-width:0; display:grid; gap:4rpx; }
+.selector-row text { font-size:24rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.selector-row text + text { color:#64748b; font-size:20rpx; }
+.selector-row.clear-row { color:#475569; }
+.selector-empty { min-height:180rpx; padding:28rpx; color:#64748b; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14rpx; font-size:23rpx; text-align:center; box-sizing:border-box; }
+.selector-empty.error { color:#b91c1c; }
+.selector-empty button { width:auto; height:54rpx; margin:0; padding:0 18rpx; border:2rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; color:#b91c1c; font-size:20rpx; }
 .filter-actions,.form-actions { margin-top:26rpx; display:flex; align-items:center; }
 .filter-footer { flex-shrink:0; margin-top:18rpx; padding-top:18rpx; border-top:2rpx solid #f1f5f9; background:#fff; }
 .action-btn { flex:1; height:76rpx; margin:0 0 0 14rpx; border-radius:18rpx; font-size:26rpx; font-weight:900; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .action-btn:first-child { margin-left:0; }
 .generate-panel { height:86vh; display:flex; flex-direction:column; }
 .generate-scroll { flex:1; min-height:0; margin-top:8rpx; }
-.generate-actions { flex-shrink:0; margin-top:18rpx; padding-top:18rpx; border-top:2rpx solid #f1f5f9; }
+.generate-actions { flex-shrink:0; margin-top:10rpx; padding-top:10rpx; border-top:2rpx solid #f1f5f9; }
+.candidate-sticky-footer { flex-shrink:0; margin-top:10rpx; padding-top:12rpx; border-top:2rpx solid #e2e8f0; background:#fff; }
+.candidate-sticky-summary { width:100%; min-height:62rpx; margin:0; padding:8rpx 12rpx; border:0; border-radius:12rpx; background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; text-align:left; }
+.candidate-sticky-summary > view { flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.candidate-sticky-summary text { font-size:21rpx; font-weight:900; line-height:1.35; }
+.candidate-sticky-summary text:last-child { text-align:right; overflow-wrap:anywhere; }
+.candidate-sticky-detail { padding:10rpx 12rpx 0; display:grid; gap:6rpx; }
+.candidate-sticky-detail > text { color:#475569; font-size:20rpx; line-height:1.4; }
+.candidate-sticky-detail > view { display:grid; grid-template-columns:1fr 1fr; gap:8rpx; }
+.candidate-sticky-detail button { height:50rpx; margin:0; padding:0 8rpx; border:2rpx solid #bfdbfe; border-radius:9rpx; background:#fff; color:#2563eb; font-size:19rpx; }
+.candidate-action-hint { display:block; margin-top:7rpx; color:#b45309; font-size:19rpx; text-align:right; }
 .required-label::before { content:'*'; margin-right:8rpx; color:#ef4444; }
 .approval-picker-section { margin-top:26rpx; padding:20rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fbfdff; box-sizing:border-box; }
 .approval-picker-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
@@ -4093,7 +4567,7 @@ button::after { border:0; }
 .detail-panel { height:86vh; display:flex; flex-direction:column; }
 .detail-scroll { flex:1; min-height:0; margin-top:18rpx; }
 .detail-summary { padding:20rpx; border-radius:18rpx; background:#eff6ff; border:2rpx solid #bfdbfe; }
-.detail-money text:first-child { display:block; color:#2563eb; font-size:42rpx; font-weight:900; }
+.detail-money text:first-child { display:block; color:#2563eb; font-size:42rpx; font-weight:900; line-height:1.25; overflow-wrap:anywhere; }
 .detail-money text:last-child { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; }
 .detail-summary-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(2, 1fr); }
 .detail-summary-grid view { margin:0 10rpx 10rpx 0; padding:14rpx; border-radius:14rpx; background:#fff; }
@@ -4111,6 +4585,41 @@ button::after { border:0; }
 .config-snapshot-grid text:first-child { color:#64748b; font-size:20rpx; }
 .config-snapshot-grid text:last-child { margin-top:6rpx; color:#0f172a; font-size:22rpx; font-weight:800; line-height:1.35; }
 .detail-section { margin-top:18rpx; }
+.approval-shortcut { width:100%; min-height:82rpx; margin:16rpx 0 0; padding:14rpx 16rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#f8fbff; color:#0f172a; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; text-align:left; }
+.approval-shortcut > view:first-child { flex:1; min-width:0; display:grid; gap:5rpx; }
+.approval-shortcut > view:first-child text:first-child { font-size:23rpx; font-weight:900; }
+.approval-shortcut > view:first-child text:last-child { color:#64748b; font-size:20rpx; }
+.approval-shortcut > view:last-child { display:flex; align-items:center; gap:8rpx; }
+.approval-shortcut > view:last-child > text { padding:5rpx 9rpx; border-radius:8rpx; background:#fee2e2; color:#b91c1c; font-size:18rpx; font-weight:900; }
+.approval-flow-panel { height:82vh; display:flex; flex-direction:column; }
+.approval-flow-overview { margin-top:16rpx; padding:14rpx; border:2rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.approval-flow-overview > view:last-child { grid-column:1 / -1; }
+.approval-flow-overview text { display:block; color:#64748b; font-size:19rpx; }
+.approval-flow-overview text:last-child { margin-top:4rpx; color:#0f172a; font-size:21rpx; font-weight:900; overflow-wrap:anywhere; }
+.approval-flow-scroll { flex:1; min-height:0; margin-top:14rpx; }
+.exception-summary { padding:16rpx; border:2rpx solid #fed7aa; border-radius:14rpx; background:#fff7ed; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.exception-summary > view { flex:1; min-width:0; display:grid; gap:5rpx; }
+.exception-summary > view text:first-child { color:#9a3412; font-size:23rpx; font-weight:900; }
+.exception-summary > view text:last-child { color:#b45309; font-size:19rpx; line-height:1.4; }
+.exception-summary > button,.exception-expand-btn { width:auto; min-height:50rpx; margin:0; padding:0 10rpx; border:0; background:transparent; color:#b45309; display:flex; align-items:center; gap:5rpx; font-size:20rpx; font-weight:900; }
+.exception-list { margin-top:10rpx; display:grid; gap:10rpx; }
+.exception-row-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10rpx; }
+.exception-row-head > view { flex:1; min-width:0; display:grid; gap:3rpx; }
+.exception-row-head > view text:first-child { color:#991b1b; font-size:21rpx; font-weight:900; }
+.exception-row-head > text { padding:4rpx 8rpx; border-radius:7rpx; background:#fee2e2; color:#991b1b; font-size:18rpx; font-weight:900; }
+.exception-row-facts { display:flex; flex-wrap:wrap; gap:6rpx; }
+.exception-row-facts text { padding:5rpx 8rpx; border-radius:7rpx; background:#fff; }
+.exception-expand-btn { margin-left:auto; }
+.exception-empty { padding:14rpx; border-radius:8rpx; background:#fff; color:#64748b; font-size:20rpx; text-align:center; }
+.exception-reference-list { margin-top:10rpx; display:grid; gap:8rpx; }
+.exception-reference-row { padding:10rpx; border:2rpx solid #fed7aa; border-radius:10rpx; background:#fffaf2; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8rpx; }
+.exception-reference-row > view:first-child { display:grid; gap:4rpx; }
+.exception-reference-row > view:first-child text:first-child { color:#9a3412; font-size:19rpx; font-weight:900; }
+.exception-reference-row > view:first-child text:last-child { color:#64748b; font-size:18rpx; }
+.exception-reference-row > button { width:auto; height:48rpx; margin:0; padding:0 11rpx; border:2rpx solid #fed7aa; border-radius:8rpx; background:#fff; color:#b45309; font-size:18rpx; }
+.exception-reference-detail { grid-column:1 / -1; padding-top:8rpx; border-top:2rpx solid #ffedd5; display:grid; gap:8rpx; }
+.exception-reference-detail > view { padding:8rpx; border-radius:8rpx; background:#fff; display:grid; gap:3rpx; }
+.exception-reference-detail text { color:#64748b; font-size:18rpx; line-height:1.4; }
 .outsource-summary-card { margin-top:18rpx; padding:18rpx; border-radius:18rpx; background:#f5f3ff; border:2rpx solid #ddd6fe; box-sizing:border-box; }
 .outsource-summary-grid { margin-top:12rpx; }
 .warehouse-reconcile-detail { margin-top:18rpx; }.warehouse-detail-head { padding:18rpx; border:2rpx solid #bfdbfe; border-radius:16rpx; background:#eff6ff; }.warehouse-detail-head > view:first-child text { display:block; }.warehouse-detail-head > view:first-child text:first-child { color:#0f172a; font-size:27rpx; font-weight:900; }.warehouse-detail-head > view:first-child text:last-child { margin-top:6rpx; color:#64748b; font-size:20rpx; }.warehouse-detail-stats { margin-top:14rpx; display:grid; grid-template-columns:repeat(3,1fr); }.warehouse-detail-stats view { padding:10rpx; border-left:2rpx solid #dbeafe; text-align:center; }.warehouse-detail-stats view:first-child { border-left:0; }.warehouse-detail-stats text { display:block; color:#64748b; font-size:19rpx; }.warehouse-detail-stats text:last-child { margin-top:4rpx; color:#0f172a; font-size:27rpx; font-weight:900; }.warehouse-detail-stats .pending text:last-child { color:#dc2626; }.warehouse-detail-row { margin-top:12rpx; padding:17rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; }.warehouse-detail-row.returned { border-color:#fecaca; background:#fff7f7; }.warehouse-review-state { padding:7rpx 12rpx; border-radius:999rpx; background:#fef3c7; color:#92400e; font-size:19rpx; font-weight:900; }
@@ -4123,7 +4632,7 @@ button::after { border:0; }
 .detail-row-title { display:block; color:#0f172a; font-size:26rpx; font-weight:900; line-height:1.35; }
 .detail-row-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
 .detail-row-money { margin-left:14rpx; color:#2563eb; font-size:25rpx; font-weight:900; white-space:nowrap; }
-.detail-row-info { margin-top:12rpx; display:flex; align-items:center; justify-content:space-between; }
+.detail-row-info { margin-top:12rpx; display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:8rpx 16rpx; }
 .detail-row-info text { color:#64748b; font-size:22rpx; }
 .detail-row-extra { margin-top:12rpx; display:grid; grid-template-columns:repeat(2, 1fr); }
 .detail-row-extra text { margin:0 8rpx 8rpx 0; padding:10rpx; border-radius:10rpx; background:#f8fafc; color:#475569; font-size:21rpx; line-height:1.35; word-break:break-all; }
@@ -4141,8 +4650,15 @@ button::after { border:0; }
 .candidate-rule { margin-top:14rpx; padding:14rpx; border-radius:12rpx; background:#eff6ff; display:grid; gap:5rpx; }.candidate-rule text:first-child { color:#1d4ed8; font-size:22rpx; font-weight:900; }.candidate-rule text:last-child { color:#475569; font-size:20rpx; line-height:1.45; }
 .candidate-selection-summary { margin-top:14rpx; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; display:grid; grid-template-columns:1fr auto; gap:6rpx; }.candidate-selection-summary > text { color:#334155; font-size:21rpx; }.candidate-selection-summary > text:nth-child(2) { text-align:right; font-weight:900; }.candidate-selection-summary button { grid-column:1 / span 2; width:100%; height:52rpx; margin:4rpx 0 0; border:2rpx solid #93c5fd; border-radius:10rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
 .candidate-card { padding:16rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; display:grid; gap:8rpx; }.candidate-card.selected { border-color:#2563eb; background:#eff6ff; }.candidate-card.adjusted { border-color:#ef4444; background:#fff1f2; }.candidate-card.blocked { border-color:#fecaca; background:#fff7f7; opacity:.82; }
-.candidate-card-head { display:flex; align-items:flex-start; gap:10rpx; }.candidate-card-head > text:first-child { color:#2563eb; font-size:25rpx; font-weight:900; }.candidate-card-head > view { flex:1; min-width:0; }.candidate-card-head > view text { display:block; }.candidate-card-head > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }.candidate-card-head > view text:last-child { margin-top:4rpx; color:#64748b; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.candidate-card-head > text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; white-space:nowrap; }
-.candidate-card > text { color:#64748b; font-size:20rpx; }.candidate-card .candidate-block-reason { color:#b91c1c; }.candidate-card > button,.chain-link-btn { width:auto; height:48rpx; margin:0 0 0 auto; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; }
+.candidate-card-head { display:flex; align-items:flex-start; gap:10rpx; }.candidate-card-head > text:first-child { color:#2563eb; font-size:25rpx; font-weight:900; }.candidate-card-head > view { flex:1; min-width:0; }.candidate-card-head > view text { display:block; }.candidate-card-head > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }.candidate-card-head > view text:last-child { margin-top:4rpx; color:#64748b; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.candidate-card-head>.candidate-head-amount { flex:0 1 46%; display:grid; justify-items:end; gap:3rpx; text-align:right; }.candidate-card-head>.candidate-head-amount text:first-child { color:#64748b; font-size:17rpx; }.candidate-card-head>.candidate-head-amount text:last-child { color:#0f172a; font-size:21rpx; font-weight:900; line-height:1.35; overflow:visible; white-space:normal; overflow-wrap:anywhere; }
+.candidate-card > text { color:#64748b; font-size:20rpx; }.candidate-card .candidate-block-reason { color:#b91c1c; font-weight:800; }.chain-link-btn { width:auto; height:48rpx; margin:0 0 0 auto; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; }
+.candidate-status-row { display:flex; flex-wrap:wrap; gap:7rpx; }
+.candidate-status { padding:5rpx 9rpx; border:1rpx solid #cbd5e1; border-radius:7rpx; background:#f8fafc; color:#475569; font-size:18rpx; font-weight:900; }
+.candidate-status.primary { border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }.candidate-status.success { border-color:#bbf7d0; background:#f0fdf4; color:#15803d; }.candidate-status.warning { border-color:#fde68a; background:#fffbeb; color:#a16207; }.candidate-status.danger { border-color:#fecaca; background:#fff1f2; color:#b91c1c; }
+.candidate-money-row { padding:10rpx; border-radius:9rpx; background:#f8fafc; display:grid; grid-template-columns:1fr 1fr; gap:8rpx; }
+.candidate-money-row text { color:#334155; font-size:20rpx; font-weight:800; line-height:1.4; overflow-wrap:anywhere; }.candidate-money-row text:last-child { text-align:right; }
+.candidate-card-actions { display:flex; justify-content:flex-end; gap:8rpx; }.candidate-card-actions button { width:auto; height:48rpx; margin:0; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; }
+.candidate-breakdown { padding:10rpx; border:2rpx solid #bfdbfe; border-radius:10rpx; background:#f8fbff; display:grid; gap:7rpx; }.candidate-breakdown > view { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }.candidate-breakdown text { color:#64748b; font-size:19rpx; }.candidate-breakdown text:last-child { color:#0f172a; font-weight:900; text-align:right; overflow-wrap:anywhere; }
 .candidate-gate-alert { margin-top:14rpx; padding:14rpx; border:2rpx solid #fde68a; border-radius:12rpx; background:#fffbeb; color:#92400e; font-size:20rpx; line-height:1.45; }
 .preview-policy-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }.preview-policy-grid > view { padding:13rpx; border:2rpx solid #e2e8f0; border-radius:12rpx; background:#fff; }.preview-policy-grid text { display:block; }.preview-policy-grid text:first-child { color:#64748b; font-size:19rpx; }.preview-policy-grid text:last-child { margin-top:5rpx; color:#0f172a; font-size:21rpx; font-weight:900; line-height:1.35; }
 .preview-policy-grid > .wide { grid-column:1 / -1; }

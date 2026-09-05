@@ -44,7 +44,7 @@ test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /if \(item\.__notificationSource !== 'erp'\) return null/, "role-session notifications should not become actionable");
   assert.match(pageSource, /return agentNotificationActions\(item\)\[0\] \|\| null/, "the first ERP action should drive the todo just like web");
   assert.match(pageSource, /drawingAnomalyKeyword/);
-  assert.match(pageSource, /drawingAnomalyDateFrom/);
+  assert.doesNotMatch(pageSource, /drawingAnomalyDate(?:From|To)|drawing-anomaly-date-filters/, "drawing anomaly todos should not expose date filters");
   assert.match(pageSource, /filteredDrawingAnomalyRows/);
 });
 
