@@ -933,21 +933,23 @@
               <view class="detail-item"><text>模具号</text><text>{{ displayText(sourceChainData.detail?.moldNo) }}</text></view>
               <view class="detail-item"><text>业务类型</text><text>{{ bizTypeText(sourceChainData.detail?.bizType || sourceChainData.statement?.bizType, sourceChainData.detail?.bizTypeLabel || sourceChainData.statement?.bizTypeLabel) }}</text></view>
               <view class="detail-item"><text>当前明细</text><text>{{ detailSubjectText(sourceChainData.detail || {}) }}</text></view>
-              <view class="detail-item"><text>对账单位</text><text>{{ displayText(sourceChainData.statement?.partnerName || sourceChainData.statement?.companyName) }}</text></view>
-              <view class="detail-item"><text>来源明细</text><text>{{ sourceDocumentText(sourceChainData.detail || {}) }}</text></view>
-              <view class="detail-item"><text>当前金额</text><text>{{ currencyMoney(detailFinalAmount(sourceChainData.detail || {}), sourceChainData.statement || {}) }}</text></view>
+              <view class="detail-item"><text>{{ sourceChainCounterpartyLabel }}</text><text>{{ sourceChainCounterpartyName }}</text></view>
+              <view class="detail-item wide"><text>来源单据链</text><text>{{ sourceChainSourceText(sourceChainData.detail || {}) }}</text></view>
+              <view class="detail-item"><text>来源明细</text><text>{{ sourceChainDetailText(sourceChainData.detail || {}) }}</text></view>
+              <view class="detail-item"><text>当前金额</text><text>{{ currencyMoney(detailFinalAmount(sourceChainData.detail || {}), sourceChainData.detail || sourceChainData.statement || {}) }}</text></view>
               <view class="detail-item"><text>备注</text><text>{{ displayText(sourceChainData.detail?.remark, '无') }}</text></view>
             </view>
             <view class="detail-section"><view class="detail-section-head"><text>关联单据</text><text>{{ sourceChainNodes.length }} 个节点</text></view>
               <view v-for="(node, index) in sourceChainNodes" :key="`${node.type || 'node'}-${node.no || node.id || index}`" class="chain-node">
-                <text>{{ index + 1 }}</text><view><text>{{ displayText(node.label || node.name || node.type) }}</text><text>{{ displayText(node.no || node.documentNo || node.document_no) }}</text><text>{{ sourceChainStatusText(node.status || node.subStatus) }} · {{ sourceChainDocumentTimeText(node) }}</text></view>
+                <text>{{ index + 1 }}</text><view><text>{{ displayText(node.label || node.name || node.type) }}</text><text>{{ displayText(node.no || node.documentNo || node.document_no) }}</text><text v-if="sourceChainNodeAmountText(node)" class="chain-node-amount">{{ sourceChainNodeAmountText(node) }}</text><text>{{ sourceChainStatusText(node.status || node.subStatus) }} · {{ sourceChainDocumentTimeText(node) }}</text></view>
               </view>
             </view>
             <view class="detail-section"><view class="detail-section-head"><text>当前明细流水</text><text>{{ sourceChainCurrentLedgers.length }} 条</text></view>
               <view v-for="(row, index) in sourceChainCurrentLedgers" :key="`${row.ledgerId || row.ledgerNo || 'current-ledger'}-${index}`" class="detail-row-card">
-                <text class="detail-row-title">{{ displayText(row.ledgerNo) }}</text>
-                <text>{{ sourceChainLedgerItemText(row) }} · {{ sourceChainDirectionText(row.direction || row.businessAction) }} · {{ sourceChainQuantityText(row) }}</text>
-                <text>{{ sourceDocumentText(row) }}</text>
+                <text class="detail-row-title">{{ displayText(row.ledgerNo || row.ledger_no) }}</text>
+                <text class="detail-row-subtitle">{{ sourceChainLedgerTimeText(row) }} · {{ sourceChainBusinessActionText(row) }}</text>
+                <text class="chain-ledger-facts">{{ sourceChainLedgerItemText(row) }} · {{ sourceChainDirectionText(row.directionLabel || row.direction || row.businessAction) }} · {{ sourceChainQuantityText(row) }}</text>
+                <text class="chain-ledger-source">来源单据：{{ sourceChainLedgerSourceNo(row) }}</text>
               </view>
             </view>
           </template>
@@ -1544,6 +1546,40 @@ const sourceChainCurrentLedgers = computed(() => {
   ].filter(Boolean)
   if (rows.length) return rows
   return sourceChainData.value?.detail ? [sourceChainData.value.detail] : []
+})
+const sourceChainCounterpartyLabel = computed(() => {
+  const detailRow = sourceChainData.value?.detail || {}
+  const statementRow = sourceChainData.value?.statement || {}
+  const bizType = trimText(
+    detailRow.purchaseType
+    || detailRow.purchase_type
+    || detailRow.bizType
+    || detailRow.biz_type
+    || statementRow.bizType
+    || statementRow.biz_type,
+  )
+  return ['part_outsource', 'process_outsource', 'outsource'].includes(bizType) ? '加工方' : '供应商'
+})
+const sourceChainCounterpartyName = computed(() => {
+  const statementRow = sourceChainData.value?.statement || {}
+  const detailRow = sourceChainData.value?.detail || {}
+  const ledgerRow = sourceChainCurrentLedgers.value[0] || sourceChainData.value?.chain?.ledger || {}
+  return displayText(
+    statementRow.partnerName
+    || statementRow.partner_name
+    || statementRow.companyName
+    || statementRow.company_name
+    || detailRow.partnerName
+    || detailRow.partner_name
+    || detailRow.supplierName
+    || detailRow.supplier_name
+    || detailRow.companyName
+    || detailRow.company_name
+    || ledgerRow.partnerName
+    || ledgerRow.partner_name
+    || ledgerRow.supplierName
+    || ledgerRow.supplier_name,
+  )
 })
 const previewTemplateCode = computed(() => trimText(
   previewSummary.value?.statementTemplateCode
@@ -2761,13 +2797,26 @@ async function refreshCurrentDetail(expectedStatementId = null) {
 }
 function sourceDocumentText(row = {}) {
   return [
-    row.purchaseOrderNo ? `采购订单：${row.purchaseOrderNo}` : '',
-    row.deliveryNo ? `发货单：${row.deliveryNo}` : '',
-    row.inboundNo ? `入库单：${row.inboundNo}` : '',
-    row.inspectionNo ? `质检单：${row.inspectionNo}` : '',
-    row.returnNo ? `退货单：${row.returnNo}` : '',
-    row.outsourceOrderNo ? `委外单：${row.outsourceOrderNo}` : '',
-  ].filter(Boolean).join(' / ') || row.sourceChainText || row.ledgerNo || '-'
+    row.purchaseOrderNo || row.purchase_order_no ? `采购订单：${row.purchaseOrderNo || row.purchase_order_no}` : '',
+    row.deliveryNo || row.delivery_no ? `发货单：${row.deliveryNo || row.delivery_no}` : '',
+    row.inboundNo || row.inbound_no ? `入库单：${row.inboundNo || row.inbound_no}` : '',
+    row.inspectionNo || row.inspection_no ? `质检单：${row.inspectionNo || row.inspection_no}` : '',
+    row.returnNo || row.return_no ? `退货单：${row.returnNo || row.return_no}` : '',
+    row.outsourceOrderNo || row.outsource_order_no ? `委外单：${row.outsourceOrderNo || row.outsource_order_no}` : '',
+  ].filter(Boolean).join(' / ') || row.sourceChainText || row.source_chain_text || row.ledgerNo || row.ledger_no || '-'
+}
+function sourceChainSourceText(row = {}) {
+  return row.sourceChainText || row.source_chain_text || sourceDocumentText(row)
+}
+
+function sourceChainDetailText(row = {}) {
+  const itemValues = [
+    row.partNo || row.part_no || row.materialCode || row.material_code,
+    row.partName || row.part_name || row.materialName || row.material_name,
+  ].map(trimText).filter(Boolean)
+  const item = [...new Set(itemValues)].join(' / ')
+  const quantity = sourceChainQuantityText(row)
+  return [item || detailSubjectText(row), quantity !== '-' ? quantity : ''].filter(Boolean).join(' / ') || '-'
 }
 async function openDetailDocumentChain(row = {}) {
   if (!detailStatement.value?.id || !row.id) {
@@ -2863,8 +2912,49 @@ function sourceChainDocumentTimeText(node = {}) {
   const businessTime = node.createdAt || node.created_at || node.updatedAt || node.updated_at
   return `业务时间：${dateTimeText(businessTime)}`
 }
+function sourceChainNodeAmountText(node = {}) {
+  const amount = Number(node.settlementAmount ?? node.settlement_amount ?? 0)
+  if (!Number.isFinite(amount) || Math.abs(amount) < 0.000001) return ''
+  const impactType = trimText(node.settlementImpactType || node.settlement_impact_type).toLowerCase()
+  const label = impactType === 'deduction'
+    ? '扣款'
+    : impactType === 'compensation'
+      ? '补价'
+      : '异常协商'
+  const source = sourceChainData.value?.detail || sourceChainData.value?.statement || {}
+  return `${label} ${currencyMoney(Math.abs(amount), source)}`
+}
 function sourceChainLedgerItemText(row = {}) {
   return displayText(row.partName || row.part_name || row.materialName || row.material_name || row.partNo || row.part_no || row.materialCode || row.material_code, '未维护物料/零件')
+}
+function sourceChainLedgerSourceNo(row = {}) {
+  return sourceChainSourceText(row)
+}
+function sourceChainLedgerTimeText(row = {}) {
+  const value = row.occurTime
+    || row.occur_time
+    || row.createTime
+    || row.create_time
+    || row.createdAt
+    || row.created_at
+  return value ? dateTimeText(value) : '-'
+}
+function sourceChainBusinessActionText(row = {}) {
+  const value = trimText(row.businessAction || row.business_action).toLowerCase()
+  const labels = {
+    supplier_delivery: '供应商发货',
+    arrival_confirm: '到货确认',
+    inbound: '采购入库',
+    inspection_pass: '质检合格',
+    inspection_reject: '质检不合格',
+    supplier_return: '供应商退货',
+    outsource_issue: '仓库发料给加工方',
+    outsource_return: '委外回库',
+    outsource_direct_finished_inbound: '委外直接入成品库',
+    assembly_finished_inbound: '装配完成入成品库',
+    inventory_adjust: '库存调整',
+  }
+  return displayText(row.businessActionLabel || row.business_action_label || labels[value] || value)
 }
 function sourceChainDirectionText(value) {
   return { in: '入库', inbound: '入库', out: '出库', outbound: '出库', return: '退货', supplier_return: '退货' }[value] || value || '-'
@@ -4392,6 +4482,9 @@ button::after { border:0; }
 .summary-badge text:last-child { margin-top:8rpx; color:#2563eb; font-size:24rpx; font-weight:800; }
 .external-workbench-card{margin-top:18rpx;padding:20rpx;border:2rpx solid #b9d4cd;border-radius:18rpx;background:#fff;display:grid;gap:14rpx}.external-workbench-eyebrow{display:block;color:#0f766e;font-size:20rpx;font-weight:800}.external-workbench-title{display:block;margin-top:4rpx;color:#0f172a;font-size:28rpx;font-weight:900}.external-workbench-company{display:block;margin-top:6rpx;color:#0f766e;font-size:21rpx;font-weight:800}.external-workbench-tip{display:block;margin-top:5rpx;color:#64748b;font-size:20rpx}.external-workbench-scope{display:flex;flex-wrap:wrap;gap:8rpx}.external-workbench-scope text{padding:5rpx 12rpx;border:1rpx solid #86b9ad;border-radius:999rpx;color:#0f766e;font-size:19rpx}.external-workbench-scope .muted{border-color:#cbd5e1;color:#64748b}
 .exception-evidence-list{margin-top:10rpx;display:grid;gap:8rpx}.exception-evidence-row{padding:10rpx;border:1rpx solid #fecaca;border-radius:10rpx;background:#fff7f7;display:grid;gap:4rpx}.exception-evidence-row>text:first-child{color:#b91c1c;font-weight:800}.exception-evidence-row text{color:#64748b;font-size:19rpx}.exception-evidence-details,.exception-order-change-details{display:grid;gap:8rpx;margin-top:6rpx}.exception-evidence-details>view,.exception-order-change-details>view{display:grid;gap:3rpx;padding:8rpx;border-radius:8rpx;background:#fff}.exception-evidence-details>view>text:first-child,.exception-order-change-details>view>text:first-child{color:#334155;font-weight:700}.chain-summary-grid{margin-bottom:14rpx}
+.chain-node > view .chain-node-amount { color:#b45309 !important; font-weight:800; }
+.chain-ledger-facts,.chain-ledger-source { display:block; margin-top:10rpx; color:#475569; font-size:21rpx; line-height:1.4; word-break:break-all; }
+.chain-ledger-source { margin-top:6rpx; color:#64748b; }
 .detail-review-history{max-height:360rpx;padding:0 24rpx 14rpx;box-sizing:border-box}.detail-review-history-row{display:grid;gap:5rpx;padding:12rpx 0;border-bottom:1rpx solid #e2e8f0}.detail-review-history-row>view{display:flex;align-items:center;justify-content:space-between}.detail-review-history-row text{color:#64748b;font-size:21rpx}.detail-review-history-row>view>text:first-child{color:#0f172a;font-weight:800}.detail-review-history-row .review-confirmed{color:#15803d;font-weight:800}.detail-review-history-row .review-rejected{color:#dc2626;font-weight:800}
 .type-tab,.status-tab { min-width:122rpx; height:62rpx; margin-right:12rpx; padding:0 20rpx; border-radius:31rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
 .type-tab.active,.status-tab.active { color:#fff; border-color:#2563eb; background:#2563eb; box-shadow:0 10rpx 22rpx rgba(37,99,235,.22); }

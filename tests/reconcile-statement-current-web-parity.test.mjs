@@ -54,6 +54,19 @@ test('candidate chains make one authoritative request and preserve API evidence'
   assert.doesNotMatch(page, /Promise\.allSettled|sourceChainDocumentLedgers|主单流水/)
 })
 
+test('candidate chains expose the web-aligned summary and current-ledger evidence', () => {
+  assert.match(page, /<text>\{\{ sourceChainCounterpartyLabel \}\}<\/text>[\s\S]*?sourceChainCounterpartyName/)
+  assert.match(page, /<text>来源单据链<\/text>[\s\S]*?sourceChainSourceText\(sourceChainData\.detail/)
+  assert.match(page, /<text>来源明细<\/text>[\s\S]*?sourceChainDetailText\(sourceChainData\.detail/)
+  assert.match(page, /sourceChainNodeAmountText\(node\)/)
+  assert.match(page, /sourceChainLedgerTimeText\(row\)[\s\S]*?sourceChainBusinessActionText\(row\)/)
+  assert.match(page, /const sourceChainCounterpartyName = computed\([\s\S]*?detailRow\.partnerName[\s\S]*?ledgerRow\.supplierName/)
+  assert.match(page, /function sourceChainDetailText[\s\S]*?sourceChainQuantityText\(row\)/)
+  assert.match(page, /function sourceChainNodeAmountText[\s\S]*?settlementAmount[\s\S]*?扣款[\s\S]*?补价/)
+  assert.match(page, /function sourceChainLedgerTimeText[\s\S]*?occurTime[\s\S]*?createTime/)
+  assert.match(page, /function sourceChainBusinessActionText[\s\S]*?supplier_delivery[\s\S]*?businessActionLabel/)
+})
+
 test('formal row reviews and disputes expose the same current operations as web', () => {
   const canExportStart = page.indexOf('function canExport(row)')
   const canExportEnd = page.indexOf('function canOpenDetail', canExportStart)
