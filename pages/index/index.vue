@@ -1499,7 +1499,7 @@ export default {
         title: 'AI智能对话',
         items: [
           {
-            name: '设计人员AI对话',
+            name: '设计员工作台',
             icon: '设',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1510,7 +1510,7 @@ export default {
             routeKeys: ['ai:designUser'],
           },
           {
-            name: '设计主管AI对话',
+            name: '设计主管工作台',
             icon: '管',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',

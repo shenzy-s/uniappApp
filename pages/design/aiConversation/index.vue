@@ -7,7 +7,7 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">设计人员AI对话</text>
+        <text class="chat-title">设计员工作台</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
       <agent-notification-bell
@@ -182,15 +182,6 @@
               <view class="drawing-anomaly-search">
                 <uni-icons type="search" size="16" color="#64748b" />
                 <input v-model="drawingAnomalyKeyword" placeholder="搜索标题、异常说明、订单号、项目号、模具号、零件号或加工方" />
-              </view>
-              <view class="drawing-anomaly-date-filters">
-                <picker mode="date" :value="drawingAnomalyDateFrom" @change="drawingAnomalyDateFrom = $event.detail.value">
-                  <view class="drawing-anomaly-date">起始：{{ drawingAnomalyDateFrom || '不限' }}</view>
-                </picker>
-                <picker mode="date" :value="drawingAnomalyDateTo" @change="drawingAnomalyDateTo = $event.detail.value">
-                  <view class="drawing-anomaly-date">截止：{{ drawingAnomalyDateTo || '不限' }}</view>
-                </picker>
-                <button v-if="drawingAnomalyHasFilters" class="small-btn" @click="clearDrawingAnomalyFilters">清除</button>
               </view>
             </view>
             <view v-if="drawingAnomalyError && !filteredDrawingAnomalyRows.length" class="state-card error">{{ drawingAnomalyError }}</view>
@@ -1208,8 +1199,6 @@ const drawingAnomalyError = ref('')
 const drawingAnomalyLoaded = ref(false)
 const drawingAnomalyTotalCount = ref(0)
 const drawingAnomalyKeyword = ref('')
-const drawingAnomalyDateFrom = ref('')
-const drawingAnomalyDateTo = ref('')
 const DRAWING_ANOMALY_DEFAULT_EXPANDED = true
 const drawingAnomalyExpanded = ref(DRAWING_ANOMALY_DEFAULT_EXPANDED)
 const orderRows = ref([])
@@ -1392,14 +1381,10 @@ const qualityDispatchStatusSummary = computed(() => {
 const filteredDrawingAnomalyRows = computed(() => filterDrawingAnomalyNotifications(
   drawingAnomalyRows.value,
   {
-    keyword: drawingAnomalyKeyword.value,
-    dateFrom: drawingAnomalyDateFrom.value,
-    dateTo: drawingAnomalyDateTo.value
+    keyword: drawingAnomalyKeyword.value
   }
 ))
-const drawingAnomalyHasFilters = computed(() => Boolean(
-  drawingAnomalyKeyword.value.trim() || drawingAnomalyDateFrom.value || drawingAnomalyDateTo.value
-))
+const drawingAnomalyHasFilters = computed(() => Boolean(drawingAnomalyKeyword.value.trim()))
 const drawingAnomalySummary = computed(() => drawingAnomalyPanelSummary({
   rows: drawingAnomalyRows.value,
   visibleRows: filteredDrawingAnomalyRows.value,
@@ -5490,10 +5475,6 @@ onUnload(() => {
 .drawing-anomaly-filters { padding:16rpx 22rpx 0; display:grid; gap:10rpx; }
 .drawing-anomaly-search { min-width:0; min-height:64rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
 .drawing-anomaly-search input { min-width:0; flex:1; height:62rpx; color:#0f172a; font-size:21rpx; }
-.drawing-anomaly-date-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; gap:10rpx; align-items:stretch; }
-.drawing-anomaly-date-filters picker { min-width:0; }
-.drawing-anomaly-date { min-height:58rpx; padding:0 12rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; color:#475569; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
-.drawing-anomaly-date-filters .small-btn { height:58rpx; min-height:58rpx; padding:0 12rpx; font-size:20rpx; }
 .drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
 .drawing-anomaly-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
 .drawing-anomaly-card-head > view { flex:1; min-width:0; display:grid; gap:8rpx; }
