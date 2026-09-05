@@ -89,6 +89,15 @@
   "uniIdRouter": {},
   "subPackages": [
     {
+      "root": "pages/supplyChain",
+      "pages": [
+        { "path": "processorInfo/index", "style": { "navigationBarTitleText": "加工方信息维护" } },
+        { "path": "processorRejectReason/index", "style": { "navigationBarTitleText": "拒单原因维护" } },
+        { "path": "processorMaterialReceiptExceptionReason/index", "style": { "navigationBarTitleText": "收料异常原因维护" } },
+        { "path": "processorInquiryTiming/index", "style": { "navigationBarTitleText": "催报时长维护" } }
+      ]
+    },
+    {
       "root": "pages/purchase",
       "pages": [
         {

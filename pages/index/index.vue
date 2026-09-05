@@ -2564,6 +2564,14 @@ export default {
     ].filter(Boolean))
 
     const appPathAliases = new Map([
+      ['outsource/processorInfo', '/pages/supplyChain/processorInfo/index'],
+      ['outsource/processorMaterialReceiptExceptionReason', '/pages/supplyChain/processorMaterialReceiptExceptionReason/index'],
+      ['outsource/processorRejectReason', '/pages/supplyChain/processorRejectReason/index'],
+      ['outsource/processorInquiryTiming', '/pages/supplyChain/processorInquiryTiming/index'],
+      ['supplyChain:processorInfo', '/pages/supplyChain/processorInfo/index'],
+      ['supplyChain:processorRejectReason', '/pages/supplyChain/processorRejectReason/index'],
+      ['supplyChain:processorMaterialReceiptExceptionReason', '/pages/supplyChain/processorMaterialReceiptExceptionReason/index'],
+      ['supplyChain:processorInquiryTiming', '/pages/supplyChain/processorInquiryTiming/index'],
       ['index', '/pages/dashboard/workbench'],
       ['dashboard', '/pages/dashboard/workbench'],
       ['dashboard/workbench', '/pages/dashboard/workbench'],
