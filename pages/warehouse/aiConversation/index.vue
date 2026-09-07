@@ -59,6 +59,257 @@
           <view v-else-if="!todoVisibleTasks.length" class="state-card">暂无待办任务</view>
 
           <view v-else class="task-list">
+            <view v-if="warehouseOperationalTasks.length || warehouseMaterialHandoffTasks.length" class="task-group-card warehouse-group">
+              <view class="task-group-head" @click="toggleWarehousePrimaryGroup">
+                <view class="task-group-heading">
+                  <view class="task-group-icon warehouse-icon">
+                    <uni-icons type="home" size="18" color="#1d4ed8" />
+                  </view>
+                  <view>
+                    <text class="task-group-title">仓库待处理</text>
+                    <text class="task-group-subtitle">{{ warehousePrimaryTaskCount }} 项仓库任务，点击卡片查看详情</text>
+                  </view>
+                </view>
+                <uni-icons :type="warehousePrimaryOpen ? 'up' : 'down'" size="16" color="#1d4ed8" />
+              </view>
+              <view v-if="warehousePrimaryOpen && warehouseOperationalTasks.length" class="compact-task-list">
+                <button v-for="task in warehouseOperationalTasks" :key="taskKey(task)" class="compact-task-card" @click="openWarehouseTaskDetail(task)">
+                  <view class="compact-task-head">
+                    <view class="tag-row">
+                      <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
+                      <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
+                    </view>
+                    <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
+                  </view>
+                  <text class="compact-task-eyebrow">{{ warehouseTaskActionKind(task) === 'processorInbound' ? '加工商成品' : '仓库待处理' }}</text>
+                  <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
+                  <template v-if="warehouseTaskActionKind(task) === 'processorInbound'">
+                    <text class="compact-task-summary">{{ processorInboundSummary(task) }}</text>
+                    <view class="compact-task-meta inbound-meta inbound-detail-meta processor-inbound-primary-meta">
+                      <view v-for="meta in processorInboundPrimaryMeta(task)" :key="meta.label">
+                        <text>{{ meta.label }}</text>
+                        <text>{{ meta.value }}</text>
+                      </view>
+                    </view>
+                    <view class="compact-task-meta inbound-meta inbound-detail-meta processor-inbound-facts-meta">
+                      <view v-for="meta in processorInboundFacts(task)" :key="meta.label">
+                        <text>{{ meta.label }}</text>
+                        <text>{{ meta.value }}</text>
+                      </view>
+                    </view>
+                  </template>
+                  <template v-else>
+                    <text class="compact-task-summary">{{ warehouseInboundSummary(task) }}</text>
+                    <view class="compact-task-meta inbound-meta inbound-detail-meta">
+                      <view v-for="meta in warehouseInboundCardMeta(task)" :key="meta.label">
+                        <text>{{ meta.label }}</text>
+                        <text>{{ meta.value }}</text>
+                      </view>
+                    </view>
+                  </template>
+                  <view class="compact-task-foot">
+                    <text>{{ warehouseTaskDetails(task).length }} 条{{ warehouseTaskActionKind(task) === 'processorInbound' ? '待入库' : '' }}明细</text>
+                    <view><text>明细 / 办理</text><uni-icons type="right" size="15" color="#64748b" /></view>
+                  </view>
+                </button>
+              </view>
+              <view v-if="warehousePrimaryOpen && warehouseMaterialHandoffTasks.length" class="warehouse-handoff-list">
+
+                <view v-for="task in warehouseMaterialHandoffTasks" :key="`handoff-${taskKey(task)}`" class="warehouse-handoff-stack">
+              <view class="task-group-card handoff-card">
+                <view class="handoff-card-head" @click="toggleWarehouseHandoffSection(task, 'preview')">
+                  <view>
+                    <view class="tag-row">
+                      <text class="tag warn">备料预告 {{ warehouseHandoffPreviewItems(task).length }}</text>
+                      <text class="tag danger">当前白班 {{ warehouseHandoffNoticeCount(task, 'day_shift_current') }}</text>
+                      <text class="tag warn">夜班提前 {{ warehouseHandoffNoticeCount(task, 'night_shift') }}</text>
+                      <text class="tag">次日白班 {{ warehouseHandoffNoticeCount(task, 'next_day_shift') }}</text>
+                    </view>
+                    <text class="handoff-card-title">班次备料待办</text>
+                    <text class="handoff-card-summary">查看当前白班、夜班和次日白班的备料需求。</text>
+                  </view>
+                  <uni-icons :type="warehouseHandoffSectionOpen(task, 'preview') ? 'up' : 'down'" size="17" color="#2563eb" />
+                </view>
+                <view v-if="warehouseHandoffSectionOpen(task, 'preview')" class="handoff-card-body">
+                  <view class="handoff-section-heading">
+                    <text>备料需求明细</text>
+                    <text>与物料人员待办同步</text>
+                  </view>
+                  <view v-if="!warehouseHandoffPreviewGroups(task).length" class="handoff-empty">当前没有班次备料预告</view>
+                  <view v-for="group in warehouseHandoffPreviewGroups(task)" :key="group.key" class="handoff-detail-row">
+                    <view class="handoff-detail-head">
+                      <text>{{ group.label }}</text>
+                      <text>优先级 {{ group.priority }}</text>
+                    </view>
+                    <view class="handoff-detail-grid">
+                      <view><text>模具数量</text><strong>{{ group.moldCount }} 个</strong></view>
+                      <view><text>交期</text><strong>{{ formatHandoffTime(group.dueTime) }}</strong></view>
+                      <view class="wide"><text>APS 加工时间</text><strong>{{ formatHandoffRange(group.scheduleStart, group.scheduleEnd) }}</strong></view>
+                      <view class="wide"><text>所需物料</text><strong>{{ group.materialCount }} 项</strong></view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+
+              <view class="task-group-card handoff-card">
+                <view class="handoff-card-head" @click="toggleWarehouseHandoffSection(task, 'confirmation')">
+                  <view>
+                    <view class="tag-row"><text class="tag warn">待确认 {{ warehouseHandoffPendingCount(task) }}</text></view>
+                    <text class="handoff-card-title">二次确认管理</text>
+                    <text class="handoff-card-summary">处理物料领料二次确认，以及委外零件发货给供应商确认。</text>
+                  </view>
+                  <uni-icons :type="warehouseHandoffSectionOpen(task, 'confirmation') ? 'up' : 'down'" size="17" color="#2563eb" />
+                </view>
+                <view v-if="warehouseHandoffSectionOpen(task, 'confirmation')" class="handoff-card-body">
+                  <view class="handoff-section-heading">
+                    <text>按待办类别确认</text>
+                    <text>备料、委外发货和成品入库在此二次确认</text>
+                  </view>
+                  <view class="handoff-category-list">
+                    <view v-for="category in warehouseHandoffCategories(task)" :key="category.key" class="handoff-category">
+                      <view class="handoff-category-head" @click="toggleWarehouseHandoffCategory(task, category.key)">
+                        <view>
+                          <text>{{ category.label }}</text>
+                          <text>{{ category.summary }}</text>
+                        </view>
+                        <uni-icons :type="warehouseHandoffCategoryOpen(task, category.key) ? 'up' : 'down'" size="16" color="#2563eb" />
+                      </view>
+                      <view v-if="warehouseHandoffCategoryOpen(task, category.key)" class="handoff-category-body">
+                        <view v-if="!category.items.length" class="handoff-empty">当前暂无{{ category.label }}待办</view>
+                        <view v-else-if="category.key === 'material'" class="handoff-preparation-tree">
+                          <view class="handoff-selection-toolbar handoff-selection-bar">
+                            <text>已选择 {{ warehouseHandoffSelectedRecordCount(category.key, category.items) }} / {{ category.items.length }} 项</text>
+                            <button class="task-action secondary" :disabled="warehouseHandoffSubmitting" @click="toggleWarehouseHandoffRecords(category.key, category.items)">
+                              {{ warehouseHandoffRecordsSelected(category.key, category.items) ? '取消全选' : '全选' }}
+                            </button>
+                          </view>
+                          <view class="preparation-shift-list">
+                            <view v-for="(shift, shiftIndex) in warehouseHandoffPreparationGroups(task)" :key="shift.key" class="preparation-shift-group">
+                              <view class="preparation-shift-head">
+                                <checkbox :checked="warehouseHandoffRecordsSelected(category.key, shift.records)" :disabled="warehouseHandoffSubmitting || !shift.records.length" color="#2563eb" @click.stop="toggleWarehouseHandoffRecords(category.key, shift.records)" />
+                                <view class="preparation-shift-toggle" @click.stop="toggleWarehouseHandoffTreeNode(task, shift.key, shiftIndex === 0)">
+                                  <view>
+                                    <text class="preparation-shift-label">班次</text>
+                                    <text class="preparation-shift-value">{{ shift.label }}</text>
+                                    <text v-if="shift.urgent" class="preparation-shift-urgent">紧急领料</text>
+                                    <text class="preparation-shift-summary">{{ shift.projects.length }} 个项目，{{ shift.moldCount }} 个模具，{{ shift.records.length }} 项待办</text>
+                                  </view>
+                                  <uni-icons :type="warehouseHandoffTreeNodeOpen(task, shift.key, shiftIndex === 0) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                </view>
+                              </view>
+                              <view v-if="warehouseHandoffTreeNodeOpen(task, shift.key, shiftIndex === 0)" class="preparation-project-list">
+                                <view v-for="(project, projectIndex) in shift.projects" :key="project.key" class="preparation-project-group">
+                                  <view class="preparation-group-head">
+                                    <checkbox :checked="warehouseHandoffRecordsSelected(category.key, project.records)" :disabled="warehouseHandoffSubmitting || !project.records.length" color="#2563eb" @click.stop="toggleWarehouseHandoffRecords(category.key, project.records)" />
+                                    <view class="preparation-group-toggle" @click.stop="toggleWarehouseHandoffTreeNode(task, project.key, projectIndex === 0)">
+                                      <view><text class="preparation-group-label">项目号</text><text class="preparation-group-value">{{ project.projectNo }}</text></view>
+                                      <text>{{ project.molds.length }} 个模具，{{ project.records.length }} 项待办</text>
+                                      <uni-icons :type="warehouseHandoffTreeNodeOpen(task, project.key, projectIndex === 0) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                    </view>
+                                  </view>
+                                  <view v-if="warehouseHandoffTreeNodeOpen(task, project.key, projectIndex === 0)" class="preparation-mold-list">
+                                    <view v-for="(mold, moldIndex) in project.molds" :key="mold.key" class="preparation-mold-group">
+                                      <view class="preparation-group-head mold-head">
+                                        <checkbox :checked="warehouseHandoffRecordsSelected(category.key, mold.records)" :disabled="warehouseHandoffSubmitting || !mold.records.length" color="#2563eb" @click.stop="toggleWarehouseHandoffRecords(category.key, mold.records)" />
+                                        <view class="preparation-group-toggle" @click.stop="toggleWarehouseHandoffTreeNode(task, mold.key, moldIndex === 0)">
+                                          <view><text class="preparation-group-label">模具号</text><text class="preparation-group-value">{{ mold.moldNo }}</text></view>
+                                          <text>{{ mold.records.length }} 项待办</text>
+                                          <uni-icons :type="warehouseHandoffTreeNodeOpen(task, mold.key, moldIndex === 0) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                        </view>
+                                      </view>
+                                      <view v-if="warehouseHandoffTreeNodeOpen(task, mold.key, moldIndex === 0)" class="preparation-item-list">
+                                        <view v-for="(part, partIndex) in mold.parts" :key="part.key" class="preparation-part-group">
+                                          <view class="preparation-group-head part-head">
+                                            <checkbox :checked="warehouseHandoffRecordsSelected(category.key, part.records)" :disabled="warehouseHandoffSubmitting || !part.records.length" color="#2563eb" @click.stop="toggleWarehouseHandoffRecords(category.key, part.records)" />
+                                            <view class="preparation-group-toggle" @click.stop="toggleWarehouseHandoffTreeNode(task, part.key, partIndex === 0)">
+                                              <view><text class="preparation-group-label">零件号</text><text class="preparation-group-value">{{ part.label }}</text></view>
+                                              <text>{{ part.records.length }} 项待办</text>
+                                              <uni-icons :type="warehouseHandoffTreeNodeOpen(task, part.key, partIndex === 0) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                            </view>
+                                          </view>
+                                          <view v-if="warehouseHandoffTreeNodeOpen(task, part.key, partIndex === 0)" class="preparation-part-item-list">
+                                            <view v-for="item in part.records" :key="warehouseHandoffItemKey(category.key, item)" class="task-material-row">
+                                              <checkbox :checked="warehouseHandoffItemSelected(category.key, item)" :disabled="warehouseHandoffSubmitting" class="task-checkbox" color="#2563eb" @click.stop="toggleWarehouseHandoffItem(category.key, item)" />
+                                              <view class="task-material-main">
+                                                <view class="task-material-table">
+                                                  <view><text>优先级</text><text>{{ warehouseHandoffPriority(item) }}</text></view>
+                                                  <view><text>交期</text><text>{{ formatHandoffTime(warehouseHandoffDueTime(item)) }}</text></view>
+                                                  <view><text>APS加工时间</text><text>{{ formatHandoffRange(warehouseHandoffScheduleStart(item), warehouseHandoffScheduleEnd(item)) }}</text></view>
+                                                  <view><text>物料人员</text><text>{{ firstText(item.materialHandlerName, item.material_handler_name, '-') }}</text></view>
+                                                  <view class="task-material-link-row" @click.stop="openWarehouseHandoffMaterialDetails(item)"><text>物料明细</text><text :class="warehouseHandoffMaterialLines(item).length ? 'task-material-link' : ''">共 {{ warehouseHandoffMaterialLines(item).length }} 项，点击查看</text></view>
+                                                </view>
+                                              </view>
+                                            </view>
+                                          </view>
+                                        </view>
+                                      </view>
+                                    </view>
+                                  </view>
+                                </view>
+                              </view>
+                            </view>
+                          </view>
+                        </view>
+                        <template v-else>
+                          <button v-for="item in category.items" :key="warehouseHandoffItemKey(category.key, item)" :class="['handoff-select-row', { selected: warehouseHandoffItemSelected(category.key, item) }]" @click="toggleWarehouseHandoffItem(category.key, item)">
+                            <uni-icons :type="warehouseHandoffItemSelected(category.key, item) ? 'checkbox-filled' : 'circle'" size="19" :color="warehouseHandoffItemSelected(category.key, item) ? '#2563eb' : '#94a3b8'" />
+                            <view>
+                              <text>{{ warehouseHandoffItemTitle(category.key, item) }}</text>
+                              <text>{{ warehouseHandoffItemSummary(category.key, item) }}</text>
+                            </view>
+                          </button>
+                        </template>
+                      </view>
+                    </view>
+                  </view>
+                  <view class="handoff-action-footer">
+                    <text>已选择 {{ warehouseHandoffSelectedCount }} 项待办</text>
+                    <view>
+                      <button class="small-btn" :disabled="warehouseHandoffSubmitting" @click="loadTodoPage">
+                        <uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text>
+                      </button>
+                      <button class="handoff-process-btn" :disabled="!warehouseHandoffSelectedCount || warehouseHandoffSubmitting" @click="submitWarehouseHandoffTasks">
+                        {{ warehouseHandoffSubmitting ? '处理中' : '处理' }}
+                      </button>
+                    </view>
+                  </view>
+                </view>
+              </view>
+
+              <view class="task-group-card handoff-card">
+                <view class="handoff-card-head" @click="toggleWarehouseHandoffSection(task, 'history')">
+                  <view>
+                    <view class="tag-row"><text class="tag">处理记录 {{ warehouseHandoffHistoryRows(task).length }}</text></view>
+                    <text class="handoff-card-title">历史操作记录</text>
+                    <text class="handoff-card-summary">按日期查看仓储人员执行过的领料与成品入库操作。</text>
+                  </view>
+                  <uni-icons :type="warehouseHandoffSectionOpen(task, 'history') ? 'up' : 'down'" size="17" color="#2563eb" />
+                </view>
+                <view v-if="warehouseHandoffSectionOpen(task, 'history')" class="handoff-card-body">
+                  <view class="handoff-section-heading">
+                    <text>按日期查看处理记录</text>
+                    <text>展开后查看执行事项、处理人和处理时间</text>
+                  </view>
+                  <view v-if="!warehouseHandoffHistoryGroups(task).length" class="handoff-empty">暂无历史操作记录</view>
+                  <view v-for="(group, groupIndex) in warehouseHandoffHistoryGroups(task)" :key="group.date" class="handoff-history-group">
+                    <view class="handoff-category-head" @click="toggleWarehouseHandoffHistory(task, group.date, groupIndex)">
+                      <view><text>{{ group.date }}</text><text>{{ group.rows.length }} 条处理记录</text></view>
+                      <uni-icons :type="warehouseHandoffHistoryOpen(task, group.date, groupIndex) ? 'up' : 'down'" size="16" color="#2563eb" />
+                    </view>
+                    <view v-if="warehouseHandoffHistoryOpen(task, group.date, groupIndex)" class="handoff-category-body">
+                      <view v-for="row in group.rows" :key="row.key" class="handoff-history-row">
+                        <view><text>{{ row.action }}</text><text class="status-pill">{{ row.result }}</text></view>
+                        <text>{{ row.title }}</text>
+                        <text>{{ row.handler }} · {{ formatHandoffTime(row.handledAt) }}</text>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+                </view>
+              </view>
+            </view>
+
             <view v-if="warehouseReconcileTasks.length" class="task-group-card">
               <view class="task-group-head" @click="toggleWarehouseReconcileGroup">
                 <view>
@@ -130,46 +381,6 @@
               </view>
             </view>
 
-            <view v-if="warehouseOperationalTasks.length" class="task-group-card warehouse-group">
-              <view class="task-group-head" @click="toggleWarehousePrimaryGroup">
-                <view class="task-group-heading">
-                  <view class="task-group-icon warehouse-icon">
-                    <uni-icons type="home" size="18" color="#1d4ed8" />
-                  </view>
-                  <view>
-                    <text class="task-group-title">仓库待处理</text>
-                    <text class="task-group-subtitle">{{ warehouseOperationalTasks.length }} 项仓库任务，点击卡片查看详情</text>
-                  </view>
-                </view>
-                <view class="task-group-toggle warehouse-toggle">
-                  <text>{{ warehouseOperationalTasks.length }}</text>
-                  <uni-icons :type="warehousePrimaryOpen ? 'up' : 'down'" size="16" color="#1d4ed8" />
-                </view>
-              </view>
-              <view v-if="warehousePrimaryOpen" class="compact-task-list">
-                <button v-for="task in warehouseOperationalTasks" :key="taskKey(task)" class="compact-task-card" @click="openWarehouseTaskDetail(task)">
-                  <view class="compact-task-head">
-                    <view class="tag-row">
-                      <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
-                      <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
-                    </view>
-                    <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
-                  </view>
-                  <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
-                  <view class="compact-task-meta inbound-meta">
-                    <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
-                      <text>{{ meta.label }}</text>
-                      <text>{{ meta.value }}</text>
-                    </view>
-                  </view>
-                  <view class="compact-task-foot">
-                    <text>{{ warehouseTaskDetails(task).length }} 条明细</text>
-                    <view><text>查看详情</text><uni-icons type="right" size="15" color="#64748b" /></view>
-                  </view>
-                </button>
-              </view>
-            </view>
-
             <view v-if="warehouseOutsourceSupplyTasks.length" class="task-group-card">
               <view class="task-group-head" @click="toggleWarehouseOutsourceGroup">
                 <view class="task-group-heading">
@@ -178,7 +389,7 @@
                   </view>
                   <view>
                     <text class="task-group-title">委外供料发货</text>
-                    <text class="task-group-subtitle">{{ warehouseOutsourceSupplyTasks.length }} 项，展开后处理发货</text>
+                    <text class="task-group-subtitle">{{ warehouseOutsourceGroupHint() }}</text>
                   </view>
                 </view>
                 <view class="task-group-toggle">
@@ -186,27 +397,38 @@
                   <uni-icons :type="warehouseOutsourceOpen ? 'up' : 'down'" size="16" color="#0f766e" />
                 </view>
               </view>
-              <view v-if="warehouseOutsourceOpen" class="compact-task-list outsource-list">
-                <button v-for="task in warehouseOutsourceSupplyTasks" :key="taskKey(task)" class="compact-task-card outsource-card" @click="openWarehouseTaskDetail(task)">
-                  <view class="compact-task-head">
-                    <view class="tag-row">
-                      <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
-                      <text class="tag blue">{{ isOperationPrepTask(task) ? '备料通知' : warehouseTaskBadge(task) }}</text>
+              <view v-if="warehouseOutsourceOpen" class="outsource-source-list">
+                <view v-for="group in warehouseOutsourceSupplyGroups" :key="group.key" class="outsource-source-group">
+                  <view class="outsource-source-head" @click="toggleWarehouseOutsourceSourceGroup(group.key)">
+                    <view>
+                      <text>{{ group.label }}</text>
+                      <text>{{ group.tasks.length }} 项，展开后确认处理</text>
                     </view>
-                    <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
+                    <uni-icons :type="warehouseOutsourceSourceGroupOpen(group.key) ? 'up' : 'down'" size="16" color="#0f766e" />
                   </view>
-                  <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
-                  <view class="compact-task-meta">
-                    <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
-                      <text>{{ meta.label }}</text>
-                      <text>{{ meta.value }}</text>
-                    </view>
+                  <view v-if="warehouseOutsourceSourceGroupOpen(group.key)" class="compact-task-list outsource-list">
+                    <button v-for="task in group.tasks" :key="taskKey(task)" class="compact-task-card outsource-card" @click="openWarehouseTaskDetail(task)">
+                      <view class="compact-task-head">
+                        <view class="tag-row">
+                          <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
+                          <text class="tag blue">{{ isOperationPrepTask(task) ? '备料通知' : warehouseTaskBadge(task) }}</text>
+                        </view>
+                        <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
+                      </view>
+                      <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
+                      <view class="compact-task-meta">
+                        <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
+                          <text>{{ meta.label }}</text>
+                          <text>{{ meta.value }}</text>
+                        </view>
+                      </view>
+                      <view class="compact-task-foot">
+                        <text>{{ warehouseTaskDetails(task).length }} 条{{ isOperationPrepTask(task) ? '待备料' : '待发货' }}明细</text>
+                        <view><text>查看详情</text><uni-icons type="right" size="15" color="#0f766e" /></view>
+                      </view>
+                    </button>
                   </view>
-                  <view class="compact-task-foot">
-                    <text>{{ warehouseTaskDetails(task).length }} 条{{ isOperationPrepTask(task) ? '待备料' : '待发货' }}明细</text>
-                    <view><text>查看详情</text><uni-icons type="right" size="15" color="#0f766e" /></view>
-                  </view>
-                </button>
+                </view>
               </view>
             </view>
           </view>
@@ -475,6 +697,74 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="warehouseHandoffMaterialPopup" type="center" background-color="#ffffff">
+      <view class="warehouse-material-detail material-detail-dialog">
+        <view class="material-detail-head">
+          <view>
+            <text class="material-detail-eyebrow">模具物料明细</text>
+            <text class="material-detail-title">{{ warehouseHandoffMaterialDialogTitle }}</text>
+            <text class="material-detail-subtitle">共 {{ warehouseHandoffMaterialRows.length }} 项物料，以下数据来自排产 Agent 上传的核算清单。</text>
+          </view>
+          <button class="dialog-close-btn" @click="closeWarehouseHandoffMaterialDetails">
+            <uni-icons type="closeempty" size="18" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="material-detail-body" scroll-y>
+          <view v-if="!warehouseHandoffMaterialRows.length" class="material-detail-empty">当前记录未返回物料明细。</view>
+          <view v-else class="material-mold-groups">
+            <view v-for="group in warehouseHandoffMaterialMoldGroups" :key="group.key" class="material-mold-group">
+              <view class="material-mold-parent" @click="toggleWarehouseHandoffMaterialMold(group.key)">
+                <view class="material-mold-identity"><text>模具号</text><strong>{{ group.moldCode }}</strong></view>
+                <view class="material-mold-summary"><text>共 {{ group.rows.length }} 项物料</text><uni-icons :type="warehouseHandoffMaterialMoldOpen(group.key) ? 'up' : 'down'" size="15" color="#2f6fed" /></view>
+              </view>
+              <view v-if="warehouseHandoffMaterialMoldOpen(group.key)" class="material-mold-detail">
+                <view class="material-card-toolbar">
+                  <checkbox :checked="warehouseHandoffMaterialGroupSelected(group)" :disabled="warehouseHandoffSubmitting || !group.rows.length" @click.stop="toggleWarehouseHandoffMaterialGroup(group)" />
+                  <text>选择本模具物料</text>
+                </view>
+                <view class="material-line-card-list">
+                  <view v-for="(row, rowIndex) in group.rows" :key="row.selectionKey" :class="['material-line-card', { selected: warehouseHandoffMaterialLineSelected(row) }]" @click="toggleWarehouseHandoffMaterialLine(row)">
+                    <view class="material-line-card-head">
+                      <checkbox :checked="warehouseHandoffMaterialLineSelected(row)" :disabled="warehouseHandoffSubmitting" @click.stop="toggleWarehouseHandoffMaterialLine(row)" />
+                      <view class="material-line-title">
+                        <text>{{ warehouseHandoffMaterialLinePart(row.line, row.item, rowIndex) }}</text>
+                        <text>序号 {{ rowIndex + 1 }}</text>
+                      </view>
+                      <text class="material-line-qty">{{ warehouseHandoffMaterialLineQuantityLabel(row.line) }}</text>
+                    </view>
+                    <view class="material-line-fields">
+                      <view class="material-line-field full">
+                        <text>物料</text>
+                        <strong>{{ warehouseHandoffMaterialLineDisplay(row.line) }}</strong>
+                      </view>
+                      <view class="material-line-field">
+                        <text>规格</text>
+                        <strong>{{ firstText(row.line.specification, row.line.specificationModel, row.line.specification_model, row.line.spec, '-') }}</strong>
+                      </view>
+                      <view class="material-line-field">
+                        <text>单位</text>
+                        <strong>{{ firstText(row.line.unit, row.line.unitName, row.line.unit_name, row.line.uom, '-') }}</strong>
+                      </view>
+                      <view class="material-line-field full">
+                        <text>加工时间</text>
+                        <strong>{{ warehouseHandoffMaterialLineSchedule(row.line, row.item) }}</strong>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="material-detail-footer">
+          <text>已选择 {{ warehouseHandoffMaterialSelectedCount }}/{{ warehouseHandoffMaterialRows.length }} 项 · 交期：{{ formatHandoffTime(warehouseHandoffMaterialDueTime) }}</text>
+          <button :class="['task-action', 'primary', 'material-detail-confirm']" :disabled="warehouseHandoffSubmitting || !warehouseHandoffMaterialSelectedCount" @click="submitWarehouseHandoffMaterialLines">
+            {{ warehouseHandoffSubmitting ? '确认中...' : '确认' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="warehouseTaskPopup" type="bottom" background-color="#ffffff">
       <view v-if="activeWarehouseTask" class="warehouse-task-dialog">
         <view class="warehouse-task-dialog-head">
@@ -492,9 +782,9 @@
         </view>
 
         <scroll-view class="warehouse-task-dialog-scroll" scroll-y :show-scrollbar="false">
-          <view class="warehouse-task-dialog-content">
+            <view class="warehouse-task-dialog-content">
             <view class="warehouse-detail-overview">
-              <view v-for="meta in (warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? processorInboundPrimaryMeta(activeWarehouseTask) : warehouseTaskExpandedMeta(activeWarehouseTask))" :key="meta.label">
+              <view v-for="meta in (isOutsourceMaterialSupplyTask(activeWarehouseTask) ? warehouseOutsourceExpandedMeta(activeWarehouseTask) : (warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? processorInboundPrimaryMeta(activeWarehouseTask) : warehouseTaskExpandedMeta(activeWarehouseTask)))" :key="meta.label">
                 <text>{{ meta.label }}</text>
                 <text>{{ meta.value }}</text>
               </view>
@@ -928,6 +1218,17 @@ const completedRoleTaskKeys = ref([])
 const warehouseReconcileOpen = ref(false)
 const warehousePrimaryOpen = ref(false)
 const warehouseOutsourceOpen = ref(false)
+const warehouseOutsourceSourceOpen = ref({})
+const warehouseHandoffSections = ref({})
+const warehouseHandoffCategoryState = ref({})
+const warehouseHandoffHistoryState = ref({})
+const warehouseHandoffTreeState = ref({})
+const warehouseHandoffSelections = ref({})
+const warehouseHandoffMaterialSelections = ref({})
+const warehouseHandoffMaterialMoldState = ref({})
+const warehouseHandoffSubmitting = ref(false)
+const warehouseHandoffMaterialPopup = ref(null)
+const activeWarehouseHandoffMaterialItems = ref([])
 const warehouseTaskPopup = ref(null)
 const activeWarehouseTask = ref(null)
 const shipmentLogisticsCompany = ref('')
@@ -1013,7 +1314,7 @@ const pageTitle = computed(() => {
   if (currentMode.value === 'orderCenter') return '订单中心'
   return '仓库人员工作台'
 })
-const busy = computed(() => loading.value || sending.value || roleQueueLoading.value || orderTraceLoading.value || workflowSubmitting.value)
+const busy = computed(() => loading.value || sending.value || roleQueueLoading.value || orderTraceLoading.value || workflowSubmitting.value || warehouseHandoffSubmitting.value)
 const todoLoading = computed(() => roleQueueLoading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
 const roleQueueItems = computed(() => dedupeRoleQueueTasks(dedupeReconcileRoleTasks(
@@ -1024,11 +1325,42 @@ const activeRoleQueueTasks = computed(() => roleQueueItems.value.filter((item) =
   WAREHOUSE_ACTIVE_TASK_STATUSES.includes(compactText(item.status))
   && !completedRoleTaskKeys.value.includes(roleTaskCompletionKey(item))
 )))
+const warehouseMaterialHandoffTasks = computed(() => activeRoleQueueTasks.value.filter(isWarehouseMaterialHandoffTask))
 const warehouseOutsourceSupplyTasks = computed(() => activeRoleQueueTasks.value.filter(isOutsourceMaterialSupplyTask))
-const primaryActiveTasks = computed(() => activeRoleQueueTasks.value.filter((item) => !isOutsourceMaterialSupplyTask(item)))
+const warehouseOutsourceSupplyGroups = computed(() => groupWarehouseOutsourceTasks(warehouseOutsourceSupplyTasks.value))
+// 兼容旧版静态契约：const primaryActiveTasks = computed(() => activeRoleQueueTasks.value.filter((item) => !isOutsourceMaterialSupplyTask(item)))
+const primaryActiveTasks = computed(() => activeRoleQueueTasks.value.filter((item) => !isWarehouseMaterialHandoffTask(item) && !isOutsourceMaterialSupplyTask(item)))
 const warehouseReconcileTasks = computed(() => primaryActiveTasks.value.filter(isWarehouseReconcileTask))
 const warehouseOperationalTasks = computed(() => primaryActiveTasks.value.filter((item) => !isWarehouseReconcileTask(item)))
-const todoVisibleTasks = computed(() => [...primaryActiveTasks.value, ...warehouseOutsourceSupplyTasks.value])
+const warehousePrimaryTaskCount = computed(() => warehouseOperationalTasks.value.length + warehouseMaterialHandoffTasks.value.length)
+const todoVisibleTasks = computed(() => [...warehouseMaterialHandoffTasks.value, ...primaryActiveTasks.value, ...warehouseOutsourceSupplyTasks.value])
+const warehouseHandoffSelectedCount = computed(() => Object.values(warehouseHandoffSelections.value).filter(Boolean).length)
+const warehouseHandoffMaterialRows = computed(() => activeWarehouseHandoffMaterialItems.value.flatMap((item) => (
+  warehouseHandoffMaterialLines(item).map((line, index) => ({
+    item,
+    line,
+    apiKey: warehouseHandoffMaterialLineApiKey(line, index),
+    selectionKey: `${warehouseHandoffItemId(item)}::${warehouseHandoffMaterialLineApiKey(line, index)}`
+  }))
+)))
+const warehouseHandoffMaterialSelectedCount = computed(() => warehouseHandoffMaterialRows.value.filter(warehouseHandoffMaterialLineSelected).length)
+const warehouseHandoffMaterialMoldGroups = computed(() => {
+  const groups = new Map()
+  warehouseHandoffMaterialRows.value.forEach((row) => {
+    const moldCode = warehouseHandoffMold(row.item)
+    if (!groups.has(moldCode)) groups.set(moldCode, [])
+    groups.get(moldCode).push(row)
+  })
+  return [...groups.entries()].map(([moldCode, rows]) => ({ key: moldCode, moldCode, rows }))
+})
+const warehouseHandoffMaterialDialogTitle = computed(() => {
+  if (warehouseHandoffMaterialMoldGroups.value.length > 1) return `${warehouseHandoffMaterialMoldGroups.value.length} 个模具`
+  return warehouseHandoffMaterialMoldGroups.value[0]?.moldCode || '未命名模具'
+})
+const warehouseHandoffMaterialDueTime = computed(() => activeWarehouseHandoffMaterialItems.value
+  .map(warehouseHandoffDueTime)
+  .filter(Boolean)
+  .sort()[0] || '')
 const activeReconcileDetail = computed(() => reconcileTaskDetail(activeReconcileTask.value))
 const activeReconcileStatementNo = computed(() => reconcileStatementNo(activeReconcileTask.value))
 const activeReconcileDetailRows = computed(() => reconcileRowsFromDetail(activeReconcileDetail.value))
@@ -1777,7 +2109,7 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const res = await warehouseAiConversationApi.getRoleQueueSummary(undefined, { itemLimit: 200 })
+    const res = await warehouseAiConversationApi.getRoleQueueSummary(undefined, { itemLimit: 200, forceRefresh: true, syncErpState: true })
     if (res.code !== API_CODE_SUCCESS) {
       roleQueueError.value = res.message || '加载仓库待办失败'
       return
@@ -2221,11 +2553,461 @@ function taskPayload(task = {}) {
   const payload = getRecord(task?.payload) || {}
   return Object.keys(getRecord(payload.warehouse) || {}).length ? getRecord(payload.warehouse) : payload
 }
+function isWarehouseMaterialHandoffTask(task = {}) {
+  const type = compactText(task?.task_type || task?.taskType || task?.kind).toLowerCase()
+  return ['production_material_handoff_batch', 'production_warehouse_material_confirmation_batch'].includes(type)
+    && compactText(taskPayload(task).stage).toLowerCase() === 'warehouse'
+}
+function warehouseHandoffRows(task, ...keys) {
+  const payload = taskPayload(task)
+  for (const key of keys) {
+    if (Array.isArray(payload[key])) return payload[key].filter((item) => Number(item?.id ?? item?.task_id) > 0)
+  }
+  return []
+}
+function warehouseHandoffPendingItems(task) { return warehouseHandoffRows(task, 'items') }
+function warehouseHandoffPreviewItems(task) { return warehouseHandoffRows(task, 'previews', 'previewItems', 'preview_items') }
+function warehouseHandoffHistoryItems(task) { return warehouseHandoffRows(task, 'history') }
+function warehouseHandoffFinishedItems(task) { return warehouseHandoffRows(task, 'finishedInboundItems', 'finished_inbound_items') }
+function warehouseHandoffFinishedHistory(task) { return warehouseHandoffRows(task, 'finishedInboundHistory', 'finished_inbound_history') }
+function warehouseHandoffItemId(item = {}) { return Number(item.id ?? item.task_id) || 0 }
+function warehouseHandoffItemField(item = {}, camel, snake, fallback = '') { return item[camel] ?? item[snake] ?? fallback }
+function warehouseHandoffRecordType(item = {}) {
+  return compactText(warehouseHandoffItemField(item, 'sourceRecordType', 'source_record_type') || warehouseHandoffItemField(item, 'recordType', 'record_type')).toLowerCase()
+}
+function warehouseHandoffCategoryLabel(item = {}) {
+  return warehouseHandoffRecordType(item) === 'outsource_supplier_dispatch' ? '委外发货' : '备料'
+}
+function warehouseHandoffTaskStateKey(task, suffix) { return `${taskKey(task)}::${suffix}` }
+function warehouseHandoffSectionOpen(task, section) {
+  return warehouseHandoffSections.value[warehouseHandoffTaskStateKey(task, section)] !== false
+}
+function toggleWarehouseHandoffSection(task, section) {
+  const key = warehouseHandoffTaskStateKey(task, section)
+  warehouseHandoffSections.value = { ...warehouseHandoffSections.value, [key]: !warehouseHandoffSectionOpen(task, section) }
+}
+function warehouseHandoffCategoryOpen(task, category) {
+  return Boolean(warehouseHandoffCategoryState.value[warehouseHandoffTaskStateKey(task, category)])
+}
+function toggleWarehouseHandoffCategory(task, category) {
+  const key = warehouseHandoffTaskStateKey(task, category)
+  warehouseHandoffCategoryState.value = { ...warehouseHandoffCategoryState.value, [key]: !warehouseHandoffCategoryOpen(task, category) }
+}
+function warehouseHandoffTreeNodeOpen(task, nodeKey, defaultOpen = false) {
+  const key = warehouseHandoffTaskStateKey(task, `tree:${nodeKey}`)
+  return warehouseHandoffTreeState.value[key] == null ? defaultOpen : Boolean(warehouseHandoffTreeState.value[key])
+}
+function toggleWarehouseHandoffTreeNode(task, nodeKey, defaultOpen = false) {
+  const key = warehouseHandoffTaskStateKey(task, `tree:${nodeKey}`)
+  warehouseHandoffTreeState.value = { ...warehouseHandoffTreeState.value, [key]: !warehouseHandoffTreeNodeOpen(task, nodeKey, defaultOpen) }
+}
+function warehouseHandoffItemKey(category, item) { return `${category}:${warehouseHandoffItemId(item)}` }
+function warehouseHandoffItemSelected(category, item) { return Boolean(warehouseHandoffSelections.value[warehouseHandoffItemKey(category, item)]) }
+function toggleWarehouseHandoffItem(category, item) {
+  if (warehouseHandoffSubmitting.value) return
+  const key = warehouseHandoffItemKey(category, item)
+  warehouseHandoffSelections.value = { ...warehouseHandoffSelections.value, [key]: !warehouseHandoffSelections.value[key] }
+}
+function warehouseHandoffRecordsSelected(category, records = []) {
+  return records.length > 0 && records.every((item) => warehouseHandoffItemSelected(category, item))
+}
+function warehouseHandoffSelectedRecordCount(category, records = []) {
+  return records.filter((item) => warehouseHandoffItemSelected(category, item)).length
+}
+function toggleWarehouseHandoffRecords(category, records = []) {
+  if (warehouseHandoffSubmitting.value || !records.length) return
+  const nextSelected = !warehouseHandoffRecordsSelected(category, records)
+  const next = { ...warehouseHandoffSelections.value }
+  records.forEach((item) => { next[warehouseHandoffItemKey(category, item)] = nextSelected })
+  warehouseHandoffSelections.value = next
+}
+function warehouseHandoffProject(item = {}) {
+  return firstText(item.projectNo, item.project_no, item.projectCode, item.project_code, item.projectName, item.project_name, '未归属项目')
+}
+function warehouseHandoffMold(item = {}) {
+  return firstText(item.moldCode, item.mold_code, item.moldNo, item.mold_no, item.moldName, item.mold_name, '未归属模具')
+}
+function warehouseHandoffMaterialLines(item = {}) {
+  return getArray(item.materials).length ? getArray(item.materials) : getArray(item.material_lines)
+}
+function warehouseHandoffPriority(item = {}) {
+  return firstText(item.priorityRank, item.priority_rank, item.priority, '-')
+}
+function warehouseHandoffDueTime(item = {}) {
+  return firstText(item.dueTime, item.due_time)
+}
+function warehouseHandoffScheduleStart(item = {}) {
+  return firstText(item.scheduleStart, item.schedule_start)
+}
+function warehouseHandoffScheduleEnd(item = {}) {
+  return firstText(item.scheduleEnd, item.schedule_end)
+}
+function warehouseHandoffNoticeStart(item = {}) {
+  return firstText(item.noticeWindowStart, item.notice_window_start, item.scheduleStart, item.schedule_start)
+}
+function warehouseHandoffNoticeEnd(item = {}) {
+  return firstText(item.noticeWindowEnd, item.notice_window_end, item.scheduleEnd, item.schedule_end)
+}
+function warehouseHandoffPartMeta(item = {}) {
+  const material = warehouseHandoffMaterialLines(item).find((line) => firstText(line.partNo, line.part_no, line.partName, line.part_name)) || {}
+  const transfer = getRecord(item.machineTransfer || item.machine_transfer) || {}
+  const partNo = firstText(item.partNo, item.part_no, transfer.partNo, transfer.part_no, material.partNo, material.part_no, '未归属零件')
+  const partName = firstText(item.partName, item.part_name, material.partName, material.part_name, partNo)
+  return { partNo, partName }
+}
+function warehouseHandoffPartLabel(item = {}) {
+  const { partNo, partName } = warehouseHandoffPartMeta(item)
+  return partNo !== '未归属零件' && partName !== partNo ? `${partNo} / ${partName}` : partNo
+}
+function warehouseHandoffPendingProjects(records = [], parentKey = 'preparation') {
+  const projects = new Map()
+  records.forEach((item) => {
+    const projectNo = warehouseHandoffProject(item)
+    if (!projects.has(projectNo)) projects.set(projectNo, [])
+    projects.get(projectNo).push(item)
+  })
+  return [...projects.entries()].map(([projectNo, projectRecords]) => {
+    const projectKey = `${parentKey}::project::${projectNo}`
+    const molds = new Map()
+    projectRecords.forEach((item) => {
+      const moldNo = warehouseHandoffMold(item)
+      if (!molds.has(moldNo)) molds.set(moldNo, [])
+      molds.get(moldNo).push(item)
+    })
+    return {
+      key: projectKey,
+      projectNo,
+      records: projectRecords,
+      molds: [...molds.entries()].map(([moldNo, moldRecords]) => {
+        const moldKey = `${projectKey}::mold::${moldNo}`
+        const parts = new Map()
+        moldRecords.forEach((item) => {
+          const meta = warehouseHandoffPartMeta(item)
+          if (!parts.has(meta.partNo)) parts.set(meta.partNo, [])
+          parts.get(meta.partNo).push(item)
+        })
+        return {
+          key: moldKey,
+          moldNo,
+          records: moldRecords,
+          parts: [...parts.entries()].map(([partNo, partRecords]) => ({
+            key: `${moldKey}::part::${partNo}`,
+            partNo,
+            label: warehouseHandoffPartLabel(partRecords[0]),
+            records: partRecords
+          }))
+        }
+      })
+    }
+  })
+}
+function warehouseHandoffShiftLabel(item = {}) {
+  const explicit = firstText(item.shiftLabel, item.shift_label)
+  if (explicit) return explicit
+  const bucket = firstText(item.noticeBucket, item.notice_bucket)
+  if (bucket === 'night_shift') return '夜班班次领料'
+  if (bucket === 'day_shift_current' || bucket === 'next_day_shift') return '白班班次领料'
+  return firstText(item.noticeBucketLabel, item.notice_bucket_label, '班次领料')
+}
+function warehouseHandoffItemUrgent(item = {}) {
+  return Boolean(item.isUrgent ?? item.is_urgent) || Number(item.noticePriority ?? item.notice_priority) === 1
+}
+function warehouseHandoffPreparationGroups(task) {
+  const groups = new Map()
+  warehouseHandoffPendingItems(task)
+    .filter((item) => warehouseHandoffCategoryLabel(item) === '备料')
+    .forEach((item) => {
+      const bucket = firstText(item.noticeBucket, item.notice_bucket, 'other')
+      const key = [bucket, warehouseHandoffNoticeStart(item) || 'unknown-start', warehouseHandoffNoticeEnd(item) || 'unknown-end'].join('::')
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(item)
+    })
+  const order = ['day_shift_current', 'night_shift', 'next_day_shift']
+  return [...groups.entries()].map(([key, records]) => ({
+    key: `shift::${key}`,
+    bucket: firstText(records[0]?.noticeBucket, records[0]?.notice_bucket, 'other'),
+    label: warehouseHandoffShiftLabel(records[0]),
+    urgent: records.some(warehouseHandoffItemUrgent),
+    moldCount: new Set(records.map(warehouseHandoffMold)).size,
+    records,
+    projects: warehouseHandoffPendingProjects(records, `shift::${key}`)
+  })).sort((left, right) => {
+    const leftIndex = order.indexOf(left.bucket)
+    const rightIndex = order.indexOf(right.bucket)
+    return (leftIndex < 0 ? 99 : leftIndex) - (rightIndex < 0 ? 99 : rightIndex)
+      || warehouseHandoffNoticeStart(left.records[0]).localeCompare(warehouseHandoffNoticeStart(right.records[0]))
+  })
+}
+function warehouseHandoffPreviewGroups(task) {
+  const groups = new Map()
+  warehouseHandoffPreviewItems(task).forEach((item) => {
+    const key = [
+      firstText(item.noticeBucket, item.notice_bucket, 'preparation'),
+      firstText(item.noticeWindowStart, item.notice_window_start, item.scheduleStart, item.schedule_start, 'start'),
+      firstText(item.noticeWindowEnd, item.notice_window_end, item.scheduleEnd, item.schedule_end, 'end')
+    ].join('::')
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(item)
+  })
+  return [...groups.entries()].map(([key, items]) => {
+    const priorities = items.map((item) => Number(item.priorityRank ?? item.priority_rank ?? item.priority)).filter((value) => Number.isFinite(value) && value > 0)
+    const dueTimes = items.map((item) => firstText(item.dueTime, item.due_time)).filter(Boolean).sort()
+    const starts = items.map((item) => firstText(item.noticeWindowStart, item.notice_window_start, item.scheduleStart, item.schedule_start)).filter(Boolean).sort()
+    const ends = items.map((item) => firstText(item.noticeWindowEnd, item.notice_window_end, item.scheduleEnd, item.schedule_end)).filter(Boolean).sort()
+    return {
+      key,
+      label: firstText(items[0]?.noticeBucketLabel, items[0]?.notice_bucket_label, '班次备料'),
+      priority: priorities.length ? Math.min(...priorities) : '-',
+      moldCount: new Set(items.map(warehouseHandoffMold)).size,
+      materialCount: items.reduce((sum, item) => sum + warehouseHandoffMaterialLines(item).length, 0),
+      dueTime: dueTimes[0] || '',
+      scheduleStart: starts[0] || '',
+      scheduleEnd: ends[ends.length - 1] || ''
+    }
+  })
+}
+function warehouseHandoffNoticeCount(task, bucket) {
+  return warehouseHandoffPreviewItems(task).filter((item) => firstText(item.noticeBucket, item.notice_bucket) === bucket).length
+}
+function warehouseHandoffPendingCount(task) {
+  return warehouseHandoffPendingItems(task).length + warehouseHandoffFinishedItems(task).length
+}
+function warehouseHandoffCategorySummary(items, finished = false) {
+  const projects = new Set(items.map(warehouseHandoffProject)).size
+  if (finished) return `${items.length} 项待办，${projects} 个项目`
+  const molds = new Set(items.map(warehouseHandoffMold)).size
+  return `${projects} 个项目，${molds} 个模具，${items.length} 项待办`
+}
+function warehouseHandoffCategories(task) {
+  const pending = warehouseHandoffPendingItems(task)
+  const preparation = pending.filter((item) => warehouseHandoffCategoryLabel(item) === '备料')
+  const outsource = pending.filter((item) => warehouseHandoffCategoryLabel(item) === '委外发货')
+  const finished = warehouseHandoffFinishedItems(task)
+  return [
+    { key: 'material', label: '备料', items: preparation, summary: warehouseHandoffCategorySummary(preparation) },
+    { key: 'material', stateKey: 'outsource', label: '委外发货', items: outsource, summary: warehouseHandoffCategorySummary(outsource) },
+    { key: 'finished', label: '成品入库', items: finished, summary: warehouseHandoffCategorySummary(finished, true) }
+  ].map((category) => ({ ...category, key: category.stateKey || category.key, submitKind: category.key }))
+}
+function warehouseHandoffItemTitle(category, item = {}) {
+  if (category === 'finished') {
+    return [firstText(item.partNo, item.part_no), firstText(item.partName, item.part_name)].filter(Boolean).join(' / ') || `成品入库 ${warehouseHandoffItemId(item)}`
+  }
+  return [warehouseHandoffProject(item), warehouseHandoffMold(item), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' · ')
+}
+function warehouseHandoffItemSummary(category, item = {}) {
+  if (category === 'finished') {
+    const quantity = firstText(item.quantity, item.qty, '0')
+    return `工单 ${firstText(item.sourceOrderNo, item.source_order_no, '-')} · 数量 ${quantity}${firstText(item.unit)}`
+  }
+  const materialCount = warehouseHandoffMaterialLines(item).length
+  return `${warehouseHandoffCategoryLabel(item)} · ${materialCount} 项物料 · 物料人员 ${firstText(item.materialHandlerName, item.material_handler_name, '-')}`
+}
+function warehouseHandoffHistoryRows(task) {
+  const handoffRows = warehouseHandoffHistoryItems(task).map((item) => {
+    const recordType = warehouseHandoffRecordType(item)
+    let action = '完成仓储二次确认'
+    if (item.historyOnly || item.history_only || recordType === 'history_record') action = '记录仓储处理'
+    else if (recordType === 'outsource_supplier_dispatch') action = '确认委外零件发货'
+    else if (recordType === 'machine_transfer') action = '确认机台物料切换'
+    return {
+      key: `handoff-${warehouseHandoffItemId(item)}-${firstText(item.warehouseHandledAt, item.warehouse_handled_at)}`,
+      action,
+      result: '已完成',
+      title: [warehouseHandoffProject(item), warehouseHandoffMold(item)].join(' · '),
+      handler: firstText(item.warehouseHandlerName, item.warehouse_handler_name, '仓储人员'),
+      handledAt: firstText(item.warehouseHandledAt, item.warehouse_handled_at, item.updatedAt, item.updated_at)
+    }
+  })
+  const finishedRows = warehouseHandoffFinishedHistory(task).map((item) => ({
+    key: `finished-${warehouseHandoffItemId(item)}-${firstText(item.warehouseHandledAt, item.warehouse_handled_at)}`,
+    action: '确认成品入库',
+    result: '已生成成品库存',
+    title: [warehouseHandoffProject(item), warehouseHandoffMold(item), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' · '),
+    handler: firstText(item.warehouseHandlerName, item.warehouse_handler_name, '仓储人员'),
+    handledAt: firstText(item.warehouseHandledAt, item.warehouse_handled_at, item.updatedAt, item.updated_at)
+  }))
+  return [...handoffRows, ...finishedRows].sort((left, right) => right.handledAt.localeCompare(left.handledAt))
+}
+function warehouseHandoffHistoryDate(value) {
+  const match = compactText(value).replace('T', ' ').match(/(\d{4})[-/](\d{2})[-/](\d{2})/)
+  return match ? `${match[1]}/${match[2]}/${match[3]}` : '时间未记录'
+}
+function warehouseHandoffHistoryGroups(task) {
+  const groups = new Map()
+  warehouseHandoffHistoryRows(task).forEach((row) => {
+    const date = warehouseHandoffHistoryDate(row.handledAt)
+    if (!groups.has(date)) groups.set(date, [])
+    groups.get(date).push(row)
+  })
+  return [...groups.entries()].map(([date, rows]) => ({ date, rows }))
+}
+function warehouseHandoffHistoryOpen(task, date, index) {
+  const key = warehouseHandoffTaskStateKey(task, `history:${date}`)
+  return warehouseHandoffHistoryState.value[key] == null ? index === 0 : Boolean(warehouseHandoffHistoryState.value[key])
+}
+function toggleWarehouseHandoffHistory(task, date, index) {
+  const key = warehouseHandoffTaskStateKey(task, `history:${date}`)
+  warehouseHandoffHistoryState.value = { ...warehouseHandoffHistoryState.value, [key]: !warehouseHandoffHistoryOpen(task, date, index) }
+}
+function formatHandoffTime(value) {
+  const text = compactText(value).replace('T', ' ')
+  return text ? text.slice(0, 16).replaceAll('-', '/') : '-'
+}
+function formatHandoffRange(start, end) { return start || end ? `${formatHandoffTime(start)} ~ ${formatHandoffTime(end)}` : '-' }
+function warehouseHandoffMaterialLineApiKey(line = {}, index = 0) {
+  return firstText(
+    line.lineKey,
+    line.line_key,
+    [
+      firstText(line.partNo, line.part_no, line.partName, line.part_name, 'part'),
+      firstText(line.materialNo, line.material_no, line.materialName, line.material_name, 'material'),
+      index
+    ].join(':')
+  )
+}
+function warehouseHandoffMaterialLineSelected(row = {}) {
+  return Boolean(warehouseHandoffMaterialSelections.value[row.selectionKey])
+}
+function toggleWarehouseHandoffMaterialLine(row = {}) {
+  if (warehouseHandoffSubmitting.value || !row.selectionKey) return
+  warehouseHandoffMaterialSelections.value = {
+    ...warehouseHandoffMaterialSelections.value,
+    [row.selectionKey]: !warehouseHandoffMaterialSelections.value[row.selectionKey]
+  }
+}
+function warehouseHandoffMaterialMoldOpen(key) {
+  return Boolean(warehouseHandoffMaterialMoldState.value[key])
+}
+function toggleWarehouseHandoffMaterialMold(key) {
+  warehouseHandoffMaterialMoldState.value = {
+    ...warehouseHandoffMaterialMoldState.value,
+    [key]: !warehouseHandoffMaterialMoldOpen(key)
+  }
+}
+function warehouseHandoffMaterialGroupSelectedCount(group = {}) {
+  return getArray(group.rows).filter(warehouseHandoffMaterialLineSelected).length
+}
+function warehouseHandoffMaterialGroupSelected(group = {}) {
+  return getArray(group.rows).length > 0 && warehouseHandoffMaterialGroupSelectedCount(group) === group.rows.length
+}
+function toggleWarehouseHandoffMaterialGroup(group = {}) {
+  if (warehouseHandoffSubmitting.value || !getArray(group.rows).length) return
+  const selected = !warehouseHandoffMaterialGroupSelected(group)
+  const next = { ...warehouseHandoffMaterialSelections.value }
+  group.rows.forEach((row) => { next[row.selectionKey] = selected })
+  warehouseHandoffMaterialSelections.value = next
+}
+function warehouseHandoffMaterialLineCode(line = {}) {
+  return firstText(line.materialCode, line.material_code, line.materialNo, line.material_no, line.materialNumber, line.material_number, line.code, line.itemCode, line.item_code, '-')
+}
+function warehouseHandoffMaterialLineDisplay(line = {}) {
+  const name = firstText(line.materialName, line.material_name, line.material, line.name, line.itemName, line.item_name, '-')
+  const code = warehouseHandoffMaterialLineCode(line)
+  if (name !== '-' && code !== '-') return `${name}（${code}）`
+  return name !== '-' ? name : code
+}
+function warehouseHandoffMaterialLineQuantity(line = {}) {
+  return firstText(line.requiredQuantity, line.required_quantity, line.quantity, line.qty, line.demandQuantity, line.demand_quantity, '-')
+}
+function warehouseHandoffMaterialLineQuantityLabel(line = {}) {
+  const quantity = warehouseHandoffMaterialLineQuantity(line)
+  return quantity === '-' ? '-' : `数量 ${quantity}`
+}
+function warehouseHandoffMaterialLinePart(line = {}, item = {}, index = 0) {
+  const itemMeta = warehouseHandoffPartMeta(item)
+  const name = firstText(line.partName, line.part_name, line.partNameCn, line.part_name_cn, line.part, line.componentName, line.component_name, itemMeta.partName, '-')
+  const code = firstText(line.partNo, line.part_no, line.partCode, line.part_code, line.componentCode, line.component_code, itemMeta.partNo, '-')
+  if (name !== '-' && code !== '-' && !String(name).includes(String(code))) return `${name}（${code}）`
+  if (name !== '-') return name
+  if (code !== '-') return code
+  return `物料 ${index + 1}`
+}
+function warehouseHandoffMaterialLineSchedule(line = {}, item = {}) {
+  const start = firstText(line.processStartTime, line.process_start_time, line.scheduleStart, line.schedule_start, line.startTime, line.start_time, item.scheduleStart, item.schedule_start)
+  const end = firstText(line.processEndTime, line.process_end_time, line.scheduleEnd, line.schedule_end, line.endTime, line.end_time, item.scheduleEnd, item.schedule_end)
+  return start && end ? `${formatHandoffTime(start)} ~ ${formatHandoffTime(end)}` : firstText(line.processTime, line.process_time, line.scheduleTime, line.schedule_time, '-')
+}
+function openWarehouseHandoffMaterialDetails(item) {
+  activeWarehouseHandoffMaterialItems.value = [item]
+  warehouseHandoffMaterialSelections.value = {}
+  const firstMoldKey = warehouseHandoffMold(item)
+  warehouseHandoffMaterialMoldState.value = firstMoldKey ? { [firstMoldKey]: true } : {}
+  nextTick(() => warehouseHandoffMaterialPopup.value?.open?.())
+}
+function closeWarehouseHandoffMaterialDetails() {
+  warehouseHandoffMaterialPopup.value?.close?.()
+  activeWarehouseHandoffMaterialItems.value = []
+  warehouseHandoffMaterialSelections.value = {}
+  warehouseHandoffMaterialMoldState.value = {}
+}
+async function submitWarehouseHandoffMaterialLines() {
+  if (!warehouseHandoffMaterialSelectedCount.value || warehouseHandoffSubmitting.value) return
+  const materialSelections = activeWarehouseHandoffMaterialItems.value.map((item) => ({
+    taskId: warehouseHandoffItemId(item),
+    materialKeys: warehouseHandoffMaterialRows.value
+      .filter((row) => row.item === item && warehouseHandoffMaterialLineSelected(row))
+      .map((row) => row.apiKey)
+  })).filter((selection) => selection.taskId > 0 && selection.materialKeys.length > 0)
+  const taskIds = materialSelections.map((selection) => selection.taskId)
+  if (!taskIds.length) return
+  warehouseHandoffSubmitting.value = true
+  try {
+    const response = await warehouseAiConversationApi.confirmMaterialHandoffTasks(taskIds, materialSelections)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '物料明细确认失败')
+    const next = { ...warehouseHandoffSelections.value }
+    taskIds.forEach((id) => { delete next[`material:${id}`] })
+    warehouseHandoffSelections.value = next
+    toast.showSuccessToast(`已确认 ${warehouseHandoffMaterialSelectedCount.value} 项物料`)
+    closeWarehouseHandoffMaterialDetails()
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '物料明细确认失败')
+  } finally {
+    warehouseHandoffSubmitting.value = false
+  }
+}
+async function submitWarehouseHandoffTasks() {
+  if (!warehouseHandoffSelectedCount.value || warehouseHandoffSubmitting.value) return
+  const selectedKeys = Object.entries(warehouseHandoffSelections.value).filter(([, selected]) => selected).map(([key]) => key)
+  const handoffIds = selectedKeys.filter((key) => !key.startsWith('finished:')).map((key) => Number(key.split(':').pop())).filter(Boolean)
+  const finishedIds = selectedKeys.filter((key) => key.startsWith('finished:')).map((key) => Number(key.split(':').pop())).filter(Boolean)
+  warehouseHandoffSubmitting.value = true
+  try {
+    if (handoffIds.length) {
+      const response = await warehouseAiConversationApi.confirmMaterialHandoffTasks(handoffIds)
+      if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '仓储二次确认失败')
+    }
+    if (finishedIds.length) {
+      const response = await warehouseAiConversationApi.confirmFinishedInboundTasks(finishedIds)
+      if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '成品入库二次确认失败')
+    }
+    warehouseHandoffSelections.value = {}
+    toast.showSuccessToast(`已处理 ${handoffIds.length + finishedIds.length} 项待办`)
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '仓储待办处理失败')
+  } finally {
+    warehouseHandoffSubmitting.value = false
+  }
+}
 function isOutsourceMaterialSupplyTask(task = {}) {
   const payload = taskPayload(task)
   const taskType = compactText(task?.task_type || task?.taskType || task?.kind).toLowerCase()
   const notificationType = compactText(payload.notificationType || payload.notification_type).toLowerCase()
   return taskType === 'outsource_material_supply_task' || notificationType === 'outsource_material_supply_task'
+}
+function groupWarehouseOutsourceTasks(tasks = []) {
+  const groups = new Map()
+  tasks.forEach((task) => {
+    const payload = outsourceSupplyPayload(task)
+    const sourceType = compactText(payload.sourceType || payload.source_type).toLowerCase()
+    const explicitSourceLabel = compactText(payload.sourceLabel || payload.source_label)
+    const label = sourceType === 'semi_finished_stock' || explicitSourceLabel.includes('半成品') ? '半成品库发货' : '物料库发货'
+    if (!groups.has(label)) groups.set(label, [])
+    groups.get(label).push(task)
+  })
+  return [...groups.entries()].map(([label, tasks]) => ({ key: label, label, tasks }))
 }
 function outsourceSupplyPayload(task = {}) {
   const rawPayload = getRecord(task?.payload) || {}
@@ -2250,6 +3032,19 @@ function outsourceShipmentSource(task = {}) {
     purchase_direct: '供应商直发'
   }
   return displayValue(sourceTypeLabels[sourceType] || sourceType)
+}
+function outsourceShipmentProcessName(task = {}) {
+  const payload = outsourceSupplyPayload(task)
+  return firstText(
+    payload.processName,
+    payload.process_name,
+    payload.requiredProcess,
+    payload.required_process,
+    payload.processType,
+    payload.process_type,
+    payload.operationName,
+    payload.operation_name
+  )
 }
 function outsourceShipmentMeta(task = {}) {
   const payload = outsourceSupplyPayload(task)
@@ -2286,6 +3081,23 @@ function outsourceShipmentMeta(task = {}) {
     }
   ]
 }
+function warehouseOutsourceExpandedMeta(task = {}) {
+  const payload = outsourceSupplyPayload(task)
+  const details = warehouseTaskDetails(task)
+  const totalQuantity = details.reduce((sum, row) => sum + (firstNumber(row.quantity, row.qty, row.inboundQuantity, row.inbound_quantity) || 0), 0)
+  const shipmentMeta = outsourceShipmentMeta(task)
+  const processName = outsourceShipmentProcessName(task)
+  return [
+    { label: '工单', value: firstText(payload.orderNo, payload.order_no, payload.outsourceNo, payload.outsource_no, task?.source_biz_id) },
+    ...(isOperationPrepTask(task) && processName ? [{ label: '工序', value: processName }] : []),
+    shipmentMeta.find((entry) => entry.label === '加工方'),
+    { label: '明细', value: `${details.length} 条` },
+    { label: '数量', value: firstText(payload.qty, payload.quantity, payload.totalQty, payload.total_qty, totalQuantity || '') },
+    shipmentMeta.find((entry) => entry.label === '来源'),
+    shipmentMeta.find((entry) => entry.label === '收货地址'),
+    { label: '更新时间', value: formatTime(firstText(task.updated_at, task.updatedAt, payload.updatedAt, payload.updated_at)) }
+  ].filter(Boolean).filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
 function outsourceShipmentRowSource(row = {}, task = {}) {
   return displayValue(firstText(
     row.sourceLabel,
@@ -2302,7 +3114,7 @@ function warehouseTaskBadge(task = {}) {
     const payload = taskPayload(task)
     return firstText(payload.warehouseName, payload.warehouse_name, payload.warehouse, '入库确认')
   }
-  return '入库确认'
+  return inboundTypeLabel(task, taskPayload(task))
 }
 function warehouseTaskTitle(task = {}) {
   const payload = isOutsourceMaterialSupplyTask(task) ? outsourceSupplyPayload(task) : taskPayload(task)
@@ -2315,7 +3127,9 @@ function warehouseTaskTitle(task = {}) {
     const orderNo = firstText(payload.orderNo, payload.order_no, payload.outsourceNo, payload.outsource_no, task?.source_biz_id)
     if (!orderNo) return firstText(task?.title, '委外供料任务')
     if (isOperationPrepTask(task)) {
-      const base = `工序委外备料通知：${orderNo}${outsourceShipmentSource(task) !== '-' ? `（${outsourceShipmentSource(task)}）` : ''}`
+      const processName = outsourceShipmentProcessName(task)
+      const source = outsourceShipmentSource(task)
+      const base = `工序委外备料通知：${orderNo}${processName ? `（${processName}）` : ''}${source !== '-' ? `（${source}）` : ''}`
       const processorName = firstText(payload.processorName, payload.processor_name, payload.supplierName, payload.supplier_name)
       return processorName ? `${base} · ${processorName}` : base
     }
@@ -2326,7 +3140,11 @@ function warehouseTaskTitle(task = {}) {
     ? firstText(payload.deliveryNo, payload.delivery_no, payload.shipmentNo, payload.shipment_no, task?.source_biz_id)
     : firstText(payload.orderNo, payload.order_no, payload.requestNo, payload.request_no, payload.inboundNo, payload.inbound_no, payload.shipmentNo, payload.shipment_no, payload.batchNo, payload.batch_no, payload.materialNo, payload.material_no, task?.source_biz_id)
   if (!bizNo) return firstText(task?.title, '仓库任务')
-  return `${kind === 'processorInbound' ? '加工商成品待入库' : warehouseTaskBadge(task)}：${bizNo}`
+  if (kind === 'processorInbound') {
+    const warehouseName = processorInboundWarehouseName(task)
+    return `加工商成品待入库：${bizNo}${warehouseName ? `（${warehouseName}）` : ''}`
+  }
+  return `${warehouseTaskBadge(task)}：${bizNo}`
 }
 function warehouseTaskMeta(task = {}) {
   const payload = taskPayload(task)
@@ -2467,6 +3285,49 @@ function warehouseCompactMeta(task = {}) {
     summary.find((entry) => entry.label === '入库类型') || { label: '入库类型', value: inboundTypeLabel(task, taskPayload(task)) }
   ].filter(Boolean)
 }
+function warehouseInboundSummary(task = {}) {
+  const party = warehouseTaskPartyMeta(task)
+  const label = party.label === '加工商名称' ? '加工商' : '供应商'
+  return `${label} ${party.value || '-'} 已发货，等待仓库确认实物入库。`
+}
+function processorInboundSummary(task = {}) {
+  const payload = taskPayload(task)
+  const details = warehouseTaskDetails(task)
+  const party = warehouseTaskPartyMeta(task)
+  const totalQuantity = firstText(
+    payload.qty,
+    payload.quantity,
+    payload.totalQty,
+    payload.total_qty,
+    details.reduce((sum, row) => sum + (firstNumber(row.pendingQuantity, row.pending_quantity, row.quantity, row.qty, row.inboundQuantity, row.inbound_quantity) || 0), 0) || ''
+  )
+  const detailSummary = details.map((row) => {
+    const code = firstText(row.materialNo, row.material_no, row.materialCode, row.material_code, row.partNo, row.part_no, row.code)
+    const quantity = firstText(row.pendingQuantity, row.pending_quantity, row.quantity, row.qty, row.inboundQuantity, row.inbound_quantity)
+    return code ? `${code}${quantity ? ` x ${quantity}` : ''}` : ''
+  }).filter(Boolean).join('，')
+  return `加工商 ${party.value || '-'} 已发货，待入库 ${displayValue(totalQuantity)} 件${detailSummary ? `，明细 ${detailSummary}` : ''}。`
+}
+function warehouseInboundCardMeta(task = {}) {
+  const payload = taskPayload(task)
+  const details = warehouseTaskDetails(task)
+  const totalQuantity = details.reduce((sum, row) => sum + (firstNumber(row.pendingQuantity, row.pending_quantity, row.quantity, row.qty, row.inboundQuantity, row.inbound_quantity) || 0), 0)
+  const pendingQuantity = firstText(
+    payload.pendingQuantity,
+    payload.pending_quantity,
+    payload.quantity,
+    payload.qty,
+    payload.totalQty,
+    payload.total_qty,
+    totalQuantity || ''
+  )
+  return [
+    { label: '发货单', value: firstText(payload.deliveryNo, payload.delivery_no, payload.shipmentNo, payload.shipment_no, task?.source_biz_id) },
+    { label: '待确认', value: pendingQuantity ? `${pendingQuantity} 件` : '' },
+    { label: '明细', value: details.length ? `${details.length} 条` : '' },
+    { label: '收货点', value: firstText(payload.receiveSiteName, payload.receive_site_name, payload.receiveSite, payload.receive_site, payload.deliveryAddress, payload.delivery_address, payload.address) }
+  ].map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
 function warehouseTaskStatusLabel(task = {}) {
   const labels = { pending: '待处理', in_progress: '处理中', waiting_external: '外部等待' }
   return labels[compactText(task.status)] || firstText(task.status_label, task.statusLabel, '待处理')
@@ -2572,6 +3433,7 @@ function inferredWarehouse(payload = {}) {
 function warehouseTaskActionKind(task = {}) {
   const payload = isOutsourceMaterialSupplyTask(task) ? outsourceSupplyPayload(task) : taskPayload(task)
   const type = compactText(task.task_type || task.taskType || task.type).toLowerCase()
+  if (isWarehouseMaterialHandoffTask(task)) return ''
   if (type === 'reconcile_statement_warehouse_confirm' || type === 'reconcile_warehouse_todo') return ''
   const sourceType = compactText(payload.sourceType || payload.source_type || payload.sourceBizType || payload.source_biz_type).toLowerCase()
   const title = compactText(task.title || payload.title || payload.inboundNo || payload.inbound_no || payload.orderNo || payload.order_no)
@@ -2610,13 +3472,20 @@ function processorInboundPrimaryMeta(task = {}) {
     { label: '数量', value: firstText(payload.qty, payload.quantity, details.reduce((sum, row) => sum + (firstNumber(row.quantity, row.qty, row.inboundQuantity, row.inbound_quantity) || 0), 0)) }
   ].map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
+function processorInboundWarehouseName(task = {}) {
+  const payload = taskPayload(task)
+  const explicit = firstText(payload.warehouseName, payload.warehouse_name, payload.warehouse, payload.targetWarehouse, payload.target_warehouse)
+  if (explicit) return explicit
+  const target = selectedProcessorTarget(task)
+  return warehouseMasterRows.value.find((row) => row.defaultInventoryType === target)?.warehouseName || ''
+}
 function processorInboundFacts(task = {}) {
   const payload = taskPayload(task)
   const logisticsCompany = firstText(payload.logisticsCompany, payload.logistics_company)
   const trackingNo = firstText(payload.trackingNo, payload.tracking_no)
   return [
     { label: '发货单', value: firstText(payload.deliveryNo, payload.delivery_no, payload.shipmentNo, payload.shipment_no, task.source_biz_id) },
-    { label: '目标仓库', value: firstText(payload.warehouseName, payload.warehouse_name, payload.warehouse) },
+    { label: '目标仓库', value: processorInboundWarehouseName(task) },
     { label: '物流', value: [logisticsCompany, trackingNo].filter(Boolean).join(' / ') },
     { label: '发货时间', value: formatTime(firstText(payload.shippedAt, payload.shipped_at, task.created_at, task.createdAt)) }
   ].map((entry) => ({ ...entry, value: displayValue(entry.value) }))
@@ -2632,6 +3501,15 @@ function canSubmitWarehouseTask(task = {}) {
   return kind !== 'shipment' || taskIds(task).length > 0
 }
 function toggleWarehouseOutsourceGroup() { warehouseOutsourceOpen.value = !warehouseOutsourceOpen.value }
+function warehouseOutsourceSourceGroupOpen(key) { return Boolean(warehouseOutsourceSourceOpen.value[key]) }
+function toggleWarehouseOutsourceSourceGroup(key) {
+  warehouseOutsourceSourceOpen.value = { ...warehouseOutsourceSourceOpen.value, [key]: !warehouseOutsourceSourceGroupOpen(key) }
+}
+function warehouseOutsourceGroupHint() {
+  const count = warehouseOutsourceSupplyTasks.value.length
+  if (count && warehouseOutsourceSupplyTasks.value.every(isOperationPrepTask)) return `${count} 项，展开后确认备料`
+  return `${count} 项，展开后确认处理`
+}
 function warehouseTaskActionLabel(task = {}) {
   if (warehouseTaskHasNoAvailableInbound(task)) return '不可入库'
   const kind = warehouseTaskActionKind(task)
@@ -3265,6 +4143,140 @@ onShow(() => {
 .task-group-toggle { flex: 0 0 auto; min-width: 68rpx; height: 48rpx; padding: 0 10rpx 0 14rpx; border: 1rpx solid #99f6e4; border-radius: 999rpx; background: rgba(255,255,255,.88); display: flex; align-items: center; justify-content: center; gap: 6rpx; box-sizing: border-box; }
 .task-group-toggle > text { color: #0f766e; font-size: 21rpx; font-weight: 900; }
 .task-group-card { width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; box-sizing: border-box; }
+.warehouse-handoff-list { padding: 16rpx; border-top: 1rpx solid #dbe4ef; background: #f8fafc; display: grid; gap: 18rpx; }
+.warehouse-handoff-stack { min-width: 0; display: grid; gap: 18rpx; }
+.handoff-card { border-color: #d7e1ed; box-shadow: 0 5rpx 18rpx rgba(15,23,42,.04); }
+.handoff-card .tag-row { flex-wrap: wrap; margin-bottom: 10rpx; }
+.handoff-card .tag { border: 1rpx solid #dbe4ef; background: #f8fafc; color: #475569; }
+.handoff-card .tag.warn { border-color: #fed7aa; background: #fff7ed; color: #c2410c; }
+.handoff-card .tag.danger { border-color: #fecaca; background: #fef2f2; color: #dc2626; }
+.handoff-card-head { min-height: 118rpx; padding: 18rpx 20rpx; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
+.handoff-card-head > view { flex: 1; min-width: 0; }
+.handoff-card-title { display: block; color: #0f172a; font-size: 28rpx; line-height: 1.3; font-weight: 900; }
+.handoff-card-summary { display: block; margin-top: 5rpx; color: #64748b; font-size: 20rpx; line-height: 1.4; }
+.handoff-card-body { border-top: 1rpx solid #dbe4ef; background: #f8fafc; }
+.handoff-section-heading { padding: 16rpx 20rpx; border-bottom: 1rpx solid #e2e8f0; background: #fff; }
+.handoff-section-heading text { display: block; }
+.handoff-section-heading text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
+.handoff-section-heading text:last-child { margin-top: 4rpx; color: #64748b; font-size: 19rpx; line-height: 1.35; }
+.handoff-empty { padding: 24rpx 20rpx; color: #64748b; font-size: 21rpx; text-align: center; }
+.handoff-detail-row { margin: 14rpx; padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; }
+.handoff-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.handoff-detail-head text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
+.handoff-detail-head text:last-child { color: #2563eb; font-size: 19rpx; font-weight: 800; }
+.handoff-detail-grid { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10rpx; }
+.handoff-detail-grid > view { min-width: 0; }
+.handoff-detail-grid .wide { grid-column: 1 / -1; }
+.handoff-detail-grid text,.handoff-detail-grid strong { display: block; overflow-wrap: anywhere; }
+.handoff-detail-grid text { color: #64748b; font-size: 18rpx; }
+.handoff-detail-grid strong { margin-top: 3rpx; color: #0f172a; font-size: 20rpx; }
+.handoff-category-list { padding: 14rpx; display: grid; gap: 10rpx; }
+.handoff-category,.handoff-history-group { border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; overflow: hidden; }
+.handoff-category-head { min-height: 76rpx; padding: 13rpx 16rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; box-sizing: border-box; }
+.handoff-category-head > view { flex: 1; min-width: 0; }
+.handoff-category-head text { display: block; }
+.handoff-category-head text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
+.handoff-category-head text:last-child { margin-top: 4rpx; color: #64748b; font-size: 19rpx; line-height: 1.35; }
+.handoff-category-body { border-top: 1rpx solid #e2e8f0; }
+.handoff-preparation-tree { background: #f8fafc; }
+.handoff-selection-toolbar { min-height: 70rpx; padding: 10rpx 14rpx; border-bottom: 1rpx solid #e2e8f0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; box-sizing: border-box; }
+.handoff-selection-toolbar > text { color: #64748b; font-size: 19rpx; }
+.handoff-selection-toolbar > button { width: auto; height: 50rpx; min-height: 50rpx; margin: 0; padding: 0 15rpx; border: 1rpx solid #dbe4ef; border-radius: 9rpx; background: #fff; color: #0f172a; font-size: 20rpx; font-weight: 800; }
+.handoff-tree-level { min-width: 0; background: #fff; overflow: hidden; }
+.handoff-tree-level + .handoff-tree-level { border-top: 1rpx solid #dbe4ef; }
+.handoff-tree-level.shift-level { margin: 14rpx; border: 1rpx solid #bfdbfe; border-radius: 11rpx; background: #eff6ff; }
+.handoff-tree-level.project-level,.handoff-tree-level.mold-level,.handoff-tree-level.part-level { border: 1rpx solid #dbe4ef; border-radius: 9rpx; }
+.handoff-tree-level.project-level + .handoff-tree-level.project-level,.handoff-tree-level.mold-level + .handoff-tree-level.mold-level,.handoff-tree-level.part-level + .handoff-tree-level.part-level { margin-top: 10rpx; }
+.handoff-tree-head { min-height: 78rpx; padding: 11rpx 12rpx; background: #f8fafc; display: flex; align-items: center; gap: 10rpx; box-sizing: border-box; }
+.handoff-tree-head.shift-head { background: #eff6ff; }
+.handoff-checkbox { flex: 0 0 40rpx; width: 40rpx; height: 44rpx; min-height: 44rpx; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
+.handoff-tree-copy { flex: 1; min-width: 0; }
+.handoff-tree-copy > view { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7rpx; }
+.handoff-tree-copy text,.handoff-tree-copy strong { letter-spacing: 0; overflow-wrap: anywhere; }
+.handoff-tree-copy > view strong { color: #0f172a; font-size: 21rpx; line-height: 1.35; }
+.handoff-tree-copy > text { display: block; margin-top: 4rpx; color: #475569; font-size: 18rpx; line-height: 1.35; }
+.handoff-tree-label { color: #64748b; font-size: 18rpx; }
+.handoff-urgent { color: #dc2626; font-size: 17rpx; font-weight: 900; }
+.handoff-tree-body { padding: 10rpx; border-top: 1rpx solid #dbe4ef; background: #fff; }
+.handoff-tree-body.mold-list { background: #f8fafc; }
+.handoff-tree-body.part-list { background: #fff; }
+.handoff-record-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.handoff-record-row { padding: 12rpx; display: flex; align-items: flex-start; gap: 8rpx; }
+.handoff-record-row + .handoff-record-row { border-top: 1rpx solid #edf2f7; }
+.handoff-record-row.selected { background: #eff6ff; }
+.handoff-record-content { flex: 1; min-width: 0; }
+.handoff-record-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9rpx; }
+.handoff-record-facts > view { min-width: 0; }
+.handoff-record-facts .wide { grid-column: 1 / -1; }
+.handoff-record-facts text,.handoff-record-facts strong { display: block; overflow-wrap: anywhere; }
+.handoff-record-facts text { color: #64748b; font-size: 17rpx; }
+.handoff-record-facts strong { margin-top: 3rpx; color: #0f172a; font-size: 19rpx; line-height: 1.35; }
+.handoff-material-trigger { width: 100%; min-height: 62rpx; margin: 11rpx 0 0; padding: 9rpx 12rpx; border: 1rpx solid #bfdbfe; border-radius: 9rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 10rpx; text-align: left; box-sizing: border-box; }
+.handoff-material-trigger > view { flex: 1; min-width: 0; }
+.handoff-material-trigger text { display: block; color: #1d4ed8; font-size: 19rpx; line-height: 1.3; }
+.handoff-material-trigger text:first-child { color: #0f172a; font-size: 20rpx; font-weight: 900; }
+.handoff-select-row { width: 100%; min-height: 82rpx; margin: 0; padding: 13rpx 16rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; display: flex; align-items: center; gap: 12rpx; text-align: left; box-sizing: border-box; }
+.handoff-select-row:last-child { border-bottom: 0; }
+.handoff-select-row.selected { background: #eff6ff; }
+.handoff-select-row > view { flex: 1; min-width: 0; }
+.handoff-select-row text { display: block; white-space: normal; overflow-wrap: anywhere; }
+.handoff-select-row text:first-child { color: #0f172a; font-size: 21rpx; line-height: 1.35; font-weight: 800; }
+.handoff-select-row text:last-child { margin-top: 4rpx; color: #64748b; font-size: 18rpx; line-height: 1.35; }
+.handoff-action-footer { padding: 14rpx 16rpx; border-top: 1rpx solid #dbe4ef; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.handoff-action-footer > text { color: #475569; font-size: 20rpx; }
+.handoff-action-footer > view { display: flex; gap: 10rpx; }
+.handoff-action-footer .small-btn { height: 54rpx; min-height: 54rpx; padding: 0 13rpx; }
+.handoff-process-btn { height: 54rpx; min-height: 54rpx; margin: 0; padding: 0 20rpx; border: 0; border-radius: 10rpx; background: #2563eb; color: #fff; font-size: 21rpx; font-weight: 900; }
+.handoff-process-btn[disabled] { background: #94a3b8; color: #f8fafc; }
+.handoff-history-group { margin: 14rpx; }
+.handoff-history-row { padding: 14rpx 16rpx; border-bottom: 1rpx solid #edf2f7; }
+.handoff-history-row:last-child { border-bottom: 0; }
+.handoff-history-row > view { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
+.handoff-history-row > text { display: block; margin-top: 5rpx; color: #475569; font-size: 19rpx; line-height: 1.4; overflow-wrap: anywhere; }
+.handoff-history-row > text:last-child { color: #64748b; font-size: 18rpx; }
+.handoff-history-row > view > text:first-child { color: #0f172a; font-size: 21rpx; font-weight: 900; }
+.material-detail-dialog { width: 960rpx; max-width: 92vw; max-height: 82vh; border-radius: 18rpx; background: #fff; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 26rpx 70rpx rgba(15,23,42,.22); }
+.material-detail-head { flex: 0 0 auto; padding: 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.material-detail-head > view { flex: 1; min-width: 0; }
+.material-detail-eyebrow,.material-detail-title,.material-detail-subtitle { display: block; min-width: 0; }
+.material-detail-eyebrow { color: #64748b; font-size: 20rpx; font-weight: 800; }
+.material-detail-title { margin-top: 6rpx; color: #0f172a; font-size: 32rpx; line-height: 1.25; font-weight: 900; word-break: break-word; }
+.material-detail-subtitle { margin-top: 7rpx; color: #475569; font-size: 21rpx; line-height: 1.35; }
+.dialog-close-btn { flex: 0 0 auto; width: 58rpx; height: 58rpx; min-height: 58rpx; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #f1f5f9; display: flex; align-items: center; justify-content: center; }
+.material-detail-body { flex: 1 1 auto; min-height: 260rpx; max-height: 58vh; padding: 20rpx 22rpx; box-sizing: border-box; background: #fff; }
+.material-detail-empty { padding: 48rpx 22rpx; color: #64748b; font-size: 22rpx; text-align: center; }
+.material-mold-groups { display: flex; flex-direction: column; gap: 18rpx; }
+.material-mold-group { border-radius: 14rpx; overflow: hidden; }
+.material-mold-parent { min-height: 76rpx; padding: 0 22rpx; border: 1rpx solid #bfdbfe; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
+.material-mold-identity { min-width: 0; display: flex; align-items: center; gap: 14rpx; }
+.material-mold-identity text { color: #64748b; font-size: 20rpx; font-weight: 800; }
+.material-mold-identity strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
+.material-mold-summary { flex: 0 0 auto; display: flex; align-items: center; gap: 10rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }
+.material-mold-detail { margin-top: 14rpx; padding: 14rpx; border: 1rpx solid #dbeafe; border-radius: 14rpx; background: #f8fbff; box-sizing: border-box; }
+.material-card-toolbar { min-height: 58rpx; margin-bottom: 12rpx; padding: 0 14rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: flex; align-items: center; gap: 10rpx; color: #334155; font-size: 21rpx; font-weight: 800; }
+.material-card-toolbar checkbox { transform: scale(.82); }
+.material-line-card-list { display: flex; flex-direction: column; gap: 12rpx; }
+.material-line-card { padding: 14rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; box-sizing: border-box; }
+.material-line-card.selected { border-color: #60a5fa; background: #eff6ff; }
+.material-line-card-head { display: flex; align-items: flex-start; gap: 10rpx; }
+.material-line-card-head checkbox { flex: 0 0 auto; transform: scale(.82); margin-top: -2rpx; }
+.material-line-title { flex: 1; min-width: 0; }
+.material-line-title text { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.material-line-title text:first-child { color: #0f172a; font-size: 23rpx; line-height: 1.35; font-weight: 900; }
+.material-line-title text:last-child { margin-top: 4rpx; color: #64748b; font-size: 19rpx; font-weight: 800; }
+.material-line-qty { flex: 0 0 auto; max-width: 120rpx; padding: 6rpx 10rpx; border-radius: 999rpx; background: #eef6ff; color: #2563eb; font-size: 19rpx; line-height: 1.2; font-weight: 900; text-align: center; word-break: break-word; }
+.material-line-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
+.material-line-field { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #edf2f7; border-radius: 9rpx; background: #f8fafc; box-sizing: border-box; }
+.material-line-field.full { grid-column: 1 / -1; }
+.material-line-field text,.material-line-field strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.material-line-field text { color: #64748b; font-size: 18rpx; font-weight: 800; }
+.material-line-field strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
+.material-detail-footer { flex: 0 0 auto; padding: 16rpx 22rpx 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.material-detail-footer text { flex: 1; min-width: 0; color: #475569; font-size: 21rpx; line-height: 1.35; word-break: break-word; }
+.material-detail-footer button { min-width: 130rpx; }
+.task-action { height: 52rpx; min-height: 52rpx; margin: 0; padding: 0 16rpx; border-radius: 10rpx; font-size: 21rpx; font-weight: 800; }
+.task-action.primary { border: 1rpx solid #2563eb; background: #2563eb; color: #fff; box-shadow: 0 8rpx 18rpx rgba(37,99,235,.18); }
+.task-action[disabled] { opacity: .5; }
 .task-group-head { min-height: 92rpx; padding: 16rpx 20rpx; background: #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
 .task-group-head > view:not(.task-group-heading) { flex: 1; min-width: 0; display: grid; gap: 5rpx; }
 .task-group-title { color: #0f172a; font-size: 25rpx; line-height: 1.3; font-weight: 900; }
@@ -3391,8 +4403,14 @@ onShow(() => {
 .shipment-actions .primary-action:active { transform: translateY(1rpx); box-shadow: 0 4rpx 10rpx rgba(15,118,110,.18); }
 .warehouse-group .task-group-head { background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 72%); }
 .warehouse-group .task-group-icon.warehouse-icon { border-color: #bfdbfe; background: #dbeafe; }
-.warehouse-group .warehouse-toggle { border-color: #bfdbfe; }
-.warehouse-group .warehouse-toggle > text { color: #1d4ed8; }
+.outsource-source-list { padding: 14rpx; border-top: 1rpx solid #e2e8f0; background: #f8fafc; display: grid; gap: 12rpx; }
+.outsource-source-group { overflow: hidden; border: 1rpx solid #99f6e4; border-radius: 12rpx; background: #fff; }
+.outsource-source-head { min-height: 76rpx; padding: 12rpx 14rpx; background: #f0fdfa; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; box-sizing: border-box; }
+.outsource-source-head > view { flex: 1; min-width: 0; }
+.outsource-source-head text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outsource-source-head text:first-child { color: #134e4a; font-size: 23rpx; font-weight: 900; }
+.outsource-source-head text:last-child { margin-top: 4rpx; color: #5b6b80; font-size: 19rpx; }
+.outsource-source-group .compact-task-list { border-top: 1rpx solid #ccfbf1; }
 .compact-task-list { padding: 14rpx; border-top: 1rpx solid #e2e8f0; background: #f8fafc; display: grid; gap: 12rpx; }
 .compact-task-card { display: block; width: 100%; min-height: 330rpx; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-shadow: 0 5rpx 16rpx rgba(15,23,42,.04); text-align: left; box-sizing: border-box; }
 .compact-task-card:active { border-color: #93c5fd; background: #f8fbff; }
@@ -3400,13 +4418,30 @@ onShow(() => {
 .compact-task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10rpx; }
 .compact-task-head .tag-row { flex: 1; min-width: 0; margin-bottom: 0; }
 .compact-task-head .task-time { flex: 0 0 auto; max-width: 148rpx; margin-top: 2rpx; font-size: 19rpx; }
+.compact-task-eyebrow { display: block; margin-top: 12rpx; color: #526985; font-size: 20rpx; line-height: 1.25; font-weight: 800; }
 .compact-task-title { display: block; min-height: 70rpx; margin-top: 14rpx; color: #0f172a; font-size: 25rpx; line-height: 1.4; font-weight: 900; white-space: normal; word-break: break-all; overflow-wrap: anywhere; }
+.compact-task-eyebrow + .compact-task-title { min-height: 0; margin-top: 4rpx; }
+.compact-task-summary { display: block; margin-top: 8rpx; color: #526985; font-size: 20rpx; line-height: 1.45; word-break: break-word; }
 .compact-task-meta { margin-top: 16rpx; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8rpx; }
 .compact-task-meta.inbound-meta { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.compact-task-meta.inbound-detail-meta { margin-top: 14rpx; }
 .compact-task-meta > view { min-width: 0; min-height: 82rpx; padding: 12rpx 10rpx; border-radius: 9rpx; background: #f1f5f9; box-sizing: border-box; }
 .compact-task-meta text { display: block; white-space: normal; word-break: break-all; overflow-wrap: anywhere; }
 .compact-task-meta text:first-child { color: #64748b; font-size: 18rpx; }
 .compact-task-meta text:last-child { margin-top: 3rpx; color: #0f172a; font-size: 20rpx; font-weight: 900; }
+.warehouse-group .compact-task-card { min-height: 0; padding: 16rpx; border-color: #d7e5f5; box-shadow: none; }
+.warehouse-group .compact-task-head .tag { min-height: 38rpx; padding: 0 12rpx; border-radius: 8rpx; font-size: 19rpx; line-height: 36rpx; box-sizing: border-box; }
+.warehouse-group .compact-task-head .tag.warning { border-color: #fed7aa; background: #fff7ed; color: #c2410c; }
+.warehouse-group .compact-task-head .tag.blue { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+.warehouse-group .compact-task-eyebrow { margin-top: 10rpx; color: #45698f; font-size: 19rpx; }
+.warehouse-group .compact-task-summary { margin-top: 7rpx; color: #5b6f88; }
+.warehouse-group .compact-task-meta.inbound-detail-meta { gap: 0; overflow: hidden; border: 1rpx solid #dce6f1; border-radius: 10rpx; background: #fff; }
+.warehouse-group .compact-task-meta.inbound-detail-meta > view { min-height: 76rpx; padding: 11rpx 12rpx; border-radius: 0; border-bottom: 1rpx solid #e7eef6; background: #fff; }
+.warehouse-group .compact-task-meta.inbound-detail-meta > view:nth-child(odd) { border-right: 1rpx solid #e7eef6; }
+.warehouse-group .compact-task-meta.inbound-detail-meta > view:nth-last-child(-n + 2) { border-bottom: 0; }
+.warehouse-group .compact-task-meta.inbound-detail-meta text:first-child { color: #718096; font-size: 18rpx; font-weight: 700; }
+.warehouse-group .compact-task-meta.inbound-detail-meta text:last-child { margin-top: 4rpx; color: #17233a; font-size: 21rpx; line-height: 1.3; }
+.warehouse-group .compact-task-foot { margin-top: 14rpx; padding-top: 12rpx; }
 .compact-task-foot { margin-top: 16rpx; padding-top: 14rpx; border-top: 1rpx solid #eef2f7; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
 .compact-task-foot > text { color: #64748b; font-size: 20rpx; }
 .compact-task-foot > view { display: flex; align-items: center; gap: 3rpx; color: #475569; font-size: 20rpx; font-weight: 900; }
@@ -3684,5 +4719,105 @@ button::after { border: 0; }
   .order-stats view:last-child { border-bottom: 0; }
   .order-panel-head { align-items: stretch; flex-direction: column; }
   .filters { justify-content: flex-start; }
+  .handoff-action-footer { align-items: stretch; flex-direction: column; }
+  .handoff-action-footer > view { justify-content: flex-end; }
 }
+</style>
+
+<style>
+/* 备料区域与物料人员页面保持同一套层级和信息密度。 */
+.handoff-preparation-tree { background: #f8fafc; }
+.handoff-preparation-tree .handoff-selection-bar { min-height: 64rpx; padding: 12rpx 16rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; box-sizing: border-box; }
+.handoff-preparation-tree .handoff-selection-bar > text { flex: 1; min-width: 0; color: #1d4ed8; font-size: 20rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handoff-preparation-tree .handoff-selection-bar .task-action.secondary { flex: 0 0 auto; height: 46rpx; min-height: 46rpx; min-width: 76rpx; border: 1rpx solid #bfdbfe; border-radius: 8rpx; background: #f8fbff; color: #2563eb; font-size: 19rpx; }
+.handoff-preparation-tree .preparation-shift-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
+.handoff-preparation-tree .preparation-shift-group { overflow: hidden; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; }
+.handoff-preparation-tree .preparation-shift-head { min-height: 64rpx; padding: 8rpx 12rpx; display: flex; align-items: center; justify-content: space-between; gap: 8rpx; box-sizing: border-box; }
+.handoff-preparation-tree .preparation-shift-head > checkbox { flex: 0 0 auto; transform: scale(.78); }
+.handoff-preparation-tree .preparation-shift-toggle { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8rpx; }
+.handoff-preparation-tree .preparation-shift-toggle > view { min-width: 0; display: flex; align-items: baseline; gap: 8rpx; flex-wrap: wrap; }
+.handoff-preparation-tree .preparation-shift-label { color: #64748b; font-size: 18rpx; }
+.handoff-preparation-tree .preparation-shift-value { color: #172033; font-size: 22rpx; font-weight: 900; }
+.handoff-preparation-tree .preparation-shift-urgent { padding: 3rpx 8rpx; border: 1rpx solid #fecaca; border-radius: 999rpx; background: #fef2f2; color: #dc2626; font-size: 17rpx; font-weight: 900; }
+.handoff-preparation-tree .preparation-shift-summary { color: #64748b; font-size: 19rpx; }
+.handoff-preparation-tree .preparation-project-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
+.handoff-preparation-tree .preparation-project-group { overflow: hidden; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; }
+.handoff-preparation-tree .preparation-group-head { min-height: 66rpx; padding: 8rpx 12rpx; display: flex; align-items: center; gap: 8rpx; box-sizing: border-box; }
+.handoff-preparation-tree .preparation-group-head checkbox { flex: 0 0 auto; transform: scale(.78); }
+.handoff-preparation-tree .preparation-group-head.mold-head { min-height: 58rpx; background: #f8fafc; }
+.handoff-preparation-tree .preparation-group-head.part-head { min-height: 62rpx; background: #eef6ff; }
+.handoff-preparation-tree .preparation-group-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8rpx; color: #64748b; font-size: 19rpx; }
+.handoff-preparation-tree .preparation-group-toggle > view { flex: 1; min-width: 0; }
+.handoff-preparation-tree .preparation-group-toggle > text { flex: 0 0 auto; white-space: nowrap; }
+.handoff-preparation-tree .preparation-group-label { display: inline; margin-right: 8rpx; color: #64748b; font-size: 18rpx; }
+.handoff-preparation-tree .preparation-group-value { color: #172033; font-size: 22rpx; line-height: 1.3; font-weight: 900; word-break: break-word; }
+.handoff-preparation-tree .preparation-mold-list { padding: 8rpx; display: grid; gap: 8rpx; background: #f1f5f9; }
+.handoff-preparation-tree .preparation-mold-group { overflow: hidden; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; }
+.handoff-preparation-tree .preparation-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.handoff-preparation-tree .preparation-part-group { overflow: hidden; border-top: 1rpx solid #e2e8f0; background: #fff; }
+.handoff-preparation-tree .preparation-part-group:first-child { border-top: 0; }
+.handoff-preparation-tree .preparation-part-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.handoff-preparation-tree .task-material-row { min-height: 116rpx; margin: 0; padding: 16rpx; display: grid; grid-template-columns: 40rpx minmax(0, 1fr); align-items: flex-start; gap: 10rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; box-sizing: border-box; }
+.handoff-preparation-tree .task-material-row:last-child { border-bottom: 0; }
+.handoff-preparation-tree .task-checkbox { width: 40rpx; margin-top: 4rpx; transform: scale(.82); }
+.handoff-preparation-tree .task-material-main { min-width: 0; }
+.handoff-preparation-tree .task-material-table { margin-top: 0; border: 1rpx solid #edf2f7; border-radius: 10rpx; overflow: hidden; background: #fff; }
+.handoff-preparation-tree .task-material-table > view { min-height: 48rpx; display: grid; grid-template-columns: 132rpx minmax(0, 1fr); border-bottom: 1rpx solid #edf2f7; }
+.handoff-preparation-tree .task-material-table > view:last-child { border-bottom: 0; }
+.handoff-preparation-tree .task-material-table text { min-width: 0; padding: 10rpx 12rpx; color: #172033; font-size: 20rpx; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
+.handoff-preparation-tree .task-material-table text:first-child { background: #f8fafc; color: #64748b; font-weight: 800; }
+.handoff-preparation-tree .task-material-table text:last-child { font-weight: 800; }
+.handoff-preparation-tree .task-material-link-row { cursor: pointer; }
+.handoff-preparation-tree .task-material-link { color: #2563eb !important; text-decoration: underline; text-underline-offset: 3rpx; }
+@media screen and (max-width: 480px) {
+  .handoff-preparation-tree .task-material-table > view { grid-template-columns: 118rpx minmax(0, 1fr); }
+  .handoff-preparation-tree .task-material-table text { padding: 9rpx 10rpx; font-size: 19rpx; }
+  .handoff-preparation-tree .preparation-group-toggle > text { max-width: 160rpx; overflow: hidden; text-overflow: ellipsis; }
+}
+</style>
+
+<!-- H5 下 uni-popup 可能将插槽渲染到页面 scoped 样式作用域之外。 -->
+<style>
+.warehouse-material-detail.material-detail-dialog { width: 960rpx; max-width: 92vw; max-height: 82vh; border-radius: 18rpx; background: #fff; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 26rpx 70rpx rgba(15,23,42,.22); }
+.warehouse-material-detail .material-detail-head { flex: 0 0 auto; padding: 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.warehouse-material-detail .material-detail-head > view { flex: 1; min-width: 0; }
+.warehouse-material-detail .material-detail-eyebrow,.warehouse-material-detail .material-detail-title,.warehouse-material-detail .material-detail-subtitle { display: block; min-width: 0; }
+.warehouse-material-detail .material-detail-eyebrow { color: #64748b; font-size: 20rpx; font-weight: 800; }
+.warehouse-material-detail .material-detail-title { margin-top: 6rpx; color: #0f172a; font-size: 32rpx; line-height: 1.25; font-weight: 900; word-break: break-word; }
+.warehouse-material-detail .material-detail-subtitle { margin-top: 7rpx; color: #475569; font-size: 21rpx; line-height: 1.35; }
+.warehouse-material-detail .dialog-close-btn { flex: 0 0 auto; width: 58rpx; height: 58rpx; min-height: 58rpx; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #f1f5f9; display: flex; align-items: center; justify-content: center; }
+.warehouse-material-detail .material-detail-body { flex: 1 1 auto; min-height: 260rpx; max-height: 58vh; padding: 20rpx 22rpx; box-sizing: border-box; background: #fff; }
+.warehouse-material-detail .material-detail-empty { padding: 48rpx 22rpx; color: #64748b; font-size: 22rpx; text-align: center; }
+.warehouse-material-detail .material-mold-groups { display: flex; flex-direction: column; gap: 18rpx; }
+.warehouse-material-detail .material-mold-group { border-radius: 14rpx; overflow: hidden; }
+.warehouse-material-detail .material-mold-parent { min-height: 76rpx; padding: 0 22rpx; border: 1rpx solid #bfdbfe; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
+.warehouse-material-detail .material-mold-identity { min-width: 0; display: flex; align-items: center; gap: 14rpx; }
+.warehouse-material-detail .material-mold-identity text { color: #64748b; font-size: 20rpx; font-weight: 800; }
+.warehouse-material-detail .material-mold-identity strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
+.warehouse-material-detail .material-mold-summary { flex: 0 0 auto; display: flex; align-items: center; gap: 10rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }
+.warehouse-material-detail .material-mold-detail { margin-top: 14rpx; padding: 14rpx; border: 1rpx solid #dbeafe; border-radius: 14rpx; background: #f8fbff; box-sizing: border-box; }
+.warehouse-material-detail .material-card-toolbar { min-height: 58rpx; margin-bottom: 12rpx; padding: 0 14rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: flex; align-items: center; gap: 10rpx; color: #334155; font-size: 21rpx; font-weight: 800; }
+.warehouse-material-detail .material-card-toolbar checkbox { transform: scale(.82); }
+.warehouse-material-detail .material-line-card-list { display: flex; flex-direction: column; gap: 12rpx; }
+.warehouse-material-detail .material-line-card { padding: 14rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; box-sizing: border-box; }
+.warehouse-material-detail .material-line-card.selected { border-color: #60a5fa; background: #eff6ff; }
+.warehouse-material-detail .material-line-card-head { display: flex; align-items: flex-start; gap: 10rpx; }
+.warehouse-material-detail .material-line-card-head checkbox { flex: 0 0 auto; transform: scale(.82); margin-top: -2rpx; }
+.warehouse-material-detail .material-line-title { flex: 1; min-width: 0; }
+.warehouse-material-detail .material-line-title text { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.warehouse-material-detail .material-line-title text:first-child { color: #0f172a; font-size: 23rpx; line-height: 1.35; font-weight: 900; }
+.warehouse-material-detail .material-line-title text:last-child { margin-top: 4rpx; color: #64748b; font-size: 19rpx; font-weight: 800; }
+.warehouse-material-detail .material-line-qty { flex: 0 0 auto; max-width: 120rpx; padding: 6rpx 10rpx; border-radius: 999rpx; background: #eef6ff; color: #2563eb; font-size: 19rpx; line-height: 1.2; font-weight: 900; text-align: center; word-break: break-word; }
+.warehouse-material-detail .material-line-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
+.warehouse-material-detail .material-line-field { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #edf2f7; border-radius: 9rpx; background: #f8fafc; box-sizing: border-box; }
+.warehouse-material-detail .material-line-field.full { grid-column: 1 / -1; }
+.warehouse-material-detail .material-line-field text,.warehouse-material-detail .material-line-field strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.warehouse-material-detail .material-line-field text { color: #64748b; font-size: 18rpx; font-weight: 800; }
+.warehouse-material-detail .material-line-field strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
+.warehouse-material-detail .material-detail-footer { flex: 0 0 auto; padding: 16rpx 22rpx 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.warehouse-material-detail .material-detail-footer text { flex: 1; min-width: 0; color: #475569; font-size: 21rpx; line-height: 1.35; word-break: break-word; }
+.warehouse-material-detail .material-detail-footer button { min-width: 130rpx; }
+.warehouse-material-detail .task-action { height: 52rpx; min-height: 52rpx; margin: 0; padding: 0 16rpx; border-radius: 10rpx; font-size: 21rpx; font-weight: 800; }
+.warehouse-material-detail .task-action.primary { border: 1rpx solid #2563eb; background: #2563eb; color: #fff; box-shadow: 0 8rpx 18rpx rgba(37,99,235,.18); }
+.warehouse-material-detail .task-action[disabled] { opacity: .5; }
 </style>

@@ -18,13 +18,18 @@
         <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
-              <text class="page-title">钢料价格</text>
-              <text class="page-subtitle">同步主数据钢料价格，支持材质、供应商和有效状态筛选</text>
+              <text class="page-title">原料信息维护</text>
+              <text class="page-subtitle">维护材质价格、时效处理及供应商配置</text>
             </view>
             <view class="summary-badge">
               <text>{{ total || priceRows.length }}</text>
               <text>条</text>
             </view>
+          </view>
+
+          <view class="mode-switch" aria-label="原料信息维护模式">
+            <button class="mode-btn active">材质</button>
+            <button class="mode-btn" @click="openSupplierInfo">厂家</button>
           </view>
 
           <view class="query-toolbar">
@@ -69,7 +74,7 @@
           <view class="price-head">
             <view class="price-main">
               <text class="price-title">{{ displayText(item.materialMark) }}</text>
-              <text class="price-subtitle">{{ formatSpecification(item.specification) }}</text>
+              <text class="price-subtitle">{{ materialShapeLabel(item.materialShape) }} · {{ formatSpecification(item) }}</text>
             </view>
             <view :class="statusClass(item.effectiveStatus)">
               <text>{{ effectiveStatusText(item.effectiveStatus) }}</text>
@@ -88,6 +93,30 @@
             <view class="metric-item">
               <text class="metric-value">{{ approvalStatusText(item.approvalStatus) }}</text>
               <text class="metric-label">审批</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ currencyLabel(item.currency) }}</text>
+              <text class="metric-label">币种</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ taxRateText(item.taxRate) }}</text>
+              <text class="metric-label">税率</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ taxIncludedText(item.taxIncluded) }}</text>
+              <text class="metric-label">含税口径</text>
+            </view>
+          </view>
+
+          <view class="detail-grid">
+            <view class="detail-item aging-item">
+              <text class="info-label">时效处理</text>
+              <text class="info-value">{{ agingSupportedLabel(item) }}</text>
+              <text v-if="agingPriceText(item)" class="info-subvalue">{{ agingPriceText(item) }}</text>
+            </view>
+            <view class="detail-item">
+              <text class="info-label">重量公差</text>
+              <text class="info-value">{{ weightToleranceText(item) }}</text>
             </view>
           </view>
 
@@ -136,6 +165,16 @@
         </view>
 
         <view class="field-block">
+          <text class="label">圆方料</text>
+          <uni-data-checkbox v-model="queryForm.materialShape" mode="button" :localdata="materialShapeOptions" selected-color="#2f7df6" />
+        </view>
+
+        <view class="field-block">
+          <text class="label">规格</text>
+          <input v-model="queryForm.specification" class="input" placeholder="请输入规格关键字" placeholder-class="placeholder" @confirm="confirmFilter" />
+        </view>
+
+        <view class="field-block">
           <text class="label">有效状态</text>
           <uni-data-checkbox
             v-model="queryForm.effectiveStatus"
@@ -174,13 +213,35 @@
           </view>
 
           <view class="field-block">
-            <text class="label">名称</text>
-            <input v-model="form.materialName" class="input" placeholder="可选" placeholder-class="placeholder" />
+            <text class="label required">圆方料</text>
+            <uni-data-checkbox v-model="form.materialShape" mode="button" :localdata="formMaterialShapeOptions" selected-color="#2f7df6" @change="handleMaterialShapeChange" />
           </view>
 
           <view class="field-block">
             <text class="label">规格</text>
-            <input v-model="form.specification" class="input" placeholder="请输入规格" placeholder-class="placeholder" />
+            <input v-model="form.specification" class="input" placeholder="例如：φ0-200、宽≥600单价+2" placeholder-class="placeholder" />
+          </view>
+
+          <view class="field-row">
+            <view class="field-block">
+              <text class="label">规格基准</text>
+              <uni-data-checkbox v-model="form.dimensionBasis" mode="button" :localdata="dimensionBasisOptions" selected-color="#2f7df6" />
+            </view>
+            <view class="field-block">
+              <text class="label">名称</text>
+              <input v-model="form.materialName" class="input" placeholder="可选" placeholder-class="placeholder" />
+            </view>
+          </view>
+
+          <view class="field-row">
+            <view class="field-block">
+              <text class="label">规格起点</text>
+              <input v-model="form.dimensionStart" class="input" type="digit" placeholder="不限" placeholder-class="placeholder" />
+            </view>
+            <view class="field-block">
+              <text class="label">规格终点</text>
+              <input v-model="form.dimensionEnd" class="input" type="digit" placeholder="不限" placeholder-class="placeholder" />
+            </view>
           </view>
 
           <view class="field-row">
@@ -194,8 +255,35 @@
             </view>
           </view>
 
+          <view class="field-row">
+            <view class="field-block">
+              <text class="label">币种</text>
+              <input v-model="form.currency" class="input" placeholder="CNY" placeholder-class="placeholder" />
+            </view>
+            <view class="field-block">
+              <text class="label">税率(%)</text>
+              <input v-model="form.taxRateText" class="input" type="digit" placeholder="0 至 100" placeholder-class="placeholder" />
+            </view>
+          </view>
+
           <view class="field-block">
-            <text class="label">供应商</text>
+            <text class="label">含税口径</text>
+            <uni-data-checkbox v-model="form.taxIncluded" mode="button" :localdata="taxIncludedOptions" selected-color="#2f7df6" />
+          </view>
+
+          <view class="field-row">
+            <view class="field-block">
+              <text class="label">允许少重(%)</text>
+              <input v-model="form.weightToleranceMinusText" class="input" type="digit" placeholder="0 至 100" placeholder-class="placeholder" />
+            </view>
+            <view class="field-block">
+              <text class="label">允许多重(%)</text>
+              <input v-model="form.weightTolerancePlusText" class="input" type="digit" placeholder="0 至 100" placeholder-class="placeholder" />
+            </view>
+          </view>
+
+          <view class="field-block">
+            <text class="label required">供应商</text>
             <view class="picker-box" @click="openSupplierPicker">
               <text>{{ selectedSupplierText }}</text>
               <uni-icons type="right" size="16" color="#94a3b8" />
@@ -337,6 +425,8 @@ const materialPickTarget = ref('filter')
 const queryForm = reactive({
   supplierName: '',
   materialMark: '',
+  materialShape: '',
+  specification: '',
   effectiveStatus: '',
 })
 
@@ -348,6 +438,19 @@ const effectiveStatusOptions = [
   { text: '停用', value: 'inactive' },
 ]
 
+const materialShapeOptions = [
+  { text: '全部', value: '' },
+  { text: '方料', value: 'square' },
+  { text: '圆料', value: 'round' },
+]
+
+const formMaterialShapeOptions = materialShapeOptions.slice(1)
+
+const dimensionBasisOptions = [
+  { text: '宽度', value: 'width' },
+  { text: '直径', value: 'diameter' },
+]
+
 const formEffectiveStatusOptions = [
   { text: '有效', value: 'active' },
   { text: '停用', value: 'inactive' },
@@ -356,6 +459,11 @@ const formEffectiveStatusOptions = [
 const approvalStatusOptions = [
   { text: '已通过', value: 'approved' },
   { text: '待审批', value: 'pending' },
+]
+
+const taxIncludedOptions = [
+  { text: '含税', value: 1 },
+  { text: '未税', value: 0 },
 ]
 
 const canAdd = computed(() => hasAnyPermission(['master:steelPrice:add']))
@@ -375,17 +483,25 @@ const activeStatusLabel = computed(() => {
 const activeFilterCount = computed(() => {
   let count = 0
   if (hasText(queryForm.materialMark)) count += 1
+  if (hasText(queryForm.materialShape)) count += 1
+  if (hasText(queryForm.specification)) count += 1
   if (hasText(queryForm.effectiveStatus)) count += 1
   return count
 })
 const filterButtonText = computed(() => activeFilterCount.value > 0 ? `筛选(${activeFilterCount.value})` : '筛选')
 const listTipText = computed(() => {
   const material = hasText(queryForm.materialMark) ? queryForm.materialMark : '全部材质'
-  return `材质：${material}，状态：${activeStatusLabel.value}`
+  const shape = hasText(queryForm.materialShape) ? materialShapeLabel(queryForm.materialShape) : '全部料型'
+  const specification = hasText(queryForm.specification) ? queryForm.specification : '全部规格'
+  return `材质：${material}，料型：${shape}，规格：${specification}，状态：${activeStatusLabel.value}`
 })
 
 function trimText(value) {
   return value == null ? '' : String(value).trim()
+}
+
+function openSupplierInfo() {
+  uni.navigateTo({ url: '/pages/purchase/supplierInfo/index' })
 }
 
 function hasText(value) {
@@ -412,14 +528,68 @@ function isProcurecrabCategoryCode(value) {
   return parts.length >= 2 && parts.every((part) => /^\d+$/.test(part)) && parts.slice(0, -1).every((part) => Number(part) === 0)
 }
 
-function formatSpecification(value) {
-  const text = trimText(value)
-  if (!text || isProcurecrabCategoryCode(text)) return '-'
-  return text
+function formatSpecification(row = {}) {
+  const source = typeof row === 'object' ? row : { specification: row }
+  const text = trimText(source.specification ?? source.specification_text)
+  if (text && !isProcurecrabCategoryCode(text)) return text
+  const start = source.dimensionStart ?? source.dimension_start
+  const end = source.dimensionEnd ?? source.dimension_end
+  const hasStart = start !== undefined && start !== null && start !== ''
+  const hasEnd = end !== undefined && end !== null && end !== ''
+  if (!hasStart && !hasEnd) return '-'
+  const shape = source.materialShape ?? source.material_shape
+  const basis = source.dimensionBasis ?? source.dimension_basis
+  const prefix = shape === 'square' || basis === 'width' ? '宽' : 'φ'
+  const formatNumber = (value) => {
+    const parsed = numberValue(value)
+    return parsed === null ? '不限' : String(parsed)
+  }
+  if (hasStart && hasEnd) return `${prefix}${formatNumber(start)}-${formatNumber(end)}`
+  if (hasStart) return `${prefix}≥${formatNumber(start)}`
+  return `${prefix}≤${formatNumber(end)}`
 }
 
 function effectiveStatusText(value) {
   return value === 'inactive' ? '停用' : '有效'
+}
+
+function currencyLabel(value) {
+  return displayText(value, 'CNY')
+}
+
+function taxRateText(value) {
+  const parsed = numberValue(value)
+  return parsed === null ? '-' : `${parsed.toFixed(2)}%`
+}
+
+function taxIncludedText(value) {
+  return Number(value) === 1 || value === true ? '含税' : '未税'
+}
+
+function agingSupportedLabel(row = {}) {
+  const label = trimText(row.agingSupportedLabel ?? row.aging_supported_label)
+  if (label) return label
+  return row.agingSupported === true || row.aging_supported === true ? '是' : '否'
+}
+
+function agingPriceText(row = {}) {
+  return trimText(row.agingPriceText ?? row.aging_price_text)
+}
+
+function weightToleranceText(row = {}) {
+  const minus = numberValue(row.weightToleranceMinusPercent ?? row.weight_tolerance_minus_percent) ?? 0
+  const plus = numberValue(row.weightTolerancePlusPercent ?? row.weight_tolerance_plus_percent) ?? 0
+  return `-${minus.toFixed(4)}% ~ +${plus.toFixed(4)}%`
+}
+
+function materialShapeLabel(value) {
+  return { square: '方料', round: '圆料', ring: '圆环料' }[value] || '未标注料型'
+}
+
+function handleMaterialShapeChange(event) {
+  const value = event?.detail?.value ?? event?.value ?? event
+  if (value === 'square') form.dimensionBasis = 'width'
+  else if (value === 'round' || value === 'ring') form.dimensionBasis = 'diameter'
 }
 
 function approvalStatusText(value) {
@@ -496,9 +666,21 @@ function normalizeRow(row = {}) {
     id: row.id,
     materialMark: row.materialMark ?? row.material_mark,
     materialName: row.materialName ?? row.material_name,
+    materialShape: row.materialShape ?? row.material_shape,
+    dimensionBasis: row.dimensionBasis ?? row.dimension_basis,
+    dimensionStart: row.dimensionStart ?? row.dimension_start,
+    dimensionEnd: row.dimensionEnd ?? row.dimension_end,
     specification: row.specification,
     unitPrice: row.unitPrice ?? row.unit_price,
     unit: row.unit,
+    currency: row.currency ?? row.currency_code,
+    taxRate: row.taxRate ?? row.tax_rate,
+    taxIncluded: row.taxIncluded ?? row.tax_included,
+    weightToleranceMinusPercent: row.weightToleranceMinusPercent ?? row.weight_tolerance_minus_percent,
+    weightTolerancePlusPercent: row.weightTolerancePlusPercent ?? row.weight_tolerance_plus_percent,
+    agingSupported: row.agingSupported ?? row.aging_supported,
+    agingSupportedLabel: row.agingSupportedLabel ?? row.aging_supported_label,
+    agingPriceText: row.agingPriceText ?? row.aging_price_text,
     supplierId: row.supplierId ?? row.supplier_id,
     supplierCode: row.supplierCode ?? row.supplier_code,
     supplierName: row.supplierName ?? row.supplier_name,
@@ -506,7 +688,7 @@ function normalizeRow(row = {}) {
     supplierList: normalizeSupplierList(row.supplierList ?? row.supplier_list),
     effectiveStatus: row.effectiveStatus ?? row.effective_status ?? 'active',
     approvalStatus: row.approvalStatus ?? row.approval_status ?? 'approved',
-    remark: row.remark,
+    remark: row.remark ?? row.remark_text,
   }
 }
 
@@ -515,9 +697,18 @@ function newForm() {
     id: null,
     materialMark: '',
     materialName: '',
+    materialShape: 'square',
+    dimensionBasis: 'width',
+    dimensionStart: '',
+    dimensionEnd: '',
     specification: '',
     unitPriceText: '',
     unit: 'kg',
+    currency: 'CNY',
+    taxRateText: '13',
+    taxIncluded: 1,
+    weightToleranceMinusText: '0',
+    weightTolerancePlusText: '0',
     supplierId: null,
     supplierCode: '',
     supplierName: '',
@@ -543,6 +734,8 @@ function buildQuery(pageNo, pageSize) {
     pageSize,
     supplierName: trimText(queryForm.supplierName),
     materialMark: trimText(queryForm.materialMark),
+    materialShape: trimText(queryForm.materialShape),
+    specification: trimText(queryForm.specification),
     effectiveStatus: trimText(queryForm.effectiveStatus),
   }
 }
@@ -678,6 +871,8 @@ function confirmFilter() {
 function resetFilter() {
   queryForm.supplierName = ''
   queryForm.materialMark = ''
+  queryForm.materialShape = ''
+  queryForm.specification = ''
   queryForm.effectiveStatus = ''
   closeFilter()
   refreshList()
@@ -704,9 +899,18 @@ async function openEditForm(item = {}) {
     id: payload.id,
     materialMark: payload.materialMark || '',
     materialName: payload.materialName || '',
+    materialShape: payload.materialShape || 'square',
+    dimensionBasis: payload.dimensionBasis || (payload.materialShape === 'square' ? 'width' : payload.materialShape ? 'diameter' : ''),
+    dimensionStart: payload.dimensionStart ?? '',
+    dimensionEnd: payload.dimensionEnd ?? '',
     specification: payload.specification || '',
     unitPriceText: payload.unitPrice == null ? '' : String(payload.unitPrice),
     unit: payload.unit || 'kg',
+    currency: payload.currency || 'CNY',
+    taxRateText: payload.taxRate == null ? '13' : String(payload.taxRate),
+    taxIncluded: payload.taxIncluded == null ? 1 : Number(payload.taxIncluded),
+    weightToleranceMinusText: payload.weightToleranceMinusPercent == null ? '0' : String(payload.weightToleranceMinusPercent),
+    weightTolerancePlusText: payload.weightTolerancePlusPercent == null ? '0' : String(payload.weightTolerancePlusPercent),
     supplierId: payload.supplierId || null,
     supplierCode: payload.supplierCode || '',
     supplierName: payload.supplierName || '',
@@ -828,23 +1032,72 @@ function validateForm() {
     toast.showToast('请选择材质')
     return false
   }
+  if (!hasText(form.materialShape)) {
+    toast.showToast('请选择圆方料')
+    return false
+  }
   const unitPrice = numberValue(form.unitPriceText)
   if (unitPrice === null || unitPrice < 0) {
     toast.showToast('请输入有效价格')
     return false
   }
+  if (!form.supplierIds.length) {
+    toast.showToast('请选择至少一个供应商')
+    return false
+  }
+  const start = optionalNumber(form.dimensionStart)
+  const end = optionalNumber(form.dimensionEnd)
+  if (start !== null && start < 0 || end !== null && end < 0) {
+    toast.showToast('规格范围必须为非负数')
+    return false
+  }
+  if (start !== null && end !== null && end < start) {
+    toast.showToast('规格终点不能小于规格起点')
+    return false
+  }
+  const taxRate = optionalNumber(form.taxRateText)
+  const minus = optionalNumber(form.weightToleranceMinusText)
+  const plus = optionalNumber(form.weightTolerancePlusText)
+  if (taxRate === null || taxRate < 0 || taxRate > 100) {
+    toast.showToast('税率必须是 0 至 100 的数字')
+    return false
+  }
+  if (minus === null || minus < 0 || minus > 100 || plus === null || plus < 0 || plus > 100) {
+    toast.showToast('重量公差必须是 0 至 100 的数字')
+    return false
+  }
   return true
+}
+
+function optionalNumber(value) {
+  if (!hasText(value)) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
 }
 
 function buildPayload() {
   applySupplierSelection()
+  const dimensionStart = optionalNumber(form.dimensionStart)
+  const dimensionEnd = optionalNumber(form.dimensionEnd)
+  const hasDimensionRange = dimensionStart !== null || dimensionEnd !== null
   return {
     id: form.id || undefined,
     materialMark: trimText(form.materialMark),
     materialName: trimText(form.materialName),
+    materialShape: trimText(form.materialShape),
+    dimensionBasis: hasDimensionRange
+      ? (trimText(form.dimensionBasis) || (form.materialShape === 'square' ? 'width' : 'diameter'))
+      : undefined,
+    dimensionStart,
+    dimensionEnd,
     specification: trimText(form.specification),
     unitPrice: numberValue(form.unitPriceText),
     unit: trimText(form.unit) || 'kg',
+    currency: trimText(form.currency) || 'CNY',
+    taxRate: optionalNumber(form.taxRateText),
+    taxIncluded: Number(form.taxIncluded) === 1 ? 1 : 0,
+    weightToleranceMinusPercent: optionalNumber(form.weightToleranceMinusText),
+    weightTolerancePlusPercent: optionalNumber(form.weightTolerancePlusText),
     supplierId: form.supplierId,
     supplierCode: form.supplierCode || undefined,
     supplierName: form.supplierName || undefined,
@@ -920,7 +1173,10 @@ onShow(() => {
 .summary-badge { width:96rpx; height:96rpx; border-radius:24rpx; background:#eef4ff; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#2563eb; }
 .summary-badge text:first-child { font-size:32rpx; line-height:1; font-weight:900; }
 .summary-badge text:last-child { margin-top:4rpx; font-size:21rpx; font-weight:800; }
-.query-toolbar,.list-head,.price-head,.card-actions,.filter-actions,.popup-head,.form-actions,.field-row,.picker-box,.option-card { display:flex; }
+.query-toolbar,.list-head,.price-head,.card-actions,.filter-actions,.popup-head,.form-actions,.field-row,.picker-box,.option-card,.mode-switch { display:flex; }
+.mode-switch { align-items:center; gap:10rpx; margin-top:16rpx; }
+.mode-btn { margin:0; padding:0 24rpx; height:60rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; font-weight:900; }
+.mode-btn.active { border-color:#60a5fa; background:#2f7df6; color:#fff; }
 .query-toolbar { align-items:center; gap:14rpx; margin-top:18rpx; }
 .search-bar { flex:1; min-width:0; padding:0 !important; }
 .search-bar :deep(.uni-searchbar) { padding:0 !important; }
@@ -948,9 +1204,13 @@ button::after { border:0; }
 .metric-value { display:block; font-size:28rpx; line-height:1.2; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .metric-item.primary .metric-value { color:#2563eb; }
 .metric-label { display:block; margin-top:8rpx; font-size:21rpx; color:#64748b; }
+.detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:16rpx; }
+.detail-item { min-width:0; padding:14rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
+.detail-item.aging-item { background:#f0fdf4; border-color:#bbf7d0; }
 .supplier-box { margin-top:18rpx; padding-top:16rpx; border-top:2rpx solid #eef2f7; }
 .info-label { display:block; font-size:22rpx; font-weight:800; color:#64748b; }
 .info-value { display:block; margin-top:8rpx; font-size:24rpx; color:#334155; }
+.info-subvalue { display:block; margin-top:6rpx; font-size:21rpx; color:#16a34a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .supplier-tags { display:flex; flex-wrap:wrap; gap:10rpx; margin-top:10rpx; }
 .supplier-tag { max-width:100%; padding:8rpx 14rpx; border-radius:999rpx; background:#f8fafc; border:2rpx solid #e2e8f0; color:#334155; font-size:22rpx; line-height:1.2; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .remark-box { margin-top:14rpx; padding:14rpx; border-radius:14rpx; background:#fffbeb; color:#92400e; font-size:23rpx; line-height:1.45; }

@@ -202,6 +202,24 @@
           }
         },
         {
+          "path": "supplierInfo/index",
+          "style": {
+            "navigationBarTitleText": "厂家信息维护"
+          }
+        },
+        {
+          "path": "supplierRejectReason/index",
+          "style": {
+            "navigationBarTitleText": "拒单原因维护"
+          }
+        },
+        {
+          "path": "supplierQuoteReminder/index",
+          "style": {
+            "navigationBarTitleText": "催报价时长维护"
+          }
+        },
+        {
           "path": "outsourceAiConversation/index",
           "style": {
             "navigationBarTitleText": "采购人员AI对话",

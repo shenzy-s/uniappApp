@@ -2246,16 +2246,21 @@
             <view v-if="preplanDueTask" class="preplan-due-progress">
               <view class="preplan-due-progress-head">
                 <text>{{ preplanDueTaskStageText(preplanDueTask) }}</text>
-                <text>{{ preplanDueTaskPercent(preplanDueTask) }}%</text>
+                <view class="preplan-due-progress-head-meta">
+                  <text>{{ preplanDueTaskPercent(preplanDueTask) }}%</text>
+                  <text>耗时 {{ preplanDueTaskElapsedText(preplanDueTask, preplanDueTaskClock) }}</text>
+                </view>
               </view>
               <view class="preplan-due-progress-track">
                 <view class="preplan-due-progress-fill" :style="{ width: `${preplanDueTaskBarPercent(preplanDueTask)}%` }"></view>
               </view>
               <view class="preplan-due-progress-meta">
-                <text>已处理 {{ preplanDueTaskProcessed(preplanDueTask) }}/{{ preplanDueTaskTotal(preplanDueTask) }}</text>
+                <text>{{ preplanDueTaskStageDisplay(preplanDueTask).label }} {{ preplanDueTaskStageDisplay(preplanDueTask).count }}/{{ preplanDueTaskTotal(preplanDueTask) }}</text>
                 <text>转正式 {{ preplanDueTaskNumber(preplanDueTask, 'convertedCount', 'converted_count') }}</text>
                 <text>排产 {{ preplanDueTaskNumber(preplanDueTask, 'scheduledCount', 'scheduled_count') }}</text>
+                <text>未到料（开工门禁） {{ preplanDueTaskNumber(preplanDueTask, 'materialWaitingCount', 'material_waiting_count') }}</text>
                 <text>失败 {{ preplanDueTaskNumber(preplanDueTask, 'failedCount', 'failed_count') }}</text>
+                <text>部分排产 {{ preplanDueTaskNumber(preplanDueTask, 'partialScheduledCount', 'partial_scheduled_count') }}</text>
               </view>
             </view>
             <view v-if="preplanAddOpen" class="preplan-add-selector">
@@ -2541,18 +2546,18 @@
           </view>
         </scroll-view>
         <view v-if="activePreplanSection.variant === 'approval'" class="preplan-approval-footer">
-          <button class="preplan-footer-action" :disabled="preplanDueSubmitting" @click="openPreplanMaterialReminderEditor">
+          <button class="preplan-footer-action" :disabled="preplanDueSubmitting || preplanDueTaskRunning" @click="openPreplanMaterialReminderEditor">
             备料提醒：{{ preplanMaterialReminderTime || '18:00' }}
           </button>
-          <button class="preplan-footer-action" :disabled="preplanDueSubmitting" @click="openPreplanScheduleTriggerEditor">
+          <button class="preplan-footer-action" :disabled="preplanDueSubmitting || preplanDueTaskRunning" @click="openPreplanScheduleTriggerEditor">
             排产时间：{{ preplanScheduleTriggerText() }}
           </button>
           <button
-            :class="canSubmitPreplanDue || preplanDueSubmitting ? 'preplan-due-submit active' : 'preplan-due-submit'"
-            :disabled="!canSubmitPreplanDue || preplanDueSubmitting"
+            :class="canSubmitPreplanDue || preplanDueSubmitting || preplanDueTaskRunning ? 'preplan-due-submit active' : 'preplan-due-submit'"
+            :disabled="!canSubmitPreplanDue || preplanDueSubmitting || preplanDueTaskRunning"
             @click="submitPreplanDueConfirmation"
           >
-            {{ preplanDueSubmitting ? preplanDueSubmitText : '确认审批并批量排程' }}
+            {{ preplanDueSubmitting || preplanDueTaskRunning ? preplanDueSubmitText : '确认审批并批量排程' }}
           </button>
         </view>
       </view>
@@ -3078,6 +3083,13 @@ const preplanDueSubmitting = ref(false)
 const preplanDueSubmitText = ref('确认审批并批量排程')
 const preplanDueTask = ref(null)
 const preplanDuePolling = ref(false)
+const preplanDueTaskClock = ref(Date.now())
+const preplanDueTaskRunning = computed(() => {
+  const task = preplanDueTask.value
+  return Boolean(preplanDueTaskId(task))
+    && !isUploadTaskDone(preplanDueTaskStatus(task))
+    && !isUploadTaskFailed(preplanDueTaskStatus(task))
+})
 const preplanMaterialReminderTime = ref('18:00')
 const preplanMaterialReminderDraft = ref('18:00')
 const preplanMaterialReminderSaving = ref(false)
@@ -3093,6 +3105,9 @@ const awardSubmitting = ref(false)
 const awardForm = ref({ note: '' })
 let costSheetDueResolver = null
 let preplanDuePollToken = 0
+let preplanDueTaskClockTimer = null
+const PREPLAN_DUE_TASK_STORAGE_PREFIX = 'agent.productionOutsourceApprovalTask.v1'
+const PREPLAN_DUE_TASK_STORAGE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const costSheetProgressTimers = new Map()
 let costSheetPreplanPollToken = 0
 let chatMessageRefreshTimer = null
@@ -12038,6 +12053,84 @@ function costSheetPreplanReceiptSection(result = {}) {
     variant: 'operationReceipt'
   }
 }
+function preplanDueTaskStorageKey(section = activePreplanSection.value) {
+  const session = firstText(sessionId.value)
+  if (!session) return ''
+  const rows = normalizeList(section?.rows)
+  const rowScope = rows
+    .map((row) => {
+      const orderId = costSheetPreplanOrderId(row)
+      return Number.isFinite(orderId) ? String(orderId) : costSheetPreplanRowKey(row)
+    })
+    .filter(Boolean)
+    .sort()
+    .join(',')
+  const scope = firstText(section?.batchId, section?.batch_id, rowScope)
+  return scope ? `${PREPLAN_DUE_TASK_STORAGE_PREFIX}:${session}:${scope}` : ''
+}
+function readStoredPreplanDueTask(section = activePreplanSection.value) {
+  const storageKey = preplanDueTaskStorageKey(section)
+  if (!storageKey) return null
+  try {
+    const stored = uni.getStorageSync(storageKey)
+    const state = typeof stored === 'string' ? JSON.parse(stored) : record(stored)
+    if (!state || !Number.isFinite(Number(state.savedAt)) || Date.now() - Number(state.savedAt) > PREPLAN_DUE_TASK_STORAGE_TTL_MS) {
+      uni.removeStorageSync(storageKey)
+      return null
+    }
+    const task = record(state.task)
+    if (!preplanDueTaskId(task)) return null
+    return { ...task, status: 'restoring', currentStage: 'restoring', current_stage: 'restoring' }
+  } catch (error) {
+    try { uni.removeStorageSync(storageKey) } catch (removeError) {}
+    return null
+  }
+}
+function persistPreplanDueTask(task = preplanDueTask.value, section = activePreplanSection.value) {
+  const storageKey = preplanDueTaskStorageKey(section)
+  if (!storageKey) return
+  const source = record(task) || {}
+  if (!preplanDueTaskId(source) || isUploadTaskDone(preplanDueTaskStatus(source)) || isUploadTaskFailed(preplanDueTaskStatus(source))) {
+    try { uni.removeStorageSync(storageKey) } catch (error) {}
+    return
+  }
+  const progressPercent = preplanDueTaskDirectPercent(source)
+  const storedTask = {
+    taskId: preplanDueTaskId(source),
+    status: preplanDueTaskStatus(source),
+    currentStage: preplanDueTaskStage(source),
+    startedAt: firstText(source.startedAt, source.started_at),
+    finishedAt: firstText(source.finishedAt, source.finished_at),
+    scheduledFor: firstText(source.scheduledFor, source.scheduled_for),
+    totalPreplanCount: preplanDueTaskNumber(source, 'totalPreplanCount', 'total_preplan_count'),
+    processedPreplanCount: preplanDueTaskNumber(source, 'processedPreplanCount', 'processed_preplan_count'),
+    approvedCount: preplanDueTaskNumber(source, 'approvedCount', 'approved_count'),
+    convertedCount: preplanDueTaskNumber(source, 'convertedCount', 'converted_count'),
+    scheduledCount: preplanDueTaskNumber(source, 'scheduledCount', 'scheduled_count'),
+    scheduleProcessedCount: preplanDueTaskNumber(source, 'scheduleProcessedCount', 'schedule_processed_count'),
+    partialScheduledCount: preplanDueTaskNumber(source, 'partialScheduledCount', 'partial_scheduled_count'),
+    materialWaitingCount: preplanDueTaskNumber(source, 'materialWaitingCount', 'material_waiting_count'),
+    failedCount: preplanDueTaskNumber(source, 'failedCount', 'failed_count')
+  }
+  if (Number.isFinite(progressPercent)) storedTask.progressPercent = progressPercent
+  try {
+    uni.setStorageSync(storageKey, {
+      savedAt: Date.now(),
+      task: storedTask
+    })
+  } catch (error) {
+    // Persistence is only used to resume the durable server task after a reload.
+  }
+}
+function setPreplanDueTask(task, section = activePreplanSection.value) {
+  preplanDueTask.value = task
+  persistPreplanDueTask(task, section)
+  if (task && !isUploadTaskDone(preplanDueTaskStatus(task)) && !isUploadTaskFailed(preplanDueTaskStatus(task))) {
+    startPreplanDueTaskClock()
+  } else {
+    stopPreplanDueTaskClock()
+  }
+}
 async function openPreplanDialog(section = {}) {
   activePreplanSection.value = {
     ...section,
@@ -12055,6 +12148,8 @@ async function openPreplanDialog(section = {}) {
   preplanAddScope.value = 'operation'
   preplanAddSelectedRowKey.value = ''
   preplanAddSelectedOperationKeys.value = []
+  preplanDuePollToken += 1
+  preplanDuePolling.value = false
   preplanDueTask.value = null
   preplanScheduleTriggerDate.value = ''
   preplanScheduleTriggerTime.value = ''
@@ -12083,6 +12178,16 @@ async function openPreplanDialog(section = {}) {
     })
     preplanDueDateMap.value = nextDueMap
     preplanOperationSelectionMap.value = buildPreplanOperationSelectionMap(approvalRows)
+    const restoredTask = readStoredPreplanDueTask(activePreplanSection.value)
+    if (restoredTask) {
+      setPreplanDueTask(restoredTask)
+      setPreplanScheduleTrigger(firstText(restoredTask.scheduledFor, restoredTask.scheduled_for), {
+        allowPast: true,
+        clearWhenEmpty: true
+      })
+      preplanDueSubmitText.value = preplanDueTaskText(restoredTask)
+      void resumePreplanDueTaskPolling(restoredTask)
+    }
   }
   if (section.variant === 'session') {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
@@ -12093,7 +12198,13 @@ async function openPreplanDialog(section = {}) {
     : []
 }
 function closePreplanDialog() {
-  if (!preplanDueSubmitting.value) preplanDueTask.value = null
+  if (!preplanDueSubmitting.value) {
+    preplanDuePollToken += 1
+    preplanDuePolling.value = false
+    persistPreplanDueTask()
+    preplanDueTask.value = null
+    stopPreplanDueTaskClock()
+  }
   preplanDialog.value?.close?.()
 }
 function preplanDialogToolbarText(section = {}) {
@@ -12437,9 +12548,16 @@ function costSheetSuggestedFormalScheduleTrigger(rows = []) {
     .sort()
   return candidates[candidates.length - 1] || ''
 }
-function setPreplanScheduleTrigger(value = '') {
+function setPreplanScheduleTrigger(value = '', options = {}) {
   const trigger = firstText(value).replace(' ', 'T').slice(0, 16)
-  if (!trigger || !Number.isFinite(new Date(trigger).getTime()) || new Date(trigger).getTime() <= Date.now()) return
+  if (!trigger) {
+    if (options.clearWhenEmpty) {
+      preplanScheduleTriggerDate.value = ''
+      preplanScheduleTriggerTime.value = ''
+    }
+    return
+  }
+  if (!Number.isFinite(new Date(trigger).getTime()) || (!options.allowPast && new Date(trigger).getTime() <= Date.now())) return
   const [date, time] = trigger.split('T')
   if (!date || !time) return
   preplanScheduleTriggerDate.value = normalizeDateText(date)
@@ -12787,7 +12905,9 @@ const PREPLAN_DUE_TASK_COUNT_KEYS = [
   ['approvedCount', 'approved_count'],
   ['convertedCount', 'converted_count'],
   ['scheduledCount', 'scheduled_count'],
+  ['scheduleProcessedCount', 'schedule_processed_count'],
   ['partialScheduledCount', 'partial_scheduled_count'],
+  ['materialWaitingCount', 'material_waiting_count'],
   ['failedCount', 'failed_count']
 ]
 function preplanDueTaskId(task = {}) {
@@ -12808,13 +12928,37 @@ function preplanDueTaskDirectPercent(task = {}) {
 function preplanDueTaskStageFloor(task = {}) {
   return PREPLAN_DUE_TASK_STAGE_MIN_PERCENT[preplanDueTaskStage(task)] ?? 4
 }
+function preplanDueTaskElapsedText(task = {}, now = Date.now()) {
+  const startedAt = firstText(task.startedAt, task.started_at)
+  const finishedAt = firstText(task.finishedAt, task.finished_at)
+  const startedMs = startedAt ? new Date(startedAt).getTime() : NaN
+  if (!Number.isFinite(startedMs)) return '等待开始'
+  const finishedMs = finishedAt ? new Date(finishedAt).getTime() : now
+  const elapsedSeconds = Math.max(0, Math.floor((finishedMs - startedMs) / 1000))
+  const minutes = Math.floor(elapsedSeconds / 60)
+  const seconds = elapsedSeconds % 60
+  return minutes > 0 ? `${minutes}分${String(seconds).padStart(2, '0')}秒` : `${seconds}秒`
+}
+function startPreplanDueTaskClock() {
+  preplanDueTaskClock.value = Date.now()
+  if (preplanDueTaskClockTimer) return
+  preplanDueTaskClockTimer = setInterval(() => {
+    preplanDueTaskClock.value = Date.now()
+  }, 1000)
+}
+function stopPreplanDueTaskClock() {
+  if (preplanDueTaskClockTimer) clearInterval(preplanDueTaskClockTimer)
+  preplanDueTaskClockTimer = null
+}
 function preplanDueTaskHasRealProgress(task = {}) {
   const count = Math.max(
     preplanDueTaskNumber(task, 'processedPreplanCount', 'processed_preplan_count'),
     preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
     preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
     preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count'),
     preplanDueTaskNumber(task, 'partialScheduledCount', 'partial_scheduled_count'),
+    preplanDueTaskNumber(task, 'materialWaitingCount', 'material_waiting_count'),
     preplanDueTaskNumber(task, 'failedCount', 'failed_count')
   )
   const direct = preplanDueTaskDirectPercent(task)
@@ -12870,6 +13014,7 @@ function mergePreplanDueTask(current = {}, incoming = {}) {
 function preplanDueTaskText(task = {}) {
   const stage = firstText(task.currentStage, task.current_stage, task.status)
   const stageText = {
+    restoring: '正在恢复后台审批任务状态...',
     pending: '等待确认...',
     scheduled: '等待预约排程时间...',
     running: '审批排程中...',
@@ -12889,6 +13034,7 @@ function preplanDueTaskText(task = {}) {
 function preplanDueTaskStageText(task = {}) {
   const stage = firstText(task.currentStage, task.current_stage, task.status).toLowerCase()
   return {
+    restoring: '正在恢复后台审批任务状态',
     submitting: '正在提交后台任务',
     pending: '等待后台审批任务启动',
     scheduled: '等待预约排程时间',
@@ -12917,15 +13063,23 @@ function preplanDueTaskProcessed(task = {}) {
     preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
     preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
     preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count'),
     preplanDueTaskNumber(task, 'partialScheduledCount', 'partial_scheduled_count'),
+    preplanDueTaskNumber(task, 'materialWaitingCount', 'material_waiting_count'),
     preplanDueTaskNumber(task, 'failedCount', 'failed_count')
   )
 }
+function preplanDueTaskStageDisplay(task = {}) {
+  const stage = preplanDueTaskStage(task)
+  if (stage === 'confirming_due') return { label: '确认交期', count: preplanDueTaskNumber(task, 'processedPreplanCount', 'processed_preplan_count') }
+  if (stage === 'approving') return { label: '审批', count: preplanDueTaskNumber(task, 'approvedCount', 'approved_count') }
+  if (stage === 'converting' || stage === 'syncing') return { label: '转正式', count: preplanDueTaskNumber(task, 'convertedCount', 'converted_count') }
+  if (stage === 'scheduling') return { label: 'APS 处理', count: preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count') }
+  return { label: '已处理', count: preplanDueTaskProcessed(task) }
+}
 function preplanDueTaskPercent(task = {}) {
   const status = uploadTaskStatus(task)
-  if (status === 'completed') return 100
-  if (status === 'partial_failed') return 100
-  if (status === 'failed') return 100
+  if (isUploadTaskDone(status) || isUploadTaskFailed(status)) return 100
   const direct = preplanDueTaskDirectPercent(task)
   const stageFloor = preplanDueTaskStageFloor(task)
   if (Number.isFinite(direct)) return Math.max(stageFloor, Math.min(99, direct))
@@ -13075,26 +13229,41 @@ async function waitPreplanDueTask(taskId) {
   if (!taskId) return { status: 'completed' }
   const pollToken = ++preplanDuePollToken
   preplanDuePolling.value = true
-  for (let attempt = 0; pollToken === preplanDuePollToken; attempt += 1) {
-    if (attempt > 0) await wait(1200)
-    const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
-    if (res.code !== API_CODE_SUCCESS && res.code !== 200) {
-      // The server task is durable. A temporary query failure must not turn a
-      // completed approval into a client-side failure state.
-      continue
+  try {
+    for (let attempt = 0; pollToken === preplanDuePollToken; attempt += 1) {
+      if (attempt > 0) await wait(1200)
+      const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
+      if (res.code !== API_CODE_SUCCESS && res.code !== 200) {
+        // The server task is durable. A temporary query failure must not turn a
+        // completed approval into a client-side failure state.
+        continue
+      }
+      const task = mergePreplanDueTask(preplanDueTask.value, uploadTask(res))
+      setPreplanDueTask(task)
+      const status = uploadTaskStatus(task)
+      preplanDueSubmitText.value = preplanDueTaskText(task)
+      if (isUploadTaskFailed(status)) {
+        throw new Error(uploadTaskError(task) || '确认审批并批量排程失败')
+      }
+      if (isUploadTaskDone(status)) {
+        return task
+      }
     }
-    const task = mergePreplanDueTask(preplanDueTask.value, uploadTask(res))
-    preplanDueTask.value = task
-    const status = uploadTaskStatus(task)
-    preplanDueSubmitText.value = preplanDueTaskText(task)
-    if (isUploadTaskFailed(status)) {
-      throw new Error(uploadTaskError(task) || '确认审批并批量排程失败')
-    }
-    if (isUploadTaskDone(status)) {
-      return task
-    }
+    return null
+  } finally {
+    if (pollToken === preplanDuePollToken) preplanDuePolling.value = false
   }
-  return null
+}
+async function resumePreplanDueTaskPolling(task = preplanDueTask.value) {
+  const taskId = preplanDueTaskId(task)
+  if (!taskId || isUploadTaskDone(preplanDueTaskStatus(task)) || isUploadTaskFailed(preplanDueTaskStatus(task))) return
+  try {
+    const completedTask = await waitPreplanDueTask(taskId)
+    if (completedTask) await finishRestoredPreplanDueTask(completedTask)
+  } catch (error) {
+    // The next dialog open retries the durable task; never erase recoverable progress.
+    persistPreplanDueTask()
+  }
 }
 async function appendPreplanDueResultMessage(task = {}) {
   const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
@@ -13107,8 +13276,21 @@ async function appendPreplanDueResultMessage(task = {}) {
   })
   return true
 }
+async function finishRestoredPreplanDueTask(task = {}) {
+  const status = uploadTaskStatus(task)
+  if (!isUploadTaskDone(status) || isUploadTaskFailed(status)) return
+  preplanDuePolling.value = false
+  preplanDueSubmitting.value = false
+  preplanDueSubmitText.value = status === 'partial_failed' ? '部分排程完成' : '审批排程完成'
+  preplanDialog.value?.close?.()
+  preplanDueTask.value = null
+  stopPreplanDueTaskClock()
+  const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
+  await appendPreplanDueResultMessage(task)
+  await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
+}
 async function submitPreplanDueConfirmation() {
-  if (preplanDueSubmitting.value) return
+  if (preplanDueSubmitting.value || preplanDueTaskRunning.value) return
   const rows = preplanActionableDueRows(activePreplanRows.value)
   const ids = rows.map(costSheetPreplanOrderId).filter(Number.isFinite)
   if (!ids.length) {
@@ -13135,9 +13317,10 @@ async function submitPreplanDueConfirmation() {
   }
   preplanDueSubmitting.value = true
   const waitsForSchedule = Boolean(formalScheduleTriggerAt)
-  preplanDueTask.value = {
+  setPreplanDueTask({
     status: waitsForSchedule ? 'scheduled' : 'pending',
     currentStage: waitsForSchedule ? 'scheduled' : 'submitting',
+    startedAt: new Date().toISOString(),
     scheduledFor: formalScheduleTriggerAt || '',
     scheduled_for: formalScheduleTriggerAt || '',
     totalPreplanCount: rows.length,
@@ -13147,7 +13330,7 @@ async function submitPreplanDueConfirmation() {
     scheduledCount: 0,
     partialScheduledCount: 0,
     failedCount: 0
-  }
+  })
   preplanDueSubmitText.value = '批量排程中...'
   try {
     const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
@@ -13176,11 +13359,11 @@ async function submitPreplanDueConfirmation() {
     if (isUploadTaskFailed(uploadTaskStatus(responseTask)) && !preplanDueTaskHasRealProgress(responseTask)) {
       throw new Error(uploadTaskError(responseTask) || res.message || '确认审批并批量排程失败')
     }
-    preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, responseTask)
+    setPreplanDueTask(mergePreplanDueTask(preplanDueTask.value, responseTask))
     const taskId = uploadTaskId(res)
     const task = await waitPreplanDueTask(taskId)
     if (!task) return
-    preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, task)
+    setPreplanDueTask(mergePreplanDueTask(preplanDueTask.value, task))
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
     uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
@@ -13194,7 +13377,7 @@ async function submitPreplanDueConfirmation() {
     const currentTask = record(preplanDueTask.value) || {}
     // Do not manufacture a failed terminal state when polling or the app
     // lifecycle interrupts a task that the backend has already accepted.
-    preplanDueTask.value = preplanDueTaskId(currentTask) ? currentTask : null
+    setPreplanDueTask(preplanDueTaskId(currentTask) ? currentTask : null)
     toast.error(error?.message || '确认审批并批量排程失败')
   } finally {
     preplanDuePolling.value = false
@@ -13837,6 +14020,7 @@ async function initPage() {
 onLoad(initPage)
 onShow(() => {
   setPageNavigationTitle()
+  if (preplanDueTask.value) startPreplanDueTaskClock()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
   if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
   if (initialized.value && currentMode.value === 'chat' && sessionId.value) {
@@ -13846,11 +14030,13 @@ onShow(() => {
 })
 onHide(() => {
   stopChatMessagePolling()
+  stopPreplanDueTaskClock()
 })
 onUnload(() => {
   preplanDuePollToken += 1
   costSheetPreplanPollToken += 1
   stopChatMessagePolling()
+  stopPreplanDueTaskClock()
   preplanDuePolling.value = false
   clearAllCostSheetProgressTimers()
 })
@@ -14565,13 +14751,14 @@ onUnload(() => {
 .preplan-date-picker { height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; line-height:48rpx; box-sizing:border-box; }
 .preplan-date-picker.placeholder { color:#94a3b8; }
 .preplan-due-progress { margin-bottom:14rpx; padding:16rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; box-sizing:border-box; }
-.preplan-due-progress-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
-.preplan-due-progress-head text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
-.preplan-due-progress-head text:last-child { color:#2563eb; font-size:22rpx; font-weight:900; }
+.preplan-due-progress-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
+.preplan-due-progress-head > text { min-width:0; flex:1; color:#0f172a; font-size:22rpx; font-weight:900; line-height:30rpx; }
+.preplan-due-progress-head-meta { flex:none; display:flex; align-items:flex-end; gap:10rpx; color:#2563eb; font-size:20rpx; font-weight:900; line-height:30rpx; white-space:nowrap; }
+.preplan-due-progress-head-meta text:last-child { color:#475569; font-size:19rpx; }
 .preplan-due-progress-track { height:10rpx; margin-top:12rpx; border-radius:999rpx; background:#dbeafe; overflow:hidden; }
 .preplan-due-progress-fill { height:100%; border-radius:999rpx; background:#2563eb; transition:width .2s ease; }
-.preplan-due-progress-meta { margin-top:12rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; }
-.preplan-due-progress-meta text { min-width:0; color:#475569; font-size:19rpx; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.preplan-due-progress-meta { margin-top:12rpx; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8rpx 12rpx; }
+.preplan-due-progress-meta text { min-width:0; color:#475569; font-size:19rpx; font-weight:800; line-height:28rpx; white-space:normal; overflow-wrap:anywhere; }
 .preplan-add-panel { margin-bottom:14rpx; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; }
 .preplan-add-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
@@ -15375,7 +15562,9 @@ button::after { border:0; }
   .preplan-session-suggestions { padding:14rpx; }
   .preplan-due-panel input { width:100%; min-width:0; }
   .preplan-due-panel picker { width:100%; min-width:0; }
-  .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .preplan-due-progress-head-meta { gap:6rpx; font-size:19rpx; }
+  .preplan-due-progress-head-meta text:last-child { font-size:18rpx; }
+  .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6rpx 12rpx; }
   .preplan-add-panel { align-items:flex-start; flex-wrap:wrap; }
   .preplan-add-selector { padding:12rpx; gap:12rpx; }
   .preplan-add-type-row { align-items:flex-start; flex-direction:column; }

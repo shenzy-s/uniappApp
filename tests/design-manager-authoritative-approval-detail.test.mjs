@@ -6,6 +6,7 @@ const read = (relative) => readFileSync(new URL(`../${relative}`, import.meta.ur
 const helperSource = read('pages/design/utils/designApprovalPurchaseDetail.js')
 const helper = await import(`data:text/javascript;base64,${Buffer.from(helperSource).toString('base64')}`)
 const managerPage = read('pages/design/managerAiConversation/index.vue')
+const managerApi = read('pages/design/api/design/managerAiConversation.js')
 
 test('设计审批采购明细可从多层 ERP 响应中解包并归一化 snake_case 字段', () => {
   const response = {
@@ -90,6 +91,68 @@ test('设计审批采购明细可读取工作流嵌入明细并保留外层版�
   assert.equal(detail?.items[0]?.detailId, 7)
 })
 
+test('设计审批采购明细兼容模具主管工作流返回的待处理明细容器', () => {
+  const detail = helper.normalizeDesignApprovalPurchaseDetail({
+    request_id: '42',
+    pendingDetails: [{ requestDetailId: 8, line_no: 3, material_name: '导柱', qty: 2 }]
+  }, '42')
+  assert.equal(detail?.businessId, '42')
+  assert.equal(detail?.items.length, 1)
+  assert.equal(detail?.items[0]?.detailId, 8)
+  assert.equal(detail?.items[0]?.materialName, '导柱')
+})
+
+test('设计审批采购明细兼容直接 approvalState 和委外明细字段', () => {
+  const detail = helper.normalizeDesignApprovalPurchaseDetail({
+    approvalState: {
+      profile: 'mold_manager_approval',
+      detail: {
+        request_id: '42',
+        outsource_items: [{ requestDetailId: 18, material_name: '方料', qty: 4 }]
+      }
+    }
+  }, '42')
+  assert.equal(detail?.items.length, 1)
+  assert.equal(detail?.items[0]?.detailId, 18)
+  assert.equal(detail?.items[0]?.materialName, '方料')
+})
+
+test('空 detail 不会遮蔽 approvalState 中的采购明细', () => {
+  const source = {
+    data: {
+      detail: {},
+      approvalState: { detail: { businessId: '42', items: [{ requestDetailId: 20, materialName: '圆料' }] } }
+    }
+  }
+  const detail = helper.normalizeDesignApprovalPurchaseDetail(source, '42')
+  assert.equal(detail?.items[0]?.detailId, 20)
+})
+
+test('审批状态缺少 profile 时使用当前角色作为兼容归属', () => {
+  assert.match(managerApi, /approvalState\.profile \|\| currentRoleContext\(\)\.key/)
+  assert.match(managerApi, /setManagerAiRoleContext\(roleKey/)
+})
+
+test('设计审批采购明细可从同审批单 Widget 回退，且过滤流程区段和错单', () => {
+  const widget = {
+    requestId: '42',
+    requestNo: 'PR-42',
+    sections: [
+      { title: '审批流程', columns: [{ key: 'status' }], rows: [{ status: '待处理' }] },
+      {
+        title: '采购明细',
+        columns: [{ key: 'materialNo' }, { key: 'materialName' }, { key: 'specification' }, { key: 'quantity' }],
+        rows: [{ requestDetailId: 19, materialNo: 'M-19', materialName: '方料', specification: '20*30', quantity: 2 }]
+      }
+    ]
+  }
+  const detail = helper.normalizeDesignApprovalWidgetPurchaseDetail(widget, { businessId: '42', requestNo: 'PR-42' })
+  assert.equal(detail?.items.length, 1)
+  assert.equal(detail?.items[0]?.detailId, 19)
+  assert.equal(helper.normalizeDesignApprovalWidgetPurchaseDetail({ ...widget, requestId: '99' }, { businessId: '42', requestNo: 'PR-42' }), null)
+  assert.equal(helper.normalizeDesignApprovalWidgetPurchaseDetail({ ...widget, requestNo: 'PR-99' }, { businessId: '42', requestNo: 'PR-42' }), null)
+})
+
 test('设计审批采购明细为重复行生成稳定且唯一的 key', () => {
   const detail = helper.normalizeDesignApprovalPurchaseDetail({
     businessId: '42',
@@ -158,6 +221,7 @@ test('设计审批深链同时携带 taskId 和 businessId，且不把 taskId �
 test('设计主管审批页接入 ERP 权威明细、错误重试、稳定分页和版本提交契约', () => {
   assert.match(managerPage, /getDesignOrderDetail\(/)
   assert.match(managerPage, /normalizeDesignApprovalPurchaseDetail\(/)
+  assert.match(managerPage, /normalizeDesignApprovalWidgetPurchaseDetail\(/)
   assert.match(managerPage, /approvalPurchaseDetailLoading/)
   assert.match(managerPage, /approvalPurchaseDetailError/)
   assert.match(managerPage, /loadAuthoritativeApprovalPurchaseDetail/)
@@ -249,14 +313,23 @@ test('审批详情刷新覆盖最新标量状态但不因状态响应丢失已�
   assert.deepEqual(explicitlyEmpty.items, [])
 })
 
-test('模具主管仅使用受控工作流明细且图纸状态不混淆', () => {
+test('模具主管从独立工作流状态读取受控明细且图纸状态不混淆', () => {
   const loaderSection = managerPage.slice(
     managerPage.indexOf('async function loadAuthoritativeApprovalPurchaseDetail'),
     managerPage.indexOf('function retryApprovalDetail')
   )
+  const stateDetailSection = managerPage.slice(
+    managerPage.indexOf('function approvalStateFromState'),
+    managerPage.indexOf('function approvalRowsFromSection')
+  )
   assert.match(loaderSection, /usesWorkflowEmbeddedDetail = managerRoleKey\.value === 'mold_manager'/)
-  assert.match(loaderSection, /usesWorkflowEmbeddedDetail[\s\S]*?\{ code: API_CODE_SUCCESS, data: source \}[\s\S]*?: await designManagerAiConversationApi\.getDesignOrderDetail\(businessId\)/)
-  assert.match(loaderSection, /当前工作流未返回模具主管可读取的完整采购明细，审批已暂停/)
+  assert.match(loaderSection, /usesWorkflowEmbeddedDetail[\s\S]*?\? \{ code: API_CODE_SUCCESS, data: source \}[\s\S]*?: await designManagerAiConversationApi\.getDesignOrderDetail\(businessId\)/)
+  assert.match(stateDetailSection, /const primaryStateKey = activeApprovalStateKey\(\)/)
+  assert.match(stateDetailSection, /'mold_manager_approval'/)
+  assert.match(stateDetailSection, /'design_order_transfer'/)
+  assert.match(stateDetailSection, /procurement_approval/)
+  assert.match(loaderSection, /approvalWidgetMaterialFallbackTrusted\.value/)
+  assert.match(managerPage, /const responseMatches = Boolean\(detailMatches \|\| stateSelectedMatches \|\| taskId\)/)
   assert.match(managerPage, /function approvalDrawingIsNoDrawing[\s\S]*?'no_drawing'[\s\S]*?function approvalDrawingIsUnavailable/)
   assert.match(managerPage, /if \(approvalDrawingIsNoDrawing\(row\)\) return '无图'[\s\S]*?if \(approvalDrawingIsUnavailable\(row\)\) return '图纸不可用'/)
   assert.match(managerPage, /row\.__approvalRowKey[\s\S]*?approvalPurchaseDetail\.value \|\| activeApprovalDetail\.value/)

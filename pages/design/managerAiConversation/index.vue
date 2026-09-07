@@ -1531,6 +1531,7 @@ import {
   isDesignApprovalVersionRequired,
   mergeRefreshedDesignApprovalDetail,
   normalizeDesignApprovalPurchaseDetail,
+  normalizeDesignApprovalWidgetPurchaseDetail,
   paginateDesignApprovalPurchaseRows,
   resolveDesignApprovalPurchaseContext
 } from '../utils/designApprovalPurchaseDetail'
@@ -1632,6 +1633,7 @@ const approvalHistoryError = ref('')
 const activeApprovalDetail = ref(null)
 const activeApprovalSelected = ref(null)
 const activeApprovalWidget = ref(null)
+const approvalWidgetMaterialFallbackTrusted = ref(false)
 const activeApprovalInteraction = ref(null)
 const approvalComment = ref('')
 const approvalExpectedDate = ref('')
@@ -3717,9 +3719,25 @@ async function confirmMoldRepairOrderLink(row = {}, option = {}, rowIndex = 0, s
     moldRepairAssociationSubmitting[key] = false
   }
 }
+function approvalStateFromState(state = {}, primaryStateKey = activeApprovalStateKey()) {
+  const secondaryStateKey = primaryStateKey === 'mold_manager_approval'
+    ? 'design_order_transfer'
+    : 'mold_manager_approval'
+  const approvalStates = [
+    record(state[primaryStateKey]),
+    record(state.procurement_approval),
+    record(state.approvalState),
+    record(state.approval_state),
+    record(state[secondaryStateKey])
+  ]
+  return approvalStates.find((approvalState) => Object.keys(record(
+    approvalState.detail || approvalState.approvalDetail || approvalState.approval_detail
+  )).length) || approvalStates.find((approvalState) => Object.keys(approvalState).length) || {}
+}
 function approvalDetailFromState(state = {}) {
-  const transfer = record(state.design_order_transfer)
-  return record(transfer.detail)
+  const primaryStateKey = activeApprovalStateKey()
+  const approvalState = approvalStateFromState(state, primaryStateKey)
+  return record(approvalState.detail || approvalState.approvalDetail || approvalState.approval_detail)
 }
 function approvalRowsFromSection(section = {}) { return normalizeList(section.rows || section.data || section.items) }
 function workflowTitle(row = {}, index = 0) { return displayValue(firstText(row.nodeName, row.node_name, row.title, row.name), index === 0 ? approvalLabels.designSubmit : approvalLabels.node + ' ' + (index + 1)) }
@@ -4049,7 +4067,18 @@ async function loadAuthoritativeApprovalPurchaseDetail() {
       ? { code: API_CODE_SUCCESS, data: source }
       : await designManagerAiConversationApi.getDesignOrderDetail(businessId)
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || 'ERP 权威采购明细读取失败')
-    const detail = normalizeDesignApprovalPurchaseDetail(response, businessId)
+    let detail = normalizeDesignApprovalPurchaseDetail(response, businessId)
+    if (!detail && approvalWidgetMaterialFallbackTrusted.value) {
+      const expected = approvalIdentity({
+        ...record(activeApprovalSelected.value),
+        ...record(activeApprovalDetail.value),
+        businessId
+      })
+      detail = normalizeDesignApprovalWidgetPurchaseDetail(activeApprovalWidget.value, {
+        businessId,
+        requestNo: expected.requestNo
+      })
+    }
     if (!detail) {
       throw new Error(usesWorkflowEmbeddedDetail
         ? '当前工作流未返回模具主管可读取的完整采购明细，审批已暂停。'
@@ -5277,6 +5306,8 @@ async function refreshActiveApprovalDetail() {
   const parsed = extractApprovalDetailResponse(res, row)
   sessionState.value = parsed.state || sessionState.value
   activeApprovalSelected.value = row
+  const parsedDetailMatches = sameApprovalIdentity(parsed.detail, row)
+  const parsedStateSelectedMatches = sameApprovalIdentity(parsed.approvalState?.selected, row)
   const currentHasMaterial = buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value)
     .some((section) => widgetRows(section).length)
     || buildApprovalMoldRepairQuantitySections(activeApprovalWidget.value, activeApprovalDetail.value)
@@ -5295,6 +5326,7 @@ async function refreshActiveApprovalDetail() {
     activeApprovalDetail.value = { ...parsed.detail, selected: row }
     activeApprovalWidget.value = parsed.widget
     activeApprovalInteraction.value = parsed.interaction
+    approvalWidgetMaterialFallbackTrusted.value = Boolean(parsedDetailMatches || parsedStateSelectedMatches)
   }
   syncApprovalFormValues(activeApprovalInteraction.value)
   approvalPurchaseDetailRequired.value = isDesignManagerPurchaseApproval({
@@ -7144,14 +7176,42 @@ function findArrayDeep(value, keys, depth = 5) {
 function extractApprovalDetailResponse(res = {}, fallback = {}) {
   const data = record(res.data)
   const payload = nonEmptyRecord(data.data) || data
-  const responseState = res.state || data.state || payload.state || data.session?.state || payload.session?.state
-  const state = responseState || sessionState.value
-  const transferDetail = responseState ? approvalDetailFromState(responseState) : {}
+  const directApprovalState = nonEmptyRecord(
+    payload.approvalState || payload.approval_state || data.approvalState || data.approval_state
+  )
+  const responseState = nonEmptyRecord(
+    res.state || data.state || payload.state || data.session?.state || payload.session?.state
+  )
+  const state = Object.keys(responseState).length
+    ? responseState
+    : Object.keys(directApprovalState).length
+      ? { [activeApprovalStateKey()]: directApprovalState }
+      : sessionState.value
+  const transferState = Object.keys(responseState).length
+    ? responseState
+    : directApprovalState
+  const transferDetail = Object.keys(transferState).length
+    ? approvalDetailFromState(transferState)
+    : {}
   const widget = nonEmptyRecord(payload.detailWidget || payload.detail_widget || data.detailWidget || data.detail_widget) || normalizeList(payload.widgets || payload.uiWidgets || payload.ui_widgets || data.widgets || data.uiWidgets || data.ui_widgets)[0] || activeApprovalWidget.value || null
   const interaction = payload.interaction || payload.uiInteraction || payload.ui_interaction || data.interaction || data.uiInteraction || data.ui_interaction || nonEmptyRecord(payload.detailInteraction || payload.detail_interaction || data.detailInteraction || data.detail_interaction) || activeApprovalInteraction.value || null
   const isDirectErpDetail = ['request', 'task', 'nodes', 'records', 'details', 'items', 'workflow', 'progress'].some((key) => payload[key] !== undefined)
-  const detail = record(payload.detail || payload.approvalDetail || payload.approval_detail || data.detail || data.approvalDetail || data.approval_detail || (isDirectErpDetail ? payload : null) || transferDetail || payload || data)
-  return { detail: Object.keys(detail).length ? detail : fallback, widget, interaction, state }
+  const detail = [
+    payload.detail,
+    payload.approvalDetail,
+    payload.approval_detail,
+    data.detail,
+    data.approvalDetail,
+    data.approval_detail,
+    isDirectErpDetail ? payload : null,
+    transferDetail,
+    payload,
+    data
+  ].map(nonEmptyRecord).find(Boolean) || {}
+  const approvalState = Object.keys(directApprovalState).length
+    ? directApprovalState
+    : approvalStateFromState(state)
+  return { detail: Object.keys(detail).length ? detail : fallback, widget, interaction, state, approvalState }
 }
 function approvalActionResult(res = {}) {
   const data = record(res.data)
@@ -7231,6 +7291,7 @@ async function openApprovalDetail(row, options = {}) {
   activeApprovalDetail.value = resolvedRow
   activeApprovalSelected.value = { ...payloadOf(resolvedRow), ...resolvedRow }
   activeApprovalWidget.value = null
+  approvalWidgetMaterialFallbackTrusted.value = false
   activeApprovalInteraction.value = null
   approvalComment.value = ''
   approvalExpectedDate.value = ''
@@ -7246,12 +7307,15 @@ async function openApprovalDetail(row, options = {}) {
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || approvalLabels.detailOpenFailed)
     const parsed = extractApprovalDetailResponse(res, resolvedRow)
     const detailMatches = sameApprovalIdentity(parsed.detail, resolvedRow)
+    const stateSelectedMatches = sameApprovalIdentity(parsed.approvalState?.selected, resolvedRow)
     const parsedIdentity = approvalIdentity(parsed.detail)
     const detail = detailMatches || (!parsedIdentity.requestId && !parsedIdentity.requestNo) ? parsed.detail : resolvedRow
+    const responseMatches = Boolean(detailMatches || stateSelectedMatches || taskId)
     sessionState.value = parsed.state || sessionState.value
     activeApprovalDetail.value = { ...detail, selected: activeApprovalSelected.value }
-    activeApprovalWidget.value = detailMatches || taskId ? parsed.widget : null
-    activeApprovalInteraction.value = detailMatches || taskId ? parsed.interaction : null
+    activeApprovalWidget.value = responseMatches ? parsed.widget : null
+    activeApprovalInteraction.value = responseMatches ? parsed.interaction : null
+    approvalWidgetMaterialFallbackTrusted.value = Boolean(detailMatches || stateSelectedMatches)
     syncApprovalFormValues(activeApprovalInteraction.value)
     approvalPurchaseDetailRequired.value = isDesignManagerPurchaseApproval({
       ...resolvedRow,

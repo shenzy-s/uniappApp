@@ -212,6 +212,8 @@ const initialized = ref(false)
 const submitting = ref(false)
 const routeKeyword = ref('')
 const orderPartsCache = new Map()
+const shipmentQrDraft = ref({})
+const shipperAddress = ref('')
 const shipForm = reactive({
   logisticsCompany: '',
   trackingNo: '',
@@ -236,20 +238,62 @@ const bottomHintText = computed(() => {
 })
 
 function availableOrder(order = {}) {
-  return order.status === 'open' && ['producing', 'shipping'].includes(order.stage)
+  return order.status === 'open'
+    && ['producing', 'shipping'].includes(order.stage)
+    && order.can_product_ship !== false
 }
 
-async function fetchOrderParts(orderId) {
-  const cacheKey = String(orderId)
-  if (orderPartsCache.has(cacheKey)) return orderPartsCache.get(cacheKey)
+function recordOf(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+}
 
-  const res = await processorApi.getOrderParts(orderId)
-  if (res.code !== API_CODE_SUCCESS) {
-    throw new Error(res.message || '加载工单零件失败')
+function rowsOf(value) {
+  return Array.isArray(value) ? value : []
+}
+
+function textOf(value) {
+  return value == null ? '' : String(value).trim()
+}
+
+function normalizeContextOrder(value) {
+  const order = recordOf(value)
+  const id = Number(order.id ?? order.orderId ?? order.order_id)
+  if (!Number.isFinite(id) || id <= 0) return null
+  return {
+    id,
+    order_no: textOf(order.orderNo ?? order.order_no),
+    project_no: textOf(order.projectNo ?? order.project_no),
+    project_name: textOf(order.projectName ?? order.project_name),
+    stage: textOf(order.stage),
+    status: textOf(order.status),
+    delivery_date: order.planDeliveryDate ?? order.plan_delivery_date ?? null,
+    supplier_address: textOf(order.supplierAddress ?? order.supplier_address),
+    pending_part_count: Number(order.pendingPartCount ?? order.pending_part_count ?? 0) || 0,
+    can_product_ship: Boolean(order.canProductShip ?? order.can_product_ship),
   }
-  const parts = Array.isArray(res.data) ? res.data : []
-  orderPartsCache.set(cacheKey, parts)
-  return parts
+}
+
+function normalizeContextPart(value) {
+  const part = recordOf(value)
+  const id = Number(part.orderPartId ?? part.order_part_id ?? part.id)
+  const orderId = Number(part.orderId ?? part.order_id)
+  const remainingQty = Number(part.remainingQty ?? part.remaining_qty ?? 0) || 0
+  if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(orderId) || orderId <= 0 || remainingQty <= 0) return null
+  return {
+    id,
+    order_id: orderId,
+    order_no: textOf(part.orderNo ?? part.order_no),
+    part_no: textOf(part.partNo ?? part.part_no),
+    part_name: textOf(part.partName ?? part.part_name),
+    mold_code: textOf(part.moldNo ?? part.mold_no ?? part.moldCode ?? part.mold_code),
+    order_qty: Number(part.orderQty ?? part.order_qty ?? 0) || 0,
+    product_shipped_qty: Number(part.shippedQty ?? part.shipped_qty ?? part.productShippedQty ?? part.product_shipped_qty ?? 0) || 0,
+    remaining_qty: remainingQty,
+  }
+}
+
+function fetchOrderParts(orderId) {
+  return orderPartsCache.get(String(orderId)) || []
 }
 
 function completePaging(success = true) {
@@ -277,30 +321,52 @@ async function queryOrders() {
   }
   loading.value = true
   try {
-    const res = await processorApi.listOrders()
+    const res = await processorApi.getProductShipmentContext()
     if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '加载工单失败')
+      toast.showErrorToast(res.message || '加载可发货工单失败')
       completePaging(false)
       return
     }
+    const context = recordOf(res.data)
+    const contextParts = rowsOf(context.rows).map(normalizeContextPart).filter(Boolean)
+    const ordersById = new Map(rowsOf(context.orders).map(normalizeContextOrder).filter(Boolean).map((order) => [order.id, order]))
+    const partsByOrder = new Map()
+    contextParts.forEach((part) => {
+      if (!partsByOrder.has(part.order_id)) partsByOrder.set(part.order_id, [])
+      partsByOrder.get(part.order_id).push(part)
+    })
     const word = routeKeyword.value.toLowerCase()
-    const candidates = (res.data || []).filter((order) =>
+    orderPartsCache.clear()
+    const candidates = Array.from(partsByOrder.entries()).map(([orderId, parts]) => {
+      const order = ordersById.get(orderId) || {}
+      const fallback = parts[0] || {}
+      const normalized = {
+        ...order,
+        id: orderId,
+        order_no: order.order_no || fallback.order_no,
+        project_no: order.project_no || '',
+        project_name: order.project_name || '',
+        stage: order.stage || 'shipping',
+        status: order.status || 'open',
+        can_product_ship: true,
+        pending_part_count: order.pending_part_count || parts.length,
+      }
+      orderPartsCache.set(String(orderId), parts)
+      return normalized
+    }).filter((order) =>
       availableOrder(order)
       && (!word || [order.id, order.order_no, order.project_no, order.project_name].join(' ').toLowerCase().includes(word))
     )
-    orderPartsCache.clear()
-    const candidateDetails = await Promise.all(
-      candidates.map(async (order) => ({ order, parts: await fetchOrderParts(order.id) }))
-    )
-    orders.value = candidateDetails
-      .filter(({ parts }) => parts.some((part) => remainQty(part) > 0))
-      .map(({ order }) => order)
+    orders.value = candidates
     selectedOrderIds.value = selectedOrderIds.value.filter((id) => orders.value.some((order) => String(order.id) === String(id)))
+    const shipper = recordOf(context.shipper)
+    shipperAddress.value = textOf(shipper.address)
+    shipmentQrDraft.value = recordOf(context.qrDraft ?? context.qr_draft)
     loaded.value = true
     completePaging(true)
     if (selectedOrderIds.value.length) await loadSelectedDetails()
   } catch (error) {
-    toast.showErrorToast(error?.message || '加载工单失败')
+    toast.showErrorToast(error?.message || '加载可发货工单失败')
     completePaging(false)
   } finally {
     loading.value = false
@@ -321,7 +387,7 @@ async function toggleOrder(order) {
 }
 
 function orderPartCount(order = {}) {
-  return Array.isArray(order.scope_json) ? order.scope_json.length : 0
+  return Number(order.pending_part_count ?? order.pendingPartCount ?? 0) || fetchOrderParts(order.id).length
 }
 
 function orderStageClass(stage) {
@@ -343,17 +409,17 @@ async function loadSelectedDetails() {
   detailLoading.value = true
   try {
     const selected = selectedOrders()
-    const [partsResults, shipmentResults] = await Promise.all([
-      Promise.all(selected.map((order) => fetchOrderParts(order.id).then((parts) => ({ order, parts })))),
-      Promise.all(selected.map((order) => processorApi.listProductShipments(order.id).then((res) => ({ order, shipments: res.data || [] })))),
-    ])
-    allParts.value = partsResults.flatMap(({ order, parts }) =>
-      parts.map((part) => ({
+    allParts.value = selected.flatMap((order) =>
+      fetchOrderParts(order.id).map((part) => ({
         ...part,
         order_id: order.id,
         order_no: order.order_no,
       }))
     )
+    const shipmentResults = await Promise.all(selected.map(async (order) => {
+      const res = await processorApi.listProductShipments(order.id)
+      return { order, shipments: res.code === API_CODE_SUCCESS && Array.isArray(res.data) ? res.data : [] }
+    }))
     shipments.value = shipmentResults.flatMap(({ order, shipments: list }) =>
       list.map((item) => ({ ...item, order_id: order.id, order_no: order.order_no }))
     )
@@ -367,6 +433,8 @@ function partKey(part) {
 }
 
 function remainQty(part) {
+  const contextRemainingQty = Number(part.remaining_qty ?? part.remainingQty)
+  if (Number.isFinite(contextRemainingQty)) return Math.max(0, contextRemainingQty)
   return Math.max(0, Number(part.order_qty || part.orderQty || 0) - Number(part.product_shipped_qty || part.productShippedQty || 0))
 }
 
@@ -382,7 +450,7 @@ function openShip() {
   const firstOrder = selectedOrders()[0] || {}
   shipForm.logisticsCompany = ''
   shipForm.trackingNo = ''
-  shipForm.shipFrom = firstOrder.supplier_address || firstOrder.supplierAddress || ''
+  shipForm.shipFrom = shipperAddress.value || firstOrder.supplier_address || firstOrder.supplierAddress || ''
   shipForm.shipTo = '青岛瑞利杰金属有限公司'
   shipPopup.value?.open()
 }
@@ -406,20 +474,17 @@ async function submitShip() {
 
   submitting.value = true
   try {
-    const requests = Object.keys(groups).map((orderId) =>
-      processorApi.createProductShipment({
-        order_id: Number(orderId),
-        logistics_company: shipForm.logisticsCompany || null,
-        tracking_no: shipForm.trackingNo || null,
-        ship_from: shipForm.shipFrom || null,
-        ship_to: shipForm.shipTo || null,
-        lines: groups[orderId],
-      })
-    )
-    const results = await Promise.all(requests)
-    const failed = results.find((res) => res.code !== API_CODE_SUCCESS)
-    if (failed) {
-      toast.showErrorToast(failed.message || '发货失败')
+    const response = await processorApi.createProductShipmentBatch({
+      orders: Object.entries(groups).map(([orderId, groupLines]) => ({ order_id: Number(orderId), lines: groupLines })),
+      logistics_company: shipForm.logisticsCompany || null,
+      tracking_no: shipForm.trackingNo || null,
+      ship_from: shipForm.shipFrom || null,
+      ship_to: shipForm.shipTo || null,
+      qr_token: textOf(shipmentQrDraft.value.token) || null,
+      qr_version: Number(shipmentQrDraft.value.version) || null,
+    })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '发货失败')
       return
     }
     toast.showSuccessToast('发货已提交')
