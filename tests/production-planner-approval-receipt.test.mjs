@@ -20,7 +20,41 @@ test('planner approval keeps polling the durable task instead of fabricating a c
   assert.match(approval, /for \(let attempt = 0; pollToken === preplanDuePollToken; attempt \+= 1\)/)
   assert.doesNotMatch(approval, /attempt < 90/)
   assert.match(approval, /agentSessionId: sessionId\.value \|\| undefined/)
-  assert.match(approval, /preplanDueTask\.value = preplanDueTaskId\(currentTask\) \? currentTask : null/)
+  assert.match(approval, /setPreplanDueTask\(preplanDueTaskId\(currentTask\) \? currentTask : null\)/)
+})
+
+test('planner approval restores unfinished durable tasks when its dialog is reopened', () => {
+  const dialog = page.slice(page.indexOf('function preplanDueTaskStorageKey'), page.indexOf('function closePreplanDialog'))
+  assert.match(page, /const PREPLAN_DUE_TASK_STORAGE_PREFIX = 'agent\.productionOutsourceApprovalTask\.v1'/)
+  assert.match(dialog, /function readStoredPreplanDueTask/)
+  assert.match(dialog, /uni\.setStorageSync\(storageKey/)
+  assert.match(dialog, /const restoredTask = readStoredPreplanDueTask\(activePreplanSection\.value\)/)
+  assert.match(dialog, /void resumePreplanDueTaskPolling\(restoredTask\)/)
+})
+
+test('planner approval recovery preserves task timing, blocks duplicate submissions, and closes on completion', () => {
+  const dialog = page.slice(page.indexOf('async function openPreplanDialog'), page.indexOf('function closePreplanDialog'))
+  const footer = page.slice(page.indexOf('<view v-if="activePreplanSection.variant === \'approval\'" class="preplan-approval-footer">'), page.indexOf('</uni-popup>', page.indexOf('preplan-approval-footer')))
+  const recovery = page.slice(page.indexOf('async function resumePreplanDueTaskPolling'), page.indexOf('function toggleSkippedGroup'))
+  assert.match(dialog, /setPreplanScheduleTrigger\(firstText\(restoredTask\.scheduledFor, restoredTask\.scheduled_for\), \{[\s\S]*allowPast: true/)
+  assert.match(footer, /:disabled="!canSubmitPreplanDue \|\| preplanDueSubmitting \|\| preplanDueTaskRunning"/)
+  assert.match(recovery, /if \(preplanDueSubmitting\.value \|\| preplanDueTaskRunning\.value\) return/)
+  assert.match(recovery, /if \(completedTask\) await finishRestoredPreplanDueTask\(completedTask\)/)
+  assert.match(recovery, /preplanDialog\.value\?\.close\?\.\(\)/)
+  assert.match(recovery, /await refreshCurrentSessionMessages\(assistantCountBeforeRefresh, \{ attempts: 4, delay: 500 \}\)/)
+})
+
+test('planner approval progress matches the Web elapsed time and full task statistics', () => {
+  const template = page.slice(page.indexOf('<view v-if="preplanDueTask"'), page.indexOf('<view v-if="preplanAddOpen"'))
+  const progress = page.slice(page.indexOf('function preplanDueTaskElapsedText'), page.indexOf('function preplanDueReadCount'))
+  assert.match(template, /耗时 \{\{ preplanDueTaskElapsedText\(preplanDueTask, preplanDueTaskClock\) \}\}/)
+  assert.match(template, /preplanDueTaskStageDisplay\(preplanDueTask\)\.label/)
+  assert.match(template, /未到料（开工门禁）/)
+  assert.match(template, /部分排产/)
+  assert.match(progress, /function preplanDueTaskElapsedText\(task = \{\}, now = Date\.now\(\)\)/)
+  assert.match(progress, /function preplanDueTaskStageDisplay\(task = \{\}\)/)
+  assert.match(progress, /scheduleProcessedCount/)
+  assert.match(progress, /materialWaitingCount/)
 })
 
 test('planner approval always persists its completion receipt with the server receipt id', () => {

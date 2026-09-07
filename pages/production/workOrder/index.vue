@@ -421,6 +421,7 @@
             <view class="detail-item"><text>零件</text><text>{{ displayText(detail.partName || detail.partNo) }}</text></view>
             <view class="detail-item"><text>零件编号</text><text>{{ displayText(detail.partNo) }}</text></view>
             <view class="detail-item"><text>零件数量</text><text>{{ qtyText(detail.partQuantity) }}</text></view>
+            <view class="detail-item"><text>计划数量</text><text>{{ qtyText(detail.planQuantity) }}</text></view>
             <view class="detail-item"><text>工艺</text><text>{{ displayText(detail.processName) }}</text></view>
             <view class="detail-item"><text>工序编号</text><text>{{ displayText(detail.operationNo) }}</text></view>
             <view class="detail-item"><text>工序</text><text>{{ displayText(detail.operationName) }}</text></view>
@@ -429,11 +430,12 @@
             <view class="detail-item"><text>BOM版本</text><text>{{ displayText(detail.bomVersion) }}</text></view>
             <view class="detail-item"><text>优先级</text><text>{{ displayText(detail.priority) }}</text></view>
             <view class="detail-item"><text>计划工时</text><text>{{ displayText(detail.planHours) }}</text></view>
+            <view class="detail-item"><text>预留时间</text><text>{{ displayText(detail.reserveHours) }}</text></view>
             <view class="detail-item"><text>实际工时</text><text>{{ displayText(detail.actualHours) }}</text></view>
-            <view class="detail-item"><text>计划数量</text><text>{{ qtyText(detail.planQuantity) }}</text></view>
             <view class="detail-item"><text>完成数量</text><text>{{ qtyText(detail.completedQuantity) }}</text></view>
             <view class="detail-item"><text>合格数量</text><text>{{ qtyText(detail.qualifiedQuantity) }}</text></view>
             <view class="detail-item"><text>不合格数量</text><text>{{ qtyText(detail.unqualifiedQuantity) }}</text></view>
+            <view class="detail-item"><text>进度</text><text>{{ progressText(detail.progress) }}</text></view>
             <view class="detail-item"><text>计划开始</text><text>{{ dateText(resolvePlanStartTime(detail)) }}</text></view>
             <view class="detail-item"><text>计划结束</text><text>{{ dateText(detail.planEndTime || detail.requiredEndTime) }}</text></view>
             <view class="detail-item"><text>实际开始</text><text>{{ dateText(detail.actualStartTime) }}</text></view>
@@ -446,10 +448,30 @@
             <view class="detail-item wide"><text>冲突原因</text><text>{{ displayText(detail.conflictReason) }}</text></view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
           </view>
+          <view class="reservation-section">
+            <view class="reservation-section-head">
+              <text class="reservation-title">物料预占来源</text>
+              <text class="reservation-summary">预占记录 {{ detailMaterialReservations.length }} 条 · 活动中 {{ activeDetailReservationCount }} 条 · 已释放 {{ releasedDetailReservationCount }} 条</text>
+            </view>
+            <view v-if="detailMaterialReservations.length" class="reservation-list">
+              <view v-for="(item, index) in detailMaterialReservations" :key="item.id || index" class="reservation-card">
+                <view class="reservation-card-head"><text>{{ displayText(item.materialNo || item.material_no) }}</text><text :class="Number(item.reservationStatus ?? item.reservation_status ?? 0) === 0 ? 'reservation-active' : 'reservation-released'">{{ Number(item.reservationStatus ?? item.reservation_status ?? 0) === 0 ? '预占中' : '已释放' }}</text></view>
+                <view class="reservation-grid">
+                  <view><text>物料名称</text><text>{{ displayText(item.materialName || item.material_name) }}</text></view>
+                  <view><text>预占数量</text><text>{{ qtyText(item.reservedQuantity ?? item.reserved_quantity) }}</text></view>
+                  <view><text>释放数量</text><text>{{ qtyText(item.releasedQuantity ?? item.released_quantity) }}</text></view>
+                  <view><text>归属方式</text><text>{{ displayText(item.allocationSourceLabel || item.allocationSource || item.allocation_source) }}</text></view>
+                  <view class="wide"><text>目标对象</text><text>{{ displayText(item.targetDisplayName || item.target_display_name) }}</text></view>
+                  <view class="wide"><text>释放原因</text><text>{{ displayText(item.releaseReason || item.release_reason) }}</text></view>
+                </view>
+              </view>
+            </view>
+            <text v-else class="reservation-empty">暂无物料预占记录</text>
+          </view>
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button class="primary-soft-btn action-btn" @click="reportFromDetail">报工</button>
+          <button class="primary-soft-btn action-btn" :class="{ 'action-disabled': !canReport }" @click="reportFromDetail">报工</button>
           <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
         </view>
       </view>
@@ -711,6 +733,9 @@ const executionReservations = computed(() => {
   const order = executionOrder.value
   return Array.isArray(order.materialReservations) ? order.materialReservations : (Array.isArray(executionDetail.value.materialReservations) ? executionDetail.value.materialReservations : [])
 })
+const detailMaterialReservations = computed(() => Array.isArray(detail.value.materialReservations) ? detail.value.materialReservations : [])
+const activeDetailReservationCount = computed(() => detailMaterialReservations.value.filter((item) => Number(item?.reservationStatus ?? item?.reservation_status ?? 0) === 0).length)
+const releasedDetailReservationCount = computed(() => Math.max(detailMaterialReservations.value.length - activeDetailReservationCount.value, 0))
 const executionWorkReports = computed(() => Array.isArray(executionDetail.value.workReports) ? executionDetail.value.workReports : [])
 const executionHistoryCount = computed(() => executionReservations.value.length + executionMaterialActions.value.length + executionWorkReports.value.length + (executionOrder.value.archivedAt ? 1 : 0))
 const statusOptions = [
@@ -1422,7 +1447,16 @@ function onReportTypeChange(event) {
   const value = Number(event?.detail?.value ?? event?.value ?? reportForm.reportType)
   const option = reportTypeOptions.value.find((item) => Number(item.value) === value)
   if (option?.disabled) {
-    toast.showToast('当前工单状态不支持该执行类型')
+    const reason = value === 1
+      ? '只有待开工工单可以开工'
+      : value === 3
+        ? '只有进行中且存在待完工数量的工单可以完工'
+        : value === 4
+          ? '只有进行中工单可以关闭'
+          : '只有待质检且存在待质检数量的工单可以质检'
+    toast.showToast(reason)
+    const firstEnabled = reportTypeOptions.value.find((item) => !item.disabled)
+    if (firstEnabled) reportForm.reportType = firstEnabled.value
     return
   }
   reportForm.reportType = value
@@ -1493,6 +1527,10 @@ async function submitReportPopup() {
 }
 function reportFromDetail() {
   const current = detail.value
+  if (!canReport.value) {
+    toast.showToast('当前账号没有报工权限')
+    return
+  }
   closeDetail()
   goReport(current)
 }
@@ -1883,6 +1921,29 @@ button::after { border:0; }
 .popup-close { width:56rpx; height:56rpx; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
 .field-block { margin-top:18rpx; }
 .field-grid { display:grid; grid-template-columns:1fr 1fr; gap:14rpx; }
+.field-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.field-limit { color:#64748b; font-size:20rpx; }
+.divider-row { margin-top:20rpx; padding-top:16rpx; border-top:2rpx solid #eef2f7; color:#334155; font-size:22rpx; font-weight:900; }
+.picker-control { min-height:72rpx; padding:0 18rpx; display:flex; align-items:center; justify-content:space-between; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; box-sizing:border-box; }
+.picker-text,.picker-placeholder { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:23rpx; }
+.picker-text { color:#0f172a; }
+.picker-placeholder { color:#94a3b8; }
+.reservation-section { margin-top:22rpx; padding-top:18rpx; border-top:2rpx solid #e2e8f0; }
+.reservation-section-head { display:flex; flex-direction:column; gap:6rpx; }
+.reservation-title { color:#334155; font-size:24rpx; font-weight:900; }
+.reservation-summary { color:#64748b; font-size:20rpx; }
+.reservation-list { display:flex; flex-direction:column; gap:12rpx; margin-top:14rpx; }
+.reservation-card { padding:14rpx; border:2rpx solid #e2e8f0; border-radius:14rpx; background:#fff; }
+.reservation-card-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#334155; font-size:22rpx; font-weight:900; }
+.reservation-active { color:#d97706; }
+.reservation-released { color:#64748b; }
+.reservation-grid { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:12rpx; }
+.reservation-grid > view { min-width:0; padding:10rpx; border-radius:10rpx; background:#f8fafc; }
+.reservation-grid > view.wide { grid-column:1 / -1; }
+.reservation-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reservation-grid text:first-child { color:#64748b; font-size:19rpx; }
+.reservation-grid text:last-child { margin-top:5rpx; color:#334155; font-size:21rpx; }
+.reservation-empty { display:block; margin-top:14rpx; color:#94a3b8; font-size:21rpx; }
 .label { display:block; margin-bottom:10rpx; color:#334155; font-size:24rpx; font-weight:900; }
 .label.required::after { content:' *'; color:#dc2626; }
 .filter-actions,.form-actions { gap:14rpx; margin-top:24rpx; }

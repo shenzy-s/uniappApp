@@ -1,0 +1,89 @@
+﻿import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import test from 'node:test'
+
+const root = resolve(import.meta.dirname, '..')
+const read = (file) => readFileSync(resolve(root, file), 'utf8')
+
+test('processor maintenance pages are registered in a dedicated subpackage', () => {
+  const pages = JSON.parse(read('pages.json'))
+  const pkg = pages.subPackages.find((item) => item.root === 'pages/supplyChain')
+  assert.ok(pkg)
+  assert.deepEqual(pkg.pages.map((item) => item.path), [
+    'processorInfo/index',
+    'processorInfo/detail',
+    'processorRejectReason/index',
+    'processorMaterialReceiptExceptionReason/index',
+    'processorInquiryTiming/index',
+  ])
+})
+
+test('web processor maintenance routes map to mobile pages', () => {
+  const home = read('pages/index/index.vue')
+  for (const route of [
+    'outsource/processorInfo',
+    'outsource/processorRejectReason',
+    'outsource/processorMaterialReceiptExceptionReason',
+    'outsource/processorInquiryTiming',
+  ]) assert.match(home, new RegExp(`['"]${route}['"]`))
+})
+
+test('maintenance APIs preserve backend permission contracts and paths', () => {
+  const cases = [
+    ['processorRejectReason', 'processor-order-reject-reasons', 'processorRejectReason'],
+    ['processorMaterialReceiptExceptionReason', 'processor-material-receipt-exception-reasons', 'processorMaterialReceiptExceptionReason'],
+    ['processorInquiryTiming', 'processor-inquiry-timings', 'processorInquiryTiming'],
+    ['processorInfo', 'supply-chain/processor-info', 'processorInfo'],
+  ]
+  for (const [file, endpoint, permission] of cases) {
+    const source = read(`pages/supplyChain/api/${file}.js`)
+    assert.match(source, new RegExp(endpoint))
+    const page = file === 'processorInfo'
+      ? read('pages/supplyChain/processorInfo/index.vue')
+      : file === 'processorInquiryTiming'
+        ? read('pages/supplyChain/processorInquiryTiming/index.vue')
+        : file === 'processorRejectReason'
+          ? read('pages/supplyChain/processorRejectReason/index.vue')
+          : read('pages/supplyChain/processorMaterialReceiptExceptionReason/index.vue')
+    assert.match(page, new RegExp(`supplyChain:${permission}`))
+  }
+})
+
+test('reason maintenance keeps backend reason codes read-only', () => {
+  const source = read('components/supply-chain/ReasonMaintenancePage.vue')
+  assert.match(source, /item\.code/)
+  assert.doesNotMatch(source, /v-model="form\.code"/)
+  assert.match(source, /sortOrder/)
+})
+
+test('processor account can fall back to the self-scoped detail endpoint', () => {
+  const api = read('pages/supplyChain/api/processorInfo.js')
+  const page = read('pages/supplyChain/processorInfo/index.vue')
+  assert.match(api, /processor-info\/self/)
+  assert.match(page, /api\.self\(\)/)
+})
+
+test('processor list opens a detail page with Web maintenance sections', () => {
+  const list = read('pages/supplyChain/processorInfo/index.vue')
+  const detail = read('pages/supplyChain/processorInfo/detail.vue')
+  assert.match(list, /navigateTo\(\{url:`\/pages\/supplyChain\/processorInfo\/detail\?id=/)
+  for (const label of ['基本信息', '对账方式', '工序标价', '热处理材质']) assert.match(detail, new RegExp(label))
+  assert.match(detail, /saveProcessPrices/)
+  assert.match(detail, /saveMaterialPrices/)
+  assert.match(detail, /reconcilePriceApi\.configs/)
+  assert.match(detail, /detailCanEdit/)
+  assert.match(detail, /openBasicForm/)
+  assert.doesNotMatch(detail, /class="nav-title"/)
+  assert.match(detail, /class="secondary edit-basic"/)
+  assert.match(detail, /v-model="row\.taxRate"/)
+  assert.match(detail, /taxIncluded/)
+  assert.match(detail, /deleteProcess\(/)
+  assert.match(detail, /deleteMaterial\(/)
+  assert.match(detail, /@click="addProcess"/)
+  assert.match(detail, /@click="addMaterial"/)
+  assert.match(detail, /function addProcess/)
+  assert.match(detail, /function addMaterial/)
+  assert.match(read('pages/supplyChain/api/processorInfo.js'), /deleteProcessPrice/)
+  assert.match(read('pages/supplyChain/api/processorInfo.js'), /deleteMaterialPrice/)
+})

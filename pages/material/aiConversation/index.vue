@@ -69,13 +69,17 @@
                           </view>
                           <view class="preparation-shift-list">
                             <view v-for="(shift, shiftIndex) in preparationWindowGroups(task)" :key="shift.key" class="preparation-shift-group">
-                              <view class="preparation-shift-head" @click.stop="togglePreparationShift(task, shift.key)">
+                              <view class="preparation-shift-head">
+                                <checkbox :checked="isPreparationGroupSelected(shift)" :disabled="selectionBusy || submitting || !shift.records.length" color="#2563eb" @click.stop="togglePreparationGroup(shift)" />
+                                <view class="preparation-shift-toggle" @click.stop="togglePreparationShift(task, shift.key)">
                                 <view>
                                   <text class="preparation-shift-label">班次</text>
                                   <text class="preparation-shift-value">{{ shift.label }}</text>
+                                  <text v-if="shift.urgent" class="preparation-shift-urgent">紧急领料</text>
                                   <text class="preparation-shift-summary">{{ shift.projectCount }} 个项目，{{ shift.moldCount }} 个模具，{{ shift.records.length }} 项待办</text>
                                 </view>
                                 <uni-icons :type="preparationShiftExpanded(task, shift.key, shiftIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                </view>
                               </view>
                               <view v-if="preparationShiftExpanded(task, shift.key, shiftIndex)" class="preparation-project-list">
                             <view v-for="(project, projectIndex) in preparationProjectGroupsForItems(task, shift.records, shift.key)" :key="project.key" class="preparation-project-group">
@@ -98,16 +102,29 @@
                                     </view>
                                   </view>
                                   <view v-if="preparationMoldExpanded(task, mold.key, moldIndex)" class="preparation-item-list">
-                                    <view v-for="(rawItem, rawIndex) in mold.items" :key="`${mold.key}-${itemId(rawItem)}-${rawIndex}`" class="task-material-row">
-                                      <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
-                                      <view class="task-material-main">
-                                        <view class="task-material-title-row"><text class="task-material-title">{{ preparationItemView(rawItem).label }}</text><text class="task-material-state inline">{{ preparationItemView(rawItem).state }}</text></view>
-                                        <view class="task-material-table">
-                                          <view><text>班次名称类型</text><text>{{ preparationItemView(rawItem).receiveCategory }}</text></view>
-                                          <view><text>模具数量</text><text>1 个模具</text></view>
-                                          <view><text>交期</text><text>{{ preparationItemView(rawItem).due }}</text></view>
-                                          <view><text>APS加工时间</text><text>{{ preparationItemView(rawItem).schedule }}</text></view>
-                                          <view class="task-material-link-row" @click.stop="openMaterialDetail(preparationItemView(rawItem))"><text>物料明细</text><text :class="hasMaterialDetailRows(preparationItemView(rawItem)) ? 'task-material-link' : ''">{{ preparationItemView(rawItem).materialSummary }}</text></view>
+                                    <view v-for="(part, partIndex) in preparationPartGroupsForItems(task, mold.items, mold.key)" :key="part.key" class="preparation-part-group">
+                                      <view class="preparation-group-head part-head">
+                                        <checkbox :checked="isPreparationGroupSelected(part)" :disabled="selectionBusy || submitting || !part.items.length" color="#2563eb" @click.stop="togglePreparationGroup(part)" />
+                                        <view class="preparation-group-toggle" @click.stop="togglePreparationPart(task, part.key, partIndex)">
+                                          <view><text class="preparation-group-label">零件号</text><text class="preparation-group-value">{{ part.label }}</text></view>
+                                          <text>{{ part.items.length }} 项待办</text>
+                                          <uni-icons :type="preparationPartExpanded(task, part.key, partIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                        </view>
+                                      </view>
+                                      <view v-if="preparationPartExpanded(task, part.key, partIndex)" class="preparation-part-item-list">
+                                        <view v-for="(rawItem, rawIndex) in part.items" :key="`${part.key}-${itemId(rawItem)}-${rawIndex}`" class="task-material-row">
+                                          <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
+                                          <view class="task-material-main">
+                                            <view class="task-material-table">
+                                              <view><text>优先级</text><text>{{ preparationItemView(rawItem).priority }}</text></view>
+                                              <view><text>班次名称类型</text><text>{{ preparationItemView(rawItem).receiveCategory }}</text></view>
+                                              <view><text>模具号</text><text>{{ preparationItemView(rawItem).mold }}</text></view>
+                                              <view><text>模具数量</text><text>1 个模具</text></view>
+                                              <view><text>交期</text><text>{{ preparationItemView(rawItem).due }}</text></view>
+                                              <view><text>APS加工时间</text><text>{{ preparationItemView(rawItem).schedule }}</text></view>
+                                              <view class="task-material-link-row" @click.stop="openMaterialDetail(preparationItemView(rawItem))"><text>物料明细</text><text :class="hasMaterialDetailRows(preparationItemView(rawItem)) ? 'task-material-link' : ''">{{ preparationItemView(rawItem).materialSummary }}</text></view>
+                                            </view>
+                                          </view>
                                         </view>
                                       </view>
                                     </view>
@@ -376,6 +393,7 @@ const pageAuthorized = ref(false)
 const expandedMaterialMoldKeys = ref([])
 const expandedPreparationProjects = ref({})
 const expandedPreparationMolds = ref({})
+const expandedPreparationParts = ref({})
 const selectedMaterialDetailKeys = ref([])
 const pageTitle = computed(() => mode.value === 'todo' ? '物料人员待办事项' : '物料人员工作台')
 const promptGroups = [
@@ -705,6 +723,7 @@ const preparationWindowGroups = task => {
   return [...groups.entries()].map(([key, records]) => ({
     key: `${handoffTaskExpandKey(task)}::shift::${key}`,
     label: preparationShiftLabel(records[0]),
+    urgent: records.some(item => Boolean(itemField(item, 'isUrgent', 'is_urgent')) || Number(itemField(item, 'noticePriority', 'notice_priority')) === 1),
     records,
     moldCount: new Set(records.map(preparationMoldValue)).size,
     projectCount: new Set(records.map(preparationProjectValue)).size,
@@ -733,7 +752,23 @@ const preparationProjectGroupsForItems = (task, items, parentKey = 'preparation'
   return [...projects.values()].map(project => ({ ...project, molds: [...project.molds.values()] }))
 }
 const preparationProjectGroups = task => preparationProjectGroupsForItems(task, preparationItems(task), 'preparation')
-const preparationGroupItems = group => group?.items || []
+const preparationPartValue = item => {
+  const material = materialLines(item).find(line => itemField(line, 'partNo', 'part_no') || itemField(line, 'partName', 'part_name')) || {}
+  const partNo = itemField(item, 'partNo', 'part_no') || itemField(material, 'partNo', 'part_no')
+  const partName = itemField(item, 'partName', 'part_name') || itemField(material, 'partName', 'part_name')
+  return [partNo, partName].filter(Boolean).join(' / ') || itemField(item, 'materialName', 'material_name') || `待确认记录 ${itemId(item) || '-'}`
+}
+const preparationPartGroupsForItems = (task, items, parentKey = 'preparation') => {
+  const parts = new Map()
+  items.forEach(item => {
+    const label = preparationPartValue(item)
+    const key = `${handoffTaskExpandKey(task)}::${parentKey}::part::${label}`
+    if (!parts.has(key)) parts.set(key, { key, label, items: [] })
+    parts.get(key).items.push(item)
+  })
+  return [...parts.values()]
+}
+const preparationGroupItems = group => group?.items || group?.records || []
 const selectedPreparationCount = task => preparationItems(task).filter(isHandoffItemSelected).length
 const allPreparationItemsSelected = task => {
   const items = preparationItems(task).filter(item => !isClaimedByOther(item))
@@ -761,6 +796,7 @@ const isPreparationGroupSelected = group => {
 const preparationExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::${key}`
 const preparationProjectExpanded = (task, key, index) => expandedPreparationProjects.value[preparationExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationProjects.value[preparationExpandKey(task, key)])
 const preparationMoldExpanded = (task, key, index) => expandedPreparationMolds.value[preparationExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationMolds.value[preparationExpandKey(task, key)])
+const preparationPartExpanded = (task, key, index) => expandedPreparationParts.value[preparationExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationParts.value[preparationExpandKey(task, key)])
 const preparationShiftExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::shift::${key}`
 const preparationShiftExpanded = (task, key, index) => expandedPreparationProjects.value[preparationShiftExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationProjects.value[preparationShiftExpandKey(task, key)])
 function togglePreparationShift(task, key) {
@@ -776,6 +812,11 @@ function togglePreparationMold(task, key, index) {
   const expandKey = preparationExpandKey(task, key)
   const current = preparationMoldExpanded(task, key, index)
   expandedPreparationMolds.value = { ...expandedPreparationMolds.value, [expandKey]: !current }
+}
+function togglePreparationPart(task, key, index) {
+  const expandKey = preparationExpandKey(task, key)
+  const current = preparationPartExpanded(task, key, index)
+  expandedPreparationParts.value = { ...expandedPreparationParts.value, [expandKey]: !current }
 }
 async function toggleMachineTransferItems(task) {
   const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
@@ -1031,6 +1072,7 @@ const preparationItemView = item => {
     state: `物料 ${rows.length} 项`,
     receiveCategory: label,
     mold: preparationMoldValue(item),
+    priority: itemField(item, 'priorityRank', 'priority_rank') || itemField(item, 'noticePriority', 'notice_priority') || item.priority || '-',
     due,
     schedule: start && end ? `${formatTaskTime(start)} ~ ${formatTaskTime(end)}` : '-',
     materialSummary: rows.length ? `共 ${rows.length} 项，点击查看` : '暂无物料明细',
@@ -1407,12 +1449,19 @@ onUnload(() => {
 .preparation-shift-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
 .preparation-shift-group { overflow: hidden; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; }
 .preparation-shift-head { min-height: 64rpx; padding: 8rpx 12rpx; display: flex; align-items: center; justify-content: space-between; gap: 8rpx; box-sizing: border-box; }
-.preparation-shift-head > view { min-width: 0; display: flex; align-items: baseline; gap: 8rpx; flex-wrap: wrap; }
+.preparation-shift-head > checkbox { flex: 0 0 auto; transform: scale(.78); }
+.preparation-shift-toggle { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8rpx; }
+.preparation-shift-toggle > view { min-width: 0; display: flex; align-items: baseline; gap: 8rpx; flex-wrap: wrap; }
 .preparation-shift-label { color: #64748b; font-size: 18rpx; }
 .preparation-shift-value { color: #172033; font-size: 22rpx; font-weight: 900; }
+.preparation-shift-urgent { padding: 3rpx 8rpx; border: 1rpx solid #fecaca; border-radius: 999rpx; background: #fef2f2; color: #dc2626; font-size: 17rpx; font-weight: 900; }
 .preparation-shift-summary { color: #64748b; font-size: 19rpx; }
 .preparation-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
 .preparation-item-list .task-material-row { min-height: 108rpx; }
+.preparation-part-group { overflow: hidden; border-top: 1rpx solid #e2e8f0; background: #fff; }
+.preparation-part-group:first-child { border-top: 0; }
+.preparation-group-head.part-head { min-height: 62rpx; background: #eef6ff; }
+.preparation-part-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
 .machine-transfer-project-list { background: #f8fbff; }
 .machine-transfer-record-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
 .machine-transfer-record { padding: 14rpx; display: flex; align-items: flex-start; gap: 10rpx; border-bottom: 1rpx solid #edf2f7; box-sizing: border-box; }
