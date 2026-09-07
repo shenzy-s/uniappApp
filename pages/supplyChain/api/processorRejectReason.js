@@ -5,8 +5,16 @@ function ok(res, fallback) {
   return res
 }
 
+function cleanQuery(params = {}) {
+  return Object.keys(params).reduce((result, key) => {
+    const value = params[key]
+    if (value !== undefined && value !== null && String(value).trim() !== '') result[key] = value
+    return result
+  }, {})
+}
+
 export const processorRejectReasonApi = {
-  async list(params = {}) { return ok(await http.get('/outsource/processor-order-reject-reasons', params), '加载拒单原因失败') },
+  async list(params = {}) { return ok(await http.get('/outsource/processor-order-reject-reasons', cleanQuery(params)), '加载拒单原因失败') },
   async add(data) { return ok(await http.post('/outsource/processor-order-reject-reasons', data), '新增拒单原因失败') },
   async update(id, data) { return ok(await http.put(`/outsource/processor-order-reject-reasons/${id}`, data), '修改拒单原因失败') },
   async status(id, status) { return ok(await http.put(`/outsource/processor-order-reject-reasons/${id}/status`, { status }), '修改状态失败') },
