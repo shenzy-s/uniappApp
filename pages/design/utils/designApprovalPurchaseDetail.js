@@ -5,6 +5,8 @@ const NESTED_SOURCE_KEYS = [
   'payload',
   'result',
   'detail',
+  'approvalState',
+  'approval_state',
   'businessData',
   'business_data',
   'request',
@@ -32,6 +34,14 @@ const PURCHASE_DETAIL_LIST_KEYS = [
   'details',
   'materialItems',
   'material_items',
+  'materialRows',
+  'material_rows',
+  'previewRows',
+  'preview_rows',
+  'pendingDetails',
+  'pending_details',
+  'outsourceItems',
+  'outsource_items',
   'rows'
 ]
 
@@ -203,6 +213,15 @@ function looksLikeDesignOrderDetail(source) {
   if (!isRecord(source) || !Object.keys(source).length) return false
   return Array.isArray(source.items)
     || Array.isArray(source.details)
+    || Array.isArray(source.materialRows)
+    || Array.isArray(source.material_items)
+    || Array.isArray(source.material_rows)
+    || Array.isArray(source.previewRows)
+    || Array.isArray(source.preview_rows)
+    || Array.isArray(source.pendingDetails)
+    || Array.isArray(source.pending_details)
+    || Array.isArray(source.outsourceItems)
+    || Array.isArray(source.outsource_items)
     || Boolean(firstText(source, [
       'requestId',
       'request_id',
@@ -230,6 +249,14 @@ function detailItems(source) {
     source.details,
     source.materialItems,
     source.material_items,
+    source.materialRows,
+    source.material_rows,
+    source.previewRows,
+    source.preview_rows,
+    source.pendingDetails,
+    source.pending_details,
+    source.outsourceItems,
+    source.outsource_items,
     source.rows
   ]
   return candidates.find(Array.isArray) || []
@@ -251,8 +278,8 @@ export function designApprovalPurchaseRowKey(row = {}, index = 0, businessId = '
 function normalizeItem(item = {}, index = 0, businessId = '') {
   const normalized = {
     ...item,
-    id: firstDefined(item, ['id', 'detailId', 'detail_id']),
-    detailId: firstDefined(item, ['detailId', 'detail_id', 'id']),
+    id: firstDefined(item, ['id', 'detailId', 'detail_id', 'requestDetailId', 'request_detail_id']),
+    detailId: firstDefined(item, ['detailId', 'detail_id', 'requestDetailId', 'request_detail_id', 'id']),
     seq: firstDefined(item, ['seq', 'lineNo', 'line_no', 'rowIndex', 'row_index'], index + 1),
     materialNo: firstText(item, ['materialNo', 'material_no', 'itemCode', 'item_code', 'code']),
     materialName: firstText(item, ['materialName', 'material_name', 'itemName', 'item_name', 'name']),
@@ -330,6 +357,63 @@ export function normalizeDesignApprovalPurchaseDetail(response = {}, expectedBus
     scrapDecisionBlockedReason: valueFromSources(sources, ['scrapDecisionBlockedReason', 'scrap_decision_blocked_reason']),
     items
   }
+}
+
+function widgetSectionRows(section = {}) {
+  return [section.rows, section.data, section.items, section.details].find(Array.isArray) || []
+}
+
+function widgetSectionColumns(section = {}) {
+  return Array.isArray(section.columns) ? section.columns : []
+}
+
+function widgetSectionIsWorkflow(section = {}) {
+  const title = firstText(section, ['title', 'name', 'label']).toLowerCase()
+  return /(审批|流程|节点|记录|progress|workflow|record|node)/i.test(title)
+}
+
+function widgetSectionIsMaterial(section = {}) {
+  if (!isRecord(section) || widgetSectionIsWorkflow(section)) return false
+  const title = firstText(section, ['title', 'name', 'label'])
+  if (/(物料明细|明细预览|采购明细|委外明细|委外报价)/.test(title)) return true
+  const keys = new Set(widgetSectionColumns(section)
+    .map((column) => firstText(column, ['key', 'prop']).replace(/[_-]/g, '').toLowerCase())
+    .filter(Boolean))
+  return ['materialno', 'materialname', 'specification', 'quantity'].filter((key) => keys.has(key)).length >= 3
+}
+
+function widgetSources(widget = {}) {
+  const root = isRecord(widget) ? widget : {}
+  const sources = collectSources(root)
+  const nested = sources.flatMap((source) => [
+    source.detailWidget,
+    source.detail_widget,
+    source.widget,
+    source.uiWidget,
+    source.ui_widget
+  ].filter(isRecord))
+  return collectSources(root, nested)
+}
+
+/** Extracts only material rows from the same approval response's display widget. */
+export function normalizeDesignApprovalWidgetPurchaseDetail(widget = {}, expected = {}) {
+  const root = isRecord(widget) ? widget : {}
+  const sources = widgetSources(root)
+  const expectedId = numericId(isRecord(expected) ? firstDefined(expected, ['businessId', 'business_id', 'requestId', 'request_id']) : expected)
+  const expectedNo = text(isRecord(expected) ? firstText(expected, ['requestNo', 'request_no', 'businessNo', 'business_no', 'orderNo', 'order_no']) : '')
+  const returnedId = valueFromSources(sources, ['requestId', 'request_id', 'businessId', 'business_id'], numericId)
+  const returnedNo = valueFromSources(sources, ['requestNo', 'request_no', 'businessNo', 'business_no', 'orderNo', 'order_no'])
+  if (expectedId && returnedId && expectedId !== returnedId) return null
+  if (expectedNo && returnedNo && expectedNo !== returnedNo) return null
+  const sections = sources.flatMap((source) => Array.isArray(source.sections) ? source.sections : [])
+  const rows = sections.filter(widgetSectionIsMaterial).flatMap(widgetSectionRows)
+  if (!rows.length) return null
+  return normalizeDesignApprovalPurchaseDetail({
+    requestId: returnedId || expectedId,
+    businessId: returnedId || expectedId,
+    requestNo: returnedNo || expectedNo,
+    items: rows
+  }, expectedId)
 }
 
 export function mergeRefreshedDesignApprovalDetail(currentDetail = {}, nextDetail = {}) {

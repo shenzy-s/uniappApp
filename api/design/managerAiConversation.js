@@ -249,7 +249,7 @@ function normalizeState(response = {}) {
   const state = response.state || response.data?.state || response.session?.state || {}
   const approvalState = response.approvalState || response.data?.approvalState || response.data?.data?.approvalState
   if (!approvalState || typeof approvalState !== 'object') return state
-  const profile = String(approvalState.profile || '').trim()
+  const profile = String(approvalState.profile || currentRoleContext().key || '').trim().toLowerCase().replace(/-/g, '_')
   const key = profile === 'mold_manager_approval' || profile === 'mold_manager'
     ? 'mold_manager_approval'
     : profile === 'design_manager_approval' || profile === 'design_manager'
