@@ -78,7 +78,19 @@ test("temporary-to-semi-finished transfer todos group by outsource project, orde
 test("semi-finished-to-temporary transfer todos use the same process progress view", () => {
   assert.match(pageSource, /isOutsourceTransferCategory\(category\.key\)/);
   assert.match(pageSource, /outsourceTransferProcessGroups\(task, category\.key\)/);
-  assert.match(pageSource, /key: 'semi_finished_to_temp'[\s\S]*?summary: `\$\{outsourceTransferProcessGroups\(task, 'semi_finished_to_temp'\)\.length\} 种所需工艺/);
+  assert.match(pageSource, /key: 'semi_finished_to_temp'[\s\S]*?summary: `\$\{outsourceTransferProcessGroups\(task, 'semi_finished_to_temp'\)\.length\} 个委外项目工序/);
   assert.match(pageSource, /半成品仓库转入临时库/);
   assert.match(pageSource, /合格半成品转临时库/);
+});
+
+test("finished inbound todos use the web project-mold hierarchy and separate confirmation API", () => {
+  assert.match(pageSource, /v-else-if="category\.key === 'finished_inbound'"/);
+  assert.match(pageSource, /const finishedInboundGroups = task => \{/);
+  assert.match(pageSource, /finishedInboundVisibleGroups\(task\)/);
+  assert.match(pageSource, /switchFinishedInboundProject\(task, project\)/);
+  assert.match(pageSource, /switchFinishedInboundMold\(task, mold\)/);
+  assert.match(pageSource, /末道工序完成内容/);
+  assert.match(pageSource, /confirmFinishedInboundTasks\(finishedInboundIds\)/);
+  assert.match(apiSource, /url: '\/api\/finished-inbound\/confirm'/);
+  assert.match(apiSource, /data: \{ stage: 'material', inventoryIds \}/);
 });
