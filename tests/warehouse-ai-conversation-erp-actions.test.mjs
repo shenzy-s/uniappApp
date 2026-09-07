@@ -19,7 +19,7 @@ test('仓库待办汇总在移动端保持一行三列', () => {
 
 test('仓库待办按业务折叠，精简卡片点击后在弹层展示明细和操作', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
-  const compactTemplate = page.slice(page.indexOf('<view v-if="warehouseOperationalTasks.length"'), page.indexOf('<view v-if="warehouseOutsourceSupplyTasks.length"'))
+  const compactTemplate = page.slice(page.indexOf('<view v-if="warehouseOperationalTasks.length || warehouseMaterialHandoffTasks.length"'), page.indexOf('<view v-if="warehouseOutsourceSupplyTasks.length"'))
   const dialogTemplate = page.slice(page.indexOf('<uni-popup ref="warehouseTaskPopup"'), page.indexOf('<uni-popup ref="inventoryQueryPopup"'))
 
   assert.match(page, /const warehousePrimaryOpen = ref\(false\)/)
@@ -32,6 +32,45 @@ test('仓库待办按业务折叠，精简卡片点击后在弹层展示明细�
   assert.match(dialogTemplate, /warehouseTaskDetails\(activeWarehouseTask\)/)
   assert.match(dialogTemplate, /submitWarehouseTask\(activeWarehouseTask\)/)
   assert.match(dialogTemplate, /warehouseTaskActionLabel\(activeWarehouseTask\)/)
+})
+
+test('仓库待处理固定显示在班次备料和委外供料发货之前', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const warehouseGroupIndex = page.indexOf('<view v-if="warehouseOperationalTasks.length || warehouseMaterialHandoffTasks.length"')
+  const handoffGroupIndex = page.indexOf('<view v-for="task in warehouseMaterialHandoffTasks"')
+  const outsourceGroupIndex = page.indexOf('<view v-if="warehouseOutsourceSupplyTasks.length"')
+
+  assert.ok(warehouseGroupIndex >= 0, 'warehouse group should render')
+  assert.ok(warehouseGroupIndex < handoffGroupIndex, 'warehouse group should be first in the todo list')
+  assert.ok(warehouseGroupIndex < outsourceGroupIndex, 'warehouse group should remain above outsource supply')
+})
+
+test('仓库待处理将任务数量放在副标题，并在标题行右侧显示单一折叠箭头', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const warehouseGroup = page.slice(
+    page.indexOf('<view v-if="warehouseOperationalTasks.length || warehouseMaterialHandoffTasks.length"'),
+    page.indexOf('<view v-if="warehousePrimaryOpen && warehouseMaterialHandoffTasks.length"')
+  )
+
+  assert.match(warehouseGroup, /\{\{ warehousePrimaryTaskCount \}\} 项仓库任务/)
+  assert.match(warehouseGroup, /<uni-icons :type="warehousePrimaryOpen \? 'up' : 'down'" size="16" color="#1d4ed8" \/>/)
+  assert.doesNotMatch(warehouseGroup, /warehouse-toggle/)
+  assert.doesNotMatch(warehouseGroup, /<text>\{\{ warehousePrimaryTaskCount \}\}<\/text>/)
+})
+
+test('班次备料、二次确认和历史记录随仓库待处理一起折叠', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const warehouseGroup = page.slice(
+    page.indexOf('<view v-if="warehouseOperationalTasks.length || warehouseMaterialHandoffTasks.length"'),
+    page.indexOf('<view v-if="warehouseReconcileTasks.length"')
+  )
+
+  assert.match(warehouseGroup, /v-if="warehousePrimaryOpen && warehouseMaterialHandoffTasks\.length" class="warehouse-handoff-list"/)
+  assert.match(warehouseGroup, /v-for="task in warehouseMaterialHandoffTasks"/)
+  assert.match(warehouseGroup, /班次备料待办/)
+  assert.match(warehouseGroup, /二次确认管理/)
+  assert.match(warehouseGroup, /历史操作记录/)
+  assert.match(page, /const warehousePrimaryTaskCount = computed\(\(\) => warehouseOperationalTasks\.value\.length \+ warehouseMaterialHandoffTasks\.value\.length\)/)
 })
 
 test('仓库 Agent 待办动作直接调用 ERP，不通过 Agent 写接口', () => {

@@ -138,11 +138,31 @@
                         </template>
                         <template v-else-if="category.key === 'machine_transfer'">
                           <view class="handoff-selection-bar">
-                            <text>已选择 {{ selectedMachineTransferCount(task) }} / {{ machineTransferItems(task).length }} 项</text>
-                            <button class="task-action secondary" :disabled="selectionBusy || submitting || !machineTransferItems(task).length" @click.stop="toggleMachineTransferItems(task)">{{ allMachineTransferItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                            <text>已选择 {{ selectedMachineTransferCount(task) }} / {{ machineTransferVisibleItems(task).length }} 项</text>
+                            <button class="task-action secondary" :disabled="selectionBusy || submitting || !machineTransferVisibleItems(task).length" @click.stop="toggleMachineTransferItems(task)">{{ allMachineTransferItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                          </view>
+                          <view v-if="machineTransferProjectGroups(task).length" class="machine-transfer-switcher">
+                            <view class="machine-transfer-switch-row">
+                              <text>项目号</text>
+                              <scroll-view scroll-x class="machine-transfer-switch-options">
+                                <view class="machine-transfer-switch-options-inner">
+                                  <button :class="!machineTransferSelection(task).projectNo ? 'active' : ''" @click.stop="switchMachineTransferProject(task, null)">全部项目</button>
+                                  <button v-for="project in machineTransferProjectGroups(task)" :key="`machine-switch-project-${project.key}`" :class="machineTransferSelection(task).projectNo === project.projectNo ? 'active' : ''" @click.stop="switchMachineTransferProject(task, project)">{{ project.projectNo }}</button>
+                                </view>
+                              </scroll-view>
+                            </view>
+                            <view class="machine-transfer-switch-row">
+                              <text>模具号</text>
+                              <scroll-view scroll-x class="machine-transfer-switch-options">
+                                <view class="machine-transfer-switch-options-inner">
+                                  <button :class="!machineTransferSelection(task).moldNo ? 'active' : ''" @click.stop="switchMachineTransferMold(task, null)">全部模具</button>
+                                  <button v-for="mold in machineTransferMoldOptions(task)" :key="`machine-switch-mold-${mold.key}`" :class="machineTransferSelection(task).moldNo === mold.moldNo ? 'active' : ''" @click.stop="switchMachineTransferMold(task, mold)">{{ mold.moldNo }}</button>
+                                </view>
+                              </scroll-view>
+                            </view>
                           </view>
                           <view class="preparation-project-list machine-transfer-project-list">
-                            <view v-for="(project, projectIndex) in machineTransferProjectGroups(task)" :key="project.key" class="preparation-project-group">
+                            <view v-for="(project, projectIndex) in machineTransferVisibleProjectGroups(task)" :key="project.key" class="preparation-project-group">
                               <view class="preparation-group-head">
                                 <checkbox :checked="isPreparationGroupSelected(project)" :disabled="selectionBusy || submitting || !project.items.length" color="#2563eb" @click.stop="togglePreparationGroup(project)" />
                                 <view class="preparation-group-toggle" @click.stop="togglePreparationProject(task, project.key, projectIndex)">
@@ -162,16 +182,28 @@
                                     </view>
                                   </view>
                                   <view v-if="preparationMoldExpanded(task, mold.key, moldIndex)" class="machine-transfer-record-list">
-                                    <view v-for="(rawItem, rawIndex) in mold.items" :key="`${mold.key}-${itemId(rawItem)}-${rawIndex}`" class="machine-transfer-record">
-                                      <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
-                                      <view class="machine-transfer-record-main">
-                                        <view class="machine-transfer-field-grid">
-                                          <view><text>优先级</text><text>{{ machineTransferItemView(rawItem).priority }}</text></view>
-                                          <view><text>模具号</text><text>{{ machineTransferItemView(rawItem).mold }}</text></view>
-                                          <view><text>交期</text><text>{{ machineTransferItemView(rawItem).due }}</text></view>
-                                          <view><text>APS 加工时间</text><text>{{ machineTransferItemView(rawItem).schedule }}</text></view>
+                                    <view v-for="(part, partIndex) in machineTransferPartGroupsForItems(task, mold.items, mold.key)" :key="part.key" class="preparation-part-group">
+                                      <view class="preparation-group-head part-head">
+                                        <checkbox :checked="isPreparationGroupSelected(part)" :disabled="selectionBusy || submitting || !part.items.length" color="#2563eb" @click.stop="togglePreparationGroup(part)" />
+                                        <view class="preparation-group-toggle" @click.stop="togglePreparationPart(task, part.key, partIndex)">
+                                          <view><text class="preparation-group-label">零件号</text><text class="preparation-group-value">{{ part.label }}</text></view>
+                                          <text>{{ part.items.length }} 项待办</text>
+                                          <uni-icons :type="preparationPartExpanded(task, part.key, partIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
                                         </view>
-                                        <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>周转明细</text><text>{{ machineTransferItemView(rawItem).transferDetail }}</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ machineTransferItemView(rawItem).materialSummary }}</text></view>
+                                      </view>
+                                      <view v-if="preparationPartExpanded(task, part.key, partIndex)" class="preparation-part-item-list">
+                                        <view v-for="(rawItem, rawIndex) in part.items" :key="`${part.key}-${itemId(rawItem)}-${rawIndex}`" class="machine-transfer-record">
+                                          <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
+                                          <view class="machine-transfer-record-main">
+                                            <view class="machine-transfer-field-grid">
+                                              <view><text>优先级</text><text>{{ machineTransferItemView(rawItem).priority }}</text></view>
+                                              <view><text>模具号</text><text>{{ machineTransferItemView(rawItem).mold }}</text></view>
+                                              <view><text>交期</text><text>{{ machineTransferItemView(rawItem).due }}</text></view>
+                                              <view><text>APS 加工时间</text><text>{{ machineTransferItemView(rawItem).schedule }}</text></view>
+                                            </view>
+                                            <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>周转明细</text><text>{{ machineTransferItemView(rawItem).transferDetail }}</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ machineTransferItemView(rawItem).materialSummary }}</text></view>
+                                          </view>
+                                        </view>
                                       </view>
                                     </view>
                                   </view>
@@ -188,35 +220,69 @@
                           <view v-if="!outsourceTransferProcessGroups(task, category.key).length" class="task-material-empty">{{ outsourceTransferEmptyText(category.key) }}</view>
                           <view v-else class="outsource-process-list">
                             <view v-for="(group, groupIndex) in outsourceTransferProcessGroups(task, category.key)" :key="group.key" class="outsource-process-group">
-                              <view class="outsource-process-head" @click.stop="toggleOutsourceTransferProcess(task, group.key, groupIndex)">
+                              <view class="outsource-process-head">
                                 <checkbox :checked="isOutsourceTransferGroupSelected(group)" :disabled="selectionBusy || submitting || !group.pending.length" color="#2563eb" @click.stop="togglePreparationGroup({ items: group.pending })" />
-                                <view class="outsource-process-title"><text>{{ group.label }}</text><text>{{ outsourceTransferProgressText(group) }}</text></view>
-                                <view class="outsource-process-progress"><view :style="{ width: `${outsourceTransferProgressPercent(group)}%` }"></view></view>
-                                <uni-icons :type="outsourceTransferProcessExpanded(task, group.key, groupIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                <view class="outsource-process-title" @click.stop="toggleOutsourceTransferProcess(task, group.key, groupIndex)">
+                                  <text>{{ outsourceTransferProjectTitle(group) }}</text>
+                                  <text>{{ outsourceTransferMetaText(group) }}</text>
+                                </view>
+                                <view class="outsource-process-side">
+                                  <text>{{ outsourceTransferProgressPercent(group) }}%</text>
+                                  <view class="outsource-process-progress"><view :style="{ width: `${outsourceTransferProgressPercent(group)}%` }"></view></view>
+                                  <button v-if="group.details.length" class="outsource-project-trigger" @click.stop="openOutsourceProjectDetails(group)">查看项目</button>
+                                </view>
+                                <view class="outsource-process-toggle" @click.stop="toggleOutsourceTransferProcess(task, group.key, groupIndex)"><uni-icons :type="outsourceTransferProcessExpanded(task, group.key, groupIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" /></view>
                               </view>
                               <view v-if="outsourceTransferProcessExpanded(task, group.key, groupIndex)" class="outsource-process-body">
-                                <text class="outsource-process-section-title">未完成记录（{{ group.pending.length }}）</text>
-                                <view v-if="!group.pending.length" class="outsource-process-empty">该工艺未完成记录已全部处理</view>
-                                <view v-for="rawItem in group.pending" :key="`pending-${itemId(rawItem)}`" class="outsource-transfer-record">
-                                  <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
-                                  <view class="machine-transfer-record-main">
-                                    <view class="machine-transfer-field-grid">
-                                      <view><text>优先级</text><text>{{ outsourceTransferItemView(rawItem).priority }}</text></view>
-                                      <view><text>模具号</text><text>{{ outsourceTransferItemView(rawItem).mold }}</text></view>
-                                      <view><text>交期</text><text>{{ outsourceTransferItemView(rawItem).due }}</text></view>
-                                      <view><text>APS 加工时间</text><text>{{ outsourceTransferItemView(rawItem).schedule }}</text></view>
+                                <view class="outsource-process-section">
+                                  <view class="outsource-process-section-title" @click.stop="toggleOutsourceTransferSection(task, `${group.key}::pending`, groupIndex)"><text>未完成记录（{{ group.pending.length }}）</text><uni-icons :type="outsourceTransferSectionExpanded(task, `${group.key}::pending`, groupIndex) ? 'top' : 'bottom'" size="14" color="#2563eb" /></view>
+                                  <view v-if="outsourceTransferSectionExpanded(task, `${group.key}::pending`, groupIndex)">
+                                    <view v-if="!group.pending.length" class="outsource-process-empty">该工序未完成记录已全部处理</view>
+                                    <view v-for="(part, partIndex) in outsourceTransferPartGroupsForItems(task, group.pending, `${group.key}::pending`)" :key="part.key" class="preparation-part-group">
+                                      <view class="preparation-group-head part-head">
+                                        <checkbox :checked="isPreparationGroupSelected(part)" :disabled="selectionBusy || submitting || !part.items.length" color="#2563eb" @click.stop="togglePreparationGroup(part)" />
+                                        <view class="preparation-group-toggle" @click.stop="toggleOutsourceTransferSection(task, part.key, partIndex)">
+                                          <view><text class="preparation-group-label">模具号 / 零件号</text><text class="preparation-group-value">{{ part.moldNo }} / {{ part.label }}</text></view>
+                                          <text>{{ part.items.length }} 条</text>
+                                          <uni-icons :type="outsourceTransferSectionExpanded(task, part.key, partIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                        </view>
+                                      </view>
+                                      <view v-if="outsourceTransferSectionExpanded(task, part.key, partIndex)" class="preparation-part-item-list">
+                                        <view v-for="rawItem in part.items" :key="`pending-${itemId(rawItem)}`" class="outsource-transfer-record">
+                                          <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
+                                          <view class="machine-transfer-record-main">
+                                            <view class="machine-transfer-field-grid">
+                                              <view><text>优先级</text><text>{{ outsourceTransferItemView(rawItem).priority }}</text></view>
+                                              <view><text>模具号</text><text>{{ outsourceTransferItemView(rawItem).mold }}</text></view>
+                                              <view><text>交期</text><text>{{ outsourceTransferItemView(rawItem).due }}</text></view>
+                                              <view><text>APS 加工时间</text><text>{{ outsourceTransferItemView(rawItem).schedule }}</text></view>
+                                            </view>
+                                            <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>{{ outsourceTransferDetailLabel(category.key) }}</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ outsourceTransferItemView(rawItem).materialSummary }}</text></view>
+                                          </view>
+                                        </view>
+                                      </view>
                                     </view>
-                                    <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>{{ outsourceTransferDetailLabel(category.key) }}</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ outsourceTransferItemView(rawItem).materialSummary }}</text></view>
                                   </view>
                                 </view>
-                                <text class="outsource-process-section-title">已完成记录（{{ group.completed.length }}）</text>
-                                <view v-if="!group.completed.length" class="outsource-process-empty">暂无已完成记录</view>
-                                <view v-for="rawItem in group.completed" :key="`completed-${itemId(rawItem)}-${historyHandledAt(rawItem)}`" class="outsource-completed-record">
-                                  <view><text>模具号</text><text>{{ preparationMoldValue(rawItem) }}</text></view>
-                                  <view><text>零件</text><text>{{ itemField(rawItem, 'partNo', 'part_no') || itemField(rawItem, 'partName', 'part_name') || '-' }}</text></view>
-                                  <view><text>处理人</text><text>{{ historyHandler(rawItem) }}</text></view>
-                                  <view><text>处理时间</text><text>{{ formatTaskTime(historyHandledAt(rawItem)) }}</text></view>
-                                  <view><text>处理结果</text><text>已完成</text></view>
+                                <view class="outsource-process-section">
+                                  <view class="outsource-process-section-title" @click.stop="toggleOutsourceTransferSection(task, `${group.key}::completed`, groupIndex)"><text>已完成记录（{{ group.completed.length }}）</text><uni-icons :type="outsourceTransferSectionExpanded(task, `${group.key}::completed`, groupIndex) ? 'top' : 'bottom'" size="14" color="#2563eb" /></view>
+                                  <view v-if="outsourceTransferSectionExpanded(task, `${group.key}::completed`, groupIndex)">
+                                    <view v-if="!group.completed.length" class="outsource-process-empty">暂无已完成记录</view>
+                                    <view v-for="(part, partIndex) in outsourceTransferPartGroupsForItems(task, group.completed, `${group.key}::completed`)" :key="part.key" class="preparation-part-group">
+                                      <view class="preparation-group-head part-head" @click.stop="toggleOutsourceTransferSection(task, part.key, partIndex)">
+                                        <view class="preparation-group-toggle"><view><text class="preparation-group-label">模具号 / 零件号</text><text class="preparation-group-value">{{ part.moldNo }} / {{ part.label }}</text></view><text>{{ part.items.length }} 条</text><uni-icons :type="outsourceTransferSectionExpanded(task, part.key, partIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" /></view>
+                                      </view>
+                                      <view v-if="outsourceTransferSectionExpanded(task, part.key, partIndex)" class="preparation-part-item-list">
+                                        <view v-for="rawItem in part.items" :key="`completed-${itemId(rawItem)}-${historyHandledAt(rawItem)}`" class="outsource-completed-record">
+                                          <view><text>模具号</text><text>{{ preparationMoldValue(rawItem) }}</text></view>
+                                          <view><text>零件</text><text>{{ outsourceTransferPartValue(rawItem) }}</text></view>
+                                          <view><text>处理人</text><text>{{ historyHandler(rawItem) }}</text></view>
+                                          <view><text>处理时间</text><text>{{ formatTaskTime(historyHandledAt(rawItem)) }}</text></view>
+                                          <view><text>处理结果</text><text>已完成</text></view>
+                                        </view>
+                                      </view>
+                                    </view>
+                                  </view>
                                 </view>
                               </view>
                             </view>
@@ -388,12 +454,13 @@ import { authGuard } from '../../../router/guard'
 import { materialAiConversationApi } from '../api/aiConversation'
 import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
 
-const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const expandedOutsourceTransferProcesses = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
+const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const expandedOutsourceTransferProcesses = ref({}); const expandedOutsourceTransferSections = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
 const pageAuthorized = ref(false)
 const expandedMaterialMoldKeys = ref([])
 const expandedPreparationProjects = ref({})
 const expandedPreparationMolds = ref({})
 const expandedPreparationParts = ref({})
+const machineTransferSwitches = ref({})
 const selectedMaterialDetailKeys = ref([])
 const pageTitle = computed(() => mode.value === 'todo' ? '物料人员待办事项' : '物料人员工作台')
 const promptGroups = [
@@ -620,6 +687,12 @@ const outsourceTransferItems = (task, categoryKey = 'semi_finished_transfer') =>
 }
 const outsourceTransferDetailLabel = categoryKey => OUTSOURCE_TRANSFER_DETAIL_LABELS[categoryKey] || OUTSOURCE_TRANSFER_DETAIL_LABELS.semi_finished_transfer
 const outsourceTransferEmptyText = categoryKey => categoryKey === 'semi_finished_to_temp' ? '当前暂无半成品仓库转入临时库工序数据' : '当前暂无该类委外工序数据'
+const outsourceTransferProjectNo = item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || ''
+const outsourceTransferProjectName = item => itemField(item, 'projectName', 'project_name') || ''
+const outsourceTransferAddUnique = (values, value) => {
+  const text = String(value ?? '').trim()
+  if (text && !values.includes(text)) values.push(text)
+}
 const outsourceTransferProcessLabel = item => String(
   itemField(item, 'requiredProcess', 'required_process')
   || itemField(item, 'processType', 'process_type')
@@ -639,9 +712,17 @@ const outsourceTransferProcessGroups = (task, categoryKey = 'semi_finished_trans
     const type = itemRecordType(item)
     if (type !== recordType) return
     const label = outsourceTransferProcessLabel(item)
-    const key = `${recordType}::${label}`
-    if (!groups.has(key)) groups.set(key, { key, label, pending: [], completed: [] })
+    const projectNo = outsourceTransferProjectNo(item)
+    const projectIdentity = String(itemField(item, 'entrustProjectId', 'entrust_project_id') || projectNo || '未关联项目').trim()
+    const orderIdentity = String(itemField(item, 'entrustOrderId', 'entrust_order_id') || (projectIdentity !== '未关联项目' ? 'project-batch' : itemField(item, 'outsourceOrderNo', 'outsource_order_no')) || '未关联委外单').trim()
+    const key = `${recordType}::project::${projectIdentity}::order::${orderIdentity}::process::${label}`
+    if (!groups.has(key)) groups.set(key, { key, label, pending: [], completed: [], projectNos: [], projectNames: [], outsourceOrderNos: [], entrustProjectIds: [], entrustOrderIds: [], details: [] })
     const group = groups.get(key)
+    outsourceTransferAddUnique(group.projectNos, projectNo)
+    outsourceTransferAddUnique(group.projectNames, outsourceTransferProjectName(item))
+    outsourceTransferAddUnique(group.outsourceOrderNos, itemField(item, 'outsourceOrderNo', 'outsource_order_no'))
+    outsourceTransferAddUnique(group.entrustProjectIds, itemField(item, 'entrustProjectId', 'entrust_project_id'))
+    outsourceTransferAddUnique(group.entrustOrderIds, itemField(item, 'entrustOrderId', 'entrust_order_id'))
     const target = completed ? group.completed : group.pending
     const identity = String(itemField(item, 'operationReference', 'operation_reference') || itemField(item, 'outsourceOrderNo', 'outsource_order_no') || itemField(item, 'batchActionId', 'batch_action_id') || itemId(item))
     if (!target.some(row => String(itemField(row, 'operationReference', 'operation_reference') || itemField(row, 'outsourceOrderNo', 'outsource_order_no') || itemField(row, 'batchActionId', 'batch_action_id') || itemId(row)) === identity)) target.push(item)
@@ -649,21 +730,80 @@ const outsourceTransferProcessGroups = (task, categoryKey = 'semi_finished_trans
   outsourceTransferItems(task, categoryKey).forEach(item => add(item, false))
   taskHistoryItems(task).forEach(item => add(item, true))
   const progressRows = taskOutsourceTransferProgress(task)
-  return [...groups.values()].map(group => ({
-    ...group,
-    authoritative: progressRows.find(row => String(itemField(row, 'recordType', 'record_type')) === recordType && String(itemField(row, 'requiredProcess', 'required_process')) === group.label)
-  })).sort((left, right) => left.label.localeCompare(right.label))
+  return [...groups.values()].map(group => {
+    const candidates = progressRows.filter(row => String(itemField(row, 'recordType', 'record_type')) === recordType && String(itemField(row, 'requiredProcess', 'required_process')) === group.label)
+    const matchingCandidates = candidates.filter(row => {
+      const progressProject = String(itemField(row, 'projectNo', 'project_no') || '').trim()
+      const projectMatches = !progressProject || !group.projectNos.length || group.projectNos.includes(progressProject)
+      const orderNos = itemField(row, 'outsourceOrderNos', 'outsource_order_nos', [])
+      const normalizedOrderNos = Array.isArray(orderNos) ? orderNos.map(value => String(value).trim()).filter(Boolean) : []
+      const orderMatches = !normalizedOrderNos.length || !group.outsourceOrderNos.length || normalizedOrderNos.some(value => group.outsourceOrderNos.includes(value))
+      return projectMatches && orderMatches
+    })
+    const progressCandidates = matchingCandidates.length ? matchingCandidates : candidates
+    const detailMap = new Map()
+    progressCandidates.forEach(row => {
+      const details = itemField(row, 'details', 'details', [])
+      if (!Array.isArray(details)) return
+      details.forEach(detail => {
+        const detailKey = itemField(detail, 'lineId', 'line_id') || [itemField(detail, 'moldNo', 'mold_no'), itemField(detail, 'partNo', 'part_no'), itemField(detail, 'requiredProcess', 'required_process'), itemField(detail, 'quantity', 'quantity')].map(value => String(value || '').trim().toUpperCase()).join('|')
+        const existing = detailMap.get(detailKey)
+        if (!existing || itemField(detail, 'status', 'status') === '已完成') detailMap.set(detailKey, detail)
+      })
+    })
+    const details = [...detailMap.values()]
+    const first = progressCandidates[0]
+    const authoritative = first ? {
+      ...first,
+      details,
+      totalCount: details.length || itemField(first, 'totalCount', 'total_count', 0),
+      completedCount: details.length ? details.filter(detail => itemField(detail, 'status', 'status') === '已完成').length : itemField(first, 'completedCount', 'completed_count', 0),
+      pendingCount: details.length ? details.filter(detail => itemField(detail, 'status', 'status') !== '已完成').length : itemField(first, 'pendingCount', 'pending_count', 0)
+    } : undefined
+    return { ...group, authoritative, details: details.length ? details : (Array.isArray(authoritative?.details) ? authoritative.details : []) }
+  }).sort((left, right) => left.label.localeCompare(right.label) || left.key.localeCompare(right.key))
 }
 const outsourceTransferProgress = group => {
-  const completed = Number(itemField(group.authoritative, 'completedCount', 'completed_count', group.completed.length)) || 0
-  const total = Number(itemField(group.authoritative, 'totalCount', 'total_count', group.pending.length + group.completed.length)) || 0
-  return { completed, total, percent: total > 0 ? Math.min(100, Math.round(completed * 100 / total)) : 0 }
+  const localCompleted = group.completed.length
+  const localTotal = group.pending.length + localCompleted
+  const authoritativeTotal = Number(itemField(group.authoritative, 'totalCount', 'total_count', 0)) || 0
+  const useAuthoritative = authoritativeTotal > 0
+  const completed = useAuthoritative ? Number(itemField(group.authoritative, 'completedCount', 'completed_count', 0)) || 0 : localCompleted
+  const total = useAuthoritative ? authoritativeTotal : localTotal
+  const pending = useAuthoritative ? Number(itemField(group.authoritative, 'pendingCount', 'pending_count', Math.max(total - completed, 0))) || 0 : group.pending.length
+  return { completed, total, pending, percent: total > 0 ? Math.min(100, Math.round(completed * 100 / total)) : 0 }
 }
 const outsourceTransferProgressText = group => {
   const progress = outsourceTransferProgress(group)
-  return `${progress.completed}/${progress.total} 已完成，${group.pending.length} 条未完成`
+  return `${progress.completed}/${progress.total} 已完成，${progress.pending} 条未完成`
 }
 const outsourceTransferProgressPercent = group => outsourceTransferProgress(group).percent
+const outsourceTransferProjectTitle = group => {
+  const projectLabel = group.projectNos.join('、') || group.entrustProjectIds.map(id => `#${id}`).join('、') || '未关联委外项目'
+  const projectName = group.projectNames.join('、')
+  return projectLabel === '未关联委外项目' ? projectLabel : `委外项目 ${projectLabel}${projectName ? ` / ${projectName}` : ''}`
+}
+const outsourceTransferMetaText = group => {
+  const orderLabel = group.outsourceOrderNos.length ? `委外单 ${group.outsourceOrderNos.join('、')}` : (group.entrustOrderIds.length ? `委外工单 #${group.entrustOrderIds.join('、')}` : '')
+  return [orderLabel, `工序委外：${group.label}`, outsourceTransferProgressText(group)].filter(Boolean).join(' · ')
+}
+const outsourceTransferPartValue = item => {
+  const material = materialLines(item).find(row => itemField(row, 'partNo', 'part_no') || itemField(row, 'partName', 'part_name')) || {}
+  const partNo = itemField(item, 'partNo', 'part_no') || itemField(material, 'partNo', 'part_no')
+  const partName = itemField(item, 'partName', 'part_name') || itemField(material, 'partName', 'part_name')
+  return partNo && partName && partNo !== partName ? `${partNo} / ${partName}` : (partNo || partName || '未归属零件')
+}
+const outsourceTransferPartGroupsForItems = (task, items, parentKey) => {
+  const parts = new Map()
+  items.forEach(item => {
+    const moldNo = preparationMoldValue(item)
+    const label = outsourceTransferPartValue(item)
+    const key = `${handoffTaskExpandKey(task)}::${parentKey}::mold::${moldNo}::part::${label}`
+    if (!parts.has(key)) parts.set(key, { key, moldNo, label, items: [] })
+    parts.get(key).items.push(item)
+  })
+  return [...parts.values()]
+}
 const outsourceTransferItemView = item => {
   const start = itemField(item, 'scheduleStart', 'schedule_start')
   const end = itemField(item, 'scheduleEnd', 'schedule_end')
@@ -689,6 +829,51 @@ const machineTransferProjectGroups = task => {
     project.molds.get(moldKey).items.push(item)
   })
   return [...projects.values()].map(project => ({ ...project, molds: [...project.molds.values()] }))
+}
+const machineTransferSwitchKey = task => `${handoffTaskExpandKey(task)}::machine-transfer::switch`
+const machineTransferSwitchValue = task => machineTransferSwitches.value[machineTransferSwitchKey(task)] || {}
+const machineTransferMoldOptionsForProjects = (projects, projectNo = '') => projects
+  .filter(project => !projectNo || project.projectNo === projectNo)
+  .flatMap(project => project.molds.map(mold => ({ ...mold, projectKey: project.key, projectNo: project.projectNo })))
+const machineTransferSelection = task => {
+  const projects = machineTransferProjectGroups(task)
+  const saved = machineTransferSwitchValue(task)
+  const projectNo = projects.some(project => project.projectNo === saved.projectNo) ? saved.projectNo : ''
+  const molds = machineTransferMoldOptionsForProjects(projects, projectNo)
+  const moldNo = molds.some(mold => mold.moldNo === saved.moldNo) ? saved.moldNo : ''
+  return { projectNo, moldNo }
+}
+const machineTransferMoldOptions = task => {
+  const projects = machineTransferProjectGroups(task)
+  return machineTransferMoldOptionsForProjects(projects, machineTransferSelection(task).projectNo)
+}
+const machineTransferVisibleProjectGroups = task => {
+  const selection = machineTransferSelection(task)
+  return machineTransferProjectGroups(task)
+    .filter(project => !selection.projectNo || project.projectNo === selection.projectNo)
+    .map(project => {
+      const molds = project.molds.filter(mold => !selection.moldNo || mold.moldNo === selection.moldNo)
+      return { ...project, molds, items: molds.flatMap(mold => mold.items) }
+    })
+    .filter(project => project.molds.length)
+}
+const machineTransferVisibleItems = task => machineTransferVisibleProjectGroups(task).flatMap(project => project.items)
+const machineTransferPartValue = item => {
+  const transfer = item?.machineTransfer || item?.machine_transfer || {}
+  const material = materialLines(item).find(row => itemField(row, 'partNo', 'part_no') || itemField(row, 'partName', 'part_name')) || {}
+  const partNo = itemField(item, 'partNo', 'part_no') || itemField(transfer, 'partNo', 'part_no') || itemField(material, 'partNo', 'part_no')
+  const partName = itemField(item, 'partName', 'part_name') || itemField(transfer, 'partName', 'part_name') || itemField(material, 'partName', 'part_name')
+  return [partNo, partName].filter(Boolean).join(' / ') || `待确认零件 ${itemId(item) || '-'}`
+}
+const machineTransferPartGroupsForItems = (task, items, parentKey = 'machine-transfer') => {
+  const parts = new Map()
+  items.forEach(item => {
+    const label = machineTransferPartValue(item)
+    const key = `${handoffTaskExpandKey(task)}::${parentKey}::part::${label}`
+    if (!parts.has(key)) parts.set(key, { key, label, items: [] })
+    parts.get(key).items.push(item)
+  })
+  return [...parts.values()]
 }
 const machineTransferItemView = item => {
   const transfer = item?.machineTransfer || item?.machine_transfer || {}
@@ -774,9 +959,9 @@ const allPreparationItemsSelected = task => {
   const items = preparationItems(task).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(isHandoffItemSelected)
 }
-const selectedMachineTransferCount = task => machineTransferItems(task).filter(isHandoffItemSelected).length
+const selectedMachineTransferCount = task => machineTransferVisibleItems(task).filter(isHandoffItemSelected).length
 const allMachineTransferItemsSelected = task => {
-  const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
+  const items = machineTransferVisibleItems(task).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(isHandoffItemSelected)
 }
 const selectedOutsourceTransferCount = (task, categoryKey = 'semi_finished_transfer') => outsourceTransferItems(task, categoryKey).filter(isHandoffItemSelected).length
@@ -818,15 +1003,44 @@ function togglePreparationPart(task, key, index) {
   const current = preparationPartExpanded(task, key, index)
   expandedPreparationParts.value = { ...expandedPreparationParts.value, [expandKey]: !current }
 }
+function switchMachineTransferProject(task, project = null) {
+  const key = machineTransferSwitchKey(task)
+  machineTransferSwitches.value = {
+    ...machineTransferSwitches.value,
+    [key]: { projectNo: project?.projectNo || '', moldNo: '' }
+  }
+  if (project) {
+    const expandKey = preparationExpandKey(task, project.key)
+    expandedPreparationProjects.value = { ...expandedPreparationProjects.value, [expandKey]: true }
+  }
+}
+function switchMachineTransferMold(task, mold = null) {
+  const key = machineTransferSwitchKey(task)
+  const selection = machineTransferSelection(task)
+  machineTransferSwitches.value = {
+    ...machineTransferSwitches.value,
+    [key]: { projectNo: mold?.projectNo || selection.projectNo || '', moldNo: mold?.moldNo || '' }
+  }
+  if (mold) {
+    expandedPreparationProjects.value = { ...expandedPreparationProjects.value, [preparationExpandKey(task, mold.projectKey)]: true }
+    expandedPreparationMolds.value = { ...expandedPreparationMolds.value, [preparationExpandKey(task, mold.key)]: true }
+  }
+}
 async function toggleMachineTransferItems(task) {
-  const items = machineTransferItems(task).filter(item => !isClaimedByOther(item))
+  const items = machineTransferVisibleItems(task).filter(item => !isClaimedByOther(item))
   await updateHandoffItemSelection(items, !allMachineTransferItemsSelected(task))
 }
 const outsourceTransferExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::${key}`
 const outsourceTransferProcessExpanded = (task, key, index) => expandedOutsourceTransferProcesses.value[outsourceTransferExpandKey(task, key)] == null ? index === 0 : Boolean(expandedOutsourceTransferProcesses.value[outsourceTransferExpandKey(task, key)])
+const outsourceTransferSectionExpanded = (task, key, index) => expandedOutsourceTransferSections.value[outsourceTransferExpandKey(task, key)] == null ? index === 0 : Boolean(expandedOutsourceTransferSections.value[outsourceTransferExpandKey(task, key)])
 function toggleOutsourceTransferProcess(task, key, index) {
   const expandKey = outsourceTransferExpandKey(task, key)
   expandedOutsourceTransferProcesses.value = { ...expandedOutsourceTransferProcesses.value, [expandKey]: !outsourceTransferProcessExpanded(task, key, index) }
+}
+function toggleOutsourceTransferSection(task, key, index = 0) {
+  const expandKey = outsourceTransferExpandKey(task, key)
+  const current = outsourceTransferSectionExpanded(task, key, index)
+  expandedOutsourceTransferSections.value = { ...expandedOutsourceTransferSections.value, [expandKey]: !current }
 }
 async function toggleOutsourceTransferItems(task, categoryKey = 'semi_finished_transfer') {
   const items = outsourceTransferItems(task, categoryKey).filter(item => !isClaimedByOther(item))
@@ -1086,6 +1300,20 @@ function hasMaterialDetailRows(item = {}) {
 function openMaterialDetail(item = {}) {
   if (!hasMaterialDetailRows(item)) return uni.showToast({ title: '当前记录暂无物料明细', icon: 'none' })
   activeMaterialDetail.value = item
+  resetMaterialDetailState()
+  materialDetailPopup.value?.open()
+}
+function openOutsourceProjectDetails(group) {
+  const rows = Array.isArray(group?.details) ? group.details : []
+  if (!rows.length) return uni.showToast({ title: '当前委外项目暂无明细', icon: 'none' })
+  activeMaterialDetail.value = {
+    id: `outsource-project-${group.key}`,
+    category: '委外项目',
+    label: outsourceTransferProjectTitle(group),
+    state: outsourceTransferProgressText(group),
+    materialDetailReadonly: true,
+    materialRows: rows
+  }
   resetMaterialDetailState()
   materialDetailPopup.value?.open()
 }
@@ -1462,6 +1690,13 @@ onUnload(() => {
 .preparation-part-group:first-child { border-top: 0; }
 .preparation-group-head.part-head { min-height: 62rpx; background: #eef6ff; }
 .preparation-part-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.machine-transfer-switcher { display: grid; gap: 8rpx; padding: 10rpx 12rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; }
+.machine-transfer-switch-row { min-width: 0; display: flex; align-items: center; gap: 10rpx; }
+.machine-transfer-switch-row > text { flex: 0 0 auto; width: 56rpx; color: #64748b; font-size: 19rpx; font-weight: 800; }
+.machine-transfer-switch-options { flex: 1; min-width: 0; white-space: nowrap; }
+.machine-transfer-switch-options-inner { display: inline-flex; gap: 8rpx; padding-right: 8rpx; }
+.machine-transfer-switch-options button { height: 42rpx; min-height: 42rpx; margin: 0; padding: 0 15rpx; border: 1rpx solid #bfdbfe; border-radius: 21rpx; background: #fff; color: #2563eb; font-size: 19rpx; line-height: 42rpx; white-space: nowrap; }
+.machine-transfer-switch-options button.active { border-color: #2563eb; background: #2563eb; color: #fff; }
 .machine-transfer-project-list { background: #f8fbff; }
 .machine-transfer-record-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
 .machine-transfer-record { padding: 14rpx; display: flex; align-items: flex-start; gap: 10rpx; border-bottom: 1rpx solid #edf2f7; box-sizing: border-box; }
@@ -1480,16 +1715,22 @@ onUnload(() => {
 .machine-transfer-detail text:last-child { color: #2563eb; }
 .outsource-process-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
 .outsource-process-group { overflow: hidden; border: 1rpx solid #bbf7d0; border-radius: 12rpx; background: #fff; }
-.outsource-process-head { min-height: 66rpx; padding: 8rpx 12rpx; display: flex; align-items: center; gap: 9rpx; background: #f0fdf4; box-sizing: border-box; }
+.outsource-process-head { min-height: 78rpx; padding: 10rpx 12rpx; display: flex; align-items: center; gap: 9rpx; background: #f0fdf4; box-sizing: border-box; }
 .outsource-process-head checkbox { flex: 0 0 auto; transform: scale(.78); }
 .outsource-process-title { flex: 1; min-width: 0; }
 .outsource-process-title text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .outsource-process-title text:first-child { color: #166534; font-size: 22rpx; font-weight: 900; }
 .outsource-process-title text:last-child { margin-top: 3rpx; color: #4b7a60; font-size: 18rpx; }
-.outsource-process-progress { flex: 0 0 96rpx; height: 10rpx; overflow: hidden; border-radius: 999rpx; background: #dcfce7; }
+.outsource-process-side { flex: 0 0 98rpx; display: grid; justify-items: stretch; gap: 5rpx; }
+.outsource-process-side > text { color: #166534; font-size: 18rpx; font-weight: 900; text-align: center; }
+.outsource-process-progress { height: 10rpx; overflow: hidden; border-radius: 999rpx; background: #dcfce7; }
 .outsource-process-progress view { height: 100%; border-radius: inherit; background: #4ade80; }
+.outsource-project-trigger { min-width: 98rpx; height: 38rpx; min-height: 38rpx; margin: 0; padding: 0 8rpx; border: 1rpx solid #86efac; border-radius: 7rpx; background: #fff; color: #15803d; font-size: 17rpx; line-height: 38rpx; }
+.outsource-process-toggle { flex: 0 0 auto; padding: 8rpx 0 8rpx 4rpx; }
 .outsource-process-body { border-top: 1rpx solid #bbf7d0; background: #fff; }
-.outsource-process-section-title { display: block; padding: 12rpx 14rpx 8rpx; color: #334155; font-size: 20rpx; font-weight: 900; }
+.outsource-process-section { border-top: 1rpx solid #dcfce7; }
+.outsource-process-section:first-child { border-top: 0; }
+.outsource-process-section-title { min-height: 58rpx; padding: 0 14rpx; display: flex; align-items: center; justify-content: space-between; gap: 10rpx; color: #334155; font-size: 20rpx; font-weight: 900; box-sizing: border-box; }
 .outsource-process-empty { padding: 18rpx 14rpx; color: #94a3b8; font-size: 20rpx; text-align: center; }
 .outsource-transfer-record { padding: 14rpx; display: flex; align-items: flex-start; gap: 10rpx; border-top: 1rpx solid #edf2f7; box-sizing: border-box; }
 .outsource-completed-record { margin: 0 14rpx 14rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1rpx solid #e2e8f0; border-radius: 8rpx; overflow: hidden; }

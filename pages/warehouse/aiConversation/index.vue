@@ -59,7 +59,44 @@
           <view v-else-if="!todoVisibleTasks.length" class="state-card">暂无待办任务</view>
 
           <view v-else class="task-list">
-            <view v-for="task in warehouseMaterialHandoffTasks" :key="`handoff-${taskKey(task)}`" class="warehouse-handoff-stack">
+            <view v-if="warehouseOperationalTasks.length || warehouseMaterialHandoffTasks.length" class="task-group-card warehouse-group">
+              <view class="task-group-head" @click="toggleWarehousePrimaryGroup">
+                <view class="task-group-heading">
+                  <view class="task-group-icon warehouse-icon">
+                    <uni-icons type="home" size="18" color="#1d4ed8" />
+                  </view>
+                  <view>
+                    <text class="task-group-title">仓库待处理</text>
+                    <text class="task-group-subtitle">{{ warehousePrimaryTaskCount }} 项仓库任务，点击卡片查看详情</text>
+                  </view>
+                </view>
+                <uni-icons :type="warehousePrimaryOpen ? 'up' : 'down'" size="16" color="#1d4ed8" />
+              </view>
+              <view v-if="warehousePrimaryOpen && warehouseOperationalTasks.length" class="compact-task-list">
+                <button v-for="task in warehouseOperationalTasks" :key="taskKey(task)" class="compact-task-card" @click="openWarehouseTaskDetail(task)">
+                  <view class="compact-task-head">
+                    <view class="tag-row">
+                      <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
+                      <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
+                    </view>
+                    <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
+                  </view>
+                  <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
+                  <view class="compact-task-meta inbound-meta">
+                    <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
+                      <text>{{ meta.label }}</text>
+                      <text>{{ meta.value }}</text>
+                    </view>
+                  </view>
+                  <view class="compact-task-foot">
+                    <text>{{ warehouseTaskDetails(task).length }} 条明细</text>
+                    <view><text>查看详情</text><uni-icons type="right" size="15" color="#64748b" /></view>
+                  </view>
+                </button>
+              </view>
+              <view v-if="warehousePrimaryOpen && warehouseMaterialHandoffTasks.length" class="warehouse-handoff-list">
+
+                <view v-for="task in warehouseMaterialHandoffTasks" :key="`handoff-${taskKey(task)}`" class="warehouse-handoff-stack">
               <view class="task-group-card handoff-card">
                 <view class="handoff-card-head" @click="toggleWarehouseHandoffSection(task, 'preview')">
                   <view>
@@ -250,6 +287,8 @@
                   </view>
                 </view>
               </view>
+                </view>
+              </view>
             </view>
 
             <view v-if="warehouseReconcileTasks.length" class="task-group-card">
@@ -323,46 +362,6 @@
               </view>
             </view>
 
-            <view v-if="warehouseOperationalTasks.length" class="task-group-card warehouse-group">
-              <view class="task-group-head" @click="toggleWarehousePrimaryGroup">
-                <view class="task-group-heading">
-                  <view class="task-group-icon warehouse-icon">
-                    <uni-icons type="home" size="18" color="#1d4ed8" />
-                  </view>
-                  <view>
-                    <text class="task-group-title">仓库待处理</text>
-                    <text class="task-group-subtitle">{{ warehouseOperationalTasks.length }} 项仓库任务，点击卡片查看详情</text>
-                  </view>
-                </view>
-                <view class="task-group-toggle warehouse-toggle">
-                  <text>{{ warehouseOperationalTasks.length }}</text>
-                  <uni-icons :type="warehousePrimaryOpen ? 'up' : 'down'" size="16" color="#1d4ed8" />
-                </view>
-              </view>
-              <view v-if="warehousePrimaryOpen" class="compact-task-list">
-                <button v-for="task in warehouseOperationalTasks" :key="taskKey(task)" class="compact-task-card" @click="openWarehouseTaskDetail(task)">
-                  <view class="compact-task-head">
-                    <view class="tag-row">
-                      <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
-                      <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
-                    </view>
-                    <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
-                  </view>
-                  <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
-                  <view class="compact-task-meta inbound-meta">
-                    <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
-                      <text>{{ meta.label }}</text>
-                      <text>{{ meta.value }}</text>
-                    </view>
-                  </view>
-                  <view class="compact-task-foot">
-                    <text>{{ warehouseTaskDetails(task).length }} 条明细</text>
-                    <view><text>查看详情</text><uni-icons type="right" size="15" color="#64748b" /></view>
-                  </view>
-                </button>
-              </view>
-            </view>
-
             <view v-if="warehouseOutsourceSupplyTasks.length" class="task-group-card">
               <view class="task-group-head" @click="toggleWarehouseOutsourceGroup">
                 <view class="task-group-heading">
@@ -371,7 +370,7 @@
                   </view>
                   <view>
                     <text class="task-group-title">委外供料发货</text>
-                    <text class="task-group-subtitle">{{ warehouseOutsourceSupplyTasks.length }} 项，展开后处理发货</text>
+                    <text class="task-group-subtitle">{{ warehouseOutsourceGroupHint() }}</text>
                   </view>
                 </view>
                 <view class="task-group-toggle">
@@ -379,27 +378,38 @@
                   <uni-icons :type="warehouseOutsourceOpen ? 'up' : 'down'" size="16" color="#0f766e" />
                 </view>
               </view>
-              <view v-if="warehouseOutsourceOpen" class="compact-task-list outsource-list">
-                <button v-for="task in warehouseOutsourceSupplyTasks" :key="taskKey(task)" class="compact-task-card outsource-card" @click="openWarehouseTaskDetail(task)">
-                  <view class="compact-task-head">
-                    <view class="tag-row">
-                      <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
-                      <text class="tag blue">{{ isOperationPrepTask(task) ? '备料通知' : warehouseTaskBadge(task) }}</text>
+              <view v-if="warehouseOutsourceOpen" class="outsource-source-list">
+                <view v-for="group in warehouseOutsourceSupplyGroups" :key="group.key" class="outsource-source-group">
+                  <view class="outsource-source-head" @click="toggleWarehouseOutsourceSourceGroup(group.key)">
+                    <view>
+                      <text>{{ group.label }}</text>
+                      <text>{{ group.tasks.length }} 项，展开后确认处理</text>
                     </view>
-                    <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
+                    <uni-icons :type="warehouseOutsourceSourceGroupOpen(group.key) ? 'up' : 'down'" size="16" color="#0f766e" />
                   </view>
-                  <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
-                  <view class="compact-task-meta">
-                    <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
-                      <text>{{ meta.label }}</text>
-                      <text>{{ meta.value }}</text>
-                    </view>
+                  <view v-if="warehouseOutsourceSourceGroupOpen(group.key)" class="compact-task-list outsource-list">
+                    <button v-for="task in group.tasks" :key="taskKey(task)" class="compact-task-card outsource-card" @click="openWarehouseTaskDetail(task)">
+                      <view class="compact-task-head">
+                        <view class="tag-row">
+                          <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
+                          <text class="tag blue">{{ isOperationPrepTask(task) ? '备料通知' : warehouseTaskBadge(task) }}</text>
+                        </view>
+                        <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
+                      </view>
+                      <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
+                      <view class="compact-task-meta">
+                        <view v-for="meta in warehouseCompactMeta(task)" :key="meta.label">
+                          <text>{{ meta.label }}</text>
+                          <text>{{ meta.value }}</text>
+                        </view>
+                      </view>
+                      <view class="compact-task-foot">
+                        <text>{{ warehouseTaskDetails(task).length }} 条{{ isOperationPrepTask(task) ? '待备料' : '待发货' }}明细</text>
+                        <view><text>查看详情</text><uni-icons type="right" size="15" color="#0f766e" /></view>
+                      </view>
+                    </button>
                   </view>
-                  <view class="compact-task-foot">
-                    <text>{{ warehouseTaskDetails(task).length }} 条{{ isOperationPrepTask(task) ? '待备料' : '待发货' }}明细</text>
-                    <view><text>查看详情</text><uni-icons type="right" size="15" color="#0f766e" /></view>
-                  </view>
-                </button>
+                </view>
               </view>
             </view>
           </view>
@@ -753,9 +763,9 @@
         </view>
 
         <scroll-view class="warehouse-task-dialog-scroll" scroll-y :show-scrollbar="false">
-          <view class="warehouse-task-dialog-content">
+            <view class="warehouse-task-dialog-content">
             <view class="warehouse-detail-overview">
-              <view v-for="meta in (warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? processorInboundPrimaryMeta(activeWarehouseTask) : warehouseTaskExpandedMeta(activeWarehouseTask))" :key="meta.label">
+              <view v-for="meta in (isOutsourceMaterialSupplyTask(activeWarehouseTask) ? warehouseOutsourceExpandedMeta(activeWarehouseTask) : (warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? processorInboundPrimaryMeta(activeWarehouseTask) : warehouseTaskExpandedMeta(activeWarehouseTask)))" :key="meta.label">
                 <text>{{ meta.label }}</text>
                 <text>{{ meta.value }}</text>
               </view>
@@ -1189,6 +1199,7 @@ const completedRoleTaskKeys = ref([])
 const warehouseReconcileOpen = ref(false)
 const warehousePrimaryOpen = ref(false)
 const warehouseOutsourceOpen = ref(false)
+const warehouseOutsourceSourceOpen = ref({})
 const warehouseHandoffSections = ref({})
 const warehouseHandoffCategoryState = ref({})
 const warehouseHandoffHistoryState = ref({})
@@ -1297,10 +1308,12 @@ const activeRoleQueueTasks = computed(() => roleQueueItems.value.filter((item) =
 )))
 const warehouseMaterialHandoffTasks = computed(() => activeRoleQueueTasks.value.filter(isWarehouseMaterialHandoffTask))
 const warehouseOutsourceSupplyTasks = computed(() => activeRoleQueueTasks.value.filter(isOutsourceMaterialSupplyTask))
+const warehouseOutsourceSupplyGroups = computed(() => groupWarehouseOutsourceTasks(warehouseOutsourceSupplyTasks.value))
 // 兼容旧版静态契约：const primaryActiveTasks = computed(() => activeRoleQueueTasks.value.filter((item) => !isOutsourceMaterialSupplyTask(item)))
 const primaryActiveTasks = computed(() => activeRoleQueueTasks.value.filter((item) => !isWarehouseMaterialHandoffTask(item) && !isOutsourceMaterialSupplyTask(item)))
 const warehouseReconcileTasks = computed(() => primaryActiveTasks.value.filter(isWarehouseReconcileTask))
 const warehouseOperationalTasks = computed(() => primaryActiveTasks.value.filter((item) => !isWarehouseReconcileTask(item)))
+const warehousePrimaryTaskCount = computed(() => warehouseOperationalTasks.value.length + warehouseMaterialHandoffTasks.value.length)
 const todoVisibleTasks = computed(() => [...warehouseMaterialHandoffTasks.value, ...primaryActiveTasks.value, ...warehouseOutsourceSupplyTasks.value])
 const warehouseHandoffSelectedCount = computed(() => Object.values(warehouseHandoffSelections.value).filter(Boolean).length)
 const warehouseHandoffMaterialRows = computed(() => activeWarehouseHandoffMaterialItems.value.flatMap((item) => (
@@ -2965,6 +2978,18 @@ function isOutsourceMaterialSupplyTask(task = {}) {
   const notificationType = compactText(payload.notificationType || payload.notification_type).toLowerCase()
   return taskType === 'outsource_material_supply_task' || notificationType === 'outsource_material_supply_task'
 }
+function groupWarehouseOutsourceTasks(tasks = []) {
+  const groups = new Map()
+  tasks.forEach((task) => {
+    const payload = outsourceSupplyPayload(task)
+    const sourceType = compactText(payload.sourceType || payload.source_type).toLowerCase()
+    const explicitSourceLabel = compactText(payload.sourceLabel || payload.source_label)
+    const label = sourceType === 'semi_finished_stock' || explicitSourceLabel.includes('半成品') ? '半成品库发货' : '物料库发货'
+    if (!groups.has(label)) groups.set(label, [])
+    groups.get(label).push(task)
+  })
+  return [...groups.entries()].map(([label, tasks]) => ({ key: label, label, tasks }))
+}
 function outsourceSupplyPayload(task = {}) {
   const rawPayload = getRecord(task?.payload) || {}
   const warehousePayload = getRecord(rawPayload.warehouse) || {}
@@ -2988,6 +3013,19 @@ function outsourceShipmentSource(task = {}) {
     purchase_direct: '供应商直发'
   }
   return displayValue(sourceTypeLabels[sourceType] || sourceType)
+}
+function outsourceShipmentProcessName(task = {}) {
+  const payload = outsourceSupplyPayload(task)
+  return firstText(
+    payload.processName,
+    payload.process_name,
+    payload.requiredProcess,
+    payload.required_process,
+    payload.processType,
+    payload.process_type,
+    payload.operationName,
+    payload.operation_name
+  )
 }
 function outsourceShipmentMeta(task = {}) {
   const payload = outsourceSupplyPayload(task)
@@ -3024,6 +3062,23 @@ function outsourceShipmentMeta(task = {}) {
     }
   ]
 }
+function warehouseOutsourceExpandedMeta(task = {}) {
+  const payload = outsourceSupplyPayload(task)
+  const details = warehouseTaskDetails(task)
+  const totalQuantity = details.reduce((sum, row) => sum + (firstNumber(row.quantity, row.qty, row.inboundQuantity, row.inbound_quantity) || 0), 0)
+  const shipmentMeta = outsourceShipmentMeta(task)
+  const processName = outsourceShipmentProcessName(task)
+  return [
+    { label: '工单', value: firstText(payload.orderNo, payload.order_no, payload.outsourceNo, payload.outsource_no, task?.source_biz_id) },
+    ...(isOperationPrepTask(task) && processName ? [{ label: '工序', value: processName }] : []),
+    shipmentMeta.find((entry) => entry.label === '加工方'),
+    { label: '明细', value: `${details.length} 条` },
+    { label: '数量', value: firstText(payload.qty, payload.quantity, payload.totalQty, payload.total_qty, totalQuantity || '') },
+    shipmentMeta.find((entry) => entry.label === '来源'),
+    shipmentMeta.find((entry) => entry.label === '收货地址'),
+    { label: '更新时间', value: formatTime(firstText(task.updated_at, task.updatedAt, payload.updatedAt, payload.updated_at)) }
+  ].filter(Boolean).filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
 function outsourceShipmentRowSource(row = {}, task = {}) {
   return displayValue(firstText(
     row.sourceLabel,
@@ -3053,7 +3108,9 @@ function warehouseTaskTitle(task = {}) {
     const orderNo = firstText(payload.orderNo, payload.order_no, payload.outsourceNo, payload.outsource_no, task?.source_biz_id)
     if (!orderNo) return firstText(task?.title, '委外供料任务')
     if (isOperationPrepTask(task)) {
-      const base = `工序委外备料通知：${orderNo}${outsourceShipmentSource(task) !== '-' ? `（${outsourceShipmentSource(task)}）` : ''}`
+      const processName = outsourceShipmentProcessName(task)
+      const source = outsourceShipmentSource(task)
+      const base = `工序委外备料通知：${orderNo}${processName ? `（${processName}）` : ''}${source !== '-' ? `（${source}）` : ''}`
       const processorName = firstText(payload.processorName, payload.processor_name, payload.supplierName, payload.supplier_name)
       return processorName ? `${base} · ${processorName}` : base
     }
@@ -3371,6 +3428,15 @@ function canSubmitWarehouseTask(task = {}) {
   return kind !== 'shipment' || taskIds(task).length > 0
 }
 function toggleWarehouseOutsourceGroup() { warehouseOutsourceOpen.value = !warehouseOutsourceOpen.value }
+function warehouseOutsourceSourceGroupOpen(key) { return Boolean(warehouseOutsourceSourceOpen.value[key]) }
+function toggleWarehouseOutsourceSourceGroup(key) {
+  warehouseOutsourceSourceOpen.value = { ...warehouseOutsourceSourceOpen.value, [key]: !warehouseOutsourceSourceGroupOpen(key) }
+}
+function warehouseOutsourceGroupHint() {
+  const count = warehouseOutsourceSupplyTasks.value.length
+  if (count && warehouseOutsourceSupplyTasks.value.every(isOperationPrepTask)) return `${count} 项，展开后确认备料`
+  return `${count} 项，展开后确认处理`
+}
 function warehouseTaskActionLabel(task = {}) {
   if (warehouseTaskHasNoAvailableInbound(task)) return '不可入库'
   const kind = warehouseTaskActionKind(task)
@@ -4004,6 +4070,7 @@ onShow(() => {
 .task-group-toggle { flex: 0 0 auto; min-width: 68rpx; height: 48rpx; padding: 0 10rpx 0 14rpx; border: 1rpx solid #99f6e4; border-radius: 999rpx; background: rgba(255,255,255,.88); display: flex; align-items: center; justify-content: center; gap: 6rpx; box-sizing: border-box; }
 .task-group-toggle > text { color: #0f766e; font-size: 21rpx; font-weight: 900; }
 .task-group-card { width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; box-sizing: border-box; }
+.warehouse-handoff-list { padding: 16rpx; border-top: 1rpx solid #dbe4ef; background: #f8fafc; display: grid; gap: 18rpx; }
 .warehouse-handoff-stack { min-width: 0; display: grid; gap: 18rpx; }
 .handoff-card { border-color: #d7e1ed; box-shadow: 0 5rpx 18rpx rgba(15,23,42,.04); }
 .handoff-card .tag-row { flex-wrap: wrap; margin-bottom: 10rpx; }
@@ -4263,8 +4330,14 @@ onShow(() => {
 .shipment-actions .primary-action:active { transform: translateY(1rpx); box-shadow: 0 4rpx 10rpx rgba(15,118,110,.18); }
 .warehouse-group .task-group-head { background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 72%); }
 .warehouse-group .task-group-icon.warehouse-icon { border-color: #bfdbfe; background: #dbeafe; }
-.warehouse-group .warehouse-toggle { border-color: #bfdbfe; }
-.warehouse-group .warehouse-toggle > text { color: #1d4ed8; }
+.outsource-source-list { padding: 14rpx; border-top: 1rpx solid #e2e8f0; background: #f8fafc; display: grid; gap: 12rpx; }
+.outsource-source-group { overflow: hidden; border: 1rpx solid #99f6e4; border-radius: 12rpx; background: #fff; }
+.outsource-source-head { min-height: 76rpx; padding: 12rpx 14rpx; background: #f0fdfa; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; box-sizing: border-box; }
+.outsource-source-head > view { flex: 1; min-width: 0; }
+.outsource-source-head text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outsource-source-head text:first-child { color: #134e4a; font-size: 23rpx; font-weight: 900; }
+.outsource-source-head text:last-child { margin-top: 4rpx; color: #5b6b80; font-size: 19rpx; }
+.outsource-source-group .compact-task-list { border-top: 1rpx solid #ccfbf1; }
 .compact-task-list { padding: 14rpx; border-top: 1rpx solid #e2e8f0; background: #f8fafc; display: grid; gap: 12rpx; }
 .compact-task-card { display: block; width: 100%; min-height: 330rpx; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-shadow: 0 5rpx 16rpx rgba(15,23,42,.04); text-align: left; box-sizing: border-box; }
 .compact-task-card:active { border-color: #93c5fd; background: #f8fbff; }

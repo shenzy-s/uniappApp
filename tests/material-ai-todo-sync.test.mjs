@@ -46,19 +46,31 @@ test("material detail confirmation submits selected line keys instead of only cl
   assert.match(pageSource, /:disabled="submitting \|\| \(!activeMaterialDetailReadonly && !selectedMaterialDetailKeys\.length\)"/);
 });
 
-test("machine transfer todos use the web project and mold grouping with transfer detail", () => {
+test("machine transfer todos use the web project, mold, and part hierarchy with scoped switching", () => {
   assert.match(pageSource, /v-else-if="category\.key === 'machine_transfer'"/);
   assert.match(pageSource, /machineTransferProjectGroups\(task\)/);
+  assert.match(pageSource, /machine-transfer-switcher/);
+  assert.match(pageSource, /switchMachineTransferProject\(task, project\)/);
+  assert.match(pageSource, /switchMachineTransferMold\(task, mold\)/);
+  assert.match(pageSource, /const machineTransferVisibleProjectGroups = task =>/);
+  assert.match(pageSource, /const machineTransferVisibleItems = task => machineTransferVisibleProjectGroups\(task\)/);
+  assert.match(pageSource, /const selectedMachineTransferCount = task => machineTransferVisibleItems\(task\)/);
+  assert.match(pageSource, /machineTransferPartGroupsForItems\(task, mold\.items, mold\.key\)/);
+  assert.match(pageSource, /itemField\(transfer, 'partNo', 'part_no'\)/);
   assert.match(pageSource, /优先级[\s\S]*?APS 加工时间[\s\S]*?周转明细/);
   assert.match(pageSource, /const machineTransferItemView = item => \{[\s\S]*?previousDevice[\s\S]*?nextDevice[\s\S]*?transferDetail: `\$\{previousDevice\} → \$\{nextDevice\}`/);
   assert.match(pageSource, /machineTransferProjects\.length} 个项目，[\s\S]*?machineTransferMolds\.size} 个模具/);
 });
 
-test("temporary-to-semi-finished transfer todos use the web process progress view", () => {
+test("temporary-to-semi-finished transfer todos group by outsource project, order, process, and parts", () => {
   assert.match(pageSource, /v-else-if="isOutsourceTransferCategory\(category\.key\)"/);
   assert.match(pageSource, /OUTSOURCE_TRANSFER_RECORD_TYPES = \{[\s\S]*?semi_finished_transfer: 'outsource_temp_to_semi'[\s\S]*?semi_finished_to_temp: 'outsource_semi_to_temp'/);
-  assert.match(pageSource, /const outsourceTransferProcessGroups = \(task, categoryKey = 'semi_finished_transfer'\) => \{[\s\S]*?outsourceTransferRecordType\(categoryKey\)[\s\S]*?taskHistoryItems\(task\)/);
+  assert.match(pageSource, /const outsourceTransferProcessGroups = \(task, categoryKey = 'semi_finished_transfer'\) => \{[\s\S]*?projectIdentity[\s\S]*?orderIdentity[\s\S]*?process::\$\{label\}/);
+  assert.match(pageSource, /outsourceTransferProjectTitle\(group\)[\s\S]*?outsourceTransferMetaText\(group\)[\s\S]*?outsourceTransferProgressPercent\(group\)/);
+  assert.match(pageSource, /outsourceTransferPartGroupsForItems\(task, group\.pending, `\$\{group\.key\}::pending`\)/);
+  assert.match(pageSource, /partNo && partName && partNo !== partName \? `\$\{partNo\} \/ \$\{partName\}` : \(partNo \|\| partName \|\| '未归属零件'\)/);
   assert.match(pageSource, /未完成记录（\{\{ group\.pending\.length \}\}）[\s\S]*?已完成记录（\{\{ group\.completed\.length \}\}）/);
+  assert.match(pageSource, /function openOutsourceProjectDetails\(group\)/);
   assert.match(pageSource, /临时库转入半成品库/);
   assert.match(pageSource, /委外半成品周转/);
 });

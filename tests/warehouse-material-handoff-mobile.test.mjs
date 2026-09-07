@@ -40,6 +40,26 @@ test("warehouse material handoff submits both confirmation types with warehouse 
   assert.match(pageSource, /if \(isWarehouseMaterialHandoffTask\(task\)\) return ''/, "handoff must never fall through to generic inbound confirmation");
 });
 
+test("warehouse outsource supply tasks mirror the web operation-prep title and detail fields", () => {
+  assert.match(pageSource, /function outsourceShipmentProcessName\(task = \{\}\)/);
+  assert.match(pageSource, /工序委外备料通知：\$\{orderNo\}\$\{processName \? `（\$\{processName\}）` : ''\}\$\{source !== '-' \? `（\$\{source\}）` : ''\}/);
+  assert.match(pageSource, /function warehouseOutsourceExpandedMeta\(task = \{\}\)/);
+  assert.match(pageSource, /\{ label: '工序', value: processName \}/);
+  assert.match(pageSource, /shipmentMeta\.find\(\(entry\) => entry\.label === '加工方'\)/);
+  assert.match(pageSource, /warehouseOutsourceGroupHint\(\)/);
+  assert.match(pageSource, /isOperationPrepTask\(task\) \? '备料完成' : '确认发货并生成发货单'/);
+  assert.match(pageSource, /confirmOutsourceMaterialShipment\(\{[\s\S]*?taskIds: ids[\s\S]*?logisticsCompany: isOperationPrepTask\(task\) \? null/);
+});
+
+test("warehouse outsource supply tasks follow the web source-level collapsed groups", () => {
+  assert.match(pageSource, /const warehouseOutsourceSupplyGroups = computed\(\(\) => groupWarehouseOutsourceTasks\(warehouseOutsourceSupplyTasks\.value\)\)/);
+  assert.match(pageSource, /function groupWarehouseOutsourceTasks\(tasks = \[\]\)/);
+  assert.match(pageSource, /sourceType === 'semi_finished_stock' \|\| explicitSourceLabel\.includes\('半成品'\) \? '半成品库发货' : '物料库发货'/);
+  assert.match(pageSource, /warehouseOutsourceSourceGroupOpen\(group\.key\)/);
+  assert.match(pageSource, /toggleWarehouseOutsourceSourceGroup\(group\.key\)/);
+  assert.match(pageSource, /const warehouseOutsourceSourceOpen = ref\(\{\}\)/);
+});
+
 test("warehouse preparation confirmation follows the web shift project mold part hierarchy", () => {
   for (const helper of [
     "warehouseHandoffPreparationGroups",
