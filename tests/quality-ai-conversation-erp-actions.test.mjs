@@ -12,12 +12,15 @@ test('quality AI queue asks Agent for the complete ERP-backed role queue', () =>
   assert.match(source, /role-queue\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}\?itemLimit=200/)
 })
 
-test('quality todo page keeps the simple current-task panel', () => {
+test('quality todo page includes ERP quality dispatch and current-task panels', () => {
+  assert.match(page, /<text class="panel-title">品质分发待办<\/text>/)
   assert.match(page, /<text class="panel-title">当前待办任务<\/text>/)
   assert.match(page, /没有需要处理的任务卡/)
   assert.match(page, /class="todo-empty"/)
-  assert.match(page, /async function loadTodoPage\(\) \{\s*await loadRoleQueue\(\)[\s\S]*?ensureReconcileTaskDetail/)
-  assert.doesNotMatch(page, /<text class="panel-title">品质分发待办<\/text>/)
+  assert.match(page, /async function loadTodoPage\(\) \{\s*await Promise\.all\(\[loadQualityDispatchTodos\(\), loadRoleQueue\(\)\]\)[\s\S]*?ensureReconcileTaskDetail/)
+  assert.match(page, /listPendingQualityDispatch\(50\)/)
+  assert.match(page, /function openQualityDispatchTodo\(item\)[\s\S]*?\/pages\/exception\/quality-repair\/index\?\$\{query\}/)
+  assert.doesNotMatch(page, /inputText\.value = `\$\{qualityDispatchTitle\(item\)\}：\$\{qualityDispatchContent\(item\)\}。请协助处理品质分发待办。`/)
   assert.doesNotMatch(page, /todo-summary-card/)
 })
 

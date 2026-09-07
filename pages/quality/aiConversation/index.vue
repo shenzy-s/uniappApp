@@ -33,6 +33,46 @@
             <text class="view-title">品质人员待办事项</text>
           </view>
 
+          <view v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">品质分发待办</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : `${qualityDispatchRows.length} 条待处理` }}</text>
+              </view>
+              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
+            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
+              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
+                <view class="quality-dispatch-card-head">
+                  <view>
+                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+                  </view>
+                  <text class="quality-dispatch-status">{{ qualityDispatchActionLabel(item) }}</text>
+                </view>
+                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                <view class="quality-dispatch-meta">
+                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+                <view class="quality-dispatch-timeline">
+                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                    <text>{{ step.label }}</text>
+                    <text>{{ step.note }}</text>
+                  </view>
+                </view>
+                <button class="primary-action" @click="openQualityDispatchTodo(item)">{{ qualityDispatchActionLabel(item) }}</button>
+              </view>
+            </view>
+            <view v-else class="state-card">暂无品质分发待办</view>
+          </view>
+
           <view class="todo-panel">
             <view class="panel-head">
               <view>
@@ -710,6 +750,9 @@ const sessionDrawer = ref(null)
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const qualityDispatchRows = ref([])
+const qualityDispatchLoading = ref(false)
+const qualityDispatchError = ref('')
 const workflowSubmitting = ref(false)
 const qualityDetailPopup = ref(null)
 const activeQualityDetailTask = ref(null)
@@ -845,7 +888,7 @@ const reconcileChainAmount = computed(() => {
 const reconcileChainFlowLabel = computed(() => (
   reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → ') || '-'
 ))
-const todoLoading = computed(() => roleQueueLoading.value)
+const todoLoading = computed(() => roleQueueLoading.value || qualityDispatchLoading.value)
 
 const visibleLocalSessions = computed(() => filterQualityHistorySessions(localSessions.value))
 
@@ -1718,9 +1761,18 @@ function qualityDispatchTimeline(item = {}) {
 }
 
 function openQualityDispatchTodo(item) {
-  currentMode.value = 'chat'
-  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助处理品质分发待办。`
   closeSessionDrawer()
+  const repairId = firstText(item.repairOrderId, item.repair_order_id, item.id)
+  if (!repairId) {
+    toast.showErrorToast('品质分发待办缺少整修单 ID，无法进入处理页面')
+    return
+  }
+  const query = [
+    `repairId=${encodeURIComponent(repairId)}`,
+    `repairNo=${encodeURIComponent(firstText(item.repairNo, item.repair_no))}`,
+    `exceptionId=${encodeURIComponent(firstText(item.exceptionId, item.exception_id))}`
+  ].join('&')
+  uni.navigateTo({ url: `/pages/exception/quality-repair/index?${query}` })
 }
 
 function normalizeMessage(raw = {}) {
@@ -1928,6 +1980,22 @@ async function loadRoleQueue() {
     roleQueueError.value = error?.message || '加载品质人员待办失败'
   } finally {
     roleQueueLoading.value = false
+  }
+}
+
+async function loadQualityDispatchTodos() {
+  qualityDispatchLoading.value = true
+  qualityDispatchError.value = ''
+  try {
+    const response = await qualityAiConversationApi.listPendingQualityDispatch(50)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '品质分发待办读取失败')
+    const payload = response.data || {}
+    qualityDispatchRows.value = normalizeList(payload?.data?.rows || payload?.rows || payload?.data || payload)
+  } catch (error) {
+    qualityDispatchRows.value = []
+    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
+  } finally {
+    qualityDispatchLoading.value = false
   }
 }
 
@@ -2212,7 +2280,7 @@ async function rejectActiveReconcile() {
 }
 
 async function loadTodoPage() {
-  await loadRoleQueue()
+  await Promise.all([loadQualityDispatchTodos(), loadRoleQueue()])
   if (qualityReconcileOpen.value) {
     await Promise.allSettled(qualityReconcileTasks.value.map((task) => ensureReconcileTaskDetail(task)))
   }
