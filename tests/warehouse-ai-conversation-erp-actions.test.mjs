@@ -11,7 +11,7 @@ test('仓库待办汇总在移动端保持一行三列', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
   const mobileStyles = page.slice(page.indexOf('@media screen and (max-width: 480px)'))
 
-  assert.match(api, /role-queue\/\$\{encodeURIComponent\(role\.key\)\}\?itemLimit=200/)
+  assert.match(api, /role-queue\/\$\{encodeURIComponent\(role\.key\)\}\$\{query\}/)
   assert.match(page, /\.summary-card,\.order-stats \{[^}]*grid-template-columns: repeat\(3, 1fr\)/)
   assert.doesNotMatch(mobileStyles, /\.summary-card[^}]*grid-template-columns: 1fr/)
   assert.doesNotMatch(mobileStyles, /\.summary-card view[^}]*border-right: 0/)

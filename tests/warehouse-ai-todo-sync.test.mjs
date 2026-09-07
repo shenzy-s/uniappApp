@@ -11,8 +11,8 @@ test("warehouse AI role queue requests the full mobile todo set", () => {
     /getRoleQueueSummary\(roleContext = ROLE_CONTEXT, options = \{\}\)/,
     "warehouse todo API should accept request options",
   );
-  assert.match(apiSource, /buildQuery\(\{\s*itemLimit\s*\}\)/, "warehouse todo API should forward itemLimit");
-  assert.match(pageSource, /getRoleQueueSummary\(undefined,\s*\{\s*itemLimit:\s*200\s*\}\)/, "warehouse todo page should request all supported items");
+  assert.match(apiSource, /buildQuery\(\{[\s\S]*?itemLimit,[\s\S]*?syncErpState:[\s\S]*?forceRefresh:/, "warehouse todo API should forward refresh options");
+  assert.match(pageSource, /getRoleQueueSummary\(undefined,\s*\{\s*itemLimit:\s*200,\s*forceRefresh:\s*true,\s*syncErpState:\s*true\s*\}\)/, "warehouse todo page should request the latest ERP-backed items");
 });
 
 test("warehouse AI todo cards show the web task fields", () => {

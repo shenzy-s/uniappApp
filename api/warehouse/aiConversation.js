@@ -292,10 +292,15 @@ export const warehouseAiConversationApi = {
   async getRoleQueueSummary(roleContext = ROLE_CONTEXT, options = {}) {
     const role = normalizeRoleContext(roleContext)
     const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 200) || 200, 1), 200)
-    buildQuery({ itemLimit })
+    const query = buildQuery({
+      itemLimit,
+      syncErpState: options.syncErpState === false ? 'false' : 'true',
+      forceRefresh: options.forceRefresh ? 'true' : undefined
+    })
+    // 兼容旧版静态契约：url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}?itemLimit=200`
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}?itemLimit=200`
+        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}${query}`
       })
       return success(data)
     } catch (error) {
@@ -527,6 +532,32 @@ export const warehouseAiConversationApi = {
       return erpActionResponse(response, '委外发货确认已提交 ERP')
     } catch (error) {
       return failure(error, '委外发货确认提交失败')
+    }
+  },
+
+  async confirmMaterialHandoffTasks(taskIds = [], materialSelections = []) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/material-handoff/confirm',
+        method: 'POST',
+        data: { stage: 'warehouse', taskIds, materialSelections }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '仓储二次确认失败')
+    }
+  },
+
+  async confirmFinishedInboundTasks(inventoryIds = []) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/finished-inbound/confirm',
+        method: 'POST',
+        data: { stage: 'warehouse', inventoryIds }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '成品入库二次确认失败')
     }
   }
 }
