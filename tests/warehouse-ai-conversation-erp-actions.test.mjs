@@ -25,7 +25,7 @@ test('仓库待办按业务折叠，精简卡片点击后在弹层展示明细�
   assert.match(page, /const warehousePrimaryOpen = ref\(false\)/)
   assert.match(page, /const warehouseOutsourceOpen = ref\(false\)/)
   assert.match(compactTemplate, /仓库待处理/)
-  assert.match(compactTemplate, /warehouseCompactMeta\(task\)/)
+  assert.match(compactTemplate, /warehouseInboundCardMeta\(task\)/)
   assert.match(compactTemplate, /openWarehouseTaskDetail\(task\)/)
   assert.match(page, /\.compact-task-card \{[^}]*display: block;/)
   assert.doesNotMatch(compactTemplate, /detail-table|ERP 操作/)
@@ -56,6 +56,35 @@ test('仓库待处理将任务数量放在副标题，并在标题行右侧显�
   assert.match(warehouseGroup, /<uni-icons :type="warehousePrimaryOpen \? 'up' : 'down'" size="16" color="#1d4ed8" \/>/)
   assert.doesNotMatch(warehouseGroup, /warehouse-toggle/)
   assert.doesNotMatch(warehouseGroup, /<text>\{\{ warehousePrimaryTaskCount \}\}<\/text>/)
+})
+
+test('入库确认卡片展示与管理端一致的摘要和四项关键字段', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const warehouseGroup = page.slice(
+    page.indexOf('<view v-if="warehouseOperationalTasks.length || warehouseMaterialHandoffTasks.length"'),
+    page.indexOf('<view v-if="warehousePrimaryOpen && warehouseMaterialHandoffTasks.length"')
+  )
+
+  assert.match(warehouseGroup, /<text class="compact-task-eyebrow">\{\{ warehouseTaskActionKind\(task\) === 'processorInbound' \? '加工商成品' : '仓库待处理' \}\}<\/text>/)
+  assert.match(warehouseGroup, /warehouseInboundSummary\(task\)/)
+  assert.match(warehouseGroup, /warehouseInboundCardMeta\(task\)/)
+  assert.match(warehouseGroup, /明细 \/ 办理/)
+  assert.match(page, /function warehouseInboundSummary\(task = \{\}\)/)
+  assert.match(page, /label: '发货单'/)
+  assert.match(page, /label: '待确认'/)
+  assert.match(page, /label: '明细'/)
+  assert.match(page, /label: '收货点'/)
+  assert.match(page, /return inboundTypeLabel\(task, taskPayload\(task\)\)/)
+})
+
+test('入库确认卡片使用紧凑标签和分区信息网格', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /\.warehouse-group \.compact-task-head \.tag \{[^}]*border-radius: 8rpx;/)
+  assert.match(page, /\.warehouse-group \.compact-task-head \.tag\.warning \{[^}]*background: #fff7ed;/)
+  assert.match(page, /\.warehouse-group \.compact-task-head \.tag\.blue \{[^}]*background: #eff6ff;/)
+  assert.match(page, /\.warehouse-group \.compact-task-meta\.inbound-detail-meta \{[^}]*gap: 0;[^}]*border: 1rpx solid #dce6f1;/)
+  assert.match(page, /\.warehouse-group \.compact-task-meta\.inbound-detail-meta > view:nth-child\(odd\) \{[^}]*border-right: 1rpx solid #e7eef6;/)
 })
 
 test('班次备料、二次确认和历史记录随仓库待处理一起折叠', () => {
@@ -175,8 +204,11 @@ test('加工商成品待入库使用 Web 待办的发货单、明细和数量口
 
   assert.match(page, /kind === 'processorInbound'[\s\S]*payload\.deliveryNo[\s\S]*payload\.shipmentNo/)
   assert.match(page, /加工商成品待入库/)
+  assert.match(page, /加工商成品待入库：\$\{bizNo\}\$\{warehouseName \? `（\$\{warehouseName\}）` : ''\}/)
+  assert.match(page, /processorInboundSummary\(task\)/)
   assert.match(page, /processorInboundPrimaryMeta\(activeWarehouseTask\)/)
   assert.match(page, /processorInboundFacts\(activeWarehouseTask\)/)
+  assert.match(page, /processorInboundWarehouseName\(task\)/)
   assert.match(page, /function warehouseTaskUsesInboundColumns[\s\S]*=== 'supplierInbound'/)
   assert.match(page, /function warehouseTaskUsesInboundColumns\(task = \{\}\) \{\s*return warehouseTaskActionKind\(task\) === 'supplierInbound'\s*\}/)
 })
