@@ -14,17 +14,19 @@ const backendSource = readFileSync(
   "utf8",
 );
 
-test("product shipment only lists eligible orders that still have quantity to ship", () => {
+test("product shipment uses the current shipment context instead of loading each legacy order part list", () => {
   assert.match(
     pageSource,
     /\['producing', 'shipping'\]\.includes\(order\.stage\)/,
   );
-  assert.doesNotMatch(pageSource, /\['accepted', 'material_receiving', 'producing', 'shipping'\]/);
-  assert.match(pageSource, /candidates\.map\(async \(order\) => \(\{ order, parts: await fetchOrderParts\(order\.id\) \}\)\)/);
-  assert.match(pageSource, /\.filter\(\(\{ parts \}\) => parts\.some\(\(part\) => remainQty\(part\) > 0\)\)/);
+  assert.match(pageSource, /processorApi\.getProductShipmentContext\(\)/);
+  assert.match(pageSource, /const contextParts = rowsOf\(context\.rows\)\.map\(normalizeContextPart\)\.filter\(Boolean\)/);
+  assert.match(pageSource, /const partsByOrder = new Map\(\)/);
+  assert.doesNotMatch(pageSource, /processorApi\.listOrders\(\)/);
+  assert.doesNotMatch(pageSource, /processorApi\.getOrderParts\(orderId\)/);
 });
 
-test("product shipment always sends every selected part's remaining quantity", () => {
+test("product shipment uses the server-calculated remaining quantity and submits selected orders as one batch", () => {
   assert.match(pageSource, /const shippableParts = computed/);
   assert.match(
     pageSource,
@@ -32,19 +34,21 @@ test("product shipment always sends every selected part's remaining quantity", (
   );
   assert.match(
     pageSource,
+    /const contextRemainingQty = Number\(part\.remaining_qty \?\? part\.remainingQty\)/,
+  );
+  assert.match(
+    pageSource,
     /Number\(part\.order_qty \|\| part\.orderQty \|\| 0\) - Number\(part\.product_shipped_qty \|\| part\.productShippedQty \|\| 0\)/,
   );
+  assert.match(pageSource, /processorApi\.createProductShipmentBatch\(\{/);
+  assert.doesNotMatch(pageSource, /processorApi\.createProductShipment\(\{/);
   assert.doesNotMatch(pageSource, /shipQtyText|handleShipQtyInput|fillAllQty|qty-input/);
 });
 
-test("server serializes quantity checks and rejects totals above the order quantity", () => {
+test("server exposes a batch shipment endpoint and rejects quantities above the remaining amount", () => {
   assert.match(
     backendSource,
-    /if order\.stage not in \('producing', 'shipping'\):/,
-  );
-  assert.match(
-    backendSource,
-    /EntrustOrderPart\.order_id == order\.id,\s*\)\.with_for_update\(\)/,
+    /async def create_product_shipment_batch\(/,
   );
   assert.match(backendSource, /if qty > remain:/);
   assert.match(backendSource, /发货数量超出剩余可发量/);
