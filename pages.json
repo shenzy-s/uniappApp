@@ -202,6 +202,12 @@
           }
         },
         {
+          "path": "additionalProcessingFee/index",
+          "style": {
+            "navigationBarTitleText": "额外加工费"
+          }
+        },
+        {
           "path": "supplierInfo/index",
           "style": {
             "navigationBarTitleText": "厂家信息维护"

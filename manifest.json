@@ -241,6 +241,10 @@
                 },
                 {
                     "type" : "file",
+                    "value" : "api/purchase/additionalProcessingFee.js"
+                },
+                {
+                    "type" : "file",
                     "value" : "api/purchase/hardwarePrice.js"
                 },
                 {
