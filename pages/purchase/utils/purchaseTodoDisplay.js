@@ -197,3 +197,49 @@ export function sortPurchaseTodoCards(cards = []) {
     return text(left.title).localeCompare(text(right.title), 'zh-CN')
   })
 }
+
+// Presentation fallback only: workflow precedence remains in the workbench.
+export function purchaseStatusDisplayLabel(value) {
+  const status = text(value)
+  const labels = {
+    pending_supplier_quote: '待供应商报价',
+    waiting_supplier_reply: '待供应商回复',
+    pending_supplier: '待供应商处理',
+    pending_supplier_acceptance: '待供应商接单',
+    pending_supplier_confirm: '待确认供应商',
+    pending_supplier_decision: '待确认供应商',
+    supplier_decision: '待确认供应商',
+    pending_pricing_confirm: '待确认价格',
+  }
+  const key = status.toLowerCase()
+  if (Object.prototype.hasOwnProperty.call(labels, key)) return labels[key]
+  return /[\u4e00-\u9fff]/.test(status) ? status : '状态同步中'
+}
+
+export function buildPurchaseQuoteReminder({ groupId, candidates = [], states = [] } = {}) {
+  const blockedStates = new Set([
+    'pending_supplier_confirm', 'pending_supplier_decision', 'supplier_decision',
+    'price_approval_required', 'price_approval', 'price_approval_pending', 'pending_price_approval',
+    'pending_order', 'awaiting_backend_order', 'purchase', 'followup', 'accepted', 'completed', 'closed',
+    'awaiting_supplier_acceptance', 'supplier_acceptance_published', 'accept_pending', 'pending_acceptance',
+    'pending_supplier_acceptance', 'awaiting_acceptance', 'waiting_supplier_acceptance', 'order_pending_acceptance',
+    'submitted_to_erp', 'quote_submitted_to_erp', 'rejected', 'order_rejected', 'supplier_rejected',
+  ])
+  if (!text(groupId) || states.some((state) => blockedStates.has(text(state).toLowerCase()) || /待确认供应商|待接单|待供应商确认|待.*审批|已下单|跟单中|已接单|已完成|已拒单/.test(text(state)))) return null
+  const pending = candidates.find((candidate) => {
+    if (!candidate || candidate.hasQuote) return false
+    const status = text(candidate.status || candidate.statusCode || candidate.status_code).toLowerCase()
+    if (blockedStates.has(status)) return false
+    const supplierId = text(candidate.supplierId || candidate.supplier_id || candidate.partnerId || candidate.partner_id)
+    const dispatched = candidate.statusTone === 'inquired' || candidate.submittedAt || candidate.dispatchId || candidate.dispatch_id ||
+      ['published', 'quote_pending', 'quote_collecting', 'pending_quote', 'inquiry_sent', 'awaiting_quote'].includes(status)
+    return Boolean(supplierId && dispatched)
+  })
+  if (!pending) return null
+  const dispatchId = text(pending.dispatchId || pending.dispatch_id || pending.erpDispatchId || pending.erp_dispatch_id)
+  return {
+    groupId,
+    supplierId: text(pending.supplierId || pending.supplier_id || pending.partnerId || pending.partner_id),
+    ...(dispatchId ? { dispatchId } : {}),
+  }
+}
