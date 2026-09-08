@@ -12,7 +12,6 @@ export function showPlatformNotice(title, options = {}) {
   const icon = options.icon || 'none'
   const duration = Number(options.duration || 2200)
 
-  // #ifdef APP-PLUS
   if (text.length > APP_TOAST_MAX_LENGTH || /[\r\n]/.test(text)) {
     uni.showModal({
       title: options.modalTitle || (icon === 'error' ? '操作失败' : '提示'),
@@ -22,7 +21,6 @@ export function showPlatformNotice(title, options = {}) {
     })
     return
   }
-  // #endif
 
   uni.showToast({
     title: text,
