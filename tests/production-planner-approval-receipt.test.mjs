@@ -58,6 +58,15 @@ test('planner approval task helpers tolerate the empty initial task state', () =
   assert.match(helpers, /function preplanDueTaskStage\(task = \{\}\) \{\s*const source = preplanDueTaskRecord\(task\)/)
 })
 
+test('planner approval keeps the backend failure reason visible in its dialog', () => {
+  const template = page.slice(page.indexOf('<view v-if="preplanDueOpen"'), page.indexOf('<view v-if="preplanAddOpen"'))
+  const helpers = page.slice(page.indexOf('function preplanDueTaskFailureText'), page.indexOf('function preplanDueTaskNumber'))
+  assert.match(template, /v-if="preplanDueTaskFailureText\(preplanDueTask\)" class="preplan-due-failure"/)
+  assert.match(helpers, /readableErrorText\(source\.errorSummary\)[\s\S]*?readableErrorText\(source\.error_summary\)/)
+  assert.match(helpers, /source\.failures \|\| source\.failureDetails \|\| source\.failure_details/)
+  assert.match(helpers, /批次审批排程失败，请检查资源建议、交期和工艺配置后重试/)
+})
+
 test('planner approval progress matches the Web elapsed time and full task statistics', () => {
   const template = page.slice(page.indexOf('<view v-if="preplanDueTask"'), page.indexOf('<view v-if="preplanAddOpen"'))
   const progress = page.slice(page.indexOf('function preplanDueTaskElapsedText'), page.indexOf('function preplanDueReadCount'))

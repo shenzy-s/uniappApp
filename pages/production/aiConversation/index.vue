@@ -2257,6 +2257,9 @@
                 无委外项时自动使用项目交期 {{ activePreplanSection.projectDueDate || '（未设置）' }}；有委外项时请单独填写委外交期。
               </text>
             </view>
+            <view v-if="preplanDueTaskFailureText(preplanDueTask)" class="preplan-due-failure">
+              <text>{{ preplanDueTaskFailureText(preplanDueTask) }}</text>
+            </view>
             <view v-if="preplanDueTask" class="preplan-due-progress">
               <view class="preplan-due-progress-head">
                 <text>{{ preplanDueTaskStageText(preplanDueTask) }}</text>
@@ -2860,9 +2863,9 @@ import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
 const toast = useToast()
-if (typeof toast.error !== 'function') {
-  toast.error = toast.showErrorToast
-}
+// Keep production planner notices text-only; native error/success icons obscure
+// long scheduling feedback in the compact mobile conversation view.
+toast.error = (title, duration) => toast.showToast(title, 'none', duration)
 const currentMode = ref('todo')
 const sessionId = ref('')
 const messages = ref([])
@@ -6421,7 +6424,7 @@ async function submitUrgentOrder() {
       throw new Error(response?.data?.message || response?.message || response?.msg || '提交紧急插单失败')
     }
     urgentOrderDialog.value?.close?.()
-    uni.showToast({ title: '紧急插单已提交', icon: 'success' })
+    uni.showToast({ title: '紧急插单已提交', icon: 'none' })
   } catch (error) {
     toast.error(error?.message || '提交紧急插单失败')
   } finally {
@@ -8649,7 +8652,7 @@ async function submitExceptionReport() {
   try {
     const response = await exceptionApi.report(payload)
     exceptionReportNotice.value = response?.msg || response?.message || '异常已上报成功'
-    uni.showToast({ title: '异常已上报', icon: 'success' })
+    uni.showToast({ title: '异常已上报', icon: 'none' })
     exceptionReportDialog.value?.close?.()
     exceptionReportForm.value = createExceptionReportForm()
   } catch (error) {
@@ -10617,7 +10620,7 @@ async function submitAwardConfirm() {
     if (normalizeList(state.messages).length) applySessionState(state)
     else await refreshCurrentSessionMessages(messages.value.filter((message) => message.role === 'assistant').length)
     awardDialog.value?.close()
-    uni.showToast({ title: '已提交定标审批', icon: 'success' })
+    uni.showToast({ title: '已提交定标审批', icon: 'none' })
   } catch (error) {
     toast.error(error?.message || '提交定标失败')
   } finally {
@@ -12762,7 +12765,7 @@ async function refreshPreplanMoldDueSuggestions() {
     preplanOperationSelectionMap.value = { ...nextSelectionMap, ...refreshedSelections }
     activePreplanSection.value = { ...activePreplanSection.value, rows: nextRows }
     closePreplanMoldDueEditor(true)
-    uni.showToast({ title: '模具交期已更新，建议已刷新', icon: 'success' })
+    uni.showToast({ title: '模具交期已更新，建议已刷新', icon: 'none' })
   } catch (error) {
     uni.showToast({ title: error?.message || '按新交期重新计算委外建议失败', icon: 'none' })
   } finally {
@@ -13132,6 +13135,19 @@ function preplanDueTaskStageText(task = {}) {
     failed: '审批排程失败'
   }[stage] || '审批排程处理中'
 }
+function preplanDueTaskFailureText(task = {}) {
+  if (!isUploadTaskFailed(preplanDueTaskStatus(task))) return ''
+  const source = preplanDueTaskRecord(task)
+  const result = record(source.result) || record(source.data?.result) || record(source.data) || {}
+  const summary = readableErrorText(source.errorSummary)
+    || readableErrorText(source.error_summary)
+    || readableErrorText(result.errorSummary)
+    || readableErrorText(result.error_summary)
+  if (summary) return summary
+  const failures = normalizeList(source.failures || source.failureDetails || source.failure_details || result.failures || result.failureDetails || result.failure_details)
+  const details = failures.map((failure) => readableErrorText(failure)).filter(Boolean).join('；')
+  return details || '批次审批排程失败，请检查资源建议、交期和工艺配置后重试。'
+}
 function preplanDueTaskNumber(task = {}, camelKey, snakeKey) {
   return numberValue(firstText(task?.[camelKey], task?.[snakeKey]), 0)
 }
@@ -13447,7 +13463,7 @@ async function submitPreplanDueConfirmation() {
     setPreplanDueTask(mergePreplanDueTask(preplanDueTask.value, task))
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
-    uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
+    uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: 'none' })
     const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
     // The server sends a proactive receipt for AI sessions, but its delivery
     // is asynchronous. Persist the same id locally as a fallback so the
@@ -14837,6 +14853,8 @@ onUnload(() => {
 .preplan-due-panel picker { width:50%; min-width:360rpx; }
 .preplan-date-picker { height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; line-height:48rpx; box-sizing:border-box; }
 .preplan-date-picker.placeholder { color:#94a3b8; }
+.preplan-due-failure { margin-bottom:14rpx; padding:14rpx 16rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fef2f2; box-sizing:border-box; }
+.preplan-due-failure text { display:block; color:#dc2626; font-size:20rpx; font-weight:800; line-height:1.45; word-break:break-word; }
 .preplan-due-progress { margin-bottom:14rpx; padding:16rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; box-sizing:border-box; }
 .preplan-due-progress-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .preplan-due-progress-head > text { min-width:0; flex:1; color:#0f172a; font-size:22rpx; font-weight:900; line-height:30rpx; }
