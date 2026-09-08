@@ -764,7 +764,7 @@ function normalizeRows(data) {
 
 export default {
   setup() {
-    const toast = useToast()
+    const toast = useToast({ icon: 'none' })
     const pagingRef = ref(null)
     const detailPopupRef = ref(null)
     const moldDuePopupRef = ref(null)

@@ -1848,7 +1848,12 @@
           <button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat"><uni-icons type="plusempty" size="17" color="#334155" /><text>新对话</text></button>
         </view>
         <view class="drawer-section">
-          <view class="drawer-section-title"><uni-icons type="chatbubble" size="17" color="#64748b" /><text>历史记录</text></view>
+          <view class="drawer-section-title">
+            <view class="drawer-section-title-copy"><uni-icons type="chatbubble" size="17" color="#64748b" /><text>历史记录</text></view>
+            <button class="history-refresh" :disabled="historyRefreshing" @click.stop="refreshHistorySessions">
+              <uni-icons :class="{ 'history-refresh-icon': historyRefreshing }" type="refreshempty" size="17" color="#2563eb" />
+            </button>
+          </view>
           <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
           <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
             <text class="session-group-title">{{ group.label }}</text>
@@ -2865,6 +2870,7 @@ const contentScrollTop = ref(0)
 const contentAtBottom = ref(true)
 const sessionDrawer = ref(null)
 const localSessions = ref([])
+const historyRefreshing = ref(false)
 const openSessionMenuId = ref('')
 const activeUploadViewToken = ref('')
 const PAGE_NAV_TITLE = '排产人员AI对话'
@@ -9702,6 +9708,15 @@ async function syncSidebarSummaries() {
   localSessions.value = remote.length ? [...remote, ...preservedLocal].slice(0, 50) : preservedLocal
   persistLocalSessions()
 }
+async function refreshHistorySessions() {
+  if (historyRefreshing.value) return
+  historyRefreshing.value = true
+  try {
+    await syncSidebarSummaries()
+  } finally {
+    historyRefreshing.value = false
+  }
+}
 function saveLocalSession(item) {
   const normalized = normalizeSessionSummary(item)
   if (!isVisibleHistorySession(normalized)) return
@@ -14950,8 +14965,13 @@ onUnload(() => {
 .drawer-link.active { background:#dde7f3; }
 .drawer-link text { margin-left:12rpx; font-size:25rpx; font-weight:800; color:#334155; }
 .drawer-section { flex:1; min-height:0; padding:0 0 calc(36rpx + env(safe-area-inset-bottom)); overflow:auto; box-sizing:border-box; }
-.drawer-section-title { position:sticky; top:0; z-index:20; display:flex; align-items:center; padding:18rpx 14rpx 12rpx; background:#f8fafc; box-shadow:0 1rpx 0 #e2e8f0; }
-.drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
+.drawer-section-title { position:sticky; top:0; z-index:20; min-height:68rpx; display:flex; align-items:center; justify-content:space-between; padding:10rpx 8rpx 10rpx 14rpx; background:#f8fafc; box-shadow:0 1rpx 0 #e2e8f0; box-sizing:border-box; }
+.drawer-section-title-copy { min-width:0; display:flex; align-items:center; }
+.drawer-section-title-copy text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
+.history-refresh { flex:0 0 auto; width:52rpx; height:52rpx; min-height:52rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.history-refresh:active { background:#eaf2ff; }.history-refresh[disabled] { opacity:.55; }
+.history-refresh-icon { animation:historyRefreshSpin .8s linear infinite; }
+@keyframes historyRefreshSpin { to { transform:rotate(360deg); } }
 .session-empty { padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
 .session-group { margin-bottom:18rpx; overflow:visible; }
 .session-group-title { display:block; padding:8rpx 14rpx 10rpx; color:#94a3b8; font-size:21rpx; line-height:1.35; }

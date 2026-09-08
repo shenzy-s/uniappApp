@@ -4,6 +4,12 @@ import { test } from 'node:test'
 
 const source = readFileSync(new URL('../pages/production/aiConversation/index.vue', import.meta.url), 'utf8')
 
+test('planner history drawer can refresh the sidebar session list', () => {
+  assert.match(source, /class="history-refresh"[\s\S]*?@click\.stop="refreshHistorySessions"/)
+  assert.match(source, /const historyRefreshing = ref\(false\)/)
+  assert.match(source, /async function refreshHistorySessions\(\) \{[\s\S]*?await syncSidebarSummaries\(\)/)
+})
+
 test('production AI replies render markdown links as clickable labels', () => {
   const messageTemplate = source.slice(source.indexOf('class="message-content"'), source.indexOf('class="mold-zip-progress-card"'))
   assert.match(messageTemplate, /messageContentBlocks\(message\.content\)/)
