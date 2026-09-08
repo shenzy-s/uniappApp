@@ -1409,7 +1409,11 @@ export default {
             iconColor: '#ef4444',
             path: '/pages/supplyChain/processorRejectReason/index',
             permissions: ['supplyChain:processorRejectReason:list'],
-            routeKeys: ['outsource/processorRejectReason|processorRejectReason|拒单原因维护', 'supplyChain:processorRejectReason'],
+            routeKeys: [
+              'outsource/processorRejectReason|processorRejectReason|拒单原因维护',
+              'supplyChain:processorRejectReason',
+              'supply-chain.processor.reject-reason',
+            ],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
@@ -3677,6 +3681,46 @@ export default {
       return ensureFixedStaticGroup(groups, 'supplyChainCollaboration')
     }
 
+    function ensureProcessorRejectReasonItem(groups = []) {
+      const sourceGroup = menuGroups.find((group) => group.key === 'supplyChainCollaboration')
+      const sourceItemIndex = sourceGroup?.items?.findIndex(
+        (item) => item.path === '/pages/supplyChain/processorRejectReason/index'
+      ) ?? -1
+      if (!sourceGroup || sourceItemIndex < 0) return groups
+
+      const sourceItem = sourceGroup.items[sourceItemIndex]
+      const itemIdentity = getMenuItemIdentity(sourceItem)
+      if (groups.some((group) => group.items.some((item) => getMenuItemIdentity(item) === itemIdentity))) {
+        return groups
+      }
+
+      const sourceGroupIndex = menuGroups.findIndex((group) => group.key === sourceGroup.key)
+      const groupOrder = getMenuGroupDisplayOrder(sourceGroup, sourceGroupIndex)
+      const fallbackItem = {
+        ...sourceItem,
+        sourceGroupKey: sourceGroup.key,
+        sourceGroupTitle: sourceGroup.title,
+        orderPath: createStaticOrderPath(groupOrder, sourceItemIndex),
+        parentOrderPath: createStaticOrderPath(groupOrder, sourceItemIndex),
+      }
+      const targetIndex = groups.findIndex((group) => (
+        group.key === sourceGroup.key || normalizeText(group.title) === normalizeText(sourceGroup.title)
+      ))
+      if (targetIndex < 0) {
+        return [...groups, {
+          ...sourceGroup,
+          order: groupOrder,
+          orderPath: createStaticOrderPath(groupOrder),
+          items: [fallbackItem],
+        }]
+      }
+      return groups.map((group, index) => (
+        index === targetIndex
+          ? { ...group, items: [...group.items, fallbackItem] }
+          : group
+      ))
+    }
+
     function ensureProcessorAiShortcut(groups = []) {
       const source = menuGroups.find((group) => group.key === 'processor')
       const sourceItem = source?.items?.find((item) => normalizeText(item.name) === '加工方工作台')
@@ -3745,14 +3789,14 @@ export default {
       applicationCount.value
       if (!menuLoadedSuccessfully.value) return []
       if (navigationCatalogLoaded.value && navigationCatalog.value.length > 0) {
-        return buildCatalogGroups()
+        return ensureProcessorRejectReasonItem(buildCatalogGroups())
           .map(filterVisibleItems)
           .map(withMenuBadges)
           .map((group) => ({ ...group, displayItems: createDisplayItems(group) }))
           .filter((group) => group.items.length > 0)
       }
       if (!toArray(routerMenus.value).length) return []
-      const groups = buildBackendGroups()
+      const groups = ensureProcessorRejectReasonItem(buildBackendGroups())
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)

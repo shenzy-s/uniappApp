@@ -29,16 +29,15 @@ test('web processor maintenance routes map to mobile pages', () => {
   ]) assert.match(home, new RegExp(`['"]${route}['"]`))
 })
 
-test('processor reject reason is visible under the processor collaboration menu', () => {
+test('supplier and processor reject-reason menus keep distinct mobile mappings', () => {
   const home = read('pages/index/index.vue')
-  const processorEnd = home.indexOf("name: '加工方工作台',")
-  const processorStart = home.lastIndexOf("name: '拒单原因维护',", processorEnd)
-  const processorSection = home.slice(processorStart, processorEnd)
-  assert.match(processorSection, /parentName: '加工商协同'/)
-  assert.match(processorSection, /path: '\/pages\/supplyChain\/processorRejectReason\/index'/)
-  assert.match(processorSection, /permissions: \['supplyChain:processorRejectReason:list'\]/)
-  assert.match(processorSection, /outsource\/processorRejectReason/)
-  assert.match(processorSection, /supplyChain:processorRejectReason/)
+  assert.match(home, /parentName: '供应商协同',[\s\S]*?path: '\/pages\/purchase\/supplierRejectReason\/index'[\s\S]*?permissions: \['supplyChain:supplierRejectReason:list'\]/)
+  assert.match(home, /parentName: '加工商协同',[\s\S]*?path: '\/pages\/supplyChain\/processorRejectReason\/index'/)
+  assert.match(home, /permissions: \['supplyChain:processorRejectReason:list'\]/)
+  assert.match(home, /outsource\/processorRejectReason\|processorRejectReason\|拒单原因维护/)
+  assert.match(home, /function ensureProcessorRejectReasonItem\(groups = \[\]\)/)
+  assert.match(home, /ensureProcessorRejectReasonItem\(buildCatalogGroups\(\)\)/)
+  assert.match(home, /ensureProcessorRejectReasonItem\(buildBackendGroups\(\)\)/)
 })
 
 test('maintenance APIs preserve backend permission contracts and paths', () => {
@@ -80,6 +79,17 @@ test('reason maintenance matches web card controls', () => {
   assert.match(source, />修改<\/button>/)
 })
 
+test('processor reason lists remove empty filters before mobile GET requests', () => {
+  for (const [file, endpoint] of [
+    ['processorRejectReason', 'processor-order-reject-reasons'],
+    ['processorMaterialReceiptExceptionReason', 'processor-material-receipt-exception-reasons'],
+  ]) {
+    const source = read(`pages/supplyChain/api/${file}.js`)
+    assert.match(source, /function cleanQuery\(params = \{\}\)/)
+    assert.match(source, new RegExp(`http\\.get\\('/outsource/${endpoint}', cleanQuery\\(params\\)\\)`))
+    assert.match(source, /value !== undefined && value !== null && String\(value\)\.trim\(\) !== ''/)
+  }
+})
 test('supply-chain pages only import the component packaged with their subpackage', () => {
   for (const file of [
     'pages/supplyChain/processorRejectReason/index.vue',
