@@ -60,10 +60,17 @@ test('purchase formal reconcile conversation renders the current approval flow i
   assert.match(purchase, /reconcileConversationStepDone/)
 })
 
-test('reconcile previews contain no final workflow or external submission action', () => {
-  const purchaseFooter = block(purchase, '<view v-if="!activeReconcileWorkflowTask" class="reconcile-preview-actions">')
+test('purchase workflow previews expose approval actions while read-only previews stay action-free', () => {
+  const purchaseFooterStart = purchase.indexOf('<view v-if="!activeReconcileWorkflowTask" class="reconcile-preview-actions">')
+  const purchaseTaskFooterStart = purchase.indexOf('<view v-else class="reconcile-preview-actions reconcile-workflow-preview-actions">')
+  assert.notEqual(purchaseFooterStart, -1)
+  assert.ok(purchaseTaskFooterStart > purchaseFooterStart)
+  const purchaseFooter = purchase.slice(purchaseFooterStart, purchaseTaskFooterStart)
   assert.doesNotMatch(purchaseFooter, /approveReconcileWorkflowTask|openReconcileWorkflowReject/)
   assert.match(purchaseFooter, /generateReconcileSelection/)
+  const purchaseTaskFooter = block(purchase, '<view v-else class="reconcile-preview-actions reconcile-workflow-preview-actions">', 1300)
+  assert.match(purchaseTaskFooter, /openReconcileWorkflowReject\(activeReconcileWorkflowTask\)/)
+  assert.match(purchaseTaskFooter, /approveReconcileWorkflowTask\(activeReconcileWorkflowTask\)/)
 
   for (const [source, marker] of [
     [quality, '<view class="reconcile-dialog-footer reconcile-preview-footer">'],
@@ -88,8 +95,9 @@ test('reconcile previews contain no final workflow or external submission action
   assert.doesNotMatch(supplierFooter, /confirmActiveSupplierReconcile|submitActiveReconcileLineDisputes|确认对账|提交异议/)
 })
 
-test('final actions remain on task cards and external line drafts remain editable', () => {
+test('final actions remain on task cards and purchase details while external line drafts remain editable', () => {
   assert.match(purchase, /@click\.stop="approveReconcileWorkflowTask\(task\)"/)
+  assert.match(purchase, /@click="approveReconcileWorkflowTask\(activeReconcileWorkflowTask\)"/)
   assert.match(quality, /@click="handleReconcilePrimaryAction\(task\)"/)
   assert.match(warehouse, /@click="handleReconcilePrimaryAction\(task\)"/)
   assert.match(finance, /@click\.stop="handleFinanceReconcilePrimaryAction\(task\)"/)

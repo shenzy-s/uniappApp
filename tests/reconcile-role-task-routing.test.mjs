@@ -271,7 +271,6 @@ test('全部内部角色页面使用共享对账分类和去重后进入专用�
   const pages = [
     ['pages/quality/aiConversation/index.vue', 'quality_user'],
     ['pages/warehouse/aiConversation/index.vue', 'warehouse_user'],
-    ['pages/purchase/managerAiConversation/index.vue', 'purchase_manager'],
     ['pages/finance/aiConversation/index.vue', 'finance_user'],
     ['pages/generalManager/aiConversation/index.vue', 'general_manager']
   ]
@@ -282,6 +281,12 @@ test('全部内部角色页面使用共享对账分类和去重后进入专用�
     assert.match(page, /dedupeReconcileRoleTasks\(/, path)
     assert.match(page, new RegExp(`isReconcileRoleTask\\(task, '${roleKey}'\\)`), path)
   }
+
+  const purchasePage = read('pages/purchase/managerAiConversation/index.vue')
+  assert.match(purchasePage, /from '\.\.\/utils\/reconcileRoleTask(?:\.js)?'/)
+  assert.match(purchasePage, /dedupeReconcileRoleTasks\(/)
+  assert.match(purchasePage, /activeRoleTasks\.value\.filter\(isErpPurchaseManagerReconcileTask\)/)
+  assert.match(purchasePage, /isPurchaseManagerReconcileTask\(row\)/)
 })
 
 test('采购主管异议提交保留正式字段并在任务失效时清缓存刷新', () => {
