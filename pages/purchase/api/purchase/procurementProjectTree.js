@@ -13,9 +13,9 @@ function firstText(...values) {
 
 function roleContext(roleKey) {
   if (roleKey === 'purchase_manager') {
-    return { key: 'purchase_manager', label: '采购主管', title: '采购主管AI对话' }
+    return { key: 'purchase_manager', label: '采购主管', title: '采购主管工作台' }
   }
-  return { key: 'purchase_user', label: '采购人员', title: '采购人员AI对话' }
+  return { key: 'purchase_user', label: '采购人员', title: '采购人员工作台' }
 }
 
 function sessionIdOf(response = {}) {

@@ -109,8 +109,8 @@ test('采购 AI 守卫按角色隔离，并在无权时切换回首页', () => {
   assert.match(purchasePage, /procurementAiGuard\([\s\S]*?\['ai:procurementConversation:purchaseUser'\][\s\S]*?\['purchase_user'\]/)
   assert.match(managerPage, /import \{ procurementAiGuard \} from '\.\.\/router\/guard'/)
   assert.match(managerPage, /procurementAiGuard\([\s\S]*?\['ai:procurementConversation:purchaseManager'\][\s\S]*?\['purchase_manager'\]/)
-  assert.match(indexPage, /name: '采购人员AI对话'[\s\S]*?permissions: \['ai:procurementConversation:purchaseUser'\][\s\S]*?accessRoles: \['purchase_user'\][\s\S]*?exactRoles: \['purchase_user'\]/)
-  assert.match(indexPage, /name: '采购主管AI页面'[\s\S]*?permissions: \['ai:procurementConversation:purchaseManager'\][\s\S]*?accessRoles: \['purchase_manager'\][\s\S]*?exactRoles: \['purchase_manager'\]/)
+  assert.match(indexPage, /name: '采购人员工作台'[\s\S]*?permissions: \['ai:procurementConversation:purchaseUser'\][\s\S]*?accessRoles: \['purchase_user'\][\s\S]*?exactRoles: \['purchase_user'\]/)
+  assert.match(indexPage, /name: '采购主管工作台'[\s\S]*?permissions: \['ai:procurementConversation:purchaseManager'\][\s\S]*?accessRoles: \['purchase_manager'\][\s\S]*?exactRoles: \['purchase_manager'\]/)
   assert.doesNotMatch(indexPage, /function hasProcurementAiPageAccess/)
 })
 
@@ -206,6 +206,14 @@ test('采购类移动端支持 Web 零件状态流程富消息', () => {
   assert.match(partStatusPopup, /已延期/)
   assert.match(partStatusPopup, /preferredExpandedKeys/)
   assert.match(partStatusPopup, /!\['-', '—', 'null', 'undefined'\]\.includes/)
+})
+
+test('采购人员移动端报价卡片透传审批与比价操作状态', () => {
+  assert.equal((purchasePage.match(/:compare-visible="todoCompareButtonState\((?:purchaseOrder|row)\)\.visible"/g) || []).length, 2)
+  assert.equal((purchasePage.match(/:compare-enabled="todoCompareButtonState\((?:purchaseOrder|row)\)\.enabled"/g) || []).length, 2)
+  assert.equal((purchasePage.match(/:compare-label="todoCompareButtonState\((?:purchaseOrder|row)\)\.label"/g) || []).length, 2)
+  assert.match(purchasePage, /@compare="openPriceApprovalPopup\(purchaseOrder, \$event, row\)"/)
+  assert.match(purchasePage, /@compare="openPriceApprovalPopup\(row, \$event, row\)"/)
 })
 
 test('采购人员移动端报价状态同步 Web 工作台供应商任务来源', () => {

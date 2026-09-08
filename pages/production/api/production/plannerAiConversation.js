@@ -1,4 +1,4 @@
-﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 
 import { http, schedulingHttp } from '../request'
 
@@ -304,7 +304,7 @@ export const productionPlannerAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建排产人员 AI 对话失败', { state: {} })
+      return failure(error, '创建排产人员工作台失败', { state: {} })
     }
   },
 
@@ -315,7 +315,7 @@ export const productionPlannerAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '加载排产人员 AI 对话失败', { state: {} })
+      return failure(error, '加载排产人员工作台失败', { state: {} })
     }
   },
 

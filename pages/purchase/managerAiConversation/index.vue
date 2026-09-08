@@ -1677,7 +1677,7 @@ function managerWorkbenchStatusFromRow(row = {}) {
   const hasState = (values) => managerWorkbenchHasState(row, values) || values.includes(normalized) || values.includes(priceStatus)
 
   if (hasState(['exception', 'exception_reported', 'supplier_exception_reported', 'purchase_exception_reported', 'delivery_exception_reported'])) return { label: '异常', tone: 'danger' }
-  if (hasState(['price_approval_pending', 'pending_price_approval']) || managerWorkbenchHasText(row, (value) => value === '待总经理审批')) return { label: '待审批', tone: 'active' }
+  if (hasState(['price_approval_pending', 'pending_price_approval']) || managerWorkbenchHasText(row, (value) => ['待总经理审批', '待董事长审批'].includes(value))) return { label: '待审批', tone: 'active' }
   if (
     hasState(['price_approval_required', 'price_approval', 'quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp']) ||
     actions.includes('submit_price_approval') ||
@@ -1875,7 +1875,7 @@ function managerWorkbenchNeedsPriceApprovalSubmission(row = {}) {
 }
 function managerWorkbenchAwaitingPriceApproval(row = {}) {
   const states = normalizedManagerWorkbenchStateValues(row)
-  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批', '待审批'].includes(value))
+  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批', '待董事长审批', '待审批'].includes(value))
 }
 function managerWorkbenchQuoteReadyForComparison(row = {}) {
   return managerWorkbenchInQuoteCompareStage(row) && managerWorkbenchHasQuotedCandidate(row)
@@ -2051,7 +2051,7 @@ function handleWidgetAction(widget = {}) {
 }
 function rowText(row) { if (!row || typeof row !== 'object') return String(row ?? '-'); return Object.entries(row).filter(([, value]) => value !== undefined && value !== null && typeof value !== 'object').slice(0, 5).map(([key, value]) => `${key}: ${value}`).join(' · ') || '-' }
 const WORKFLOW_STATUS_LABELS = Object.freeze({ approved: '已通过', approve: '已通过', completed: '已完成', submitted: '已提交', submit: '已提交', pending: '待审批', waiting: '待流转', rejected: '已驳回', reject: '已驳回', cancelled: '已取消', transferred: '已转交', transfer: '已转交' })
-const WORKFLOW_NODE_LABELS = Object.freeze({ DESIGN_MANAGER_APPROVAL: '设计主管审批', PURCHASE_MANAGER_APPROVAL: '采购主管审批', GENERAL_MANAGER_APPROVAL: '总经理审批', END: '结束' })
+const WORKFLOW_NODE_LABELS = Object.freeze({ DESIGN_MANAGER_APPROVAL: '设计主管审批', PURCHASE_MANAGER_APPROVAL: '采购主管审批', GENERAL_MANAGER_APPROVAL: '董事长审批', END: '结束' })
 function workflowRawStatus(row = {}) { return firstText(row.status, row.action, row.taskStatus, row.task_status).toLowerCase() }
 function workflowStatusLabel(row = {}) { const status = workflowRawStatus(row); return WORKFLOW_STATUS_LABELS[status] || firstText(row.statusLabel, row.status_label, status, '未知状态') }
 function workflowStatusTone(row = {}) { const status = workflowRawStatus(row); if (['approved', 'approve', 'completed', 'submitted', 'submit'].includes(status)) return 'done'; if (['rejected', 'reject', 'cancelled'].includes(status)) return 'rejected'; if (status === 'pending') return 'pending'; return 'waiting' }

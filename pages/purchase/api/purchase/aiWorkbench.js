@@ -1,4 +1,4 @@
-﻿import { BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { API_CODE_SUCCESS } from '../../constants/app'
 
@@ -376,7 +376,7 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async createPurchaseChatSession(title = '采购人员AI对话') {
+  async createPurchaseChatSession(title = '采购人员工作台') {
     try {
       const data = await caigouRequest({
         url: '/api/sessions',
@@ -390,7 +390,7 @@ export const purchaseAiWorkbenchApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建采购人员 AI 对话失败', { state: {} })
+      return failure(error, '创建采购人员工作台失败', { state: {} })
     }
   },
 

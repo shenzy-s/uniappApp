@@ -122,7 +122,7 @@ export const qualityAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建品质人员 AI 对话失败', { state: {} })
+      return failure(error, '创建品质人员工作台失败', { state: {} })
     }
   },
 
@@ -133,7 +133,7 @@ export const qualityAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '加载品质人员 AI 对话失败', { state: {} })
+      return failure(error, '加载品质人员工作台失败', { state: {} })
     }
   },
 

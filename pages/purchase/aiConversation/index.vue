@@ -766,7 +766,10 @@
                             :error="purchaseQuoteDetailError(purchaseOrder)"
                             :detail-count="arrayLength(workbenchDetailRows(purchaseOrder))"
                             :approval-required="todoNeedsPriceApprovalSubmission(purchaseOrder)"
-                            @compare="openPriceApprovalPopup(purchaseOrder, $event)"
+                            :compare-visible="todoCompareButtonState(purchaseOrder).visible"
+                            :compare-enabled="todoCompareButtonState(purchaseOrder).enabled"
+                            :compare-label="todoCompareButtonState(purchaseOrder).label"
+                            @compare="openPriceApprovalPopup(purchaseOrder, $event, row)"
                             @retry="loadPurchaseQuoteDetail(purchaseOrder, { force: true })"
                           />
                           <view v-else-if="arrayLength(todoDetailGroups(purchaseOrder))" class="purchase-todo-detail-groups">
@@ -930,6 +933,9 @@
                         :error="purchaseQuoteDetailError(row)"
                         :detail-count="arrayLength(workbenchDetailRows(row))"
                         :approval-required="todoNeedsPriceApprovalSubmission(row)"
+                        :compare-visible="todoCompareButtonState(row).visible"
+                        :compare-enabled="todoCompareButtonState(row).enabled"
+                        :compare-label="todoCompareButtonState(row).label"
                         @compare="openPriceApprovalPopup(row, $event, row)"
                         @retry="loadPurchaseQuoteDetail(row, { force: true })"
                       />
@@ -4611,8 +4617,8 @@ function workbenchStatusFromRow(row = {}) {
   if (normalized === 'price_approval_required' || priceStatus === 'price_approval_required') {
     return { label: '待提交价格审批', tone: 'active' }
   }
-  if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批')) {
-    return { label: '待总经理审批', tone: 'active' }
+  if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批') || exactValues.includes('待董事长审批')) {
+    return { label: '待董事长审批', tone: 'active' }
   }
   if (['pending_supplier_confirm', 'pending_supplier_decision', 'supplier_decision'].includes(normalized)) {
     return { label: '待确认供应商', tone: 'active' }
@@ -4687,7 +4693,7 @@ function aggregateWorkbenchStatus(rows = []) {
   if (statuses.some((item) => item.tone === 'pending')) return { label: '待拆单', tone: 'pending' }
   if (statuses.some((item) => item.tone === 'active')) {
     const active = statuses.filter((item) => item.tone === 'active')
-    return active.find((item) => item.label === '待总经理审批') ||
+    return active.find((item) => item.label === '待董事长审批') ||
       active.find((item) => item.label === '待审批') ||
       active.find((item) => item.label === '退回修改') ||
       active.find((item) => item.label === '正在落单') ||
@@ -7028,7 +7034,7 @@ function todoNeedsPriceApprovalSubmission(todo = {}) {
 
 function todoAwaitingPriceApproval(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
-  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批'].includes(value))
+  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批', '待董事长审批'].includes(value))
 }
 
 function todoActions(todo = {}) {
@@ -7812,7 +7818,7 @@ function buildPriceApprovalPayload(todo = {}) {
       firstText(todoGroupId(todo), priceApprovalPreview.value?.groupId, priceApprovalPreview.value?.group_id)
     ) || undefined,
     approverId: numberValue(priceApprovalApproverId.value),
-    remark: priceApprovalReason.value.trim() || `移动端${roleLabelText.value} AI 对话提交价格审批`
+    remark: priceApprovalReason.value.trim() || `移动端${roleLabelText.value}工作台提交价格审批`
   })
 }
 
@@ -7906,7 +7912,7 @@ async function loadPriceApprovalApprovers() {
       priceApprovalApproverId.value = ''
     }
     if (!priceApprovalApprovers.value.length) {
-      priceApprovalApproversError.value = '未加载到可用审批人，请联系管理员配置总经理审批角色。'
+      priceApprovalApproversError.value = '未加载到可用审批人，请联系管理员配置董事长审批角色。'
     }
   } catch (error) {
     priceApprovalApprovers.value = []
@@ -8833,7 +8839,7 @@ async function ensureResidentSession() {
     ? await purchaseManagerAiConversationApi.getResidentSession()
     : await purchaseAiWorkbenchApi.getBuyerResidentSession()
   if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || `加载${roleLabelText.value} AI 对话失败`)
+    toast.showErrorToast(res.message || `加载${roleLabelText.value}工作台失败`)
     return ''
   }
   residentSessionId.value = firstText(res.data?.session_id, res.data?.id, res.data?.session?.id, res.data?.session?.session_id)
@@ -8848,7 +8854,7 @@ async function ensureCurrentSession(title = `${roleLabelText.value}对话`) {
     ? await purchaseManagerAiConversationApi.createChatSession(title)
     : await purchaseAiWorkbenchApi.createPurchaseChatSession(title)
   if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || `创建${roleLabelText.value} AI 对话失败`)
+    toast.showErrorToast(res.message || `创建${roleLabelText.value}工作台失败`)
     return ''
   }
   sessionId.value = firstText(res.data?.session_id, res.data?.id)

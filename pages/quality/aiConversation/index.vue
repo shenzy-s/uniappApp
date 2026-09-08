@@ -5,7 +5,7 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">品质人员AI对话</text>
+        <text class="chat-title">品质人员工作台</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
       <agent-notification-bell ref="notificationBell" role-resident="quality_user" @open="handleNotificationOpen" />

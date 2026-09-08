@@ -91,7 +91,7 @@ test('设计审批采购明细可读取工作流嵌入明细并保留外层版�
   assert.equal(detail?.items[0]?.detailId, 7)
 })
 
-test('设计审批采购明细兼容模具主管工作流返回的待处理明细容器', () => {
+test('设计审批采购明细兼容模具总经理工作流返回的待处理明细容器', () => {
   const detail = helper.normalizeDesignApprovalPurchaseDetail({
     request_id: '42',
     pendingDetails: [{ requestDetailId: 8, line_no: 3, material_name: '导柱', qty: 2 }]
@@ -280,7 +280,7 @@ test('主管审批深链只读、防重、身份和权威刷新契约保持严�
   assert.match(managerPage, /const requiresApprovalVersion = managerRoleKey\.value === 'design_manager'/)
 })
 
-test('审批版本只约束设计主管设计订单，模具主管沿用无版本后台契约', () => {
+test('审批版本只约束设计主管设计订单，模具总经理沿用无版本后台契约', () => {
   assert.equal(helper.isDesignApprovalVersionRequired('design_manager', {
     businessType: 'design_order',
     nodeCode: 'DESIGN_MANAGER_APPROVAL'
@@ -313,7 +313,7 @@ test('审批详情刷新覆盖最新标量状态但不因状态响应丢失已�
   assert.deepEqual(explicitlyEmpty.items, [])
 })
 
-test('模具主管从独立工作流状态读取受控明细且图纸状态不混淆', () => {
+test('模具总经理从独立工作流状态读取受控明细且图纸状态不混淆', () => {
   const loaderSection = managerPage.slice(
     managerPage.indexOf('async function loadAuthoritativeApprovalPurchaseDetail'),
     managerPage.indexOf('function retryApprovalDetail')

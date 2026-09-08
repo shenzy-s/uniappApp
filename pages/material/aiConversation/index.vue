@@ -1,8 +1,8 @@
-﻿<template>
+<template>
   <view class="page">
     <view class="chat-head">
       <button class="icon-btn menu-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
-      <view class="chat-title-wrap"><text class="chat-title">物料人员AI对话</text><text class="chat-subtitle">物料待办 / 历史会话 / 新建对话</text></view>
+      <view class="chat-title-wrap"><text class="chat-title">物料人员工作台</text><text class="chat-subtitle">物料待办 / 历史会话 / 新建对话</text></view>
       <view class="head-actions">
         <agent-notification-bell role-resident="material_user" />
       </view>

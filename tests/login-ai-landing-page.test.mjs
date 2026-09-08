@@ -67,7 +67,7 @@ test('login page routes logged-in users to the role AI landing page', () => {
   assert.match(indexPage, /const permissionKeys = computed\(\(\) => resolveUserPermissionKeys\(userInfo\.value\)\)/)
   assert.match(
     indexPage,
-    /name: '物料人员AI对话'[\s\S]*?permissions: \['ai:procurementConversation:materialUser'\][\s\S]*?accessRoles: \['material_user'\][\s\S]*?exactRoles: \['material_user'\]/
+    /name: '物料人员工作台'[\s\S]*?permissions: \['ai:procurementConversation:materialUser'\][\s\S]*?accessRoles: \['material_user'\][\s\S]*?exactRoles: \['material_user'\]/
   )
   assert.doesNotMatch(landingPage, /ai:procurementConversation:moldManager/)
   assert.doesNotMatch(landingPage, /ai:procurementConversation:outsourceManager/)

@@ -8,8 +8,8 @@ import {
 
 const ROLE_CONTEXT = {
   key: 'general_manager',
-  label: '总经理',
-  title: '总经理AI对话'
+  label: '董事长',
+  title: '董事长工作台'
 }
 let authRedirecting = false
 
@@ -177,7 +177,7 @@ function normalizeList(response = {}) {
 export const generalManagerAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
-  async createChatSession(title = '总经理AI对话') {
+  async createChatSession(title = '董事长工作台') {
     try {
       const data = await caigouRequest({
         url: '/api/sessions',
@@ -240,7 +240,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, '读取总经理项目列表失败', { data: { projects: [] } })
+      return failure(error, '读取董事长项目列表失败', { data: { projects: [] } })
     }
   },
 
@@ -278,7 +278,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '总经理审批待办读取失败', { state: {} })
+      return failure(error, '董事长审批待办读取失败', { state: {} })
     }
   },
 
@@ -289,7 +289,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, '总经理 AI 待办读取失败', { data: { items: [] } })
+      return failure(error, '董事长工作台待办读取失败', { data: { items: [] } })
     }
   },
 
@@ -300,7 +300,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data?.data || data)
     } catch (error) {
-      return failure(error, '读取总经理对账明细失败', { data: null })
+      return failure(error, '读取董事长对账明细失败', { data: null })
     }
   },
 
@@ -317,7 +317,7 @@ export const generalManagerAiConversationApi = {
 
   async submitReconcileWorkflowTask(taskId, action, input = {}) {
     try {
-      if (!['approve', 'reject'].includes(action)) throw new Error('总经理对账审批动作无效')
+      if (!['approve', 'reject'].includes(action)) throw new Error('董事长对账审批动作无效')
       const data = await caigouRequest({
         url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
         method: 'POST',
@@ -325,7 +325,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data?.data || data)
     } catch (error) {
-      return failure(error, action === 'approve' ? '总经理确认对账失败' : '总经理退回对账失败')
+      return failure(error, action === 'approve' ? '董事长确认对账失败' : '董事长退回对账失败')
     }
   },
 
@@ -339,7 +339,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '总经理价格审批详情打开失败', { state: {} })
+      return failure(error, '董事长价格审批详情打开失败', { state: {} })
     }
   },
 
@@ -351,7 +351,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, '总经理价格审批详情打开失败', { data: null })
+      return failure(error, '董事长价格审批详情打开失败', { data: null })
     }
   },
 
@@ -365,7 +365,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, action === 'approve' ? '总经理价格审批通过失败' : '总经理价格审批驳回失败', { data: null })
+      return failure(error, action === 'approve' ? '董事长价格审批通过失败' : '董事长价格审批驳回失败', { data: null })
     }
   },
 
@@ -379,7 +379,7 @@ export const generalManagerAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '总经理价格审批提交失败', { state: {} })
+      return failure(error, '董事长价格审批提交失败', { state: {} })
     }
   },
 

@@ -6,7 +6,7 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">加工商 AI 对话</text>
+        <text class="chat-title">加工方工作台</text>
         <text class="chat-subtitle">{{ currentMode === 'todo' ? '加工商常驻会话' : '新对话 / 历史会话' }} · 加工任务、进度反馈、异常协同</text>
       </view>
       <view class="head-actions">
@@ -270,7 +270,7 @@
         </view>
 
         <view v-if="currentMode === 'chat' && loading && !messages.length" class="empty-state">
-          <text>加载加工商 AI 对话中...</text>
+          <text>加载加工方工作台中...</text>
         </view>
 
         <view v-if="currentMode === 'chat'" v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
@@ -534,7 +534,7 @@
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
-          <text class="drawer-title">加工商 AI 对话</text>
+          <text class="drawer-title">加工方工作台</text>
           <button class="icon-btn" @click="closeSessionDrawer">
             <uni-icons type="closeempty" size="19" color="#64748b" />
           </button>
@@ -1946,7 +1946,7 @@ async function loadResidentSession() {
   try {
     const res = await processorAiConversationApi.getResidentSession()
     if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '加载加工商 AI 对话失败')
+      toast.showErrorToast(res.message || '加载加工方工作台失败')
       return
     }
     residentSessionId.value = resolveSessionId(res) || residentSessionId.value
@@ -2220,7 +2220,7 @@ async function sendMessage() {
       if (!sessionId.value) {
         const created = await processorAiConversationApi.createChatSession(content.slice(0, 30) || '加工商对话')
         if (created.code !== API_CODE_SUCCESS) {
-          toast.showErrorToast(created.message || '创建加工商 AI 对话失败')
+          toast.showErrorToast(created.message || '创建加工方工作台失败')
           inputText.value = content
           return
         }

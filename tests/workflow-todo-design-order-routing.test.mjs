@@ -14,7 +14,7 @@ test('design manager task is selected from nested workflow tasks by task ID', ()
     instance_id: 31,
     payload: { request_id: 51, request_no: 'DO-51' },
     pending_tasks: [
-      { id: 40, node_code: 'MOLD_MANAGER_APPROVAL', node_name: '模具主管审批' },
+      { id: 40, node_code: 'MOLD_MANAGER_APPROVAL', node_name: '模具总经理审批' },
       { id: 41, node_code: 'DESIGN_MANAGER_APPROVAL', node_name: '设计主管审批' },
     ],
   })
@@ -86,7 +86,7 @@ test('Chinese design approval node names use the dedicated role route', () => {
     id: 63,
     business_id: 73,
     business_type: 'design_order',
-    current_node_name: '模具主管审批',
+    current_node_name: '模具总经理审批',
   })
 
   assert.equal(design.canRoute, true)

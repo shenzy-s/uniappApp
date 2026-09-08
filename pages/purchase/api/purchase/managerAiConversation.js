@@ -165,7 +165,7 @@ export const purchaseManagerAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建采购主管 AI 对话失败', { state: {} })
+      return failure(error, '创建采购主管工作台失败', { state: {} })
     }
   },
 
@@ -176,7 +176,7 @@ export const purchaseManagerAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '加载采购主管 AI 对话失败', { state: {} })
+      return failure(error, '加载采购主管工作台失败', { state: {} })
     }
   },
 

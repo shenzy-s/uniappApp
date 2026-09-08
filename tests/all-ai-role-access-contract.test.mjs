@@ -76,7 +76,7 @@ test('special AI roles keep their explicit mobile boundaries', () => {
   )
   assert.match(
     home,
-    /name: '模具主管AI对话'[\s\S]*?permissions: \[\][\s\S]*?accessRoles: \['mold_manager'\][\s\S]*?exactRoles: \['mold_manager'\]/
+    /name: '模具董事长工作台'[\s\S]*?permissions: \[\][\s\S]*?accessRoles: \['mold_manager'\][\s\S]*?exactRoles: \['mold_manager'\]/
   )
   assert.match(landing, /mold_manager:\s*'\/pages\/design\/moldManagerAiConversation\/index'/)
   assert.match(

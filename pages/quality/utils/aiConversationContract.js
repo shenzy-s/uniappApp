@@ -116,7 +116,7 @@ export function normalizeSessionSummary(raw = {}) {
   return {
     ...item,
     sessionId: resolveSessionId(item),
-    title: firstText(item.title, item.name, 'AI 对话'),
+    title: firstText(item.title, item.name, '工作台'),
     updatedAt: firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at),
     archived: item.archived === true || item.status === 'archived' || item.archiveState === 'archived',
     hasUnread: item.hasUnread === true || item.unread === true,

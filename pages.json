@@ -104,7 +104,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "采购人员AI对话",
+            "navigationBarTitleText": "采购人员工作台",
             "disableSwipeBack": false,
             "app-plus": {
               "popGesture": "close",
@@ -115,7 +115,7 @@
         {
           "path": "managerAiConversation/index",
           "style": {
-            "navigationBarTitleText": "采购主管AI页面",
+            "navigationBarTitleText": "采购主管工作台",
             "disableSwipeBack": false,
             "app-plus": {
               "popGesture": "close",
@@ -228,7 +228,7 @@
         {
           "path": "outsourceAiConversation/index",
           "style": {
-            "navigationBarTitleText": "采购人员AI对话",
+            "navigationBarTitleText": "采购人员工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -266,7 +266,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "排产人员AI对话",
+            "navigationBarTitleText": "排产人员工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -275,7 +275,7 @@
         {
           "path": "teamLeaderAiConversation/index",
           "style": {
-            "navigationBarTitleText": "班组长AI对话",
+            "navigationBarTitleText": "班组长工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -289,7 +289,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "仓库人员AI对话",
+            "navigationBarTitleText": "仓库人员工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -441,7 +441,7 @@
         {
           "path": "moldManagerAiConversation/index",
           "style": {
-            "navigationBarTitleText": "模具主管AI对话",
+            "navigationBarTitleText": "模具董事长工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -630,7 +630,7 @@
         {
           "path": "residentAiConversation/index",
           "style": {
-            "navigationBarTitleText": "供应商AI对话",
+            "navigationBarTitleText": "供应商工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -798,7 +798,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "加工方AI对话",
+            "navigationBarTitleText": "加工方工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -895,7 +895,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "总经理AI对话",
+            "navigationBarTitleText": "董事长工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -909,7 +909,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "物料人员AI对话",
+            "navigationBarTitleText": "物料人员工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -923,7 +923,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "品质人员AI对话",
+            "navigationBarTitleText": "品质人员工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -973,7 +973,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "财务人员AI对话",
+            "navigationBarTitleText": "财务人员工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }

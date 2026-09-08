@@ -53,7 +53,7 @@ test('二进制下载、中文命名、保存和打开后 Excel 内容保持完�
   assert.equal(request.method, 'GET')
   const file = await model.prepareSupplierDeliveryExcel(downloaded, delivery, platform, { env: { USER_DATA_PATH: '/sandbox' } })
   await model.openSupplierDeliveryExcel(file, platform)
-  assert.equal(file.tempFilePath, '/sandbox/发货单_SD20260908002.xlsx')
+  assert.match(file.tempFilePath, /^\/sandbox\/发货单_SD20260908002_\d+\.xlsx$/)
   assert.equal(stored.data, binary)
   assert.equal(opened.filePath, file.tempFilePath)
   assert.equal(opened.fileType, 'xlsx')
@@ -61,6 +61,46 @@ test('二进制下载、中文命名、保存和打开后 Excel 内容保持完�
   const recovered = XLSX.read(stored.data, { type: 'array' })
   assert.equal(recovered.Sheets['发货明细'].B1.v, 'SD20260908002')
   assert.equal(recovered.Sheets['发货明细'].B3.v, 17)
+})
+
+test('小程序下载临时文件后校验内容，保存副本失败仍可打开', async () => {
+  let downloadRequest, opened
+  const platform = {
+    downloadFile(options) {
+      downloadRequest = options
+      options.success({
+        statusCode: 200,
+        tempFilePath: '/tmp/delivery.xlsx',
+        header: { 'Content-Disposition': "attachment; filename*=UTF-8''%E5%8F%91%E8%B4%A7.xlsx" }
+      })
+    },
+    getFileSystemManager: () => ({
+      readFile: options => options.success({ data: new Uint8Array(binary) }),
+      writeFile: options => options.fail({ errMsg: 'writeFile:fail storage full' })
+    }),
+    openDocument: options => { opened = options; options.success() }
+  }
+  const downloaded = await model.requestSupplierDeliveryExcel({
+    url: '/export', header: { Authorization: 'Bearer test' }, timeout: 30000
+  }, platform)
+  assert.equal(downloadRequest.header.Authorization, 'Bearer test')
+  assert.equal(downloaded.tempFilePath, '/tmp/delivery.xlsx')
+  assert.equal(downloaded.fileName, '发货.xlsx')
+  assert.ok(downloaded.data instanceof ArrayBuffer)
+
+  const file = await model.prepareSupplierDeliveryExcel(downloaded, delivery, platform, { env: { USER_DATA_PATH: '/sandbox' } })
+  assert.equal(file.tempFilePath, '/tmp/delivery.xlsx')
+  assert.equal(file.isTemporary, true)
+  assert.match(file.persistenceError, /storage full/)
+  await model.openSupplierDeliveryExcel(file, platform)
+  assert.equal(opened.filePath, '/tmp/delivery.xlsx')
+
+  await assert.rejects(model.requestSupplierDeliveryExcel({ url: '/export' }, {
+    downloadFile: options => options.success({ statusCode: 403, tempFilePath: '/tmp/denied' }),
+    getFileSystemManager: () => ({
+      readFile: options => options.success({ data: new TextEncoder().encode(JSON.stringify({ code: 403 })).buffer })
+    })
+  }), /无权/)
 })
 
 test('HTTP 或业务错误不会伪装成成功导出的 xlsx', async () => {
@@ -178,4 +218,19 @@ test('连续点击不重复导出，打开失败可使用已保存文件重试',
   assert.equal(harness.supplierExportOpenError.value, '')
   assert.equal(attempts, 2)
   assert.deepEqual(harness.calls.downloads, ['2'])
+})
+
+test('无法保留副本时，已打开的临时 Excel 不会被提示为导出失败', async () => {
+  const harness = pageHarness({
+    prepareSupplierDeliveryExcel: async (_, selected) => ({
+      tempFilePath: `/tmp/${selected.id}.xlsx`,
+      fileName: `${selected.deliveryNo}.xlsx`,
+      isTemporary: true,
+      persistenceError: 'Excel 文件保存失败：writeFile:fail storage full'
+    })
+  })
+  await harness.exportOrderExcel({ id: 90 })
+  assert.deepEqual(harness.calls.errors, ['文件已打开，未能保留副本'])
+  assert.equal(harness.supplierExportOpenError.value, '')
+  assert.equal(harness.supplierExportRetryFile.value, null)
 })

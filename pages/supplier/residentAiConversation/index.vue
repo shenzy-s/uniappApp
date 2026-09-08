@@ -7,7 +7,7 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">供应商AI对话</text>
+        <text class="chat-title">供应商工作台</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
       <agent-notification-bell role-resident="supplier" @open="handleNotificationOpen" />
@@ -5932,8 +5932,12 @@ async function exportOrderExcel(order = {}, previewDelivery = null) {
     try {
       await openExportedSupplierOrderFile(file)
       supplierExportRetryFile.value = null
+      if (file.persistenceError) {
+        uni.showToast({ title: '文件已打开，未能保留副本', icon: 'none', duration: 3000 })
+      }
     } catch (error) {
-      supplierExportOpenError.value = error?.message || 'Excel 已生成，但打开失败，请重新打开'
+      const persistenceHint = file.persistenceError ? `；${file.persistenceError}` : ''
+      supplierExportOpenError.value = `${error?.message || 'Excel 已生成，但打开失败，请重新打开'}${persistenceHint}`
       uni.showToast({ title: '文件已生成，打开失败，可重新打开', icon: 'none', duration: 3000 })
     }
   } catch (error) {

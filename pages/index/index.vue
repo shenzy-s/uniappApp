@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view class="index-layout">
     <workbench-reminder v-if="!isPressCollectionHome" />
     <view class="top-bar" :style="topBarStyle">
@@ -144,6 +144,7 @@ import { isPressCollectionUser } from '../../utils/roleHome'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
 import { hideNativeTabBarSafely } from '../../utils/tabBar'
 import { AI_LANDING_STACK_TARGET_KEY, isAiLandingPage } from '../../utils/aiLandingPage'
+import { chairmanDisplayText, workbenchTitleForPath } from '../../utils/aiWorkbenchDisplay'
 import {
   RECONCILE_PROCESSOR_ROLE_KEYS,
   RECONCILE_SUPPLIER_ROLE_KEYS,
@@ -192,7 +193,7 @@ function normalizeMenuGroupTitle(title, route = {}) {
     return '工作流设置'
   }
   if (normalizedTitle === 'AI 管理') {
-    return 'AI智能对话'
+    return 'AI工作台'
   }
   return normalizedTitle
 }
@@ -1302,7 +1303,7 @@ export default {
             forceStaticGroup: true,
           },
           {
-            name: '供应商AI对话',
+            name: '供应商工作台',
             parentName: '供应商协同',
             icon: 'AI',
             iconBg: '#eef4ff',
@@ -1556,7 +1557,7 @@ export default {
       },
       {
         key: 'aiManagement',
-        title: 'AI智能对话',
+        title: 'AI工作台',
         items: [
           {
             name: '设计员工作台',
@@ -1581,7 +1582,7 @@ export default {
             routeKeys: ['ai:designManager'],
           },
           {
-            name: '模具主管AI对话',
+            name: '模具董事长工作台',
             icon: '模',
             iconBg: '#f0fdf4',
             iconColor: '#16a34a',
@@ -1593,7 +1594,7 @@ export default {
             alwaysShowInHome: true,
           },
           {
-            name: '采购人员AI对话',
+            name: '采购人员工作台',
             icon: 'AI',
             iconBg: '#eefaf4',
             iconColor: '#16a34a',
@@ -1604,14 +1605,14 @@ export default {
             routeKeys: [
               'ai:purchaseUser',
               'ai:purchase_user',
-              'ai/procurementConversation|procurementConversation|采购 AI 会话',
+              'ai/procurementConversation|procurementConversation|采购工作台',
             ],
             keepName: true,
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
           {
-            name: '采购主管AI页面',
+            name: '采购主管工作台',
             icon: '管',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1625,7 +1626,7 @@ export default {
             forceStaticGroup: true,
           },
           {
-            name: '仓库人员AI对话',
+            name: '仓库人员工作台',
             icon: '仓',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1636,7 +1637,7 @@ export default {
             routeKeys: ['ai:warehouseUser'],
           },
           {
-            name: '物料人员AI对话',
+            name: '物料人员工作台',
             icon: '物',
             iconBg: '#eefaf4',
             iconColor: '#16a34a',
@@ -1647,7 +1648,7 @@ export default {
             routeKeys: ['ai:materialUser'],
           },
           {
-            name: '班组长AI对话',
+            name: '班组长工作台',
             icon: '班',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1658,7 +1659,7 @@ export default {
             exactRoles: ['production_leader'],
           },
           {
-            name: '排产人员AI对话',
+            name: '排产人员工作台',
             icon: '排',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1669,7 +1670,7 @@ export default {
             exactRoles: ['production_planner'],
           },
           {
-            name: '供应商AI对话',
+            name: '供应商工作台',
             icon: '供',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1680,7 +1681,7 @@ export default {
             exactRoles: [SUPPLIER_ROLE_KEY],
           },
           {
-            name: '加工方AI对话',
+            name: '加工方工作台',
             icon: '加',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1691,7 +1692,7 @@ export default {
             exactRoles: [PROCESSOR_ROLE_KEY],
           },
           {
-            name: '品质人员AI对话',
+            name: '品质人员工作台',
             icon: '质',
             iconBg: '#eefaf4',
             iconColor: '#16a34a',
@@ -1702,7 +1703,7 @@ export default {
             routeKeys: ['ai:qualityUser'],
           },
           {
-            name: '财务人员AI对话',
+            name: '财务人员工作台',
             icon: '财',
             iconBg: '#ecfdf5',
             iconColor: '#047857',
@@ -1713,7 +1714,7 @@ export default {
             routeKeys: ['ai:financeUser'],
           },
           {
-            name: '总经理AI对话',
+            name: '董事长工作台',
             icon: '总',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
@@ -2385,7 +2386,7 @@ export default {
             routeKeys: ['entrust/processor|processor|outsource/processor|加工方工作台'],
           },
           {
-            name: '加工商AI对话',
+            name: '加工方工作台',
             icon: 'AI',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -2564,7 +2565,7 @@ export default {
             forceStaticGroup: true,
           },
           {
-            name: '财务人员AI对话',
+            name: '财务人员工作台',
             icon: '财',
             iconBg: '#ecfdf5',
             iconColor: '#047857',
@@ -2951,7 +2952,9 @@ export default {
         iconBg: mappedItem?.iconBg || palette.iconBg,
         iconColor: mappedItem?.iconColor || palette.iconColor,
         icon: getRouteIcon(route, mappedItem || {}),
-        name: mappedItem?.keepName ? mappedItem.name : getRouteTitle(route) || mappedItem?.name || '未命名菜单',
+        name: mappedItem?.keepName
+          ? chairmanDisplayText(mappedItem.name)
+          : workbenchTitleForPath(appPath, getRouteTitle(route) || mappedItem?.name || '未命名菜单'),
         path: appPath,
         permissions: Array.from(new Set([...routePerms, ...mappedPerms])),
         parentName: mappedItem?.parentName || parentTitle || '',
@@ -3259,7 +3262,10 @@ export default {
       const route = createCatalogRoute(node, routerIndex)
       const routeItem = createMenuItemFromRoute(route, orderPath, parent.name || '', parent.orderPath || [])
       const palette = getPaletteForOrder(orderPath)
-      const title = normalizeText(node.title) || getRouteTitle(route) || '未命名菜单'
+      const title = workbenchTitleForPath(
+        routeItem?.path || resolveAiConversationPath(route),
+        normalizeText(node.title) || getRouteTitle(route) || '未命名菜单'
+      )
       const navKey = normalizeText(node.navKey ?? node.nav_key)
       const localPathFallbacks = {
         'production.aps.machine-task-swap': '/pages/scheduling/planning/machine-task-swap/index',
@@ -3573,7 +3579,7 @@ export default {
       if (!traceCenterGroup && !basicDataGroup) return groups
       const pickedGroups = [traceCenterGroup, basicDataGroup].filter(Boolean)
       const others = groups.filter((group) => group.key !== 'traceCenter' && group.key !== 'basicData')
-      const aiIndex = others.findIndex((group) => group.key === 'aiManagement' || ['AI 管理', 'AI智能对话'].includes(normalizeText(group.title)))
+      const aiIndex = others.findIndex((group) => group.key === 'aiManagement' || ['AI 管理', 'AI智能对话', 'AI工作台'].includes(normalizeText(group.title)))
       const dataIndex = others.findIndex((group) => normalizeText(group.title) === '数据管理')
       const insertIndex = aiIndex >= 0 ? aiIndex + 1 : (dataIndex >= 0 ? dataIndex : others.length)
       return [...others.slice(0, insertIndex), ...pickedGroups, ...others.slice(insertIndex)]
@@ -3673,11 +3679,11 @@ export default {
 
     function ensureProcessorAiShortcut(groups = []) {
       const source = menuGroups.find((group) => group.key === 'processor')
-      const sourceItem = source?.items?.find((item) => normalizeText(item.name) === '加工商AI对话')
+      const sourceItem = source?.items?.find((item) => normalizeText(item.name) === '加工方工作台')
       if (!sourceItem || !hasMenuItemAccess(sourceItem) || !hasExactRole(sourceItem.exactRoles || [])) return groups
       const sourceIndex = menuGroups.findIndex((group) => group.key === 'processor')
       const groupOrder = getMenuGroupDisplayOrder(source, sourceIndex)
-      const itemIndex = source.items.findIndex((item) => normalizeText(item.name) === '加工商AI对话')
+      const itemIndex = source.items.findIndex((item) => normalizeText(item.name) === '加工方工作台')
       const targetIndex = groups.findIndex((group) => group.key === 'processor' || normalizeText(group.title) === '委外管理')
       const targetGroup = targetIndex >= 0
         ? groups[targetIndex]
@@ -3688,7 +3694,7 @@ export default {
             orderPath: createStaticOrderPath(groupOrder),
             items: [],
           }
-      if (targetGroup.items.some((item) => normalizeText(item.name) === '加工商AI对话')) return groups
+      if (targetGroup.items.some((item) => normalizeText(item.name) === '加工方工作台')) return groups
       const nextItem = {
         ...sourceItem,
         sourceGroupKey: source.key,
@@ -3928,8 +3934,8 @@ export default {
       }
       const itemRoleSource = normalizeText(JSON.stringify(item))
       const isMoldManagerConversation = itemRoleSource.includes('mold_manager')
-        || itemRoleSource.includes('模具主管')
-        || normalizeText(item.name).includes('模具主管')
+        || itemRoleSource.includes('模具董事长')
+        || normalizeText(item.name).includes('模具董事长')
         || normalizeText(item.sourceRoutePath).includes('mold_manager')
         || normalizeText(item.path).includes('roleResident=mold_manager')
       const path = isMoldManagerConversation

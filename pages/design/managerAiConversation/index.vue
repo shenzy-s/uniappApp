@@ -528,7 +528,7 @@
             </view>
           </view>
 
-          <view v-if="loading && !messages.length" class="state-card">加载设计主管 AI 对话中...</view>
+          <view v-if="loading && !messages.length" class="state-card">加载设计主管工作台中...</view>
 
           <DesignUploadProgressCard v-if="currentMode === 'chat'" :progress="designUploadProgress" />
 
@@ -1021,13 +1021,13 @@
           <view v-if="approvalPurchaseDetailRequired" class="approval-section approval-purchase-entry">
             <view class="approval-purchase-entry-head">
               <view>
-                <text class="section-title">{{ managerRoleKey === 'mold_manager' ? '模具主管审批物料明细' : '采购物料明细' }}</text>
+                <text class="section-title">{{ managerRoleKey === 'mold_manager' ? '模具董事长审批物料明细' : '采购物料明细' }}</text>
                 <text v-if="approvalPurchaseDetail" class="approval-purchase-entry-count">ERP 权威明细 {{ approvalMaterialTotal }} 条</text>
               </view>
               <button
                 class="material-link"
                 :disabled="approvalPurchaseDetailLoading || Boolean(approvalPurchaseDetailError)"
-                @click="openApprovalMaterial(managerRoleKey === 'mold_manager' ? '模具主管审批物料明细' : '采购物料明细')"
+                @click="openApprovalMaterial(managerRoleKey === 'mold_manager' ? '模具董事长审批物料明细' : '采购物料明细')"
               >
                 <uni-icons type="paperclip" size="14" color="#2563eb" />
                 <text>{{ approvalPurchaseDetailLoading ? '读取中' : '查看明细' }}</text>
@@ -1542,7 +1542,7 @@ import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 
 const toast = useToast()
 const managerRoleKey = ref('design_manager')
-const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具主管' : '设计主管')
+const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具董事长' : '设计主管')
 function roleKeyFromUserInfo(userInfo = {}) {
   return resolveUserRoleKeys(userInfo)
     .find((role) => role === 'mold_manager' || role === 'design_manager') || ''
@@ -2667,14 +2667,14 @@ function designOrderNextAction(row, detail = null) {
   const nodeName = firstText(detail?.currentApprovalNodeName, detail?.current_approval_node_name, row.currentApprovalNodeName, row.current_approval_node_name)
   const nodeMap = {
     DESIGN_MANAGER_APPROVAL: '等待设计主管审批',
-    GENERAL_MANAGER_APPROVAL: '等待总经理审批',
+    GENERAL_MANAGER_APPROVAL: '等待董事长审批',
     PURCHASE_MANAGER_APPROVAL: '等待采购主管审批',
-    DESIGN_JOINT_APPROVAL: '等待设计/总经理审批'
+    DESIGN_JOINT_APPROVAL: '等待设计/董事长审批'
   }
   if (nodeCode && nodeMap[nodeCode]) return nodeMap[nodeCode]
   if (nodeName) {
     if (nodeName.includes('设计主管')) return '等待设计主管审批'
-    if (nodeName.includes('总经理')) return '等待总经理审批'
+    if (nodeName.includes('总经理') || nodeName.includes('董事长')) return '等待董事长审批'
     if (nodeName.includes('采购主管')) return '等待采购主管审批'
     return `等待${nodeName}`
   }
@@ -3892,7 +3892,7 @@ function isDesignManagerPurchaseApproval(source = {}) {
   if (!context.isDesignOrder) return false
   if (['DESIGN_MANAGER_APPROVAL', 'MOLD_MANAGER_APPROVAL'].includes(context.nodeCode)) return true
   const nodeName = firstText(context.nodeName).toLowerCase()
-  if (nodeName.includes('设计主管') || nodeName.includes('模具主管')) return true
+  if (nodeName.includes('设计主管') || nodeName.includes('模具总经理') || nodeName.includes('模具董事长')) return true
   // Dedicated pages can receive a compact task row without node metadata. The
   // resident role is authoritative in that case, while generic approval rows
   // still require an explicit design_order business type.
@@ -4081,7 +4081,7 @@ async function loadAuthoritativeApprovalPurchaseDetail() {
     }
     if (!detail) {
       throw new Error(usesWorkflowEmbeddedDetail
-        ? '当前工作流未返回模具主管可读取的完整采购明细，审批已暂停。'
+        ? '当前工作流未返回模具董事长可读取的完整采购明细，审批已暂停。'
         : 'ERP 权威采购明细返回为空或业务 ID 不匹配')
     }
     if (generation !== approvalPurchaseDetailGeneration) return null
@@ -4125,7 +4125,7 @@ async function ensureResidentSession(options = {}) {
   if (residentSessionId.value && !force) return residentSessionId.value
   const res = await designManagerAiConversationApi.getResidentSession()
   if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '加载设计主管 AI 对话失败')
+    toast.showErrorToast(res.message || '加载设计主管工作台失败')
     return ''
   }
   residentSessionId.value = firstText(res.data?.session_id, res.data?.id, res.data?.session?.id, res.data?.session?.session_id)
@@ -4179,7 +4179,7 @@ async function ensureCurrentSession(title = '设计主管对话') {
   if (sessionId.value) return sessionId.value
   const res = await designManagerAiConversationApi.createChatSession(title)
   if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '创建设计主管 AI 对话失败')
+    toast.showErrorToast(res.message || '创建设计主管工作台失败')
     return ''
   }
   sessionId.value = firstText(res.data?.session_id, res.data?.id)

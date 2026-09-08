@@ -59,11 +59,11 @@ export function designApprovalNodeName(node = {}) {
   const code = designApprovalNodeCode(node).toUpperCase()
   const names = {
     DESIGN_MANAGER_APPROVAL: '设计主管审批',
-    MOLD_MANAGER_APPROVAL: '模具主管审批',
-    GENERAL_MANAGER_APPROVAL: '总经理审批',
+    MOLD_MANAGER_APPROVAL: '模具董事长审批',
+    GENERAL_MANAGER_APPROVAL: '董事长审批',
     PURCHASE_MANAGER_APPROVAL: '采购主管审批',
     PROCUREMENT_MANAGER_APPROVAL: '采购主管审批',
-    DESIGN_JOINT_APPROVAL: '设计主管/总经理审批',
+    DESIGN_JOINT_APPROVAL: '设计主管/董事长审批',
     END: '结束'
   }
   if (raw && !/^[A-Za-z][A-Za-z0-9_-]*$/.test(raw)) return raw
@@ -282,7 +282,7 @@ const DESIGN_CODE_LABELS = {
   pending_reporter_confirm: '待上报方确认',
   pending_quality_archive: '待品质归档',
   pending_design_manager_approval: '待设计主管审批',
-  pending_general_manager_approval: '待总经理审批',
+  pending_general_manager_approval: '待董事长审批',
   pending_procurement_manager_approval: '待采购主管审批',
   pending_purchase: '待采购处理',
   pending_procurement: '待采购处理',

@@ -3,7 +3,7 @@
     <view v-if="!sessions.length" class="empty">暂无历史会话</view>
     <view v-for="item in sessions" :key="item.sessionId" :class="['session', activeId === item.sessionId ? 'active' : '']" @click="$emit('open', item)">
       <view class="main">
-        <view class="title-row"><text>{{ item.title || 'AI 对话' }}</text><text v-if="item.hasUnread" class="unread">未读</text></view>
+        <view class="title-row"><text>{{ item.title || '工作台' }}</text><text v-if="item.hasUnread" class="unread">未读</text></view>
         <text class="time">{{ item.updatedAt || '' }}</text>
       </view>
       <button @click.stop="$emit('archive', item)">{{ item.archived ? '恢复' : '归档' }}</button>

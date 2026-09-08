@@ -167,7 +167,7 @@ export const supplierResidentAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建供应商 AI 对话失败', { state: {} })
+      return failure(error, '创建供应商工作台失败', { state: {} })
     }
   },
 
@@ -182,7 +182,7 @@ export const supplierResidentAiConversationApi = {
         })
         return success(data, { state: normalizeState(data) })
       } catch (fallbackError) {
-        return failure(fallbackError, '加载供应商 AI 对话失败', { state: {} })
+        return failure(fallbackError, '加载供应商工作台失败', { state: {} })
       }
     }
   },

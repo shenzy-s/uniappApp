@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view class="finance-page">
     <view class="role-head">
       <button class="menu-btn" @click="openDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
@@ -679,6 +679,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { authGuard } from '../../../router/guard'
+import { chairmanDisplayText } from '../../../utils/aiWorkbenchDisplay'
 import { financeAiConversationApi } from '../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
@@ -1862,7 +1863,7 @@ async function ensureResidentSession() {
   return residentSessionId.value
 }
 
-async function ensureChatSession(title = '财务人员AI对话') {
+async function ensureChatSession(title = '财务人员工作台') {
   if (sessionId.value) return sessionId.value
   const res = await financeAiConversationApi.createChatSession(title)
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '创建会话失败')
@@ -2040,7 +2041,7 @@ function parseFinanceReconcileTitle(text = '') {
 function isFinanceFlowEventMessage(message = {}) {
   if (message.role === 'user') return false
   const content = displayText(message.content, '')
-  return /(对账|审批|异议|归档|供应商|采购主管|财务人员|总经理|品质人员|仓库人员|内部审批)/.test(content)
+  return /(对账|审批|异议|归档|供应商|采购主管|财务人员|董事长|总经理|品质人员|仓库人员|内部审批)/.test(content)
 }
 
 function buildFinanceFlowLines(eventMessages = []) {
@@ -2055,6 +2056,7 @@ function buildFinanceFlowLines(eventMessages = []) {
 }
 
 function buildFinanceFlowSteps(currentNode = '') {
+  const displayNode = chairmanDisplayText(currentNode)
   const titles = [
     '采购主管提交对账',
     '品质/仓库并行通过',
@@ -2062,16 +2064,16 @@ function buildFinanceFlowSteps(currentNode = '') {
     '供应商金额异议',
     '采购主管处理异议',
     '财务通过',
-    '总经理通过',
+    '董事长通过',
     '异议审批完成',
     '供应商再次确认',
     '归档'
   ]
-  const archived = String(currentNode).includes('归档')
+  const archived = String(displayNode).includes('归档')
   return titles.map((title) => ({
     title,
-    time: archived ? '' : title === currentNode ? '处理中' : '',
-    done: archived || title.includes(currentNode)
+    time: archived ? '' : title === displayNode ? '处理中' : '',
+    done: archived || title.includes(displayNode)
   }))
 }
 
@@ -2084,7 +2086,7 @@ async function sendMessage() {
   messages.value.push({ role: 'user', content, createdAt: new Date().toISOString(), cards: [] })
   scrollToBottom()
   try {
-    const id = await ensureChatSession(content.slice(0, 28) || '财务人员AI对话')
+    const id = await ensureChatSession(content.slice(0, 28) || '财务人员工作台')
     const res = await financeAiConversationApi.sendMessage(id, content)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '发送失败')
     const sessionRes = await financeAiConversationApi.getSession(id)

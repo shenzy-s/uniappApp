@@ -128,7 +128,7 @@ export const teamLeaderAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建班组长 AI 对话失败', { state: {} })
+      return failure(error, '创建班组长工作台失败', { state: {} })
     }
   },
 
@@ -139,7 +139,7 @@ export const teamLeaderAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '加载班组长 AI 对话失败', { state: {} })
+      return failure(error, '加载班组长工作台失败', { state: {} })
     }
   },
 

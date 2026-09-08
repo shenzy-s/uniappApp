@@ -20,7 +20,7 @@ test("supplier reconciliation only calls object helpers defined by its own page"
 });
 
 test("mobile supply-chain drawer exposes the supplier AI conversation", () => {
-  assert.match(homeSource, /title:\s*'供应链协同管理'[\s\S]*?name:\s*'供应商AI对话'/, "supply-chain group should include supplier AI");
+  assert.match(homeSource, /title:\s*'供应链协同管理'[\s\S]*?name:\s*'供应商工作台'/, "supply-chain group should include supplier workbench");
   assert.match(homeSource, /path:\s*'\/pages\/supplier\/residentAiConversation\/index\?entry=supply-chain-ai'/, "supplier AI shortcut should avoid path dedupe with the AI group");
   assert.match(homeSource, /'ai:procurementConversation:supplier'/, "supplier AI permission should reveal the shortcut");
   assert.match(homeSource, /exactRoles:\s*\[SUPPLIER_ROLE_KEY\]/, "supplier AI shortcut should stay supplier-only");

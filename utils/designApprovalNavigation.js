@@ -66,7 +66,7 @@ function approvalRole(nodeCode, nodeName) {
   const code = text(nodeCode).toUpperCase()
   const name = text(nodeName)
   if (code === 'DESIGN_MANAGER_APPROVAL' || name.includes('设计主管')) return 'design_manager'
-  if (code === 'MOLD_MANAGER_APPROVAL' || name.includes('模具主管')) return 'mold_manager'
+  if (code === 'MOLD_MANAGER_APPROVAL' || name.includes('模具总经理') || name.includes('模具董事长')) return 'mold_manager'
   return ''
 }
 

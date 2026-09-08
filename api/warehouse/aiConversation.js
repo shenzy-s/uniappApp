@@ -273,7 +273,7 @@ export const warehouseAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, `创建${role.label} AI 对话失败`, { state: {} })
+      return failure(error, `创建${role.label}工作台失败`, { state: {} })
     }
   },
 
@@ -285,7 +285,7 @@ export const warehouseAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, `加载${role.label} AI 对话失败`, { state: {} })
+      return failure(error, `加载${role.label}工作台失败`, { state: {} })
     }
   },
 

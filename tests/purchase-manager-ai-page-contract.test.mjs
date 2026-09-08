@@ -27,8 +27,8 @@ test('采购主管使用独立页面和统一正式名称', () => {
   assert.match(page, /currentMode\.value === PAGE_MODE\.ORDER[\s\S]*?采购主管订单中心/)
   assert.match(page, /return '采购主管工作台'/)
   assert.doesNotMatch(page, /redirectTo\(\{ url: '\/pages\/purchase\/aiConversation/)
-  assert.equal(pageConfig('pages/purchase/managerAiConversation/index')?.style?.navigationBarTitleText, '采购主管AI页面')
-  assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'/)
+  assert.equal(pageConfig('pages/purchase/managerAiConversation/index')?.style?.navigationBarTitleText, '采购主管工作台')
+  assert.match(index, /name: '采购主管工作台'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'/)
 })
 
 test('一级模式和侧边栏只使用待办事项、订单中心、新对话', () => {
@@ -400,13 +400,13 @@ test('移动端直接使用配置的 Agent 服务地址', () => {
   assert.doesNotMatch(appConfig, /h5ProxyUrl|\/agent-api/)
 })
 
-test('首页菜单将 AI 管理替换为 AI智能对话并新增追溯中心', () => {
+test('首页菜单将 AI 管理替换为 AI工作台并新增追溯中心', () => {
   const index = read('pages/index/index.vue')
   const projectTracePage = read('pages/scheduling/planning/project/index.vue')
 
-  assert.match(index, /key: 'aiManagement'[\s\S]*?title: 'AI智能对话'/)
+  assert.match(index, /key: 'aiManagement'[\s\S]*?title: 'AI工作台'/)
   assert.doesNotMatch(index, /key: 'aiManagement'[\s\S]{0,120}title: 'AI 管理'/)
-  assert.match(index, /normalizedTitle === 'AI 管理'[\s\S]*?return 'AI智能对话'/)
+  assert.match(index, /normalizedTitle === 'AI 管理'[\s\S]*?return 'AI工作台'/)
   assert.match(index, /key: 'traceCenter'[\s\S]*?title: '追溯中心'/)
   assert.match(index, /name: '零件状态查询'[\s\S]*?path: '\/pages\/part-status\/query\/index'/)
   assert.match(index, /name: '项目进度追溯'[\s\S]*?path: '\/pages\/scheduling\/planning\/project\/index'/)
@@ -472,8 +472,8 @@ test('移动端采购管理同步网页端功能导航', () => {
   assert.match(index, /name: '收货异常处理'[\s\S]*?parentName: '收货单'[\s\S]*?path: '\/pages\/purchase\/supplierDeliveryException\/index'/)
   assert.match(index, /name: '退货单'[\s\S]*?badgeText: '建设中'[\s\S]*?disabled: true/)
   assert.match(index, /name: '供应商对账配置'[\s\S]*?parentName: '对账规则'[\s\S]*?path: '\/pages\/master\/reconcilePrice\/index\?type=config'/)
-  assert.match(index, /name: '采购人员AI对话'[\s\S]*?path: '\/pages\/purchase\/aiConversation\/index'[\s\S]*?accessRoles: \['purchase_user'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
-  assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'[\s\S]*?accessRoles: \['purchase_manager'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
+  assert.match(index, /name: '采购人员工作台'[\s\S]*?path: '\/pages\/purchase\/aiConversation\/index'[\s\S]*?accessRoles: \['purchase_user'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
+  assert.match(index, /name: '采购主管工作台'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'[\s\S]*?accessRoles: \['purchase_manager'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
   assert.match(index, /function hasMenuItemAccess\(item = \{\}\)[\s\S]*?hasAnyPermission\(permissions\)[\s\S]*?\|\|[\s\S]*?hasAnyRole\(accessRoles\)/)
   assert.doesNotMatch(index, /function hasProcurementAiPageAccess\(item = \{\}\)/)
 })

@@ -172,7 +172,7 @@ export const processorAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建加工商 AI 对话失败', { state: {} })
+      return failure(error, '创建加工方工作台失败', { state: {} })
     }
   },
 
@@ -183,7 +183,7 @@ export const processorAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '加载加工商 AI 对话失败', { state: {} })
+      return failure(error, '加载加工方工作台失败', { state: {} })
     }
   },
 

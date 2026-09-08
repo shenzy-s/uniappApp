@@ -38,7 +38,7 @@ export const materialAiConversationApi = {
   async createChatSession(title = ROLE_CONTEXT.title) {
     return call({ url: '/api/sessions', method: 'POST', data: {
       title, roleContextKey: ROLE_CONTEXT.key, roleContextLabel: ROLE_CONTEXT.label, roleContextTitle: ROLE_CONTEXT.title
-    } }, '创建物料人员 AI 会话失败', { state: {} })
+    } }, '创建物料人员工作台失败', { state: {} })
   },
   async getRoleQueueSummary(options = {}) {
     const itemLimit = Math.min(Math.max(Number(options.itemLimit || 200) || 200, 1), 200)

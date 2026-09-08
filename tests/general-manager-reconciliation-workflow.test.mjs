@@ -13,7 +13,7 @@ test('general manager mobile separates reconciliation tasks like the web role qu
   assert.match(page, /v-for="item in generalManagerOtherTasks"/)
   assert.match(page, /function isGeneralManagerReconcileTask/)
   assert.match(page, /当前节点相关明细/)
-  assert.match(page, /请核对完整对账明细及审批流程后，完成总经理确认/)
+  assert.match(page, /请核对完整对账明细及审批流程后，完成董事长确认/)
 })
 
 test('general manager reconciliation uses the formal role-scoped workflow endpoints', () => {

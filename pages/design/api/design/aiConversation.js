@@ -252,7 +252,7 @@ export const designAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建设计人员 AI 对话失败', { state: {} })
+      return failure(error, '创建设计人员工作台失败', { state: {} })
     }
   },
 
@@ -263,7 +263,7 @@ export const designAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '加载设计人员 AI 对话失败', { state: {} })
+      return failure(error, '加载设计人员工作台失败', { state: {} })
     }
   },
 
