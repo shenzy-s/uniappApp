@@ -390,10 +390,19 @@
                     </view>
                   </view>
                   <view class="cost-sheet-result-overview">
-                    <view>
-                      <text>{{ costSheetPreplanOverviewText(message.costSheetPreplanResult) }}</text>
+                    <view class="cost-sheet-result-overview-main">
+                      <view class="cost-sheet-result-overview-counts">
+                        <text>{{ costSheetPreplanOverviewText(message.costSheetPreplanResult) }}</text>
+                      </view>
+                      <view v-if="costSheetPreplanWarningText(message.costSheetPreplanResult)" class="cost-sheet-result-warning">
+                        <text class="cost-sheet-result-warning-label">风险</text>
+                        <text>{{ costSheetPreplanWarningText(message.costSheetPreplanResult) }}</text>
+                      </view>
                     </view>
-                    <text>{{ costSheetPreplanGranularityLabel(message.costSheetPreplanResult) }}</text>
+                    <view class="cost-sheet-result-overview-meta">
+                      <text>项目交期：{{ costSheetPreplanProjectDueDate(message.costSheetPreplanResult) || '未设置' }}</text>
+                      <text>{{ costSheetPreplanGranularityLabel(message.costSheetPreplanResult) }}</text>
+                    </view>
                   </view>
                   <view class="cost-sheet-result-receipt-list">
                     <view class="cost-sheet-result-receipt-row" @click="openPreplanDialog(costSheetPreplanReceiptDetailSection(message.costSheetPreplanResult))">
@@ -406,7 +415,7 @@
                     <view :class="['cost-sheet-result-receipt-row', costSheetResourceFeedback(message.costSheetPreplanResult).needsAttention ? 'is-warning' : '']" @click="openPreplanDialog(costSheetResourceCheckSection(message.costSheetPreplanResult))">
                       <text>人员与设备检查</text>
                       <view>
-                        <text>{{ costSheetPreformalSuggestionCount(message.costSheetPreplanResult, 'autoScheduledPersonnelCount') }} 道工序已排班 · {{ costSheetResourceFeedback(message.costSheetPreplanResult).badge }}</text>
+                        <text>{{ costSheetResourceCheckSummary(message.costSheetPreplanResult) }}</text>
                         <text>查看详情</text>
                       </view>
                     </view>
@@ -11527,14 +11536,56 @@ function costSheetPreplanOverviewText(result = {}) {
     suggested > 0 ? `建议委外 ${suggested} 道工序` : ''
   ].filter(Boolean).join('  ')
 }
+function costSheetPreplanProjectDueDate(result = {}) {
+  return costSheetProjectDueDate(result, costSheetApprovalRows(result))
+}
+function costSheetPreplanWarningText(result = {}) {
+  const summary = costSheetPreplanSummary(result)
+  const receipt = costSheetPreplanReceipt(result) || {}
+  const syncResult = record(result.preplanSyncResult || result.preplan_sync_result) || {}
+  const formalResult = costSheetFormalResult(result)
+  const convertResult = record(result.convertResult || result.convert_result) || {}
+  const batchScheduleResult = record(formalResult.batchScheduleResult || formalResult.batch_schedule_result) || {}
+  const failedScheduleRows = [
+    ...normalizeList(result.batchScheduleFailedOrders || result.batch_schedule_failed_orders),
+    ...normalizeList(convertResult.batchScheduleFailedOrders || convertResult.batch_schedule_failed_orders),
+    ...normalizeList(formalResult.batchScheduleFailedOrders || formalResult.batch_schedule_failed_orders),
+    ...normalizeList(batchScheduleResult.failedOrders || batchScheduleResult.failed_orders)
+  ]
+  const deliveryRiskCount = costSheetOptionalCount(
+    receipt,
+    'affectedDeliveryWorkOrderCount',
+    'affected_delivery_work_order_count'
+  ) ?? costSheetOptionalCount(
+    summary,
+    'affectedDeliveryWorkOrderCount',
+    'affected_delivery_work_order_count',
+    'deliveryRiskCount',
+    'delivery_risk_count'
+  ) ?? 0
+  const failedFileCount = costSheetOptionalCount(summary, 'failedFileCount', 'failed_file_count') ?? costSheetFailedFileRows(result).length
+  const failedPreplanCount = costSheetOptionalCount(syncResult, 'failedCount', 'failed_count') ?? 0
+  return [
+    deliveryRiskCount > 0 ? `${deliveryRiskCount} 张已有工单有交期风险` : '',
+    failedFileCount > 0 ? `${failedFileCount} 个文件处理失败` : '',
+    failedPreplanCount > 0 ? `${failedPreplanCount} 个预排单未排完` : '',
+    failedScheduleRows.length > 0 ? `${failedScheduleRows.length} 张工单排产失败` : ''
+  ].filter(Boolean).join('；')
+}
+function costSheetResourceCheckSummary(result = {}) {
+  const suggestions = costSheetPreformalSuggestionResult(result)
+  if (!suggestions) return '暂无检查结果'
+  const feedback = costSheetResourceFeedback(result)
+  return `${costSheetPreformalSuggestionCount(result, 'autoScheduledPersonnelCount')} 道工序已排班 · ${feedback.badge}`
+}
 function costSheetPreplanReceipt(result = {}) {
-  const syncResult = record(result.preplanSyncResult || result.preplan_sync_result)
-  const receipt = record(result.preplanReceipt || result.preplan_receipt || syncResult.preplanReceipt || syncResult.preplan_receipt)
+  const syncResult = record(result.preplanSyncResult || result.preplan_sync_result) || {}
+  const receipt = record(result.preplanReceipt || result.preplan_receipt || syncResult.preplanReceipt || syncResult.preplan_receipt) || {}
   return Object.keys(receipt).length ? receipt : null
 }
 function costSheetPreformalSuggestionResult(result = {}) {
-  const syncResult = record(result.preplanSyncResult || result.preplan_sync_result)
-  const suggestions = record(result.preFormalSuggestionResult || result.preformal_suggestion_result || syncResult.preFormalSuggestionResult || syncResult.preformal_suggestion_result)
+  const syncResult = record(result.preplanSyncResult || result.preplan_sync_result) || {}
+  const suggestions = record(result.preFormalSuggestionResult || result.preformal_suggestion_result || syncResult.preFormalSuggestionResult || syncResult.preformal_suggestion_result) || {}
   return Object.keys(suggestions).length ? suggestions : null
 }
 function costSheetPreplanReceiptRows(result = {}) {
@@ -14422,10 +14473,16 @@ onUnload(() => {
 .gantt-time-bar.outsourced { background:#ff4d4f; }
 .cost-sheet-preplan-card { margin-top:14rpx; padding:16rpx; border:1rpx solid #d8e2ee; border-radius:14rpx; background:#f0f5fa; box-sizing:border-box; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
 .cost-sheet-result-receipt-card { padding:14rpx; background:#f3f7fb; }
-.cost-sheet-result-overview { min-height:56rpx; margin-top:12rpx; padding:0 2rpx 10rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
-.cost-sheet-result-overview > view { min-width:0; }
-.cost-sheet-result-overview text:first-child { color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:900; }
-.cost-sheet-result-overview > text { flex:0 0 auto; color:#64748b; font-size:20rpx; }
+.cost-sheet-result-overview { min-height:56rpx; margin-top:12rpx; padding:0 2rpx 10rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
+.cost-sheet-result-overview-main { flex:1; min-width:0; display:grid; gap:6rpx; }
+.cost-sheet-result-overview-counts { min-width:0; }
+.cost-sheet-result-overview-counts text { color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.cost-sheet-result-overview-meta { flex:0 0 auto; min-width:0; display:grid; justify-items:end; gap:5rpx; }
+.cost-sheet-result-overview-meta text { color:#64748b; font-size:19rpx; line-height:1.35; text-align:right; white-space:nowrap; }
+.cost-sheet-result-overview-meta text:last-child { padding:2rpx 8rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:18rpx; font-weight:800; }
+.cost-sheet-result-warning { min-width:0; min-height:30rpx; display:flex; align-items:center; gap:7rpx; box-sizing:border-box; }
+.cost-sheet-result-warning-label { flex:0 0 auto; padding:2rpx 7rpx; border-radius:4rpx; background:#fff0e5; color:#ea580c; font-size:17rpx; line-height:1.25; font-weight:900; }
+.cost-sheet-result-warning text:last-child { min-width:0; color:#c2410c; font-size:19rpx; line-height:1.4; font-weight:800; word-break:break-word; }
 .cost-sheet-result-receipt-list { margin-top:10rpx; display:grid; gap:8rpx; }
 .cost-sheet-result-receipt-row { min-height:64rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-left:5rpx solid #94a3b8; border-radius:9rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
 .cost-sheet-result-receipt-row:active { background:#f8fafc; }
@@ -15517,6 +15574,9 @@ button::after { border:0; }
   .metrics-grid { grid-template-columns:1fr; }
   .widget-stat-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .cost-sheet-stat-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .cost-sheet-result-overview { display:grid; gap:8rpx; }
+  .cost-sheet-result-overview-meta { grid-template-columns:auto auto; justify-content:space-between; justify-items:start; }
+  .cost-sheet-result-overview-meta text { text-align:left; }
   .cost-sheet-preplan-head { align-items:flex-start; }
   .cost-sheet-open-btn { height:46rpx; min-height:46rpx; padding:0 12rpx; font-size:19rpx; line-height:46rpx; }
   .cost-sheet-preview-summary { align-items:flex-start; min-height:64rpx; padding:10rpx 12rpx; }
