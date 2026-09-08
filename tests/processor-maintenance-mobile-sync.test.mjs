@@ -62,14 +62,14 @@ test('maintenance APIs preserve backend permission contracts and paths', () => {
 })
 
 test('reason maintenance keeps backend reason codes read-only', () => {
-  const source = read('components/supply-chain/ReasonMaintenancePage.vue')
+  const source = read('pages/supplyChain/components/ReasonMaintenancePage.vue')
   assert.doesNotMatch(source, /item\.code/)
   assert.doesNotMatch(source, /v-model="form\.code"/)
   assert.match(source, /sortOrder/)
 })
 
 test('reason maintenance matches web card controls', () => {
-  const source = read('components/supply-chain/ReasonMaintenancePage.vue')
+  const source = read('pages/supplyChain/components/ReasonMaintenancePage.vue')
   assert.match(source, /<radio-group v-if="canEdit" class="status-radios"/)
   assert.match(source, /:value="String\(item\.status\)"/)
   assert.match(source, /statusEditOptions/)
@@ -89,6 +89,29 @@ test('processor reason lists remove empty filters before mobile GET requests', (
     assert.match(source, new RegExp(`http\\.get\\('/outsource/${endpoint}', cleanQuery\\(params\\)\\)`))
     assert.match(source, /value !== undefined && value !== null && String\(value\)\.trim\(\) !== ''/)
   }
+})
+test('supply-chain pages only import the component packaged with their subpackage', () => {
+  for (const file of [
+    'pages/supplyChain/processorRejectReason/index.vue',
+    'pages/supplyChain/processorMaterialReceiptExceptionReason/index.vue',
+  ]) {
+    const source = read(file)
+    assert.match(source, /import ReasonMaintenancePage from '\.\.\/components\/ReasonMaintenancePage\.vue'/)
+    assert.doesNotMatch(source, /components\/supply-chain\/ReasonMaintenancePage/)
+  }
+})
+
+test('supply-chain reason maintenance uses the shared main-package guard', () => {
+  const source = read('pages/supplyChain/components/ReasonMaintenancePage.vue')
+  assert.match(source, /from '\.\.\/\.\.\/\.\.\/router\/guard'/)
+  assert.doesNotMatch(source, /pages\/processor\/router\/guard|\.\.\/\.\.\/processor\/router\/guard/)
+})
+
+test('processor reason list removes empty filters before the mobile GET request', () => {
+  const source = read('pages/supplyChain/api/processorRejectReason.js')
+  assert.match(source, /function cleanQuery\(params = \{\}\)/)
+  assert.match(source, /http\.get\('\/outsource\/processor-order-reject-reasons', cleanQuery\(params\)\)/)
+  assert.match(source, /value !== undefined && value !== null && String\(value\)\.trim\(\) !== ''/)
 })
 
 test('processor account can fall back to the self-scoped detail endpoint', () => {

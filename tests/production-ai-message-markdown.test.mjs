@@ -98,6 +98,19 @@ test('all preplan replies use the compact web receipt layout', () => {
   assert.match(source, /function costSheetResourceCheckSection/)
 })
 
+test('repair and modification cost-sheet receipts retain the web delivery and risk context', () => {
+  const receiptTemplate = source.slice(
+    source.indexOf('cost-sheet-result-receipt-card'),
+    source.indexOf('v-else-if="message.costSheetPreplanResult"')
+  )
+  assert.match(receiptTemplate, /项目交期：\{\{ costSheetPreplanProjectDueDate\(message\.costSheetPreplanResult\) \|\| '未设置' \}\}/)
+  assert.match(receiptTemplate, /costSheetPreplanWarningText\(message\.costSheetPreplanResult\)/)
+  assert.match(receiptTemplate, /costSheetResourceCheckSummary\(message\.costSheetPreplanResult\)/)
+  assert.match(source, /function costSheetPreplanProjectDueDate[\s\S]*costSheetProjectDueDate\(result, costSheetApprovalRows\(result\)\)/)
+  assert.match(source, /function costSheetPreplanWarningText[\s\S]*affectedDeliveryWorkOrderCount[\s\S]*deliveryRiskCount/)
+  assert.match(source, /function costSheetResourceCheckSummary[\s\S]*暂无检查结果/)
+})
+
 test('preplan processing detail keeps records out of the zero-order details tab', () => {
   assert.match(source, /preplanResultDetailTabs = \[/)
   assert.match(source, /title: '预排产明细'/)

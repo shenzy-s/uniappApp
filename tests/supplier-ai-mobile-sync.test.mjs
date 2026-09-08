@@ -158,10 +158,11 @@ test("mobile supplier AI exposes shipped-order preview qr and export actions", (
   assert.match(pageSource, /await qrFileSystemCall\(fileSystem, 'writeFile',[\s\S]*?catch \(error\) \{[\s\S]*?using data URL[\s\S]*?return dataUrl/, "QR rendering should fall back to its generated data URL when WeChat local storage is full");
   assert.match(pageSource, /function releaseDeliveryQrImage\(filePath = ''\)[\s\S]*?startsWith\(`\$\{userDataPath\}\/`\)[\s\S]*?unlink/, "QR cleanup should only unlink temporary files inside the WeChat user-data directory");
   assert.match(pageSource, /import \{[\s\S]*?supplierDeliveryExportBatches,[\s\S]*?supplierDeliveryQrContent[\s\S]*?\} from '\.\.\/utils\/supplierDeliveryWorkbook'/, "QR rendering should use the supplier subpackage scan URL builder");
-  assert.match(pageSource, /async function exportOrderExcel\(order = \{\}\)[\s\S]*?请前往网页端后台导出发货记录 Excel/, "mobile supplier delivery export should fall back to a clear web-backend prompt");
-  assert.match(supplierPortalApiSource, /downloadPurchaseOrderDeliveryExport\(id\)[\s\S]*?'\/delivery-export'/, "the supplier page API must expose the delivery workbook download method it calls");
-  assert.match(supplierPortalApiSource, /downloadPurchaseOrderDeliveryExport\(id\)[\s\S]*?'\/delivery-export'[\s\S]*?服务端尚未更新发货记录导出接口/, "a missing deployed backend route should be reported explicitly instead of looking like a mini-program limitation");
-  assert.doesNotMatch(pageSource, /exportOrderExcel\(order = \{\}\)[\s\S]*?supplierApi\.downloadPurchaseOrder\(result/, "mobile delivery export should not use the plain purchase-order workbook endpoint");
+  assert.match(pageSource, /supplierApi\.downloadDeliveryExport\(id\)/, "delivery export must use a real delivery ID");
+  assert.match(supplierPortalApiSource, /downloadDeliveryExport\(deliveryId\)[\s\S]*?supplier\/delivery\/\$\{encodeURIComponent\(id\)\}\/export/, "download must call the ERP delivery export endpoint");
+  assert.doesNotMatch(pageSource, /请前往网页端后台导出发货记录 Excel/);
+  const exportAction = pageSource.slice(pageSource.indexOf('async function exportOrderExcel('), pageSource.indexOf('async function openShipmentRegistration('));
+  assert.doesNotMatch(exportAction, /supplierApi\.downloadPurchaseOrder(?:DeliveryExport)?\(/, "delivery export must not call an order-level workbook endpoint");
   assert.match(pageSource, /\.supplier-quote-sheet \{ height:88vh; max-height:88vh; overflow:hidden;/, "the quote sheet should keep its content inside the mobile viewport");
   assert.match(pageSource, /\.supplier-quote-lines \{ flex:1 1 0; min-height:0; height:0; max-height:none;/, "quote lines should own the scrollable space instead of being covered by the remark field");
   assert.match(pageSource, /\.supplier-quote-total \+ \.supplier-quote-field textarea \{ height:82rpx; min-height:82rpx; max-height:82rpx;/, "the optional quote remark must stay compact");

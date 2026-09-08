@@ -1,3 +1,4 @@
+import { requestSupplierDeliveryExcel } from '../../utils/supplierDeliveryExport'
 import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 
@@ -274,6 +275,17 @@ export const supplierApi = {
     return downloadFile(`${supplierPurchaseOrderPath(orderId, '/export')}?_t=${Date.now()}`, {
       method: 'GET',
       fileName: `供应商订单_${orderId}_${Date.now()}.xlsx`
+    })
+  },
+
+  downloadDeliveryExport(deliveryId) {
+    const id = normalizeText(deliveryId)
+    if (!/^\d+$/.test(id) || Number(id) <= 0) throw new Error('缺少有效发货单编号，无法导出')
+    return requestSupplierDeliveryExcel({
+      url: `${BASE_URL}/supplier/delivery/${encodeURIComponent(id)}/export`,
+      header: authHeader(),
+      timeout: TIMEOUT,
+      fileName: `发货单_${id}.xlsx`
     })
   },
 

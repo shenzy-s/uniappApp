@@ -24,7 +24,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
-import { authGuard, hasAnyPermission } from '../../pages/processor/router/guard'
+import { authGuard, hasAnyPermission } from '../../../router/guard'
 
 const props = defineProps({ title: { type: String, required: true }, api: { type: Object, required: true }, permissions: { type: Object, required: true } })
 const keyword = ref(''); const statusFilter = ref(''); const rows = ref([]); const total = ref(0); const page = ref(1); const loading = ref(false); const saving = ref(false); const editing = ref(null); const popup = ref(null)
