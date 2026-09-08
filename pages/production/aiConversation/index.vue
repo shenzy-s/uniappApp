@@ -7,7 +7,7 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">排产人员AI对话</text>
+        <text class="chat-title">生产计划工作台</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
       <agent-notification-bell role-resident="production_planner" />
@@ -2885,7 +2885,7 @@ const localSessions = ref([])
 const historyRefreshing = ref(false)
 const openSessionMenuId = ref('')
 const activeUploadViewToken = ref('')
-const PAGE_NAV_TITLE = '排产人员AI对话'
+const PAGE_NAV_TITLE = '生产计划工作台'
 const roleQueueSummary = ref(null)
 const qualityDispatchTodos = ref([])
 const roleQueueLoading = ref(false)
@@ -9743,7 +9743,7 @@ function saveLocalSession(item) {
   localSessions.value = [next, ...localSessions.value.filter((session) => session.sessionId !== next.sessionId && isVisibleHistorySession(session))].slice(0, 50)
   persistLocalSessions()
 }
-const DEFAULT_HISTORY_TITLES = ['排产人员AI对话', '排产人员 AI 对话', '排产人员对话']
+const DEFAULT_HISTORY_TITLES = ['生产计划工作台', '排产人员AI对话', '排产人员 AI 对话', '排产人员对话']
 function isDefaultHistoryTitle(title = '') {
   const normalized = firstText(title).replace(/\.\.\.$/, '').replace(/\s+/g, '')
   return DEFAULT_HISTORY_TITLES.some((item) => item.replace(/\s+/g, '') === normalized)

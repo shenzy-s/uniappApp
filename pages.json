@@ -266,7 +266,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "排产人员AI对话",
+            "navigationBarTitleText": "生产计划工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
