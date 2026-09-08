@@ -112,3 +112,42 @@ test('采购 AI 页面样式不使用微信小程序不支持的子选择器', (
   const workbenchStyle = scopedStyle.match(/\.purchase-workbench-primary[\s\S]*?(?=\n\.[A-Za-z_-]|$)/)?.[0] || ''
   assert.doesNotMatch(workbenchStyle, /\s>\s/)
 })
+
+
+test('普通采购状态兜底翻译英文码并保留中文标签', () => {
+  assert.equal(model.purchaseStatusDisplayLabel('pending_supplier_quote'), '待供应商报价')
+  assert.equal(model.purchaseStatusDisplayLabel('PENDING_SUPPLIER_ACCEPTANCE'), '待供应商接单')
+  assert.equal(model.purchaseStatusDisplayLabel('待提交价格审批'), '待提交价格审批')
+  assert.equal(model.purchaseStatusDisplayLabel('new_unknown_status'), '状态同步中')
+  assert.equal(model.purchaseStatusDisplayLabel(null), '状态同步中')
+  assert.equal(model.purchaseStatusDisplayLabel('constructor'), '状态同步中')
+})
+
+
+test('019 已完成报价或进入供应商确认阶段，不再允许提醒报价', () => {
+  const candidates = [{ supplierId: '920217', hasQuote: true, statusTone: 'quoted', dispatchId: '19' }]
+  assert.equal(model.buildPurchaseQuoteReminder({ groupId: '019', candidates, states: ['quote_pending'] }), null)
+  assert.equal(model.buildPurchaseQuoteReminder({ groupId: '019', candidates: [{ ...candidates[0], hasQuote: false }], states: ['pending_supplier_confirm'] }), null)
+  assert.equal(model.purchaseStatusDisplayLabel('pending_supplier_confirm'), '待确认供应商')
+})
+
+test('部分供应商未报价时，仅提醒未报价者并使用其自身派发 ID', () => {
+  const candidates = [
+    { supplierId: '1', hasQuote: true, dispatchId: 'quoted-dispatch' },
+    { supplierId: '2', hasQuote: false, statusTone: 'inquired', dispatchId: 'pending-dispatch' },
+    { supplierId: '3', hasQuote: true },
+  ]
+  assert.deepEqual(model.buildPurchaseQuoteReminder({ groupId: '005', candidates, states: ['quote_collecting'] }), {
+    groupId: '005', supplierId: '2', dispatchId: 'pending-dispatch',
+  })
+})
+
+test('审批、接单、跟单阶段以及无派发或无供应商数据均不可提醒报价', () => {
+  const candidates = [{ supplierId: '2', hasQuote: false, status: 'quote_pending' }]
+  for (const state of ['price_approval_required', 'price_approval_pending', 'pending_acceptance', 'purchase', 'followup', '待总经理审批']) {
+    assert.equal(model.buildPurchaseQuoteReminder({ groupId: '1', candidates, states: [state] }), null, state)
+  }
+  assert.equal(model.buildPurchaseQuoteReminder({ groupId: '1', candidates: [] }), null)
+  assert.equal(model.buildPurchaseQuoteReminder({ groupId: '1', candidates: [{ supplierId: '2', hasQuote: false, status: 'pending' }] }), null)
+  assert.equal(model.buildPurchaseQuoteReminder({ candidates }), null)
+})

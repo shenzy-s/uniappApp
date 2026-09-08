@@ -8,13 +8,15 @@ function normalizeToastTitle(title, fallback = '') {
   return text
 }
 
-export function useToast() {
+export function useToast(options = {}) {
+  const forcedIcon = options.icon
+
   function showToast(title, icon = 'none', duration = 2000) {
     const safeTitle = normalizeToastTitle(title)
     if (!safeTitle) return
     uni.showToast({
       title: safeTitle,
-      icon,
+      icon: forcedIcon ?? icon,
       duration
     })
   }

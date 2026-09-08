@@ -601,11 +601,15 @@
                     size="15"
                     color="#64748b"
                   />
-                  <text class="workbench-group-title">{{ group.label }}</text>
-                  <text class="workbench-group-progress">{{ workbenchGroupProgress(group) }}</text>
-                  <text :class="['status-pill', 'tone-' + workbenchGroupTone(group)]">
-                    {{ workbenchGroupStatus(group) }}
-                  </text>
+                  <view class="workbench-heading-content">
+                    <text class="workbench-group-title">{{ group.label }}</text>
+                    <view class="workbench-heading-meta">
+                      <text class="workbench-group-progress">{{ workbenchGroupProgress(group) }}</text>
+                      <text :class="['status-pill', 'tone-' + workbenchGroupTone(group)]">
+                        {{ workbenchGroupStatus(group) }}
+                      </text>
+                    </view>
+                  </view>
                 </button>
                 <view v-if="workbenchGroupExpanded(group)" class="workbench-rows">
                   <view
@@ -619,12 +623,16 @@
                         size="15"
                         color="#64748b"
                       />
-                      <text class="workbench-row-title">{{ workbenchRowTitle(row) }}</text>
-                      <text class="workbench-row-type">{{ row.workbenchTypeLabel || '采购' }}</text>
-                      <text class="workbench-row-progress">{{ workbenchRowProgress(row) }}</text>
-                      <text :class="['status-pill', 'tone-' + workbenchRowTone(row)]">
-                        {{ workbenchRowStatus(row) }}
-                      </text>
+                      <view class="workbench-heading-content">
+                        <text class="workbench-row-title">{{ workbenchRowTitle(row) }}</text>
+                        <view class="workbench-heading-meta">
+                          <text class="workbench-row-type">{{ row.workbenchTypeLabel || '采购' }}</text>
+                          <text class="workbench-row-progress">{{ workbenchRowProgress(row) }}</text>
+                          <text :class="['status-pill', 'tone-' + workbenchRowTone(row)]">
+                            {{ workbenchRowStatus(row) }}
+                          </text>
+                        </view>
+                      </view>
                     </button>
                     <view v-if="!arrayLength(workbenchPurchaseOrderRows(row)) && isManualDispatchSourceRow(row)" class="manual-dispatch-banner">
                       <uni-icons type="info" size="18" color="#b45309" />
@@ -1948,6 +1956,8 @@ import {
   supplierExceptionSettlementMode
 } from '../../../utils/supplierException'
 import {
+  purchaseStatusDisplayLabel,
+  buildPurchaseQuoteReminder,
   createPurchaseTodoCard,
   filterPurchaseTodoCards,
   mergePurchaseTodoCards,
@@ -4604,6 +4614,9 @@ function workbenchStatusFromRow(row = {}) {
   if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批')) {
     return { label: '待总经理审批', tone: 'active' }
   }
+  if (['pending_supplier_confirm', 'pending_supplier_decision', 'supplier_decision'].includes(normalized)) {
+    return { label: '待确认供应商', tone: 'active' }
+  }
   if (exactValues.some((value) => value.includes('已报价'))) {
     return { label: '报价已齐，待确认报价', tone: 'active' }
   }
@@ -4657,7 +4670,7 @@ function workbenchStatusFromRow(row = {}) {
   if (pricingModes.includes('hardware_quote') && ['pending_pricing_confirm'].includes(normalized)) {
     return { label: '待审批', tone: 'active' }
   }
-  return { label: status || '待拆单', tone: 'muted' }
+  return { label: purchaseStatusDisplayLabel(status), tone: 'muted' }
 }
 
 function workbenchStatusRank(tone) {
@@ -4680,6 +4693,7 @@ function aggregateWorkbenchStatus(rows = []) {
       active.find((item) => item.label === '正在落单') ||
       active.find((item) => item.label === '待人工处理') ||
       active.find((item) => item.label === '待提交价格审批') ||
+      active.find((item) => item.label === '待确认供应商') ||
       active.find((item) => item.label === '报价已齐，待确认报价') ||
       active.find((item) => item.label === '已询价') ||
       { label: '待询价', tone: 'active' }
@@ -7701,13 +7715,10 @@ function isTodoActionBusy(todo, action) {
 }
 
 function quoteReminderPayload(todo = {}) {
-  const groupId = todoGroupId(todo)
-  const supplierId = todoSupplierId(todo)
-  if (!groupId || !supplierId) return null
-  return cleanRecord({
-    groupId,
-    supplierId,
-    dispatchId: todoDispatchId(todo) || undefined
+  return buildPurchaseQuoteReminder({
+    groupId: todoGroupId(todo),
+    candidates: purchaseQuoteStatusCandidates(todo),
+    states: normalizedWorkbenchStateValues(todo)
   })
 }
 
@@ -7843,7 +7854,7 @@ async function handleTodoAction(todo, action) {
     let res
     if (action === 'remind_quote') {
       const payload = quoteReminderPayload(todo)
-      if (!payload) throw new Error('缺少分组或供应商 ID，无法提醒报价。')
+      if (!payload) throw new Error('当前没有需要提醒报价的供应商，请刷新查看最新状态。')
       res = await purchaseAiWorkbenchApi.remindQuote(payload)
     }
     if (!res || res.code !== API_CODE_SUCCESS) {
@@ -11928,121 +11939,37 @@ onUnload(() => {
   background: #fff;
   overflow: hidden;
 }
+/* Keep every level readable on narrow mini-program screens. */
 .workbench-group-head,
 .workbench-row {
-  width: 100%;
-  min-height: 82rpx;
-  margin: 0;
-  padding: 14rpx 16rpx;
-  border: 0;
-  background: #fff;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12rpx;
-  text-align: left;
-  box-sizing: border-box;
+  width: 100%; min-height: 88rpx; margin: 0; padding: 20rpx;
+  border: 0; border-radius: 0; background: #fff;
+  display: flex; align-items: flex-start; gap: 12rpx;
+  text-align: left; line-height: 1.5; box-sizing: border-box;
 }
-.workbench-group-head {
-  border-bottom: 1rpx solid #edf2f7;
-}
+.workbench-group-head::after,
+.workbench-row::after,
+.workbench-execution-row::after { border: 0; }
+.workbench-group-head { background: #f5f8fc; }
+.workbench-group-head > uni-icons,
+.workbench-row > uni-icons { flex: none; margin-top: 8rpx; }
+.workbench-heading-content { flex: 1; min-width: 0; }
+.workbench-heading-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10rpx 16rpx; margin-top: 10rpx; }
 .workbench-group-title,
-.workbench-row-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 27rpx;
-  font-weight: 900;
-}
-.workbench-row-title {
-  font-size: 26rpx;
-}
+.workbench-row-title { display: block; color: #0f172a; font-size: 32rpx; font-weight: 700; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.workbench-row-title { font-size: 30rpx; }
 .workbench-group-progress,
-.workbench-row-progress {
-  color: #475569;
-  font-size: 21rpx;
-  white-space: nowrap;
-}
-.workbench-rows {
-  padding: 12rpx 12rpx 14rpx 28rpx;
-  display: grid;
-  gap: 10rpx;
-  background: #fbfdff;
-}
-.workbench-row-card {
-  display: grid;
-  gap: 8rpx;
-}
-.workbench-row {
-  min-height: 76rpx;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 10rpx;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-}
-.workbench-row-type {
-  padding: 4rpx 10rpx;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 999rpx;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 19rpx;
-  font-weight: 800;
-  white-space: nowrap;
-}
-.workbench-execution-list {
-  padding: 0 0 0 20rpx;
-  display: grid;
-  gap: 8rpx;
-}
-.workbench-execution-card {
-  padding: 10rpx;
-  border: 1rpx dashed #cbd5e1;
-  border-radius: 10rpx;
-  background: #f8fafc;
-  display: grid;
-  gap: 8rpx;
-}
-.workbench-execution-row {
-  width: 100%;
-  min-height: 62rpx;
-  margin: 0;
-  padding: 8rpx;
-  border: 0;
-  background: transparent;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10rpx;
-  text-align: left;
-  box-sizing: border-box;
-}
-.workbench-execution-row > text:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #334155;
-  font-size: 22rpx;
-  font-weight: 900;
-}
-.workbench-execution-row > text:nth-child(2) {
-  grid-column: 1;
-  color: #64748b;
-  font-size: 20rpx;
-  white-space: nowrap;
-}
-.workbench-execution-row > text:nth-child(3) {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  color: #64748b;
-  font-size: 20rpx;
-  white-space: nowrap;
-}
-.workbench-execution-row > text:nth-child(4) {
-  grid-column: 3;
-  grid-row: 1 / span 2;
-}
+.workbench-row-progress { color: #64748b; font-size: 24rpx; white-space: normal; }
+.workbench-rows { padding: 0 12rpx 12rpx; background: #fff; display: flex; flex-direction: column; gap: 16rpx; }
+.workbench-row-card { min-width: 0; display: flex; flex-direction: column; gap: 12rpx; }
+.workbench-row-card + .workbench-row-card { border-top: 1rpx solid #e2e8f0; }
+.workbench-row-type { padding: 2rpx 10rpx; border-radius: 8rpx; background: #f1f5f9; color: #475569; font-size: 24rpx; }
+.workbench-execution-list { min-width: 0; padding: 0; display: flex; flex-direction: column; gap: 16rpx; }
+.workbench-execution-card { min-width: 0; padding: 20rpx 16rpx; border: 0; border-radius: 12rpx; background: #f7f9fc; display: flex; flex-direction: column; gap: 16rpx; }
+.workbench-execution-row { width: 100%; min-height: 80rpx; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; display: flex; flex-direction: column; align-items: flex-start; gap: 10rpx; text-align: left; line-height: 1.5; box-sizing: border-box; }
+.workbench-execution-row > text { max-width: 100%; color: #64748b; font-size: 24rpx; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.workbench-execution-row > text:first-child { color: #334155; font-size: 28rpx; font-weight: 700; }
+.workbench-tree .status-pill { max-width: 100%; box-sizing: border-box; font-size: 24rpx; font-weight: 600; white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.5; }
 .manual-dispatch-banner {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -12111,14 +12038,17 @@ onUnload(() => {
 }
 .todo-action-btn {
   width: auto;
-  min-height: 50rpx;
+  min-height: 80rpx;
   margin: 0;
-  padding: 0 16rpx;
+  padding: 16rpx 20rpx;
+  max-width: 100%;
+  box-sizing: border-box;
+  line-height: 1.5;
   border: 1rpx solid #bfdbfe;
-  border-radius: 999rpx;
+  border-radius: 12rpx;
   background: #eff6ff;
   color: #1d4ed8;
-  font-size: 21rpx;
+  font-size: 28rpx;
   font-weight: 900;
 }
 .todo-action-btn.active {
@@ -12132,11 +12062,7 @@ onUnload(() => {
   opacity: 0.58;
 }
 .purchase-todo-detail-panel {
-  margin-top: 12rpx;
-  padding: 14rpx;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 12rpx;
-  background: #f8fafc;
+  margin-top: 4rpx; padding: 0; border: 0; background: transparent; min-width: 0;
 }
 .purchase-todo-detail-groups {
   display: grid;
@@ -14635,13 +14561,8 @@ onUnload(() => {
 .purchase-workbench-primary .panel-head { min-height: 102rpx; padding: 18rpx 20rpx; }
 .purchase-workbench-primary .panel-icon { width: 56rpx; height: 56rpx; border-radius: 10rpx; background: #edf5ff; }
 .purchase-workbench-primary .workbench-search { margin: 0 20rpx 16rpx; min-height: 70rpx; border-radius: 10rpx; border-color: #d6e1ee; background: #fff; }
-.purchase-workbench-primary .workbench-tree { padding: 0 20rpx 20rpx; gap: 10rpx; }
+.purchase-workbench-primary .workbench-tree { padding: 0 16rpx 20rpx; gap: 24rpx; }
 .purchase-workbench-primary .workbench-group { border-radius: 10rpx; border-color: #d6e1ee; box-shadow: none; }
-.purchase-workbench-primary .workbench-group-head { min-height: 84rpx; background: #fbfdff; }
-.purchase-workbench-primary .workbench-rows { padding: 10rpx 10rpx 12rpx 20rpx; background: #fff; }
-.purchase-workbench-primary .workbench-row { border-radius: 9rpx; }
-.purchase-workbench-primary .status-pill { border: 1rpx solid rgba(37, 99, 235, .18); background: #eff6ff; color: #1d4ed8; }
-.purchase-workbench-primary .status-pill.tone-pending { border-color: rgba(180, 83, 9, .22); background: #fff7ed; color: #b45309; }
 .purchase-workbench-primary .workbench-load-more {
   margin: 0 20rpx 20rpx;
   min-height: 68rpx;
@@ -14657,74 +14578,6 @@ onUnload(() => {
 }
 .purchase-workbench-primary .workbench-load-more[disabled] { opacity: .6; }
 .state-card.dashed { border-style: dashed; border-color: #a8c2de; background: #f7fbff; }
-/* 小程序端不稳定支持 CSS Grid；待办行使用 Flex，避免文本被压缩成逐字竖排。 */
-.purchase-workbench-primary .workbench-group-head,
-.purchase-workbench-primary .workbench-row {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-.purchase-workbench-primary .workbench-group-head > uni-icons,
-.purchase-workbench-primary .workbench-row > uni-icons {
-  flex: 0 0 auto;
-}
-.purchase-workbench-primary .workbench-group-title,
-.purchase-workbench-primary .workbench-row-title {
-  display: block;
-  flex: 1 1 auto;
-  width: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.purchase-workbench-primary .workbench-group-progress,
-.purchase-workbench-primary .workbench-row-progress {
-  flex: 0 0 auto;
-  max-width: 30%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.purchase-workbench-primary .workbench-row-type,
-.purchase-workbench-primary .workbench-row .status-pill,
-.purchase-workbench-primary .workbench-group-head .status-pill {
-  flex: 0 0 auto;
-}
-.purchase-workbench-primary .workbench-row-type {
-  max-width: 24%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.purchase-workbench-primary .workbench-row .status-pill,
-.purchase-workbench-primary .workbench-group-head .status-pill {
-  max-width: 34%;
-}
-.purchase-workbench-primary .workbench-rows,
-.purchase-workbench-primary .workbench-row-card,
-.purchase-workbench-primary .workbench-execution-list,
-.purchase-workbench-primary .workbench-execution-card {
-  display: flex;
-  flex-direction: column;
-}
-.purchase-workbench-primary .workbench-execution-row {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  flex-wrap: wrap;
-}
-.purchase-workbench-primary .workbench-execution-row > text:first-child {
-  display: block;
-  flex: 1 1 100%;
-  width: auto;
-  min-width: 0;
-}
-.purchase-workbench-primary .workbench-execution-row > text:nth-child(2),
-.purchase-workbench-primary .workbench-execution-row > text:nth-child(3),
-.purchase-workbench-primary .workbench-execution-row > text:nth-child(4) {
-  flex: 0 0 auto;
-  width: auto;
-  white-space: nowrap;
-}
 .purchase-workbench-tabs {
   order: -1;
   display: flex;
