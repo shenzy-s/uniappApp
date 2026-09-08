@@ -94,6 +94,7 @@
               <view class="info-item"><text class="info-label">设备</text><text class="info-value">{{ formatEquipment(order) }}</text></view>
               <view class="info-item"><text class="info-label">对应人员</text><text class="info-value">{{ order.operator || '-' }}</text></view>
               <view class="info-item"><text class="info-label">单位</text><text class="info-value">{{ order.unit || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">共料属性</text><text class="info-value">{{ order.sharedMaterialLabel || '-' }}</text></view>
               <view class="info-item"><text class="info-label">是否委外</text><text class="info-value">{{ order.isOutsourced ? '是' : '否' }}</text></view>
               <view class="info-item"><text class="info-label">状态</text><text class="info-value">{{ statusText(statusState(order)) }}</text></view>
               <view class="info-item"><text class="info-label">计划数量</text><text class="info-value">{{ formatQuantity(order.quantity) }}</text></view>
@@ -240,8 +241,7 @@ const ACTIONS = [
   { type: 'sendback', label: '派回', kind: 'primary', icon: 'undo' },
   { type: 'complete', label: '完成', kind: 'success', icon: 'checkmarkempty' },
   { type: 'cancel', label: '取消', kind: 'muted', icon: 'closeempty' },
-  { type: 'pause', label: '暂停', kind: 'warning', icon: 'flag' },
-  { type: 'quality', label: '质检', kind: 'success', icon: 'compose' }
+  { type: 'pause', label: '暂停', kind: 'warning', icon: 'flag' }
 ]
 
 const ACTION_LABEL_MAP = {
@@ -322,6 +322,11 @@ function createEmptyOrder() {
     endTime: null,
     actualStart: null,
     actualEnd: null,
+    startBlocked: false,
+    startBlockReason: '',
+    previousOperationCompleted: true,
+    previousOperationName: '',
+    sharedMaterialLabel: '独料板',
     isOutsourced: false,
     outsourceId: ''
   }
@@ -337,7 +342,7 @@ function normalizeNumber(value, fallback = 0) {
 }
 
 function normalizeStatus(value) {
-  return normalizeText(value).toLowerCase()
+  return normalizeText(value).toLowerCase().replace(/^[|｜\s]+|[|｜\s]+$/g, '').trim()
 }
 
 function normalizeProcessName(value) {
@@ -395,7 +400,7 @@ function statusFromLatestReportType(reportType) {
       start: 'running',
       progress: 'running',
       pause: 'paused',
-      complete: 'pending_quality',
+      complete: 'completed',
       quality: 'completed',
       sendback: 'sendback',
       cancel: 'canceled',
@@ -408,6 +413,18 @@ function statusFromLatestReportType(reportType) {
 
 function normalizeOrderRow(row = {}) {
   const latestReportType = normalizeStatus(row.latestReportType ?? row.latest_report_type)
+  const outsourceId = normalizeText(row.outsourceId ?? row.outsource_id)
+  const rawOperationStatus = normalizeStatus(row.operationStatus ?? row.operation_status ?? row.business_status ?? row.status)
+  const rawOutsourceStatus = normalizeStatus(row.outsourceStatus ?? row.outsource_status)
+  const isSharedMaterialOrder = Boolean(
+    row.isSharedMaterialOrder ?? row.is_shared_material_order ??
+    ['shared_board', 'shared_child'].includes(normalizeStatus(row.sharedMaterialType ?? row.shared_material_type))
+  )
+  const isOutsourced =
+    Boolean(row.isOutsourced ?? row.is_outsourced) || Boolean(outsourceId) ||
+    ['outsource', 'outsourced'].includes(latestReportType) ||
+    ['outsource', 'outsourced', 'outsource_in_progress', 'outsource_completed'].includes(rawOperationStatus) ||
+    ['outsource', 'outsourced', 'outsource_in_progress', 'outsource_completed'].includes(rawOutsourceStatus)
   return {
     reference: normalizeText(row.reference ?? row.action_reference),
     gongdanId: normalizeText(row.workOrderNo ?? row.work_order_no ?? row.gongdanId ?? row.gongdan_id),
@@ -417,13 +434,11 @@ function normalizeOrderRow(row = {}) {
     processName: normalizeProcessName(row.processName ?? row.process_name ?? row.process_label),
     faceDetail: resolveFaceDetail(row),
     unit: normalizeText(row.unit) || '件',
-    scheduledResource: normalizeText(row.scheduledResource ?? row.scheduled_resource ?? row.resource),
+    scheduledResource: normalizeText(row.scheduledResource ?? row.scheduled_resource ?? row.resourceId ?? row.resource_id ?? row.resource),
     resourceName: normalizeText(row.resourceName ?? row.resource_name),
     operator: normalizeText(row.operator ?? row.operatorName ?? row.operator_name),
     operationplanStatus: normalizeStatus(row.operationplanStatus ?? row.operationplan_status ?? row.db_status),
-    operationStatus:
-      normalizeStatus(row.operationStatus ?? row.operation_status ?? row.business_status ?? row.status) ||
-      statusFromLatestReportType(latestReportType),
+    operationStatus: rawOperationStatus || statusFromLatestReportType(latestReportType),
     latestReportType,
     progress: clampProgress(row.progress, 0, 100),
     quantity: normalizeNumber(row.quantity, 0),
@@ -432,9 +447,14 @@ function normalizeOrderRow(row = {}) {
     endTime: row.endTime ?? row.end_time ?? row.enddate ?? null,
     actualStart: row.actualStart ?? row.actual_start ?? null,
     actualEnd: row.actualEnd ?? row.actual_end ?? null,
-    isOutsourced:
-      Boolean(row.isOutsourced ?? row.is_outsourced) || ['outsource', 'outsourced'].includes(latestReportType),
-    outsourceId: normalizeText(row.outsourceId ?? row.outsource_id)
+    startBlocked: Boolean(row.startBlocked ?? row.start_blocked),
+    startBlockReason: normalizeText(row.startBlockReason ?? row.start_block_reason),
+    previousOperationCompleted: Boolean(row.previousOperationCompleted ?? row.previous_operation_completed ?? true),
+    previousOperationName: normalizeText(row.previousOperationName ?? row.previous_operation_name),
+    isSharedMaterialOrder,
+    sharedMaterialLabel: normalizeText(row.sharedMaterialLabel ?? row.shared_material_label) || (isSharedMaterialOrder ? '共料板' : '独料板'),
+    isOutsourced,
+    outsourceId
   }
 }
 
@@ -471,7 +491,20 @@ function progressWidth(value) {
 }
 
 function statusState(row) {
+  const formalStatus = normalizeStatus(row.operationplanStatus)
+  const businessStatus = normalizeStatus(row.operationStatus)
+  if (normalizeStatus(row.latestReportType) === 'quality' || normalizeStatus(row.latestReportType) === 'complete') {
+    return formalStatus === 'closed' ? 'closed' : 'completed'
+  }
+  if (['outsource_in_progress', 'outsource_completed'].includes(businessStatus)) return businessStatus
+  if (formalStatus === 'pending_quality' || businessStatus === 'pending_quality') return 'completed'
+  if (['completed', 'closed'].includes(formalStatus)) return formalStatus
+  if (['completed', 'closed'].includes(businessStatus)) return businessStatus
+  if (formalStatus === 'paused') return 'paused'
   if (row.isOutsourced) return 'outsourced'
+  if (['approved', 'scheduled', 'confirmed', 'running'].includes(formalStatus) && ['', 'pending', 'proposed', 'open'].includes(businessStatus)) {
+    return ['confirmed', 'running'].includes(formalStatus) ? 'running' : 'scheduled'
+  }
   if (row.operationStatus) return row.operationStatus
 
   const operationplanStatusMap = {
@@ -488,6 +521,8 @@ function statusText(status) {
   return (
     {
       outsourced: '委外',
+      outsource_in_progress: '委外中',
+      outsource_completed: '委外完成',
       pending: '待排',
       scheduled: '已排未开工',
       approved: '已批准',
@@ -503,7 +538,7 @@ function statusText(status) {
 }
 
 function isCompletedStatus(status) {
-  return ['completed', 'closed'].includes(status)
+  return ['completed', 'closed', 'outsource_completed'].includes(status)
 }
 
 function isOverdue(row) {
@@ -553,15 +588,18 @@ function actionColor(kind) {
 function canRowAction(row, actionType) {
   const dbStatus = normalizeStatus(row.operationplanStatus)
   const businessStatus = normalizeStatus(row.operationStatus || row.status)
-  if (row.isOutsourced) return false
+  const outsourceReadyToComplete =
+    row.isOutsourced && actionType === 'complete' && businessStatus === 'outsource_completed' && !['completed', 'closed'].includes(dbStatus)
+  if (row.isOutsourced && !outsourceReadyToComplete) return false
   if (actionType === 'start') {
-    return ['proposed', 'approved'].includes(dbStatus) || ['paused', 'sendback', 'canceled'].includes(businessStatus)
+    if (row.startBlocked || row.previousOperationCompleted === false) return false
+    return dbStatus === 'approved' || ['paused', 'sendback'].includes(businessStatus)
   }
   if (actionType === 'sendback') {
-    return ['approved', 'confirmed'].includes(dbStatus) || ['running', 'paused'].includes(businessStatus)
+    return Boolean(row.actualStart) || dbStatus === 'confirmed' || ['running', 'paused'].includes(businessStatus)
   }
   if (actionType === 'complete') {
-    return ['approved', 'confirmed'].includes(dbStatus) || ['running', 'paused'].includes(businessStatus)
+    return outsourceReadyToComplete || dbStatus === 'confirmed' || ['running', 'paused'].includes(businessStatus)
   }
   if (actionType === 'quality') {
     if (row.latestReportType === 'quality' || businessStatus === 'completed') return false
@@ -573,10 +611,7 @@ function canRowAction(row, actionType) {
     )
   }
   if (actionType === 'cancel') {
-    return (
-      ['proposed', 'approved', 'confirmed'].includes(dbStatus) ||
-      ['running', 'paused', 'sendback'].includes(businessStatus)
-    )
+    return dbStatus === 'approved' && !row.actualStart && !row.actualEnd && Number(row.quantityCompleted || 0) <= 0
   }
   if (actionType === 'pause') {
     return businessStatus === 'running'
@@ -769,7 +804,7 @@ async function loadLatestDetail(options = {}) {
       filter: 'all',
       page: 1,
       page_size: 1000,
-      q: order.reference
+      search: order.reference
     })
     if (res.code !== API_CODE_SUCCESS || !Array.isArray(res.data?.rows)) {
       showTopNotice(res.message || '刷新失败', '刷新失败')

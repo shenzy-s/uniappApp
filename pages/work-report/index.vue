@@ -8,7 +8,7 @@
       bg-color="#f4f7fb"
       :fixed="false"
       :auto="false"
-      :default-page-size="20"
+      :default-page-size="10"
       :refresher-enabled="true"
       :show-refresher-when-reload="true"
       :empty-view-text="'暂无符合条件的数据'"
@@ -35,16 +35,16 @@
 
           <view class="summary-grid">
             <view class="summary-item">
-              <text class="summary-value">{{ summary.total }}</text>
+              <text class="summary-value">{{ summary.workOrders }}</text>
+              <text class="summary-label">工单</text>
+            </view>
+            <view class="summary-item">
+              <text class="summary-value">{{ summary.operations }}</text>
               <text class="summary-label">工序</text>
             </view>
             <view class="summary-item">
               <text class="summary-value">{{ summary.running }}</text>
               <text class="summary-label">执行中</text>
-            </view>
-            <view class="summary-item">
-              <text class="summary-value">{{ summary.overdue }}</text>
-              <text class="summary-label">逾期</text>
             </view>
           </view>
         </view>
@@ -53,94 +53,80 @@
       <view class="card section-card">
         <view class="section-head">
           <view>
-            <text class="section-title">工序列表</text>
-            <text class="section-tip">共 {{ filteredRows.length }} 条</text>
+            <text class="section-title">工单进度报表</text>
+            <text class="section-tip">{{ summary.molds }} 套模具，{{ summary.operations }} 道工序</text>
           </view>
         </view>
 
         <view class="option-list">
           <view
-            v-for="(item, index) in displayRows"
-            :key="orderKey(item, index)"
-            :class="isOverdue(item) ? 'option-card overdue' : 'option-card'"
-            @click="openOrderDetail(item)"
+            v-for="group in displayRows"
+            :key="group.key"
+            class="mold-group"
           >
-            <view class="option-head">
-              <view class="option-title-block">
-                <text class="option-title">{{ item.gongdanId || item.reference || '-' }}</text>
-                <text class="option-subtitle">{{ item.partCode || '-' }} / {{ item.processName || '-' }}</text>
+            <view class="mold-group-head" @tap="toggleMoldGroup(group.key)">
+              <view class="mold-group-main">
+                <view class="mold-group-title-row">
+                  <uni-icons :type="isMoldGroupCollapsed(group.key) ? 'down' : 'up'" size="16" color="#2563eb" />
+                  <text class="mold-group-title">模具号：{{ group.moldCode }}</text>
+                </view>
+                <text class="mold-group-tip">{{ group.orderCount }} 张工单 · {{ group.rows.length }} 道工序</text>
               </view>
-              <view :class="displayStatusClass(item)">
-                <view class="status-dot"></view>
-                <text>{{ displayStatusText(item) }}</text>
-              </view>
-            </view>
-            <view class="option-meta-grid">
-              <view class="option-meta-item">
-                <text class="meta-label">项目</text>
-                <text class="meta-value">{{ item.projectCode || '-' }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">模具</text>
-                <text class="meta-value">{{ item.moldCode || '-' }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">面别</text>
-                <text class="meta-value">{{ item.faceDetail || '-' }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">设备</text>
-                <text class="meta-value">{{ formatEquipment(item) }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">对应人员</text>
-                <text class="meta-value">{{ item.operator || '-' }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">单位</text>
-                <text class="meta-value">{{ item.unit || '-' }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">是否委外</text>
-                <text class="meta-value">{{ item.isOutsourced ? '是' : '否' }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">计划数</text>
-                <text class="meta-value">{{ formatQuantity(item.quantity) }}</text>
-              </view>
-              <view class="option-meta-item">
-                <text class="meta-label">已完成</text>
-                <text class="meta-value">{{ formatQuantity(item.quantityCompleted) }}</text>
+              <view class="mold-group-actions" @tap.stop>
+                <text>交期</text>
+                <text>{{ formatDateOnly(group.dueTime) }}</text>
+                <view class="mold-action-links">
+                  <button :disabled="group.isCompleted" @tap.stop="openMoldDueEditor(group)">更改交期</button>
+                  <button @tap.stop="openMoldPreview(group)">预览</button>
+                </view>
               </view>
             </view>
-            <view class="time-grid">
-              <view class="time-item">
-                <text class="time-label">计划开始</text>
-                <text class="time-value">{{ formatDateTime(item.startTime) }}</text>
+            <template v-if="!isMoldGroupCollapsed(group.key)">
+              <view
+                v-for="(item, index) in group.rows"
+                :key="orderKey(item, index)"
+                :class="isOverdue(item) ? 'option-card overdue' : 'option-card'"
+                @click="openOrderDetail(item)"
+              >
+              <view class="option-head">
+                <view class="option-title-block">
+                  <text class="option-title">{{ item.gongdanId || item.reference || '-' }}</text>
+                  <view class="option-subtitle-row"><text>零件：{{ item.partCode || '-' }}</text><text>工序：{{ item.processName || '-' }}</text><text v-if="isOverdue(item) || item.isDelayed" class="delay-tag">延期</text></view>
+                </view>
+                <view :class="displayStatusClass(item)">
+                  <view class="status-dot"></view>
+                  <text>{{ displayStatusText(item) }}</text>
+                </view>
               </view>
-              <view :class="isOverdue(item) ? 'time-item overdue' : 'time-item'">
-                <text class="time-label">计划结束</text>
-                <text class="time-value">{{ formatDateTime(item.endTime) }}</text>
+              <view class="option-meta-grid">
+                <view class="option-meta-item"><text class="meta-label">项目编号</text><text class="meta-value">{{ item.projectCode || '-' }}</text></view>
+                <view class="option-meta-item"><text class="meta-label">零件编号</text><text class="meta-value">{{ item.partCode || '-' }}</text></view>
+                <view class="option-meta-item"><text class="meta-label">工序</text><text class="meta-value">{{ item.processName || '-' }}</text></view>
+                <view class="option-meta-item"><text class="meta-label">面别明细</text><text class="meta-value">{{ item.faceDetail || '-' }}</text></view>
+                <view class="option-meta-item"><text class="meta-label">设备</text><text class="meta-value">{{ formatEquipment(item) }}</text></view>
+                <view class="option-meta-item"><text class="meta-label">共料属性</text><text class="meta-value">{{ item.sharedMaterialLabel }}</text></view>
+                <view class="option-meta-item"><text class="meta-label">是否委外</text><text class="meta-value">{{ item.isOutsourced ? '是' : '否' }}</text></view>
+                <view class="option-meta-item"><text class="meta-label">状态</text><text class="meta-value">{{ displayStatusText(item) }}</text></view>
               </view>
-              <view class="time-item">
-                <text class="time-label">实际开始</text>
-                <text class="time-value">{{ formatDateTime(item.actualStart) }}</text>
+              <view class="inline-action-row" @click.stop>
+                <button
+                  v-for="action in ROW_ACTIONS"
+                  :key="action.type"
+                  :disabled="isActionLoading(item)"
+                  :aria-disabled="!canOperate || !canRowAction(item, action.type)"
+                  :class="[
+                    'inline-action-button',
+                    action.kind,
+                    { 'is-disabled': !canOperate || !canRowAction(item, action.type) }
+                  ]"
+                  @click.stop="handleRowActionClick(item, action.type)"
+                >
+                  {{ isActionLoading(item, action.type) ? '处理中' : actionLabel(item, action) }}
+                </button>
               </view>
-              <view class="time-item">
-                <text class="time-label">实际结束</text>
-                <text class="time-value">{{ formatDateTime(item.actualEnd) }}</text>
+              <view class="option-footer"><text class="option-entry">操作：{{ optionEntryText(item) }}</text><uni-icons type="right" size="18" color="#2f7df6" /></view>
               </view>
-            </view>
-            <view class="progress-bar-row">
-              <view class="progress-track">
-                <view class="progress-fill" :style="{ width: progressWidth(item.progress) }"></view>
-              </view>
-              <text class="progress-percent">{{ formatPercent(item.progress) }}</text>
-            </view>
-            <view class="option-footer">
-              <text class="option-entry">{{ optionEntryText(item) }}</text>
-              <uni-icons type="right" size="18" color="#2f7df6" />
-            </view>
+            </template>
           </view>
         </view>
       </view>
@@ -169,11 +155,138 @@
             @change="onFilterChange"
           />
         </view>
+        <view class="field-block">
+          <text class="label">模具类型</text>
+          <uni-data-checkbox
+            v-model="moldBusinessType"
+            mode="button"
+            :localdata="moldBusinessTypeOptions"
+            selected-color="#2f7df6"
+          />
+        </view>
 
         <view class="filter-actions">
           <button class="ghost-btn action-btn" @click="resetFilter">重置条件</button>
           <button class="primary-btn action-btn" @click="confirmFilter">确认筛选</button>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="moldDuePopup" type="center" background-color="transparent" :is-mask-click="!moldDueSaving">
+      <view class="mold-popup">
+        <view class="mold-popup-head">
+          <text>更改模具交期</text>
+          <button class="popup-close mold-due-close" :disabled="moldDueSaving" @tap="closeMoldDueEditor"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
+        </view>
+        <view class="mold-popup-body">
+          <view class="mold-form-row"><text>模具号</text><view class="mold-readonly-value">{{ moldDueEditor?.moldCode || '-' }}</view></view>
+          <view class="mold-form-row required">
+            <text>模具交期</text>
+            <picker mode="date" :value="moldDueEditor?.dueDate || todayDateText()" :disabled="moldDueSaving" @change="changeMoldDueDate">
+              <view class="mold-date-input"><text>{{ moldDueEditor?.dueDate || '请选择模具交期' }}</text><uni-icons type="calendar" size="17" color="#64748b" /></view>
+            </picker>
+          </view>
+          <view class="mold-popup-hint">确认后立即重排：物料齐套从当前确认时间正排，物料未齐套按新交期倒排预测，并将产能缺口生成委外建议。</view>
+        </view>
+        <view class="mold-popup-foot"><button :disabled="moldDueSaving" @tap="closeMoldDueEditor">取消</button><button class="primary" :disabled="moldDueSaving || !moldDueEditor?.dueDate" @tap="confirmMoldDueEditor">{{ moldDueSaving ? '重排中...' : '确认并重排' }}</button></view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="moldPreviewPopup" type="bottom" background-color="#ffffff" :safe-area="false">
+      <view class="preview-sheet">
+        <view class="preview-sheet-head"><view><text>模具排程预览</text><text>{{ moldPreviewGroup?.moldCode || '-' }}</text></view><button class="popup-close preview-close-button" @tap="closeMoldPreview"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
+        <scroll-view v-if="moldPreviewGroup" scroll-y class="preview-sheet-body">
+          <view class="preview-summary">
+            <view><text>模具号</text><text>{{ moldPreviewGroup.moldCode }}</text></view>
+            <view><text>工单数</text><text>{{ moldPreviewGroup.orderCount }}</text></view>
+            <view><text>工序数</text><text>{{ moldPreviewGroup.rows.length }}</text></view>
+            <view><text>当前交期</text><text>{{ formatDateTime(moldPreviewGroup.dueTime) }}</text></view>
+            <view><text>计划开始</text><text>{{ formatDateTime(moldPreviewGroup.planStart) }}</text></view>
+            <view><text>计划结束</text><text>{{ formatDateTime(moldPreviewGroup.planEnd) }}</text></view>
+            <view><text>已完成工序</text><text>{{ moldPreviewGroup.completedCount }}</text></view>
+            <view><text>已排未开工</text><text>{{ moldPreviewGroup.notStartedCount }}</text></view>
+          </view>
+          <view class="preview-order-list">
+            <view v-for="order in moldPreviewGroup.orderSummaries" :key="order.orderNo" class="preview-order-card">
+              <view class="preview-order-head"><view><text>{{ order.orderNo }}</text><text>零件：{{ order.partCode || '-' }}</text></view><text>{{ order.operationCount }} 道工序</text></view>
+              <view class="preview-order-grid">
+                <view><text>计划开始</text><text>{{ formatDateTime(order.planStart) }}</text></view>
+                <view><text>计划结束</text><text>{{ formatDateTime(order.planEnd) }}</text></view>
+                <view class="wide"><text>设备</text><text>{{ order.resources }}</text></view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="preview-sheet-foot"><button class="primary" @tap="closeMoldPreview">关闭</button></view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="orderDetailPopup" type="bottom" background-color="#ffffff" :safe-area="false">
+      <view class="order-detail-sheet">
+        <view class="order-detail-sheet-head">
+          <view>
+            <text>工序详情</text>
+            <text>{{ detailOrder?.gongdanId || detailOrder?.reference || '-' }}</text>
+          </view>
+          <button class="popup-close preview-close-button" @tap="closeOrderDetail">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view v-if="detailOrder" scroll-y class="order-detail-sheet-body">
+          <view class="detail-status-row">
+            <view>
+              <text>{{ detailOrder.partCode || '-' }} / {{ detailOrder.processName || '-' }}</text>
+              <text v-if="detailOrder.startBlockReason">{{ detailOrder.startBlockReason }}</text>
+            </view>
+            <view :class="displayStatusClass(detailOrder)"><view class="status-dot"></view><text>{{ displayStatusText(detailOrder) }}</text></view>
+          </view>
+
+          <view class="detail-popup-section">
+            <text class="detail-popup-section-title">工序信息</text>
+            <view class="detail-popup-grid">
+              <view><text>工单编号</text><text>{{ detailOrder.gongdanId || detailOrder.reference || '-' }}</text></view>
+              <view><text>项目编号</text><text>{{ detailOrder.projectCode || '-' }}</text></view>
+              <view><text>模具编号</text><text>{{ detailOrder.moldCode || '-' }}</text></view>
+              <view><text>零件编号</text><text>{{ detailOrder.partCode || '-' }}</text></view>
+              <view><text>工序</text><text>{{ detailOrder.processName || '-' }}</text></view>
+              <view><text>面别明细</text><text>{{ detailOrder.faceDetail || '-' }}</text></view>
+              <view><text>设备</text><text>{{ formatEquipment(detailOrder) }}</text></view>
+              <view><text>对应人员</text><text>{{ detailOrder.operator || '-' }}</text></view>
+              <view><text>单位</text><text>{{ detailOrder.unit || '-' }}</text></view>
+              <view><text>计划数</text><text>{{ formatQuantity(detailOrder.quantity) }}</text></view>
+              <view><text>共料属性</text><text>{{ detailOrder.sharedMaterialLabel || '-' }}</text></view>
+              <view><text>是否委外</text><text>{{ detailOrder.isOutsourced ? '是' : '否' }}</text></view>
+              <view class="wide"><text>状态</text><text>{{ displayStatusText(detailOrder) }}</text></view>
+            </view>
+          </view>
+
+          <view class="detail-popup-section">
+            <text class="detail-popup-section-title">时间信息</text>
+            <view class="detail-popup-grid">
+              <view><text>计划开始</text><text>{{ formatDateTime(detailOrder.startTime) }}</text></view>
+              <view><text>计划结束</text><text>{{ formatDateTime(detailOrder.endTime) }}</text></view>
+              <view><text>实际开始</text><text>{{ formatDateTime(detailOrder.actualStart) }}</text></view>
+              <view><text>实际结束</text><text>{{ formatDateTime(detailOrder.actualEnd) }}</text></view>
+            </view>
+          </view>
+
+          <view class="detail-popup-section">
+            <text class="detail-popup-section-title">操作</text>
+            <view class="detail-popup-actions">
+              <button
+                v-for="action in ROW_ACTIONS"
+                :key="action.type"
+                :disabled="isActionLoading(detailOrder)"
+                :aria-disabled="!canOperate || !canRowAction(detailOrder, action.type)"
+                :class="['inline-action-button', action.kind, { 'is-disabled': !canOperate || !canRowAction(detailOrder, action.type) }]"
+                @tap="handleRowActionClick(detailOrder, action.type)"
+              >
+                {{ isActionLoading(detailOrder, action.type) ? '处理中' : actionLabel(detailOrder, action) }}
+              </button>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="order-detail-sheet-foot"><button class="primary" @tap="closeOrderDetail">关闭</button></view>
       </view>
     </uni-popup>
   </view>
@@ -185,14 +298,14 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { API_CODE_SUCCESS } from './constants/app'
 import { workReportApi } from './api/work/workReport'
-import { authGuard } from './router/guard'
+import { authGuard, hasAnyPermission } from './router/guard'
 import { useToast } from './hooks/useToast'
 import { formatDate } from './utils/index'
-import { saveSelectedOrder } from './shared'
 
 const filterTabs = [
   { label: '全部', value: 'all' },
   { label: '未开始', value: 'not_started' },
+  { label: '未来排产工单', value: 'future_scheduled' },
   { label: '执行中', value: 'running' },
   { label: '3天内到期', value: 'due_3d' },
   { label: '逾期未完成', value: 'overdue' },
@@ -202,22 +315,45 @@ const filterTabs = [
 ]
 
 const toast = useToast()
+const ROW_ACTIONS = [
+  { type: 'start', label: '开始', kind: 'primary' },
+  { type: 'sendback', label: '派回', kind: 'primary' },
+  { type: 'complete', label: '完成', kind: 'success' },
+  { type: 'cancel', label: '取消', kind: 'muted' },
+  { type: 'pause', label: '暂停', kind: 'warning' }
+]
 const loading = ref(false)
 const loaded = ref(false)
+const canOperate = ref(false)
+const actionLoading = ref({})
 const orderRows = ref([])
 const displayRows = ref([])
 const activeFilter = ref('all')
+const moldBusinessType = ref('')
 const filterVisible = ref(false)
 const paging = ref(null)
 const filterPopup = ref(null)
+const moldDuePopup = ref(null)
+const moldPreviewPopup = ref(null)
+const orderDetailPopup = ref(null)
+const moldDueSaving = ref(false)
+const moldDueEditor = ref(null)
+const moldPreviewGroup = ref(null)
+const detailOrder = ref(null)
+const collapsedMoldKeys = ref(new Set())
 
 const queryParams = reactive({
   keyword: ''
 })
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 const filterOptions = filterTabs.map((item) => ({ text: item.label, value: item.value }))
+const moldBusinessTypeOptions = [
+  { text: '全部', value: '' },
+  { text: '新模', value: 'new_mold' },
+  { text: '修模改模', value: 'repair_modify' }
+]
 
 const filteredRows = computed(() => {
   const now = new Date()
@@ -249,7 +385,9 @@ const filteredRows = computed(() => {
 
     switch (activeFilter.value) {
       case 'not_started':
-        return ['pending', 'scheduled', 'approved', 'canceled', 'sendback'].includes(state)
+        return ['pending', 'scheduled', 'approved', 'canceled', 'sendback', 'readiness_incomplete', 'nc_not_ready', 'material_not_arrived', 'material_capacity_pending', 'material_not_picked'].includes(state)
+      case 'future_scheduled':
+        return state === 'future_scheduled' || item.futureScheduled
       case 'running':
         return ['running', 'paused'].includes(state)
       case 'due_3d':
@@ -269,15 +407,17 @@ const filteredRows = computed(() => {
 })
 
 const summary = computed(() => ({
-  total: filteredRows.value.length,
+  workOrders: new Set(filteredRows.value.map((item) => item.gongdanId || item.reference).filter(Boolean)).size,
+  operations: filteredRows.value.length,
+  molds: moldGroups.value.length,
   running: filteredRows.value.filter((item) => ['running', 'paused'].includes(statusState(item))).length,
-  overdue: filteredRows.value.filter((item) => isOverdue(item)).length
 }))
 
 const activeFilterCount = computed(() => {
   let count = 0
   if (normalizeText(queryParams.keyword)) count += 1
   if (activeFilter.value !== 'all') count += 1
+  if (moldBusinessType.value) count += 1
   return count
 })
 
@@ -306,6 +446,7 @@ function onFilterChange(event) {
 
 function resetFilter() {
   queryParams.keyword = ''
+  moldBusinessType.value = ''
   changeFilter('all')
   closeFilter()
   refreshList()
@@ -326,7 +467,7 @@ function normalizeNumber(value, fallback = 0) {
 }
 
 function normalizeStatus(value) {
-  return normalizeText(value).toLowerCase()
+  return normalizeText(value).toLowerCase().replace(/^[|｜\s]+|[|｜\s]+$/g, '').trim()
 }
 
 function normalizeProcessName(value) {
@@ -384,7 +525,7 @@ function statusFromLatestReportType(reportType) {
       start: 'running',
       progress: 'running',
       pause: 'paused',
-      complete: 'pending_quality',
+      complete: 'completed',
       quality: 'completed',
       sendback: 'sendback',
       cancel: 'canceled',
@@ -397,6 +538,18 @@ function statusFromLatestReportType(reportType) {
 
 function normalizeOrderRow(row = {}) {
   const latestReportType = normalizeStatus(row.latestReportType ?? row.latest_report_type)
+  const outsourceId = normalizeText(row.outsourceId ?? row.outsource_id)
+  const rawOperationStatus = normalizeStatus(row.operationStatus ?? row.operation_status ?? row.business_status ?? row.status)
+  const rawOutsourceStatus = normalizeStatus(row.outsourceStatus ?? row.outsource_status)
+  const isSharedMaterialOrder = Boolean(
+    row.isSharedMaterialOrder ?? row.is_shared_material_order ??
+    ['shared_board', 'shared_child'].includes(normalizeStatus(row.sharedMaterialType ?? row.shared_material_type))
+  )
+  const isOutsourced =
+    Boolean(row.isOutsourced ?? row.is_outsourced) || Boolean(outsourceId) ||
+    ['outsource', 'outsourced'].includes(latestReportType) ||
+    ['outsource', 'outsourced', 'outsource_in_progress', 'outsource_completed'].includes(rawOperationStatus) ||
+    ['outsource', 'outsourced', 'outsource_in_progress', 'outsource_completed'].includes(rawOutsourceStatus)
   return {
     reference: normalizeText(row.reference ?? row.action_reference),
     gongdanId: normalizeText(row.workOrderNo ?? row.work_order_no ?? row.gongdanId ?? row.gongdan_id),
@@ -406,24 +559,35 @@ function normalizeOrderRow(row = {}) {
     processName: normalizeProcessName(row.processName ?? row.process_name ?? row.process_label),
     faceDetail: resolveFaceDetail(row),
     unit: normalizeText(row.unit) || '件',
-    scheduledResource: normalizeText(row.scheduledResource ?? row.scheduled_resource ?? row.resource),
+    scheduledResource: normalizeText(row.scheduledResource ?? row.scheduled_resource ?? row.resourceId ?? row.resource_id ?? row.resource),
     resourceName: normalizeText(row.resourceName ?? row.resource_name),
     operator: normalizeText(row.operator ?? row.operatorName ?? row.operator_name),
     operationplanStatus: normalizeStatus(row.operationplanStatus ?? row.operationplan_status ?? row.db_status),
-    operationStatus:
-      normalizeStatus(row.operationStatus ?? row.operation_status ?? row.business_status ?? row.status) ||
-      statusFromLatestReportType(latestReportType),
+    operationStatus: rawOperationStatus || statusFromLatestReportType(latestReportType),
     latestReportType,
     progress: clampProgress(row.progress, 0, 100),
     quantity: normalizeNumber(row.quantity, 0),
     quantityCompleted: normalizeNumber(row.quantityCompleted ?? row.quantity_completed, 0),
     startTime: row.startTime ?? row.start_time ?? row.startdate ?? null,
     endTime: row.endTime ?? row.end_time ?? row.enddate ?? null,
+    dueTime: row.dueTime ?? row.due_time ?? row.workOrderDeadline ?? row.work_order_deadline ?? row.due ?? null,
     actualStart: row.actualStart ?? row.actual_start ?? null,
     actualEnd: row.actualEnd ?? row.actual_end ?? null,
-    isOutsourced:
-      Boolean(row.isOutsourced ?? row.is_outsourced) || ['outsource', 'outsourced'].includes(latestReportType),
-    outsourceId: normalizeText(row.outsourceId ?? row.outsource_id)
+    isOverdue: (row.isOverdue ?? row.is_overdue) === true,
+    isDelayed: (row.isDelayed ?? row.is_delayed) === true,
+    futureScheduled: Boolean(row.futureScheduled ?? row.future_scheduled),
+    startBlocked: Boolean(row.startBlocked ?? row.start_blocked),
+    startBlockReason: normalizeText(row.startBlockReason ?? row.start_block_reason),
+    previousOperationCompleted: Boolean(row.previousOperationCompleted ?? row.previous_operation_completed ?? true),
+    previousOperationName: normalizeText(row.previousOperationName ?? row.previous_operation_name),
+    canStart: Boolean(row.canStart ?? row.can_start ?? true),
+    rowType: normalizeText(row.rowType ?? row.row_type),
+    materialCapacityState: normalizeStatus(row.materialCapacityState ?? row.material_capacity_state),
+    scheduleCapacityState: normalizeStatus(row.scheduleCapacityState ?? row.schedule_capacity_state),
+    isSharedMaterialOrder,
+    sharedMaterialLabel: normalizeText(row.sharedMaterialLabel ?? row.shared_material_label) || (isSharedMaterialOrder ? '共料板' : '独料板'),
+    isOutsourced,
+    outsourceId
   }
 }
 
@@ -433,6 +597,7 @@ function orderKey(item, index) {
 
 function toDate(value) {
   if (!value) return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
   const text = normalizeText(value).replace(' ', 'T')
   const dateValue = new Date(text)
   return Number.isNaN(dateValue.getTime()) ? null : dateValue
@@ -441,6 +606,15 @@ function toDate(value) {
 function formatDateTime(value) {
   const dateValue = toDate(value)
   return dateValue ? formatDate(dateValue.getTime(), 'YYYY-MM-DD HH:mm:ss') : '-'
+}
+
+function formatDateOnly(value) {
+  const dateValue = toDate(value)
+  return dateValue ? formatDate(dateValue.getTime(), 'YYYY-MM-DD') : '-'
+}
+
+function todayDateText() {
+  return formatDate(Date.now(), 'YYYY-MM-DD')
 }
 
 function formatPercent(value) {
@@ -472,7 +646,22 @@ function isSameMonth(left, right) {
 }
 
 function statusState(row) {
+  const formalStatus = normalizeStatus(row.operationplanStatus)
+  const businessStatus = normalizeStatus(row.operationStatus)
+  if (normalizeStatus(row.latestReportType) === 'quality' || normalizeStatus(row.latestReportType) === 'complete') {
+    return formalStatus === 'closed' ? 'closed' : 'completed'
+  }
+  if (['outsource_in_progress', 'outsource_completed'].includes(businessStatus)) return businessStatus
+  if (formalStatus === 'pending_quality' || businessStatus === 'pending_quality') return 'completed'
+  if (['completed', 'closed'].includes(formalStatus)) return formalStatus
+  if (['completed', 'closed'].includes(businessStatus)) return businessStatus
+  if (formalStatus === 'paused') return 'paused'
+  if (row.futureScheduled) return 'future_scheduled'
   if (row.isOutsourced) return 'outsourced'
+  if (['readiness_incomplete', 'nc_not_ready', 'material_not_arrived', 'material_capacity_pending', 'material_not_picked'].includes(businessStatus)) return businessStatus
+  if (['approved', 'scheduled', 'confirmed', 'running'].includes(formalStatus) && ['', 'pending', 'proposed', 'open'].includes(businessStatus)) {
+    return ['confirmed', 'running'].includes(formalStatus) ? 'running' : 'scheduled'
+  }
   if (row.operationStatus) return row.operationStatus
   const operationplanStatusMap = {
     proposed: 'pending',
@@ -485,10 +674,12 @@ function statusState(row) {
 }
 
 function isCompletedStatus(status) {
-  return ['completed', 'closed'].includes(status)
+  return ['completed', 'closed', 'outsource_completed'].includes(status)
 }
 
 function isOverdue(row) {
+  if (isCompletedStatus(statusState(row))) return false
+  if (row.isOverdue) return true
   const endDate = toDate(row.endTime)
   if (!endDate) return false
   return !isCompletedStatus(statusState(row)) && endDate.getTime() < Date.now()
@@ -498,9 +689,17 @@ function statusText(status) {
   return (
     {
       outsourced: '委外',
+      outsource_in_progress: '委外中',
+      outsource_completed: '委外完成',
       pending: '待排',
+      future_scheduled: '等待中',
       scheduled: '已排未开工',
       approved: '已批准',
+      readiness_incomplete: '未齐套',
+      nc_not_ready: 'NC未齐套',
+      material_not_arrived: '未到料',
+      material_capacity_pending: '已到料待排程/产能不足',
+      material_not_picked: '未领料',
       running: '执行中',
       paused: '暂停中',
       pending_quality: '待质检',
@@ -514,7 +713,7 @@ function statusText(status) {
 
 function statusTagType(status) {
   if (['running', 'completed', 'closed'].includes(status)) return 'success'
-  if (['approved', 'paused', 'pending_quality', 'sendback', 'outsourced'].includes(status)) return 'warning'
+  if (['approved', 'paused', 'pending_quality', 'sendback', 'outsourced', 'outsource_in_progress', 'future_scheduled', 'material_capacity_pending', 'material_not_picked'].includes(status)) return 'warning'
   if (status === 'canceled') return 'error'
   return 'default'
 }
@@ -533,7 +732,8 @@ function displayStatusClass(item) {
   const status = statusState(item)
   if (status === 'running') return 'status-pill primary'
   if (['completed', 'closed'].includes(status)) return 'status-pill success'
-  if (['pending_quality', 'sendback', 'outsourced'].includes(status)) return 'status-pill warning'
+  if (['pending_quality', 'sendback', 'outsourced', 'outsource_in_progress', 'future_scheduled', 'material_capacity_pending', 'material_not_picked'].includes(status)) return 'status-pill warning'
+  if (['readiness_incomplete', 'nc_not_ready', 'material_not_arrived'].includes(status)) return 'status-pill danger'
   if (['approved', 'scheduled'].includes(status)) return 'status-pill info'
   if (status === 'paused') return 'status-pill orange'
   if (status === 'canceled') return 'status-pill muted'
@@ -543,37 +743,312 @@ function displayStatusClass(item) {
 function optionEntryText(item) {
   if (isOverdue(item)) return '逾期工序，点击处理'
   const status = statusState(item)
+  if (item.startBlockReason) return item.startBlockReason
   if (status === 'pending_quality') return '待质检，点击进入'
   if (['running', 'paused'].includes(status)) return '执行中，点击报工'
   if (['completed', 'closed'].includes(status)) return '已完成，点击查看'
   return '点击查看详情并操作'
 }
 
+function canRowAction(row, actionType) {
+  const dbStatus = normalizeStatus(row.operationplanStatus)
+  const businessStatus = normalizeStatus(row.operationStatus || row.status)
+  const outsourceReadyToComplete =
+    row.isOutsourced && actionType === 'complete' && businessStatus === 'outsource_completed' && !['completed', 'closed'].includes(dbStatus)
+  if (row.isOutsourced && !outsourceReadyToComplete) return false
+  if (row.rowType === 'shared_child' && actionType !== 'start') return false
+  if (actionType === 'start') {
+    if (row.startBlocked || row.canStart === false || row.previousOperationCompleted === false) return false
+    return dbStatus === 'approved' || ['paused', 'sendback'].includes(businessStatus)
+  }
+  if (actionType === 'sendback') {
+    return Boolean(row.actualStart) || dbStatus === 'confirmed' || ['running', 'paused'].includes(businessStatus)
+  }
+  if (actionType === 'complete') {
+    return outsourceReadyToComplete || dbStatus === 'confirmed' || ['running', 'paused'].includes(businessStatus)
+  }
+  if (actionType === 'cancel') {
+    return dbStatus === 'approved' && !row.actualStart && !row.actualEnd && Number(row.quantityCompleted || 0) <= 0
+  }
+  if (actionType === 'pause') return businessStatus === 'running'
+  return false
+}
+
+function actionDisabledReason(row, actionType) {
+  if (!canOperate.value) return '暂无操作权限'
+
+  const dbStatus = normalizeStatus(row.operationplanStatus)
+  const businessStatus = normalizeStatus(row.operationStatus || row.status)
+  if (actionType === 'start') {
+    if (row.startBlockReason) return row.startBlockReason
+    if (row.isOutsourced) return '当前工序已委外，不能开始'
+    if (dbStatus === 'proposed' || businessStatus === 'pending') return '请先进行 APS 排产'
+    if (row.startBlocked || row.canStart === false || row.previousOperationCompleted === false) {
+      return row.previousOperationName ? `请先完成上一道工序：${row.previousOperationName}` : '请先完成上一道工序'
+    }
+    return '当前状态不能开始'
+  }
+
+  if (actionType === 'sendback') {
+    if (row.isOutsourced) return '当前工序已委外，不能派回'
+    if (!row.actualStart && dbStatus !== 'confirmed' && !['running', 'paused'].includes(businessStatus)) {
+      return '当前工序未开始，不能派回'
+    }
+    return '当前状态不能派回'
+  }
+
+  if (actionType === 'complete') {
+    if (row.isOutsourced) return '当前委外工序尚未完成，不能完成'
+    if (dbStatus !== 'confirmed' && !['running', 'paused'].includes(businessStatus)) {
+      return '请先开始当前工序，再执行完成操作'
+    }
+    return '当前状态不能完成'
+  }
+
+  if (actionType === 'cancel') {
+    if (row.isOutsourced) return '当前工序已委外，不能取消'
+    if (row.actualStart || row.actualEnd || Number(row.quantityCompleted || 0) > 0) {
+      return '当前工序已有报工记录，不能取消'
+    }
+    return dbStatus !== 'approved' ? '仅已排未开工的工序可以取消' : '当前状态不能取消'
+  }
+
+  if (actionType === 'pause') {
+    if (row.isOutsourced) return '当前工序已委外，不能暂停'
+    return '仅执行中的工序可以暂停'
+  }
+  return '当前状态不能操作'
+}
+
+function handleRowActionClick(row, actionType) {
+  if (isActionLoading(row)) return
+  if (!canOperate.value || !canRowAction(row, actionType)) {
+    toast.showToast(actionDisabledReason(row, actionType))
+    return
+  }
+  runRowAction(row, actionType)
+}
+
+function actionLabel(row, action) {
+  return action.type === 'start' && statusState(row) === 'paused' ? '继续' : action.label
+}
+
+function isActionLoading(row, actionType = null) {
+  const current = actionLoading.value[row?.reference]
+  return actionType ? current === actionType : Boolean(current)
+}
+
+function setActionLoading(reference, actionType) {
+  actionLoading.value = { ...actionLoading.value, [reference]: actionType }
+}
+
+function clearActionLoading(reference) {
+  const next = { ...actionLoading.value }
+  delete next[reference]
+  actionLoading.value = next
+}
+
+function actionPayload(row, actionType) {
+  return {
+    reference: row.reference,
+    action: { start: 'start', sendback: 'sendback', complete: 'finish', cancel: 'cancel', pause: 'pause' }[actionType]
+  }
+}
+
+async function runRowAction(row, actionType) {
+  if (!canOperate.value) {
+    toast.showToast('暂无操作权限')
+    return
+  }
+  if (!row?.reference || !canRowAction(row, actionType) || isActionLoading(row)) return
+  if (actionType === 'cancel') {
+    const result = await new Promise((resolve) => {
+      uni.showModal({
+        title: '确认取消',
+        content: `确认取消工单 ${row.gongdanId || '-'} 的 ${row.processName || '当前工序'} 排产吗？`,
+        confirmText: '确认取消',
+        cancelText: '返回',
+        success: resolve,
+        fail: () => resolve({ confirm: false })
+      })
+    })
+    if (!result?.confirm) return
+  }
+  setActionLoading(row.reference, actionType)
+  try {
+    const res = await workReportApi.runDashboardOrderAction(actionPayload(row, actionType))
+    if (res.code !== API_CODE_SUCCESS || res.data?.success === false) {
+      throw new Error(res.message || res.data?.message || `${actionLabel(row, ROW_ACTIONS.find((item) => item.type === actionType) || {})}失败`)
+    }
+    toast.showSuccessToast(`${actionLabel(row, ROW_ACTIONS.find((item) => item.type === actionType) || {})}成功`)
+    refreshList()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '工序操作失败')
+  } finally {
+    clearActionLoading(row.reference)
+  }
+}
+
+function buildMoldGroups(rows = []) {
+  const groups = new Map()
+  rows.forEach((row) => {
+    const moldCode = normalizeText(row.moldCode) || '未识别模具'
+    const key = moldCode.toLowerCase()
+    const group = groups.get(key) || { key, moldCode, rows: [] }
+    group.rows.push(row)
+    groups.set(key, group)
+  })
+  return Array.from(groups.values()).map((group) => {
+    const orderMap = new Map()
+    group.rows.forEach((row) => {
+      const orderNo = row.gongdanId || row.reference || '-'
+      const order = orderMap.get(orderNo) || { orderNo, partCode: row.partCode || '-', rows: [] }
+      order.rows.push(row)
+      orderMap.set(orderNo, order)
+    })
+    const orderSummaries = Array.from(orderMap.values()).map((order) => ({
+      orderNo: order.orderNo,
+      partCode: order.partCode,
+      operationCount: order.rows.length,
+      planStart: order.rows.reduce((value, row) => earliestDateValue(value, row.startTime), null),
+      planEnd: order.rows.reduce((value, row) => latestDateValue(value, row.endTime), null),
+      resources: Array.from(new Set(order.rows.map((row) => formatEquipment(row)).filter((item) => item !== '-'))).join('、') || '-'
+    }))
+    const completedCount = group.rows.filter((row) => isCompletedStatus(statusState(row))).length
+    return {
+      ...group,
+      orderCount: orderMap.size,
+      dueTime: group.rows.reduce((value, row) => earliestDateValue(value, row.dueTime || row.endTime), null),
+      planStart: group.rows.reduce((value, row) => earliestDateValue(value, row.startTime), null),
+      planEnd: group.rows.reduce((value, row) => latestDateValue(value, row.endTime), null),
+      completedCount,
+      notStartedCount: group.rows.filter((row) => ['scheduled', 'approved'].includes(statusState(row)) && !row.actualStart).length,
+      isCompleted: group.rows.length > 0 && completedCount === group.rows.length,
+      orderSummaries
+    }
+  }).sort((left, right) => {
+    const leftTime = left.dueTime ? left.dueTime.getTime() : Number.POSITIVE_INFINITY
+    const rightTime = right.dueTime ? right.dueTime.getTime() : Number.POSITIVE_INFINITY
+    return leftTime - rightTime || left.moldCode.localeCompare(right.moldCode, 'zh-CN')
+  })
+}
+
+const moldGroups = computed(() => buildMoldGroups(filteredRows.value))
+
+function earliestDateValue(current, candidate) {
+  const currentDate = toDate(current)
+  const candidateDate = toDate(candidate)
+  if (!candidateDate) return current
+  return !currentDate || candidateDate < currentDate ? candidate : current
+}
+
+function latestDateValue(current, candidate) {
+  const currentDate = toDate(current)
+  const candidateDate = toDate(candidate)
+  if (!candidateDate) return current
+  return !currentDate || candidateDate > currentDate ? candidate : current
+}
+
+function isMoldGroupCollapsed(key) {
+  return collapsedMoldKeys.value.has(key)
+}
+
+function toggleMoldGroup(key) {
+  const next = new Set(collapsedMoldKeys.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  collapsedMoldKeys.value = next
+}
+
+function openMoldDueEditor(group) {
+  if (group?.isCompleted) {
+    toast.showToast('该模具已整体完成，不可再更改交期')
+    return
+  }
+  const dueDate = formatDateOnly(group?.dueTime)
+  moldDueEditor.value = {
+    moldCode: group?.moldCode || '',
+    dueDate: dueDate === '-' ? '' : dueDate
+  }
+  moldDuePopup.value?.open()
+}
+
+function closeMoldDueEditor(force = false) {
+  if (moldDueSaving.value && !force) return
+  moldDuePopup.value?.close()
+  moldDueEditor.value = null
+}
+
+function changeMoldDueDate(event) {
+  if (!moldDueEditor.value) return
+  moldDueEditor.value = { ...moldDueEditor.value, dueDate: normalizeText(event?.detail?.value) }
+}
+
+async function confirmMoldDueEditor() {
+  const editor = moldDueEditor.value
+  if (!editor?.moldCode) return toast.showErrorToast('未找到模具号，无法更改交期')
+  if (!editor.dueDate) return toast.showToast('请选择模具交期')
+  if (moldDueSaving.value) return
+  moldDueSaving.value = true
+  try {
+    const res = await workReportApi.changeDashboardMoldDueAndReplan({
+      moldNo: editor.moldCode,
+      plannedDueTime: `${editor.dueDate}T23:59:59`
+    })
+    if (res.code !== API_CODE_SUCCESS || res.data?.success === false) {
+      throw new Error(res.message || res.data?.message || '更改模具交期并重排失败')
+    }
+    toast.showSuccessToast(res.data?.message || res.message || '模具交期已更新并完成重排')
+    closeMoldDueEditor(true)
+    refreshList()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '更改模具交期并重排失败')
+  } finally {
+    moldDueSaving.value = false
+  }
+}
+
+function openMoldPreview(group) {
+  moldPreviewGroup.value = group
+  moldPreviewPopup.value?.open()
+}
+
+function closeMoldPreview() {
+  moldPreviewPopup.value?.close()
+  moldPreviewGroup.value = null
+}
+
 function openOrderDetail(item) {
-  saveSelectedOrder(item)
-  uni.navigateTo({ url: '/pages/work-report/order-detail' })
+  detailOrder.value = item
+  orderDetailPopup.value?.open()
+}
+
+function closeOrderDetail() {
+  orderDetailPopup.value?.close()
+  detailOrder.value = null
 }
 
 async function queryOrders(pageNo = 1, pageSize = PAGE_SIZE) {
   loading.value = true
   try {
     const params = {
-      filter: 'all',
-      page_size: 1000
+      filter: activeFilter.value,
+      page_size: 1000,
+      mold_business_type: moldBusinessType.value
     }
     const keyword = normalizeText(queryParams.keyword)
-    if (keyword) params.q = keyword
+    if (keyword) params.search = keyword
 
     const rows = await fetchAllDashboardOrders(params)
     if (Array.isArray(rows)) {
       orderRows.value = rows.map((item) => normalizeOrderRow(item))
-      const pageRows = filteredRows.value.slice((pageNo - 1) * pageSize, pageNo * pageSize)
+      const operationRows = filteredRows.value.slice((pageNo - 1) * pageSize, pageNo * pageSize)
+      const pageRows = buildMoldGroups(operationRows)
       completePaging(pageRows, pageNo * pageSize >= filteredRows.value.length)
       return
     }
     orderRows.value = []
-    completePagingError(res.message || '加载失败')
-    toast.showErrorToast(res.message || '加载失败')
+    completePagingError('加载失败')
+    toast.showErrorToast('加载失败')
   } catch (error) {
     orderRows.value = []
     completePagingError(error?.message || '加载失败')
@@ -635,6 +1110,11 @@ function handleSearch() {
 onLoad(async () => {
   const ok = await authGuard(['production:procedureWorkReport:list', 'production:workReport:list', 'work:report:list'])
   if (!ok) return
+  canOperate.value = hasAnyPermission([
+    'production:procedureWorkReport:add',
+    'production:workReport:add',
+    'work:report:add'
+  ])
   await nextTick()
   refreshList()
   loaded.value = true
@@ -797,6 +1277,95 @@ onShow(() => {
   flex-direction: column;
   gap: 14rpx;
 }
+.mold-group {
+  overflow: hidden;
+  border: 2rpx solid #bfd8ff;
+  border-radius: 20rpx;
+  background: #f8fbff;
+}
+.mold-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 18rpx 20rpx;
+  background: #eaf2ff;
+  border-bottom: 2rpx solid #bfd8ff;
+}
+.mold-group-main {
+  min-width: 0;
+  flex: 1;
+}
+.mold-group-title-row,
+.mold-group-actions,
+.mold-action-links,
+.mold-popup-head,
+.mold-popup-foot,
+.mold-date-input {
+  display: flex;
+  align-items: center;
+}
+.mold-group-title-row {
+  gap: 8rpx;
+}
+.mold-group-title,
+.mold-group-tip,
+.mold-group-actions > text {
+  display: block;
+}
+.mold-group-title {
+  color: var(--app-text);
+  font-size: 27rpx;
+  font-weight: 800;
+  word-break: break-all;
+}
+.mold-group-tip,
+.mold-group-actions > text:first-child {
+  margin-top: 5rpx;
+  color: var(--app-text-muted);
+  font-size: 20rpx;
+}
+.mold-group-actions {
+  flex: 0 0 auto;
+  min-width: 190rpx;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+.mold-group-actions > text:nth-child(2) {
+  margin-top: 5rpx;
+  color: var(--app-primary);
+  font-size: 22rpx;
+  font-weight: 700;
+}
+.mold-action-links {
+  justify-content: flex-end;
+  gap: 10rpx;
+  margin-top: 10rpx;
+}
+.mold-action-links button {
+  min-width: 0;
+  height: 42rpx;
+  margin: 0;
+  padding: 0 10rpx;
+  border: 2rpx solid #93c5fd;
+  border-radius: 8rpx;
+  background: #fff;
+  color: var(--app-primary);
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 38rpx;
+}
+.mold-action-links button[disabled] {
+  border-color: var(--app-border);
+  color: var(--app-text-muted);
+}
+.mold-group > .option-card {
+  margin: 14rpx;
+}
+.mold-group > .option-card + .option-card {
+  margin-top: 0;
+}
 .option-card {
   position: relative;
   padding: 22rpx 22rpx 18rpx;
@@ -842,6 +1411,27 @@ onShow(() => {
   line-height: 1.4;
   color: var(--app-text-secondary);
   word-break: break-all;
+}
+.option-subtitle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx 14rpx;
+  margin-top: 8rpx;
+}
+.option-subtitle-row text {
+  color: var(--app-text-secondary);
+  font-size: 22rpx;
+  line-height: 1.35;
+}
+.option-subtitle-row .delay-tag {
+  padding: 2rpx 8rpx;
+  border: 1rpx solid #fca5a5;
+  border-radius: 6rpx;
+  color: #dc2626;
+  font-size: 19rpx;
+  font-weight: 700;
+  line-height: 1.3;
 }
 .status-pill {
   flex-shrink: 0;
@@ -903,6 +1493,34 @@ onShow(() => {
   background: var(--app-surface-soft);
   border: 2rpx solid var(--app-border);
 }
+.option-meta-item:last-child .meta-value {
+  color: var(--app-danger);
+}
+.inline-action-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+.inline-action-button {
+  min-width: 0;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0 8rpx;
+  border: 2rpx solid var(--app-border);
+  border-radius: 8rpx;
+  background: #fff;
+  color: var(--app-text-secondary);
+  font-size: 22rpx;
+  font-weight: 700;
+  line-height: 54rpx;
+}
+.inline-action-button.primary { border-color:#93c5fd; background:#eff6ff; color:#2563eb; }
+.inline-action-button.success { border-color:#86efac; background:#f0fdf4; color:#15803d; }
+.inline-action-button.warning { border-color:#fde68a; background:#fffbeb; color:#b45309; }
+.inline-action-button.muted { border-color:#cbd5e1; background:#f8fafc; color:#64748b; }
+.inline-action-button[disabled],
+.inline-action-button.is-disabled { opacity:.46; }
 .meta-label,
 .meta-value {
   display: block;
@@ -1126,6 +1744,170 @@ button::after {
 .option-list > * + * {
   margin-top: 14rpx;
 }
+.mold-popup {
+  width: calc(100vw - 56rpx);
+  max-width: 660rpx;
+  overflow: hidden;
+  border-radius: 20rpx;
+  background: var(--app-surface);
+}
+.mold-popup-head {
+  justify-content: space-between;
+  gap: 16rpx;
+  min-height: 92rpx;
+  padding: 18rpx 20rpx;
+  border-bottom: 2rpx solid var(--app-border);
+}
+.mold-popup-head > view {
+  min-width: 0;
+  flex: 1;
+}
+.mold-popup-head text,
+.mold-popup-code,
+.mold-date-field > text,
+.preview-order > text,
+.preview-order view text {
+  display: block;
+}
+.mold-popup-head text:first-child {
+  color: var(--app-text);
+  font-size: 30rpx;
+  font-weight: 800;
+}
+.mold-popup-head text:last-child {
+  margin-top: 4rpx;
+  color: var(--app-text-muted);
+  font-size: 21rpx;
+}
+.mold-popup-head button {
+  width: 54rpx;
+  height: 54rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--app-surface-soft);
+}
+.mold-popup-body {
+  padding: 24rpx 20rpx;
+}
+.mold-popup-code {
+  color: var(--app-text-secondary);
+  font-size: 24rpx;
+  font-weight: 700;
+}
+.mold-date-field {
+  margin-top: 22rpx;
+}
+.mold-date-field > text {
+  margin-bottom: 10rpx;
+  color: var(--app-text-secondary);
+  font-size: 23rpx;
+  font-weight: 700;
+}
+.mold-date-input {
+  justify-content: space-between;
+  min-height: 72rpx;
+  padding: 0 16rpx;
+  border: 2rpx solid var(--app-border);
+  border-radius: 12rpx;
+  background: #fff;
+  color: var(--app-text);
+  font-size: 25rpx;
+}
+.mold-popup-hint {
+  display: block;
+  margin-top: 20rpx;
+  padding: 14rpx;
+  border: 2rpx solid #fde68a;
+  border-radius: 12rpx;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 21rpx;
+  line-height: 1.5;
+}
+.mold-popup-foot {
+  gap: 14rpx;
+  padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));
+  border-top: 2rpx solid var(--app-border);
+}
+.mold-popup-foot button {
+  flex: 1;
+  min-width: 0;
+  min-height: 70rpx;
+  margin: 0;
+  padding: 0 16rpx;
+  border: 2rpx solid var(--app-border);
+  border-radius: 12rpx;
+  background: var(--app-surface-soft);
+  color: var(--app-text-secondary);
+  font-size: 25rpx;
+  font-weight: 700;
+  line-height: 66rpx;
+}
+.mold-popup-foot button.primary {
+  border-color: var(--app-primary);
+  background: var(--app-primary);
+  color: #fff;
+}
+.preview-popup {
+  max-height: 80vh;
+}
+.preview-scroll {
+  max-height: 58vh;
+  padding: 20rpx;
+  box-sizing: border-box;
+}
+.preview-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10rpx;
+}
+.preview-summary > view {
+  padding: 14rpx;
+  border: 2rpx solid var(--app-border);
+  border-radius: 12rpx;
+  background: var(--app-surface-soft);
+}
+.preview-summary text {
+  display: block;
+  color: var(--app-text-muted);
+  font-size: 20rpx;
+}
+.preview-summary text:last-child {
+  margin-top: 5rpx;
+  color: var(--app-text);
+  font-size: 25rpx;
+  font-weight: 800;
+}
+.preview-order {
+  margin-top: 14rpx;
+  padding: 16rpx;
+  border: 2rpx solid var(--app-border);
+  border-radius: 12rpx;
+}
+.preview-order > text:first-child {
+  color: var(--app-text);
+  font-size: 25rpx;
+  font-weight: 800;
+  word-break: break-all;
+}
+.preview-order > text:nth-child(2),
+.preview-order view text {
+  margin-top: 6rpx;
+  color: var(--app-text-secondary);
+  font-size: 21rpx;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.mold-group-head {
+  gap: 0;
+}
+
+.mold-group-head > * + * {
+  margin-left: 16rpx;
+}
 
 .option-head,
 .option-footer,
@@ -1217,6 +1999,79 @@ button::after {
 .tag-row,.material-meta,.message-meta,.notice-meta { gap:0; }
 .tag-row > *,.material-meta > *,.message-meta > *,.notice-meta > * { margin-right:10rpx; margin-bottom:10rpx; }
 /* #endif */
+.mold-popup { width:calc(100vw - 64rpx); max-width:620rpx; overflow:hidden; border-radius:12rpx; background:var(--app-surface); box-shadow:0 24rpx 60rpx rgba(15,23,42,.22); }
+.mold-popup-head { display:flex; align-items:center; justify-content:space-between; min-height:92rpx; padding:0 24rpx; border-bottom:2rpx solid var(--app-border); }
+.mold-popup-head > text { color:var(--app-text); font-size:30rpx; font-weight:800; }
+.mold-popup-head button.mold-due-close { flex:0 0 auto; width:64rpx; height:64rpx; margin:0; padding:0; border:0; border-radius:50%; background:var(--app-surface-soft); }
+.mold-popup-body { padding:24rpx; }
+.mold-form-row { display:flex; align-items:center; min-height:72rpx; }
+.mold-form-row + .mold-form-row { margin-top:18rpx; }
+.mold-form-row > text { flex:0 0 132rpx; color:var(--app-text-secondary); font-size:24rpx; font-weight:700; }
+.mold-form-row.required > text::before { content:'*'; margin-right:6rpx; color:var(--app-danger); }
+.mold-readonly-value,.mold-date-input { flex:1; min-width:0; box-sizing:border-box; min-height:64rpx; padding:0 16rpx; border:2rpx solid var(--app-border); border-radius:8rpx; background:var(--app-surface-soft); color:var(--app-text-muted); font-size:24rpx; line-height:60rpx; }
+.mold-form-row picker { flex:1; min-width:0; }
+.mold-date-input { display:flex; align-items:center; justify-content:space-between; background:#fff; color:var(--app-text); line-height:1; }
+.mold-popup-hint { margin-top:22rpx; padding:16rpx; border-radius:8rpx; background:#fff7ed; color:#d97706; font-size:22rpx; font-weight:600; line-height:1.55; }
+.mold-popup-foot { display:flex; justify-content:flex-end; gap:14rpx; padding:16rpx 24rpx 22rpx; border-top:2rpx solid var(--app-border); }
+.mold-popup-foot button { min-width:132rpx; min-height:64rpx; margin:0; padding:0 18rpx; border:2rpx solid var(--app-border); border-radius:8rpx; background:#fff; color:var(--app-text-secondary); font-size:24rpx; font-weight:700; line-height:60rpx; }
+.mold-popup-foot button.primary { border-color:var(--app-primary); background:var(--app-primary); color:#fff; }
+.mold-popup-foot button[disabled],.mold-due-close[disabled] { opacity:.55; }
+.preview-sheet { width:100vw; height:88vh; max-height:calc(100vh - env(safe-area-inset-top)); display:flex; flex-direction:column; overflow:hidden; background:var(--app-surface); }
+.preview-sheet-head,.preview-sheet-foot { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; }
+.preview-sheet-head { min-height:96rpx; padding:18rpx 24rpx; border-bottom:2rpx solid var(--app-border); }
+.preview-sheet-head > view { min-width:0; flex:1; }
+.preview-sheet-head text { display:block; }
+.preview-sheet-head text:first-child { color:var(--app-text); font-size:31rpx; font-weight:800; }
+.preview-sheet-head text:last-child { margin-top:4rpx; color:var(--app-text-muted); font-size:22rpx; }
+.preview-sheet-head button { flex:0 0 auto; width:56rpx; height:56rpx; margin:0; padding:0; border:0; border-radius:50%; background:var(--app-surface-soft); }
+.preview-sheet-head button.preview-close-button { width:64rpx; height:64rpx; display:flex; align-items:center; justify-content:center; color:#64748b; line-height:1; }
+.preview-sheet-body { flex:1; min-height:0; padding:20rpx 24rpx; box-sizing:border-box; }
+.preview-sheet .preview-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
+.preview-sheet .preview-summary > view { min-width:0; padding:14rpx; border:2rpx solid var(--app-border); border-radius:10rpx; background:var(--app-surface-soft); }
+.preview-sheet .preview-summary text { display:block; color:var(--app-text-muted); font-size:20rpx; }
+.preview-sheet .preview-summary text:last-child { margin-top:5rpx; color:var(--app-text); font-size:24rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preview-order-list { margin-top:18rpx; }
+.preview-order-card { padding:16rpx; border:2rpx solid var(--app-border); border-radius:12rpx; background:#fff; }
+.preview-order-card + .preview-order-card { margin-top:14rpx; }
+.preview-order-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.preview-order-head > view { min-width:0; flex:1; }
+.preview-order-head text { display:block; }
+.preview-order-head > view text:first-child { color:var(--app-text); font-size:26rpx; font-weight:800; word-break:break-all; }
+.preview-order-head > view text:last-child { margin-top:5rpx; color:var(--app-text-muted); font-size:21rpx; }
+.preview-order-head > text { flex:0 0 auto; padding:5rpx 10rpx; border-radius:999rpx; background:var(--app-primary-soft); color:var(--app-primary); font-size:20rpx; font-weight:700; }
+.preview-order-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; margin-top:14rpx; }
+.preview-order-grid > view { min-width:0; padding:12rpx; border-radius:8rpx; background:var(--app-surface-soft); }
+.preview-order-grid > view.wide { grid-column:1 / -1; }
+.preview-order-grid text { display:block; }
+.preview-order-grid text:first-child { color:var(--app-text-muted); font-size:20rpx; }
+.preview-order-grid text:last-child { margin-top:4rpx; color:var(--app-text-secondary); font-size:22rpx; font-weight:700; line-height:1.35; word-break:break-all; }
+.preview-sheet-foot { padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:2rpx solid var(--app-border); }
+.preview-sheet-foot button { width:180rpx; min-height:70rpx; margin-left:auto; padding:0 18rpx; border:2rpx solid var(--app-primary); border-radius:10rpx; background:var(--app-primary); color:#fff; font-size:25rpx; font-weight:700; line-height:66rpx; }
+.order-detail-sheet { width:100vw; height:88vh; max-height:calc(100vh - env(safe-area-inset-top)); display:flex; flex-direction:column; overflow:hidden; background:var(--app-surface); }
+.order-detail-sheet-head,.order-detail-sheet-foot { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; }
+.order-detail-sheet-head { min-height:96rpx; padding:18rpx 24rpx; border-bottom:2rpx solid var(--app-border); }
+.order-detail-sheet-head > view { flex:1; min-width:0; }
+.order-detail-sheet-head text { display:block; }
+.order-detail-sheet-head text:first-child { color:var(--app-text); font-size:31rpx; font-weight:800; }
+.order-detail-sheet-head text:last-child { margin-top:4rpx; overflow:hidden; color:var(--app-text-muted); font-size:22rpx; text-overflow:ellipsis; white-space:nowrap; }
+.order-detail-sheet-body { flex:1; min-height:0; padding:20rpx 24rpx; box-sizing:border-box; }
+.detail-status-row { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; padding-bottom:18rpx; border-bottom:2rpx solid var(--app-border); }
+.detail-status-row > view:first-child { flex:1; min-width:0; }
+.detail-status-row > view:first-child text { display:block; color:var(--app-text-secondary); font-size:23rpx; line-height:1.45; word-break:break-all; }
+.detail-status-row > view:first-child text + text { margin-top:6rpx; color:var(--app-danger); font-size:21rpx; }
+.detail-status-row .status-pill { flex:0 0 auto; }
+.detail-popup-section + .detail-popup-section { margin-top:22rpx; }
+.detail-popup-section-title { display:block; margin-bottom:12rpx; color:var(--app-text); font-size:26rpx; font-weight:800; }
+.detail-popup-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
+.detail-popup-grid > view { min-width:0; padding:14rpx; border:2rpx solid var(--app-border); border-radius:10rpx; background:var(--app-surface-soft); }
+.detail-popup-grid > view.wide { grid-column:1 / -1; }
+.detail-popup-grid text { display:block; }
+.detail-popup-grid text:first-child { color:var(--app-text-muted); font-size:20rpx; }
+.detail-popup-grid text:last-child { margin-top:5rpx; color:var(--app-text); font-size:23rpx; font-weight:700; line-height:1.4; word-break:break-all; }
+.detail-popup-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10rpx; }
+.detail-popup-actions .inline-action-button { width:100%; }
+.order-detail-sheet-foot { padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:2rpx solid var(--app-border); }
+.order-detail-sheet-foot button { width:180rpx; min-height:70rpx; margin-left:auto; padding:0 18rpx; border:2rpx solid var(--app-primary); border-radius:10rpx; background:var(--app-primary); color:#fff; font-size:25rpx; font-weight:700; line-height:66rpx; }
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
 .page-paging { height:100%; min-height:0; }
 </style>

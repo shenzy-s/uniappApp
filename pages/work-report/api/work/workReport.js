@@ -105,6 +105,22 @@ export const workReportApi = {
     }
   },
 
+  async changeDashboardMoldDueAndReplan(payload) {
+    try {
+      const res = await http.post('/scheduling/api/dashboard/mold-due-replan/', payload)
+      if (res?.code != null && res.code !== API_CODE_SUCCESS) {
+        return failure(messageText(res?.msg || res?.message, '更改模具交期并重排失败'))
+      }
+      const data = res?.data ?? res
+      if (data?.success === false) {
+        return failure(messageText(data?.message, '更改模具交期并重排失败'))
+      }
+      return success(data, messageText(data?.message, '模具交期已更新并完成重排'))
+    } catch (error) {
+      return failure(messageText(error?.message, '更改模具交期并重排失败'))
+    }
+  },
+
   async outsourceDashboardOrder(payload) {
     try {
       const res = await http.post('/scheduling/api/machine-schedule/outsource/', payload)
