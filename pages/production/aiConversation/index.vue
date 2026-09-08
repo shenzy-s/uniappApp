@@ -7,7 +7,7 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">排产人员AI对话</text>
+        <text class="chat-title">生产计划工作台</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
       <agent-notification-bell role-resident="production_planner" />
@@ -2257,6 +2257,9 @@
                 无委外项时自动使用项目交期 {{ activePreplanSection.projectDueDate || '（未设置）' }}；有委外项时请单独填写委外交期。
               </text>
             </view>
+            <view v-if="preplanDueTaskFailureText(preplanDueTask)" class="preplan-due-failure">
+              <text>{{ preplanDueTaskFailureText(preplanDueTask) }}</text>
+            </view>
             <view v-if="preplanDueTask" class="preplan-due-progress">
               <view class="preplan-due-progress-head">
                 <text>{{ preplanDueTaskStageText(preplanDueTask) }}</text>
@@ -2860,9 +2863,9 @@ import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
 const toast = useToast()
-if (typeof toast.error !== 'function') {
-  toast.error = toast.showErrorToast
-}
+// Keep production planner notices text-only; native error/success icons obscure
+// long scheduling feedback in the compact mobile conversation view.
+toast.error = (title, duration) => toast.showToast(title, 'none', duration)
 const currentMode = ref('todo')
 const sessionId = ref('')
 const messages = ref([])
@@ -2882,7 +2885,7 @@ const localSessions = ref([])
 const historyRefreshing = ref(false)
 const openSessionMenuId = ref('')
 const activeUploadViewToken = ref('')
-const PAGE_NAV_TITLE = '排产人员AI对话'
+const PAGE_NAV_TITLE = '生产计划工作台'
 const roleQueueSummary = ref(null)
 const qualityDispatchTodos = ref([])
 const roleQueueLoading = ref(false)
@@ -6421,7 +6424,7 @@ async function submitUrgentOrder() {
       throw new Error(response?.data?.message || response?.message || response?.msg || '提交紧急插单失败')
     }
     urgentOrderDialog.value?.close?.()
-    uni.showToast({ title: '紧急插单已提交', icon: 'success' })
+    uni.showToast({ title: '紧急插单已提交', icon: 'none' })
   } catch (error) {
     toast.error(error?.message || '提交紧急插单失败')
   } finally {
@@ -8649,7 +8652,7 @@ async function submitExceptionReport() {
   try {
     const response = await exceptionApi.report(payload)
     exceptionReportNotice.value = response?.msg || response?.message || '异常已上报成功'
-    uni.showToast({ title: '异常已上报', icon: 'success' })
+    uni.showToast({ title: '异常已上报', icon: 'none' })
     exceptionReportDialog.value?.close?.()
     exceptionReportForm.value = createExceptionReportForm()
   } catch (error) {
@@ -9740,7 +9743,7 @@ function saveLocalSession(item) {
   localSessions.value = [next, ...localSessions.value.filter((session) => session.sessionId !== next.sessionId && isVisibleHistorySession(session))].slice(0, 50)
   persistLocalSessions()
 }
-const DEFAULT_HISTORY_TITLES = ['排产人员AI对话', '排产人员 AI 对话', '排产人员对话']
+const DEFAULT_HISTORY_TITLES = ['生产计划工作台', '排产人员AI对话', '排产人员 AI 对话', '排产人员对话']
 function isDefaultHistoryTitle(title = '') {
   const normalized = firstText(title).replace(/\.\.\.$/, '').replace(/\s+/g, '')
   return DEFAULT_HISTORY_TITLES.some((item) => item.replace(/\s+/g, '') === normalized)
@@ -10617,7 +10620,7 @@ async function submitAwardConfirm() {
     if (normalizeList(state.messages).length) applySessionState(state)
     else await refreshCurrentSessionMessages(messages.value.filter((message) => message.role === 'assistant').length)
     awardDialog.value?.close()
-    uni.showToast({ title: '已提交定标审批', icon: 'success' })
+    uni.showToast({ title: '已提交定标审批', icon: 'none' })
   } catch (error) {
     toast.error(error?.message || '提交定标失败')
   } finally {
@@ -12228,6 +12231,8 @@ async function openPreplanDialog(section = {}) {
     ? [costSheetReceiptPreplanRowKey(firstPreplanRow, 0)]
     : []
   expandedReceiptPreplanChildrenKeys.value = []
+  // Let the approval footer mount before uni-popup measures this flex layout.
+  await nextTick()
   // The approval dialog must remain responsive when its auxiliary settings
   // request is slow or temporarily unavailable.
   preplanDialog.value?.open?.()
@@ -12259,9 +12264,13 @@ async function openPreplanDialog(section = {}) {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
     if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
-  openedSkippedGroups.value = section.variant === 'approval'
-    ? costSheetApprovalMoldGroups(normalizeList(section.rows)).map((group) => group.key)
+  const approvalMoldGroups = section.variant === 'approval'
+    ? costSheetApprovalMoldGroups(normalizeList(section.rows))
     : []
+  openedSkippedGroups.value = approvalMoldGroups.flatMap((group) => [
+    group.key,
+    ...group.boardGroups.map((boardGroup) => boardGroup.key)
+  ])
 }
 function closePreplanDialog() {
   if (!preplanDueSubmitting.value) {
@@ -12756,7 +12765,7 @@ async function refreshPreplanMoldDueSuggestions() {
     preplanOperationSelectionMap.value = { ...nextSelectionMap, ...refreshedSelections }
     activePreplanSection.value = { ...activePreplanSection.value, rows: nextRows }
     closePreplanMoldDueEditor(true)
-    uni.showToast({ title: '模具交期已更新，建议已刷新', icon: 'success' })
+    uni.showToast({ title: '模具交期已更新，建议已刷新', icon: 'none' })
   } catch (error) {
     uni.showToast({ title: error?.message || '按新交期重新计算委外建议失败', icon: 'none' })
   } finally {
@@ -12976,17 +12985,23 @@ const PREPLAN_DUE_TASK_COUNT_KEYS = [
   ['materialWaitingCount', 'material_waiting_count'],
   ['failedCount', 'failed_count']
 ]
+function preplanDueTaskRecord(task) {
+  return record(task) || {}
+}
 function preplanDueTaskId(task = {}) {
-  return firstText(task.taskId, task.task_id, task.id)
+  const source = preplanDueTaskRecord(task)
+  return firstText(source.taskId, source.task_id, source.id)
 }
 function preplanDueTaskStatus(task = {}) {
-  return uploadTaskStatus(task)
+  return uploadTaskStatus(preplanDueTaskRecord(task))
 }
 function preplanDueTaskStage(task = {}) {
-  return firstText(task.currentStage, task.current_stage, task.status, task.state).toLowerCase()
+  const source = preplanDueTaskRecord(task)
+  return firstText(source.currentStage, source.current_stage, source.status, source.state).toLowerCase()
 }
 function preplanDueTaskDirectPercent(task = {}) {
-  const value = numberValue(firstText(task.progressPercent, task.progress_percent, task.percent, task.progress), NaN)
+  const source = preplanDueTaskRecord(task)
+  const value = numberValue(firstText(source.progressPercent, source.progress_percent, source.percent, source.progress), NaN)
   if (!Number.isFinite(value)) return NaN
   const normalized = value > 0 && value <= 1 ? value * 100 : value
   return Math.max(0, Math.min(100, Math.round(normalized)))
@@ -12995,8 +13010,9 @@ function preplanDueTaskStageFloor(task = {}) {
   return PREPLAN_DUE_TASK_STAGE_MIN_PERCENT[preplanDueTaskStage(task)] ?? 4
 }
 function preplanDueTaskElapsedText(task = {}, now = Date.now()) {
-  const startedAt = firstText(task.startedAt, task.started_at)
-  const finishedAt = firstText(task.finishedAt, task.finished_at)
+  const source = preplanDueTaskRecord(task)
+  const startedAt = firstText(source.startedAt, source.started_at)
+  const finishedAt = firstText(source.finishedAt, source.finished_at)
   const startedMs = startedAt ? new Date(startedAt).getTime() : NaN
   if (!Number.isFinite(startedMs)) return '等待开始'
   const finishedMs = finishedAt ? new Date(finishedAt).getTime() : now
@@ -13078,7 +13094,8 @@ function mergePreplanDueTask(current = {}, incoming = {}) {
   return merged
 }
 function preplanDueTaskText(task = {}) {
-  const stage = firstText(task.currentStage, task.current_stage, task.status)
+  const source = preplanDueTaskRecord(task)
+  const stage = firstText(source.currentStage, source.current_stage, source.status)
   const stageText = {
     restoring: '正在恢复后台审批任务状态...',
     pending: '等待确认...',
@@ -13093,12 +13110,13 @@ function preplanDueTaskText(task = {}) {
     partial_failed: '部分完成',
     failed: '确认失败'
   }[stage] || '审批排程中...'
-  const total = numberValue(firstText(task.totalPreplanCount, task.total_preplan_count), 0)
-  const processed = numberValue(firstText(task.processedPreplanCount, task.processed_preplan_count), 0)
+  const total = numberValue(firstText(source.totalPreplanCount, source.total_preplan_count), 0)
+  const processed = numberValue(firstText(source.processedPreplanCount, source.processed_preplan_count), 0)
   return total ? `${stageText} ${Math.min(processed, total)}/${total}` : stageText
 }
 function preplanDueTaskStageText(task = {}) {
-  const stage = firstText(task.currentStage, task.current_stage, task.status).toLowerCase()
+  const source = preplanDueTaskRecord(task)
+  const stage = firstText(source.currentStage, source.current_stage, source.status).toLowerCase()
   return {
     restoring: '正在恢复后台审批任务状态',
     submitting: '正在提交后台任务',
@@ -13116,6 +13134,19 @@ function preplanDueTaskStageText(task = {}) {
     partial_failed: '审批排程部分完成',
     failed: '审批排程失败'
   }[stage] || '审批排程处理中'
+}
+function preplanDueTaskFailureText(task = {}) {
+  if (!isUploadTaskFailed(preplanDueTaskStatus(task))) return ''
+  const source = preplanDueTaskRecord(task)
+  const result = record(source.result) || record(source.data?.result) || record(source.data) || {}
+  const summary = readableErrorText(source.errorSummary)
+    || readableErrorText(source.error_summary)
+    || readableErrorText(result.errorSummary)
+    || readableErrorText(result.error_summary)
+  if (summary) return summary
+  const failures = normalizeList(source.failures || source.failureDetails || source.failure_details || result.failures || result.failureDetails || result.failure_details)
+  const details = failures.map((failure) => readableErrorText(failure)).filter(Boolean).join('；')
+  return details || '批次审批排程失败，请检查资源建议、交期和工艺配置后重试。'
 }
 function preplanDueTaskNumber(task = {}, camelKey, snakeKey) {
   return numberValue(firstText(task?.[camelKey], task?.[snakeKey]), 0)
@@ -13144,7 +13175,7 @@ function preplanDueTaskStageDisplay(task = {}) {
   return { label: '已处理', count: preplanDueTaskProcessed(task) }
 }
 function preplanDueTaskPercent(task = {}) {
-  const status = uploadTaskStatus(task)
+  const status = preplanDueTaskStatus(task)
   if (isUploadTaskDone(status) || isUploadTaskFailed(status)) return 100
   const direct = preplanDueTaskDirectPercent(task)
   const stageFloor = preplanDueTaskStageFloor(task)
@@ -13432,7 +13463,7 @@ async function submitPreplanDueConfirmation() {
     setPreplanDueTask(mergePreplanDueTask(preplanDueTask.value, task))
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
-    uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
+    uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: 'none' })
     const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
     // The server sends a proactive receipt for AI sessions, but its delivery
     // is asynchronous. Persist the same id locally as a fallback so the
@@ -14822,6 +14853,8 @@ onUnload(() => {
 .preplan-due-panel picker { width:50%; min-width:360rpx; }
 .preplan-date-picker { height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; line-height:48rpx; box-sizing:border-box; }
 .preplan-date-picker.placeholder { color:#94a3b8; }
+.preplan-due-failure { margin-bottom:14rpx; padding:14rpx 16rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fef2f2; box-sizing:border-box; }
+.preplan-due-failure text { display:block; color:#dc2626; font-size:20rpx; font-weight:800; line-height:1.45; word-break:break-word; }
 .preplan-due-progress { margin-bottom:14rpx; padding:16rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; box-sizing:border-box; }
 .preplan-due-progress-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .preplan-due-progress-head > text { min-width:0; flex:1; color:#0f172a; font-size:22rpx; font-weight:900; line-height:30rpx; }
