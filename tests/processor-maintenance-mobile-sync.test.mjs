@@ -52,9 +52,27 @@ test('maintenance APIs preserve backend permission contracts and paths', () => {
 
 test('reason maintenance keeps backend reason codes read-only', () => {
   const source = read('components/supply-chain/ReasonMaintenancePage.vue')
-  assert.match(source, /item\.code/)
+  assert.doesNotMatch(source, /item\.code/)
   assert.doesNotMatch(source, /v-model="form\.code"/)
   assert.match(source, /sortOrder/)
+})
+
+test('reason maintenance matches web card controls', () => {
+  const source = read('components/supply-chain/ReasonMaintenancePage.vue')
+  assert.match(source, /<radio-group v-if="canEdit" class="status-radios"/)
+  assert.match(source, /:value="String\(item\.status\)"/)
+  assert.match(source, /statusEditOptions/)
+  assert.match(source, /@change="changeStatus\(item, \$event\)"/)
+  assert.doesNotMatch(source, /@click="toggle\(item\)"/)
+  assert.doesNotMatch(source, /item\.updatedAt \|\| item\.createdAt/)
+  assert.match(source, />修改<\/button>/)
+})
+
+test('processor reason list removes empty filters before the mobile GET request', () => {
+  const source = read('pages/supplyChain/api/processorRejectReason.js')
+  assert.match(source, /function cleanQuery\(params = \{\}\)/)
+  assert.match(source, /http\.get\('\/outsource\/processor-order-reject-reasons', cleanQuery\(params\)\)/)
+  assert.match(source, /value !== undefined && value !== null && String\(value\)\.trim\(\) !== ''/)
 })
 
 test('processor account can fall back to the self-scoped detail endpoint', () => {

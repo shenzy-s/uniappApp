@@ -67,6 +67,12 @@ export const materialAiConversationApi = {
       data: { stage, taskIds, materialSelections }
     }, '处理物料待办失败', { data: {} })
   },
+  async confirmFinishedInboundTasks(inventoryIds = []) {
+    return call({
+      url: '/api/finished-inbound/confirm', method: 'POST',
+      data: { stage: 'material', inventoryIds }
+    }, '处理成品入库待办失败', { data: {} })
+  },
   listSidebarSummaries() { return roleHistoryApi.list(ROLE_CONTEXT.key) },
   deleteSession(sessionId) { return roleHistoryApi.remove(sessionId) },
   normalizeState: stateOf,

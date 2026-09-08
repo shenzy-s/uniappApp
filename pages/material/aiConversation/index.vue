@@ -48,7 +48,7 @@
               <view class="task-material-list">
                 <view class="task-material-heading">
                   <text>{{ isMaterialHandoffTask(task) ? '按待办类别处理' : '待确认明细' }}</text>
-                  <text>{{ isMaterialHandoffTask(task) ? '分为备料、机台物料切换、半成品库物料流转、半成品仓库转入临时库和成品入库' : '入库明细' }}</text>
+                  <text>{{ isMaterialHandoffTask(task) ? '分为备料、机台物料切换、临时库转入半成品库、半成品仓库转入临时库和成品入库' : '入库明细' }}</text>
                 </view>
                 <template v-if="isMaterialHandoffTask(task)">
                   <view class="handoff-category-list">
@@ -288,6 +288,60 @@
                             </view>
                           </view>
                         </template>
+                        <template v-else-if="category.key === 'finished_inbound'">
+                          <view class="finished-inbound-switcher">
+                            <view class="finished-inbound-switch-row">
+                              <text>项目号</text>
+                              <scroll-view scroll-x class="finished-inbound-switch-options"><view class="finished-inbound-switch-options-inner">
+                                <button :class="!finishedInboundSelection(task).projectNo ? 'active' : ''" @click.stop="switchFinishedInboundProject(task, null)">全部项目</button>
+                                <button v-for="project in finishedInboundGroups(task)" :key="`finished-project-${project.key}`" :class="finishedInboundSelection(task).projectNo === project.projectNo ? 'active' : ''" @click.stop="switchFinishedInboundProject(task, project)">{{ project.projectNo }}</button>
+                              </view></scroll-view>
+                            </view>
+                            <view class="finished-inbound-switch-row">
+                              <text>模具号</text>
+                              <scroll-view scroll-x class="finished-inbound-switch-options"><view class="finished-inbound-switch-options-inner">
+                                <button :class="!finishedInboundSelection(task).moldNo ? 'active' : ''" @click.stop="switchFinishedInboundMold(task, null)">全部模具</button>
+                                <button v-for="mold in finishedInboundMoldOptions(task)" :key="`finished-mold-${mold.key}`" :class="finishedInboundSelection(task).moldNo === mold.moldNo ? 'active' : ''" @click.stop="switchFinishedInboundMold(task, mold)">{{ mold.moldNo }}</button>
+                              </view></scroll-view>
+                            </view>
+                          </view>
+                          <view v-if="!finishedInboundVisibleGroups(task).length" class="task-material-empty">当前暂无成品入库待办</view>
+                          <view v-else class="finished-inbound-project-list">
+                            <view v-for="(project, projectIndex) in finishedInboundVisibleGroups(task)" :key="project.key" class="finished-inbound-project-group">
+                              <view class="finished-inbound-group-head">
+                                <checkbox :checked="isFinishedInboundGroupSelected(project)" :disabled="submitting || !project.items.length" color="#2563eb" @click.stop="toggleFinishedInboundGroup(project)" />
+                                <view class="finished-inbound-group-toggle" @click.stop="toggleFinishedInboundProject(task, project.key, projectIndex)">
+                                  <view><text class="finished-inbound-group-label">项目号</text><text class="finished-inbound-group-value">{{ project.projectNo }}</text></view>
+                                  <text>{{ project.molds.length }} 个模具，{{ project.items.length }} 个零件</text><uni-icons :type="finishedInboundProjectExpanded(task, project.key, projectIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                </view>
+                              </view>
+                              <view v-if="finishedInboundProjectExpanded(task, project.key, projectIndex)" class="finished-inbound-mold-list">
+                                <view v-for="(mold, moldIndex) in project.molds" :key="mold.key" class="finished-inbound-mold-group">
+                                  <view class="finished-inbound-group-head mold-head">
+                                    <checkbox :checked="isFinishedInboundGroupSelected(mold)" :disabled="submitting || !mold.items.length" color="#2563eb" @click.stop="toggleFinishedInboundGroup(mold)" />
+                                    <view class="finished-inbound-group-toggle" @click.stop="toggleFinishedInboundMold(task, mold.key, moldIndex)">
+                                      <view><text class="finished-inbound-group-label">模具号</text><text class="finished-inbound-group-value">{{ mold.moldNo }}</text></view>
+                                      <text>{{ mold.items.length }} 个零件</text><uni-icons :type="finishedInboundMoldExpanded(task, mold.key, moldIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                    </view>
+                                  </view>
+                                  <view v-if="finishedInboundMoldExpanded(task, mold.key, moldIndex)" class="finished-inbound-item-list">
+                                    <view v-for="item in mold.items" :key="`finished-inbound-${itemId(item)}`" class="finished-inbound-item">
+                                      <checkbox :checked="isFinishedInboundItemSelected(item)" :disabled="submitting" color="#2563eb" @click.stop="toggleFinishedInboundItem(item)" />
+                                      <view class="finished-inbound-item-main">
+                                        <view class="finished-inbound-item-title"><text>{{ finishedInboundItemView(item).part }}</text><text>{{ finishedInboundItemView(item).quantity }}</text></view>
+                                        <view class="finished-inbound-item-fields">
+                                          <view><text>工单</text><text>{{ finishedInboundItemView(item).orderNo }}</text></view>
+                                          <view><text>末道工序完成内容</text><text>{{ finishedInboundItemView(item).completedOperation }}</text></view>
+                                          <view><text>生成时间</text><text>{{ finishedInboundItemView(item).createdAt }}</text></view>
+                                        </view>
+                                      </view>
+                                    </view>
+                                  </view>
+                                </view>
+                              </view>
+                            </view>
+                          </view>
+                        </template>
                         <template v-else>
                           <view v-for="(item, itemIndex) in handoffCategoryItems(task, category.key)" :key="`${taskKey(task, index)}-${category.key}-${item.key || item.id || itemIndex}`" class="task-material-row">
                             <checkbox v-if="item.id" :checked="isHandoffItemSelected(item)" :disabled="isClaimedByOther(item) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(item)" />
@@ -308,10 +362,10 @@
                     </view>
                   </view>
                   <view class="task-action-footer">
-                    <text>{{ `已选择 ${selectedHandoffItemIds.length} 项待办` }}</text>
+                    <text>{{ `已选择 ${selectedTaskCount(task)} 项待办` }}</text>
                     <view class="task-action-buttons">
-                      <button class="task-action secondary" :disabled="selectionBusy || submitting" @click.stop="toggleAllHandoffItems(task)">{{ allHandoffItemsSelected(task) ? '取消全选' : '全选' }}</button>
-                      <button class="task-action primary" :disabled="!selectedHandoffItemIds.length || submitting" @click.stop="confirmSelectedHandoff">{{ submitting ? '处理中' : '已处理' }}</button>
+                      <button class="task-action secondary" :disabled="selectionBusy || submitting" @click.stop="toggleAllTaskItems(task)">{{ allTaskItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                      <button class="task-action primary" :disabled="!selectedTaskCount(task) || submitting" @click.stop="confirmSelectedHandoff">{{ submitting ? '处理中' : '处理' }}</button>
                     </view>
                   </view>
                 </template>
@@ -454,7 +508,7 @@ import { authGuard } from '../../../router/guard'
 import { materialAiConversationApi } from '../api/aiConversation'
 import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
 
-const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const expandedOutsourceTransferProcesses = ref({}); const expandedOutsourceTransferSections = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
+const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const selectedFinishedInboundIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const expandedOutsourceTransferProcesses = ref({}); const expandedOutsourceTransferSections = ref({}); const expandedFinishedInboundProjects = ref({}); const expandedFinishedInboundMolds = ref({}); const finishedInboundSwitches = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
 const pageAuthorized = ref(false)
 const expandedMaterialMoldKeys = ref([])
 const expandedPreparationProjects = ref({})
@@ -663,6 +717,60 @@ const taskCategoryCount = (task, category) => {
 const taskPreparationCount = task => preparationItems(task).length
 const taskFinishedInboundItems = task => Array.isArray(taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) ? (taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) : []
 const taskFinishedInboundCount = task => taskFinishedInboundItems(task).length
+const finishedInboundProjectValue = item => itemField(item, 'projectNo', 'project_no') || '未归属项目'
+const finishedInboundMoldValue = item => itemField(item, 'moldNo', 'mold_no') || itemField(item, 'moldCode', 'mold_code') || '未归属模具'
+const finishedInboundGroups = task => {
+  const projects = new Map()
+  taskFinishedInboundItems(task).forEach(item => {
+    const projectNo = finishedInboundProjectValue(item)
+    const projectKey = `${handoffTaskExpandKey(task)}::finished-inbound::project::${projectNo}`
+    if (!projects.has(projectKey)) projects.set(projectKey, { key: projectKey, projectNo, items: [], molds: new Map() })
+    const project = projects.get(projectKey)
+    project.items.push(item)
+    const moldNo = finishedInboundMoldValue(item)
+    const moldKey = `${projectKey}::mold::${moldNo}`
+    if (!project.molds.has(moldKey)) project.molds.set(moldKey, { key: moldKey, moldNo, items: [] })
+    project.molds.get(moldKey).items.push(item)
+  })
+  return [...projects.values()].map(project => ({ ...project, molds: [...project.molds.values()] }))
+}
+const finishedInboundSwitchKey = task => `${handoffTaskExpandKey(task)}::finished-inbound::switch`
+const finishedInboundSelection = task => {
+  const projects = finishedInboundGroups(task)
+  const saved = finishedInboundSwitches.value[finishedInboundSwitchKey(task)] || {}
+  const projectNo = projects.some(project => project.projectNo === saved.projectNo) ? saved.projectNo : ''
+  const molds = projects.filter(project => !projectNo || project.projectNo === projectNo).flatMap(project => project.molds.map(mold => ({ ...mold, projectNo: project.projectNo })))
+  const moldNo = molds.some(mold => mold.moldNo === saved.moldNo) ? saved.moldNo : ''
+  return { projectNo, moldNo }
+}
+const finishedInboundMoldOptions = task => {
+  const selection = finishedInboundSelection(task)
+  return finishedInboundGroups(task)
+    .filter(project => !selection.projectNo || project.projectNo === selection.projectNo)
+    .flatMap(project => project.molds.map(mold => ({ ...mold, projectNo: project.projectNo, projectKey: project.key })))
+}
+const finishedInboundVisibleGroups = task => {
+  const selection = finishedInboundSelection(task)
+  return finishedInboundGroups(task)
+    .filter(project => !selection.projectNo || project.projectNo === selection.projectNo)
+    .map(project => {
+      const molds = project.molds.filter(mold => !selection.moldNo || mold.moldNo === selection.moldNo)
+      return { ...project, molds, items: molds.flatMap(mold => mold.items) }
+    })
+    .filter(project => project.molds.length)
+}
+const finishedInboundExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::${key}`
+const finishedInboundProjectExpanded = (task, key, index) => expandedFinishedInboundProjects.value[finishedInboundExpandKey(task, key)] == null ? index === 0 : Boolean(expandedFinishedInboundProjects.value[finishedInboundExpandKey(task, key)])
+const finishedInboundMoldExpanded = (task, key, index) => expandedFinishedInboundMolds.value[finishedInboundExpandKey(task, key)] == null ? index === 0 : Boolean(expandedFinishedInboundMolds.value[finishedInboundExpandKey(task, key)])
+const isFinishedInboundItemSelected = item => selectedFinishedInboundIds.value.includes(itemId(item))
+const isFinishedInboundGroupSelected = group => Boolean(group?.items?.length) && group.items.every(isFinishedInboundItemSelected)
+const finishedInboundItemView = item => ({
+  part: itemField(item, 'partNo', 'part_no') || itemField(item, 'partName', 'part_name') || '-',
+  orderNo: itemField(item, 'sourceOrderNo', 'source_order_no') || itemField(item, 'workOrderNo', 'work_order_no') || '-',
+  quantity: `${itemField(item, 'quantity', 'quantity', itemField(item, 'inboundQuantity', 'inbound_quantity', 0))}${itemField(item, 'unit', 'unit') || ''}`,
+  completedOperation: itemField(item, 'completedOperationText', 'completed_operation_text') || '-',
+  createdAt: formatTaskTime(itemField(item, 'createdAt', 'created_at'))
+})
 const taskMoldCount = rows => new Set(rows.map(item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || `task-${itemId(item)}`)).size
 const taskPreparationWindowCount = task => {
   return groupPreparationRows(task).length
@@ -686,7 +794,7 @@ const outsourceTransferItems = (task, categoryKey = 'semi_finished_transfer') =>
   return pendingTaskItems(task).filter(item => itemRecordType(item) === recordType)
 }
 const outsourceTransferDetailLabel = categoryKey => OUTSOURCE_TRANSFER_DETAIL_LABELS[categoryKey] || OUTSOURCE_TRANSFER_DETAIL_LABELS.semi_finished_transfer
-const outsourceTransferEmptyText = categoryKey => categoryKey === 'semi_finished_to_temp' ? '当前暂无半成品仓库转入临时库工序数据' : '当前暂无该类委外工序数据'
+const outsourceTransferEmptyText = () => '当前暂无该类委外工序数据'
 const outsourceTransferProjectNo = item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || ''
 const outsourceTransferProjectName = item => itemField(item, 'projectName', 'project_name') || ''
 const outsourceTransferAddUnique = (values, value) => {
@@ -1030,6 +1138,47 @@ async function toggleMachineTransferItems(task) {
   const items = machineTransferVisibleItems(task).filter(item => !isClaimedByOther(item))
   await updateHandoffItemSelection(items, !allMachineTransferItemsSelected(task))
 }
+function toggleFinishedInboundProject(task, key, index) {
+  const expandKey = finishedInboundExpandKey(task, key)
+  expandedFinishedInboundProjects.value = { ...expandedFinishedInboundProjects.value, [expandKey]: !finishedInboundProjectExpanded(task, key, index) }
+}
+function toggleFinishedInboundMold(task, key, index) {
+  const expandKey = finishedInboundExpandKey(task, key)
+  expandedFinishedInboundMolds.value = { ...expandedFinishedInboundMolds.value, [expandKey]: !finishedInboundMoldExpanded(task, key, index) }
+}
+function switchFinishedInboundProject(task, project = null) {
+  finishedInboundSwitches.value = {
+    ...finishedInboundSwitches.value,
+    [finishedInboundSwitchKey(task)]: { projectNo: project?.projectNo || '', moldNo: '' }
+  }
+  if (project) expandedFinishedInboundProjects.value = { ...expandedFinishedInboundProjects.value, [finishedInboundExpandKey(task, project.key)]: true }
+}
+function switchFinishedInboundMold(task, mold = null) {
+  const selection = finishedInboundSelection(task)
+  finishedInboundSwitches.value = {
+    ...finishedInboundSwitches.value,
+    [finishedInboundSwitchKey(task)]: { projectNo: mold?.projectNo || selection.projectNo || '', moldNo: mold?.moldNo || '' }
+  }
+  if (mold) {
+    expandedFinishedInboundProjects.value = { ...expandedFinishedInboundProjects.value, [finishedInboundExpandKey(task, mold.projectKey)]: true }
+    expandedFinishedInboundMolds.value = { ...expandedFinishedInboundMolds.value, [finishedInboundExpandKey(task, mold.key)]: true }
+  }
+}
+function setFinishedInboundItemsSelected(items, selected) {
+  const ids = [...new Set((items || []).map(itemId).filter(Boolean))]
+  if (!ids.length) return
+  selectedFinishedInboundIds.value = selected
+    ? [...new Set([...selectedFinishedInboundIds.value, ...ids])]
+    : selectedFinishedInboundIds.value.filter(id => !ids.includes(id))
+}
+function toggleFinishedInboundItem(item) {
+  if (submitting.value) return
+  setFinishedInboundItemsSelected([item], !isFinishedInboundItemSelected(item))
+}
+function toggleFinishedInboundGroup(group) {
+  if (submitting.value) return
+  setFinishedInboundItemsSelected(group?.items, !isFinishedInboundGroupSelected(group))
+}
 const outsourceTransferExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::${key}`
 const outsourceTransferProcessExpanded = (task, key, index) => expandedOutsourceTransferProcesses.value[outsourceTransferExpandKey(task, key)] == null ? index === 0 : Boolean(expandedOutsourceTransferProcesses.value[outsourceTransferExpandKey(task, key)])
 const outsourceTransferSectionExpanded = (task, key, index) => expandedOutsourceTransferSections.value[outsourceTransferExpandKey(task, key)] == null ? index === 0 : Boolean(expandedOutsourceTransferSections.value[outsourceTransferExpandKey(task, key)])
@@ -1057,8 +1206,8 @@ const handoffCategoryRows = task => {
   return [
     { key: 'preparation', label: '备料', summary: `${preparationProjects.length} 个项目，${preparationMolds.size} 个模具，${preparationRows.length} 项待办` },
     { key: 'machine_transfer', label: '机台物料切换', summary: `${machineTransferProjects.length} 个项目，${machineTransferMolds.size} 个模具，${taskCategoryCount(task, 'machine_transfer')} 项待办` },
-    { key: 'semi_finished_transfer', label: '临时库转入半成品库', summary: `${outsourceTransferProcessGroups(task, 'semi_finished_transfer').length} 种所需工艺，${taskCategoryCount(task, 'semi_finished_transfer')} 项未完成` },
-    { key: 'semi_finished_to_temp', label: '半成品仓库转入临时库', summary: `${outsourceTransferProcessGroups(task, 'semi_finished_to_temp').length} 种所需工艺，${taskCategoryCount(task, 'semi_finished_to_temp')} 项未完成` },
+    { key: 'semi_finished_transfer', label: '临时库转入半成品库', summary: `${outsourceTransferProcessGroups(task, 'semi_finished_transfer').length} 个委外项目工序，${taskCategoryCount(task, 'semi_finished_transfer')} 项未完成` },
+    { key: 'semi_finished_to_temp', label: '半成品仓库转入临时库', summary: `${outsourceTransferProcessGroups(task, 'semi_finished_to_temp').length} 个委外项目工序，${taskCategoryCount(task, 'semi_finished_to_temp')} 项未完成` },
     { key: 'finished_inbound', label: '成品入库', summary: `${finishedRows.length} 项待办，${finishedProjects.size} 个项目` }
   ]
 }
@@ -1442,6 +1591,8 @@ async function loadTodo(forceRefresh = true, silent = false) {
       ? pendingTaskItems(task).filter(item => itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user')).map(itemId)
       : []
   ))
+  const availableFinishedInboundIds = new Set(todoRows.value.flatMap(task => taskFinishedInboundItems(task).map(itemId)))
+  selectedFinishedInboundIds.value = selectedFinishedInboundIds.value.filter(id => availableFinishedInboundIds.has(id))
 }
 function removeLocalHandoffItems(ids = []) {
   const idSet = new Set(ids.map(Number).filter(Boolean))
@@ -1511,18 +1662,49 @@ async function toggleAllHandoffItems(task) {
   setLocalHandoffSelection(ids, selecting)
   selectedHandoffItemIds.value = selecting ? [...new Set([...selectedHandoffItemIds.value, ...ids])] : selectedHandoffItemIds.value.filter(id => !ids.includes(id))
 }
+const selectedTaskCount = task => {
+  const handoffIds = new Set(pendingTaskItems(task).map(itemId))
+  const finishedIds = new Set(taskFinishedInboundItems(task).map(itemId))
+  return selectedHandoffItemIds.value.filter(id => handoffIds.has(id)).length
+    + selectedFinishedInboundIds.value.filter(id => finishedIds.has(id)).length
+}
+const allTaskItemsSelected = task => {
+  const handoffItems = pendingTaskItems(task).filter(item => !isClaimedByOther(item))
+  const finishedItems = taskFinishedInboundItems(task)
+  const allItems = handoffItems.length + finishedItems.length
+  return Boolean(allItems)
+    && handoffItems.every(isHandoffItemSelected)
+    && finishedItems.every(isFinishedInboundItemSelected)
+}
+async function toggleAllTaskItems(task) {
+  if (selectionBusy.value || submitting.value) return
+  const selecting = !allTaskItemsSelected(task)
+  const handoffItems = pendingTaskItems(task).filter(item => !isClaimedByOther(item))
+  if (handoffItems.length) await updateHandoffItemSelection(handoffItems, selecting)
+  setFinishedInboundItemsSelected(taskFinishedInboundItems(task), selecting)
+}
 async function confirmSelectedHandoff() {
-  if (!selectedHandoffItemIds.value.length || submitting.value) return
+  if ((!selectedHandoffItemIds.value.length && !selectedFinishedInboundIds.value.length) || submitting.value) return
   const handledIds = [...selectedHandoffItemIds.value]
+  const finishedInboundIds = [...selectedFinishedInboundIds.value]
   submitting.value = true
-  const response = await materialAiConversationApi.confirmHandoffTasks('material', handledIds)
-  submitting.value = false
-  if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
-  selectedHandoffItemIds.value = []
-  removeLocalHandoffItems(handledIds)
-  uni.showToast({ title: '物料待办已处理', icon: 'success' })
-  await loadTodo(true)
-  removeLocalHandoffItems(handledIds)
+  try {
+    if (handledIds.length) {
+      const response = await materialAiConversationApi.confirmHandoffTasks('material', handledIds)
+      if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
+    }
+    if (finishedInboundIds.length) {
+      const response = await materialAiConversationApi.confirmFinishedInboundTasks(finishedInboundIds)
+      if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
+    }
+    selectedHandoffItemIds.value = []
+    selectedFinishedInboundIds.value = []
+    removeLocalHandoffItems([...handledIds, ...finishedInboundIds])
+    uni.showToast({ title: '物料待办已处理', icon: 'success' })
+    await loadTodo(true)
+  } finally {
+    submitting.value = false
+  }
 }
 async function loadSessions() { const response = await materialAiConversationApi.listSidebarSummaries(); if (response.code === 200) sessions.value = (Array.isArray(response.data) ? response.data : response.data?.items || []).map(normalizeSessionSummary).filter(item => item.sessionId) }
 async function openSession(session) { closeSessionDrawer(); mode.value = 'chat'; loading.value = true; const response = await materialAiConversationApi.getSession(session.sessionId); loading.value = false; if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' }); sessionId.value = resolveSessionId(response) || session.sessionId; const state = materialAiConversationApi.normalizeState(response); messages.value = (state.messages || state.history || []).map(normalizeAiMessage) }
@@ -1861,4 +2043,36 @@ onUnload(() => {
 .history-field-grid text:last-child { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 800; }
 .history-field-grid .history-material-link { grid-column: 1 / -1; }
 .history-field-grid .history-material-link text:last-child { white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+.finished-inbound-switcher { display: grid; gap: 8rpx; padding: 12rpx 14rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; }
+.finished-inbound-switch-row { min-width: 0; display: flex; align-items: center; gap: 10rpx; }
+.finished-inbound-switch-row > text { flex: 0 0 auto; width: 56rpx; color: #64748b; font-size: 19rpx; font-weight: 800; }
+.finished-inbound-switch-options { flex: 1; min-width: 0; white-space: nowrap; }
+.finished-inbound-switch-options-inner { display: inline-flex; gap: 8rpx; padding-right: 8rpx; }
+.finished-inbound-switch-options button { height: 42rpx; min-height: 42rpx; margin: 0; padding: 0 15rpx; border: 1rpx solid #bfdbfe; border-radius: 21rpx; background: #fff; color: #2563eb; font-size: 19rpx; line-height: 42rpx; white-space: nowrap; }
+.finished-inbound-switch-options button.active { border-color: #2563eb; background: #2563eb; color: #fff; }
+.finished-inbound-project-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
+.finished-inbound-project-group { overflow: hidden; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; }
+.finished-inbound-mold-list { padding: 8rpx; display: grid; gap: 8rpx; background: #f1f5f9; }
+.finished-inbound-mold-group { overflow: hidden; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; }
+.finished-inbound-group-head { min-height: 66rpx; padding: 8rpx 12rpx; display: flex; align-items: center; gap: 8rpx; box-sizing: border-box; }
+.finished-inbound-group-head checkbox { flex: 0 0 auto; transform: scale(.78); }
+.finished-inbound-group-head.mold-head { min-height: 58rpx; background: #f8fafc; }
+.finished-inbound-group-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8rpx; color: #64748b; font-size: 19rpx; }
+.finished-inbound-group-toggle > view { flex: 1; min-width: 0; }.finished-inbound-group-toggle > text { flex: 0 0 auto; white-space: nowrap; }
+.finished-inbound-group-label { display: inline; margin-right: 8rpx; color: #64748b; font-size: 18rpx; }
+.finished-inbound-group-value { color: #172033; font-size: 22rpx; line-height: 1.3; font-weight: 900; word-break: break-word; }
+.finished-inbound-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.finished-inbound-item { padding: 14rpx; display: flex; align-items: flex-start; gap: 10rpx; border-bottom: 1rpx solid #edf2f7; box-sizing: border-box; }
+.finished-inbound-item:last-child { border-bottom: 0; }
+.finished-inbound-item > checkbox { flex: 0 0 auto; margin-top: 3rpx; transform: scale(.78); }
+.finished-inbound-item-main { flex: 1; min-width: 0; }
+.finished-inbound-item-title { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
+.finished-inbound-item-title text:first-child { min-width: 0; color: #172033; font-size: 22rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
+.finished-inbound-item-title text:last-child { flex: 0 0 auto; padding: 4rpx 9rpx; border-radius: 999rpx; background: #eef6ff; color: #2563eb; font-size: 18rpx; font-weight: 900; }
+.finished-inbound-item-fields { margin-top: 10rpx; border: 1rpx solid #e2e8f0; border-radius: 8rpx; overflow: hidden; }
+.finished-inbound-item-fields view { min-height: 46rpx; display: grid; grid-template-columns: 168rpx minmax(0, 1fr); border-bottom: 1rpx solid #e2e8f0; }
+.finished-inbound-item-fields view:last-child { border-bottom: 0; }
+.finished-inbound-item-fields text { min-width: 0; padding: 9rpx 10rpx; color: #172033; font-size: 19rpx; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
+.finished-inbound-item-fields text:first-child { background: #f8fafc; color: #64748b; font-weight: 800; }
+.finished-inbound-item-fields text:last-child { font-weight: 800; }
 </style>

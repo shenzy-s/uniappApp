@@ -172,6 +172,8 @@
                       </view>
                       <text class="task-kind">{{ isQualityIssue(task) ? '质量异常' : '品质质检' }}</text>
                       <text class="task-title">{{ taskCardTitle(task) }}</text>
+                      <text v-if="!isQualityIssue(task)" class="task-summary">{{ qualityTaskSummary(task) }}</text>
+                      <text v-else class="task-summary">{{ task.summary || task.description || '质量异常待处理' }}</text>
                     </view>
                     <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
                   </view>
@@ -183,34 +185,23 @@
                     </view>
                   </view>
 
-                  <view v-if="!isQualityIssue(task)" class="quality-fold-row">
-                    <button class="quality-fold-button" @click="toggleQualityTaskDetails(task)">
-                      <uni-icons :type="qualityTaskExpanded(task) ? 'up' : 'down'" size="15" color="#334155" />
-                      <text>{{ qualityTaskExpanded(task) ? '收起明细' : `展开明细（${qualityTaskDetails(task).length}）` }}</text>
-                    </button>
+                  <view v-if="!isQualityIssue(task)" class="quality-metric-grid">
+                    <view v-for="metric in qualityTaskMetrics(task)" :key="metric.label" class="quality-metric-cell">
+                      <text>{{ metric.label }}</text>
+                      <text>{{ metric.value }}</text>
+                    </view>
                   </view>
 
-                  <view v-if="!isQualityIssue(task) && qualityTaskExpanded(task)" class="detail-title">
-                    <text>质检明细</text>
-                    <text>{{ qualityTaskDetailSummary(task) }}</text>
+                  <view class="task-card-toolbar">
+                    <button v-if="!isQualityIssue(task)" class="quality-fold-button" @click="openQualityDetail(task)">
+                      <uni-icons type="list" size="15" color="#334155" />
+                      <text>查看明细</text>
+                    </button>
+                    <button class="task-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
+                      <uni-icons type="refreshempty" size="15" color="#334155" />
+                      <text>{{ todoLoading ? '刷新中' : '刷新' }}</text>
+                    </button>
                   </view>
-                  <scroll-view v-if="!isQualityIssue(task) && qualityTaskExpanded(task)" class="table-scroll" scroll-x>
-                    <view class="detail-table">
-                      <view class="detail-row detail-head">
-                        <text>物料</text>
-                        <text>物料编号</text>
-                        <text>入库数量</text>
-                        <text>单位</text>
-                      </view>
-                      <view v-if="!qualityTaskDetails(task).length" class="detail-empty">当前质检任务没有返回明细。</view>
-                      <view v-for="(row, rowIndex) in qualityTaskDetails(task)" :key="`detail-${rowIndex}`" class="detail-row">
-                        <text>{{ detailName(row) }}</text>
-                        <text>{{ detailCode(row) }}</text>
-                        <text>{{ detailInboundQty(row) }}</text>
-                        <text>{{ detailUnit(row) }}</text>
-                      </view>
-                    </view>
-                  </scroll-view>
 
                   <view v-if="canClaimQualityTask(task)" class="agent-actions">
                     <view>
@@ -227,7 +218,10 @@
                       <text>{{ isQualityIssue(task) ? '异常处理' : '质检处理' }}</text>
                       <text>{{ isQualityIssue(task) ? '进入异常中心查看详情' : '进入质检任务填写结果' }}</text>
                     </view>
-                    <button class="primary-action" @click="openQualityTask(task)">{{ isQualityIssue(task) ? '查看异常' : '填写质检结果' }}</button>
+                    <button class="primary-action" @click="isQualityIssue(task) ? openQualityTask(task) : openQualityHandling(task)">
+                      <uni-icons :type="isQualityIssue(task) ? 'eye' : 'list'" size="15" color="#fff" />
+                      <text>{{ isQualityIssue(task) ? '查看异常' : '明细 / 办理' }}</text>
+                    </button>
                   </view>
                 </view>
               </view>
@@ -352,6 +346,100 @@
       </view>
       <button class="send-btn" :disabled="sending || !inputText.trim()" @touchend.stop.prevent="sendMessage" @click.stop="sendMessage">{{ sending ? '发送中' : '发送' }}</button>
     </view>
+
+    <uni-popup ref="qualityDetailPopup" type="bottom" background-color="#ffffff">
+      <view class="quality-detail-dialog">
+        <view class="quality-detail-head">
+          <view>
+            <text>{{ qualityDetailHandling ? '质检明细与办理' : '质检明细' }}</text>
+            <text>{{ activeQualityDetailTask ? `${taskCardTitle(activeQualityDetailTask)} · 入库单 ${displayValue(qualityPayload(activeQualityDetailTask).inboundNo || qualityPayload(activeQualityDetailTask).inbound_no)}` : '' }}</text>
+          </view>
+          <button class="quality-detail-close" @click="closeQualityDetail">
+            <uni-icons type="closeempty" size="19" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="quality-detail-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="activeQualityDetailTask" class="quality-detail-content">
+            <view class="quality-detail-summary">
+              <view v-for="meta in qualityDetailSummary(activeQualityDetailTask)" :key="meta.label">
+                <text>{{ meta.label }}</text>
+                <text>{{ meta.value }}</text>
+              </view>
+            </view>
+            <view :class="['quality-detail-notice', qualityDetailHandling ? 'is-active' : (canClaimQualityTask(activeQualityDetailTask) ? 'is-pending' : 'is-active')]">
+              <view class="quality-detail-notice-icon">
+                <uni-icons type="checkbox" size="17" :color="canClaimQualityTask(activeQualityDetailTask) ? '#28725f' : '#2563eb'" />
+              </view>
+              <view class="quality-detail-notice-copy">
+                <text class="quality-detail-notice-title">{{ qualityDetailHandling ? '填写质检结果' : (canClaimQualityTask(activeQualityDetailTask) ? '待领取提示' : '办理提示') }}</text>
+                <text>{{ qualityDetailHandling ? '请按实际检验结果填写合格与不合格数量；提交后系统仅将合格数量转为可用库存。' : (canClaimQualityTask(activeQualityDetailTask) ? '当前任务尚未领取。确认明细后，请在卡片上点击“领取质检”。' : '当前任务已领取，可从卡片点击“明细 / 办理”进入质检处理。') }}</text>
+              </view>
+            </view>
+            <view v-if="qualityDetailHandling" class="quality-handle-form">
+              <view class="quality-handle-field">
+                <text>质检类型</text>
+                <view class="quality-handle-options">
+                  <button v-for="option in qualityInspectionTypeOptions" :key="option.value" :class="qualityHandlingForm.inspectionType === option.value ? 'active' : ''" :disabled="qualityHandlingSubmitting" @click="setQualityInspectionType(option.value)">{{ option.label }}</button>
+                </view>
+              </view>
+              <view class="quality-handle-field">
+                <text>质检结论</text>
+                <view class="quality-handle-options">
+                  <button v-for="option in qualityInspectionResultOptions" :key="option.value" :class="qualityHandlingForm.result === option.value ? 'active' : ''" :disabled="qualityHandlingSubmitting || qualityHandlingForm.inspectionType === 'exempt'" @click="setQualityInspectionResult(option.value)">{{ option.label }}</button>
+                </view>
+              </view>
+              <view class="quality-handle-remark">
+                <text>备注</text>
+                <input v-model="qualityHandlingForm.remark" :disabled="qualityHandlingSubmitting" :placeholder="qualityHandlingForm.inspectionType === 'exempt' ? '请输入免检说明' : '可选'" />
+              </view>
+            </view>
+            <view class="quality-detail-section-head">
+              <text>质检明细</text>
+              <text>{{ qualityTaskDetailSummary(activeQualityDetailTask) }}</text>
+            </view>
+            <view class="quality-detail-list">
+              <view v-if="!qualityTaskDetails(activeQualityDetailTask).length" class="quality-detail-empty">当前质检任务没有返回明细。</view>
+              <view v-for="(row, rowIndex) in qualityDetailRows" :key="`quality-detail-${rowIndex}`" class="quality-detail-card">
+                <view class="quality-detail-card-head">
+                  <view class="quality-detail-card-index">{{ rowIndex + 1 }}</view>
+                  <view class="quality-detail-card-material">
+                    <text>{{ detailName(row) }}</text>
+                    <text v-if="detailCode(row) !== '-'">编号：{{ detailCode(row) }}</text>
+                  </view>
+                </view>
+                <view class="quality-detail-card-meta">
+                  <view>
+                    <text>规格</text>
+                    <text>{{ detailSpec(row) }}</text>
+                  </view>
+                  <view>
+                    <text>入库数量</text>
+                    <text>{{ detailInboundQty(row) }}</text>
+                  </view>
+                  <view>
+                    <text>单位</text>
+                    <text>{{ detailUnit(row) }}</text>
+                  </view>
+                </view>
+                <view v-if="qualityDetailHandling && qualityHandlingForm.inspectionType !== 'exempt'" class="quality-handle-row-fields">
+                  <view><text>抽检</text><input v-model="qualityHandlingForm.details[rowIndex].sampleQty" :disabled="qualityHandlingSubmitting || qualityHandlingForm.inspectionType === 'full'" type="digit" /></view>
+                  <view><text>合格</text><input v-model="qualityHandlingForm.details[rowIndex].qualifiedQty" :disabled="qualityHandlingSubmitting" type="digit" /></view>
+                  <view><text>不合格</text><input v-model="qualityHandlingForm.details[rowIndex].unqualifiedQty" :disabled="qualityHandlingSubmitting" type="digit" /></view>
+                  <view class="quality-handle-reason"><text>不合格原因</text><input v-model="qualityHandlingForm.details[rowIndex].reason" :disabled="qualityHandlingSubmitting" placeholder="不合格时填写" /></view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view :class="['quality-detail-footer', activeQualityDetailTask && !canClaimQualityTask(activeQualityDetailTask) ? '' : 'single']">
+          <button class="reconcile-secondary-action" :disabled="qualityHandlingSubmitting" @click="closeQualityDetail">关闭</button>
+          <button v-if="activeQualityDetailTask && !canClaimQualityTask(activeQualityDetailTask)" class="primary-action" :disabled="qualityHandlingSubmitting" @click="qualityDetailHandling ? submitQualityHandling() : openQualityTaskFromDetail()">
+            <uni-icons :type="qualityDetailHandling ? 'checkbox' : 'list'" size="15" color="#fff" />
+            <text>{{ qualityDetailHandling ? (qualityHandlingSubmitting ? '提交中' : '提交质检') : '办理' }}</text>
+          </button>
+        </view>
+      </view>
+    </uni-popup>
 
     <uni-popup ref="reconcilePreviewPopup" type="bottom" background-color="#ffffff">
       <view class="reconcile-dialog">
@@ -666,7 +754,11 @@ const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const workflowSubmitting = ref(false)
-const expandedQualityTasks = ref({})
+const qualityDetailPopup = ref(null)
+const activeQualityDetailTask = ref(null)
+const qualityDetailHandling = ref(false)
+const qualityHandlingSubmitting = ref(false)
+const qualityHandlingForm = ref({ inspectionType: 'sampling', result: 'qualified', remark: '', details: [] })
 const qualityReconcileOpen = ref(false)
 const reconcileTaskDetails = ref({})
 const reconcileTaskLoadingState = ref({})
@@ -705,6 +797,8 @@ const qualityPromptGroups = [
     prompts: ['查一下 M250238-P4 的钢料采购状态', '查看 M250238-P4 的采购订单到货进度', '青岛韩跃当前有哪些未完成订单？', '查看我负责的待接单采购订单', '哪些钢料订单交期临近？']
   }
 ]
+const qualityInspectionTypeOptions = [{ value: 'exempt', label: '免检' }, { value: 'sampling', label: '抽检' }, { value: 'full', label: '全检' }]
+const qualityInspectionResultOptions = [{ value: 'qualified', label: '合格' }, { value: 'partial', label: '部分合格' }, { value: 'unqualified', label: '不合格' }]
 
 const LOCAL_SESSIONS_KEY = 'quality_ai_conversation_sessions'
 const {
@@ -766,6 +860,7 @@ const roleQueueItems = computed(() => dedupeReconcileRoleTasks(
 const qualityReconcileTasks = computed(() => roleQueueItems.value.filter(isQualityReconcileTask))
 const qualityOperationalTasks = computed(() => roleQueueItems.value.filter((task) => !isQualityReconcileTask(task)))
 const activeReconcileDetail = computed(() => reconcileTaskDetail(activeReconcileTask.value))
+const qualityDetailRows = computed(() => qualityDetailHandling.value ? qualityHandlingForm.value.details : qualityTaskDetails(activeQualityDetailTask.value))
 const activeReconcileStatementNo = computed(() => reconcileStatementNo(activeReconcileTask.value))
 const activeReconcileDetailRows = computed(() => reconcileRowsFromDetail(activeReconcileDetail.value))
 const activeReconcileApprovalSteps = computed(() => normalizeList(
@@ -1284,21 +1379,31 @@ function taskMeta(task) { return isQualityIssue(task) ? qualityIssueMeta(task) :
 function qualityTaskMeta(task) {
   const payload = qualityPayload(task)
   return [
-    { label: '模具号', value: displayValue(qualityTaskMoldNos(task)) },
-    { label: '入库单号', value: displayValue(firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)) },
+    { label: '入库单', value: displayValue(firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)) },
+    { label: '来源', value: qualityTaskSourceType(task) },
     { label: '供应商/加工方', value: displayValue(firstText(payload.partnerName, payload.supplierName, payload.processorName, payload.companyName, payload.partnerId)) },
     { label: '仓库', value: displayValue(normalizedWarehouseName(payload.warehouse, payload.warehouseName, payload.warehouse_name, payload.targetWarehouse, payload.target_warehouse)) },
-    { label: '数量', value: compactNumber(qualityTaskTotalQty(task)) }
   ]
 }
 
-function qualityTaskMoldNos(task) {
+function qualityTaskSourceType(task) {
   const payload = qualityPayload(task)
-  const values = [
-    firstText(payload.moldNo, payload.mold_no),
-    ...qualityTaskDetails(task).map((row) => firstText(row.moldNo, row.mold_no))
-  ].filter(Boolean)
-  return [...new Set(values)].join('、')
+  const explicit = firstText(payload.sourceTypeLabel, payload.source_type_label)
+  if (explicit) return explicit
+  const sourceType = firstText(payload.sourceType, payload.source_type, task?.source_biz_type)
+  const labels = {
+    supplier_inbound: '供应商送货入库',
+    supplier: '供应商送货入库',
+    purchase_inbound: '采购入库',
+    processor_inbound: '加工方送货入库',
+    processor: '加工方送货入库',
+    outsource_inbound: '委外入库',
+    material_inbound: '入库',
+    return_replenishment_inbound: '退货补发入库',
+    production_operation: '生产工序完工'
+  }
+  if (labels[sourceType]) return labels[sourceType]
+  return /[\u4e00-\u9fff]/.test(sourceType) ? sourceType : '业务入库'
 }
 
 function qualityTaskTotalQty(task) {
@@ -1306,6 +1411,30 @@ function qualityTaskTotalQty(task) {
     (sum, row) => sum + numberValue(row.inboundQty ?? row.inbound_qty ?? row.quantity ?? row.qty, 0),
     0
   )
+}
+
+function qualityTaskSummary(task) {
+  const payload = qualityPayload(task)
+  const summary = firstText(task?.summary, task?.subtitle, task?.description, payload.summary, payload.subtitle)
+  if (summary) return summary
+  const partner = firstText(payload.partnerName, payload.supplierName, payload.processorName, payload.companyName)
+  const inboundNo = firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)
+  const count = qualityTaskDetails(task).length
+  const prefix = [partner, inboundNo].filter(Boolean).join(' · ')
+  return `${prefix ? `${prefix} · ` : ''}${count} 条待质检`
+}
+
+function qualityTaskMetrics(task) {
+  const payload = qualityPayload(task)
+  const inspectionTypeLabels = { exempt: '免检', sampling: '抽检', full: '全检' }
+  const resultLabels = { qualified: '合格', partial: '部分合格', unqualified: '不合格' }
+  const inspectionType = firstText(payload.inspectionType, payload.inspection_type, payload.checkType, payload.check_type)
+  const result = firstText(payload.result, payload.inspectionResult, payload.inspection_result)
+  return [
+    { label: '质检类型', value: displayValue(inspectionTypeLabels[inspectionType] || inspectionType) },
+    { label: '质检结论', value: displayValue(resultLabels[result] || result) },
+    { label: '明细/数量', value: qualityTaskDetailSummary(task) }
+  ]
 }
 
 function normalizedWarehouseName(...values) {
@@ -1321,27 +1450,165 @@ function normalizedWarehouseName(...values) {
 
 function qualityTaskDetailSummary(task) {
   const rows = qualityTaskDetails(task)
-  const total = rows.reduce((sum, row) => sum + numberValue(row.inboundQty ?? row.inbound_qty ?? row.quantity ?? row.qty, 0), 0)
+  const total = qualityTaskTotalQty(task)
   return total > 0 ? `${rows.length} 条 / ${compactNumber(total)}` : `${rows.length} 条`
+}
+
+function qualityDetailSummary(task) {
+  const payload = qualityPayload(task)
+  return [
+    { label: '入库单', value: displayValue(firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)) },
+    { label: '来源', value: qualityTaskSourceType(task) },
+    { label: '供应商/加工方', value: displayValue(firstText(payload.partnerName, payload.supplierName, payload.processorName, payload.companyName, payload.partnerId)) },
+    { label: '仓库', value: displayValue(normalizedWarehouseName(payload.warehouse, payload.warehouseName, payload.warehouse_name, payload.targetWarehouse, payload.target_warehouse)) },
+    { label: '明细/数量', value: qualityTaskDetailSummary(task) }
+  ]
 }
 
 function detailName(row) {
   return displayValue(firstText(row.materialName, row.material_name, row.partName, row.part_name, row.name))
 }
 
+function detailSpec(row) {
+  return displayValue(firstText(row.specification, row.spec, row.materialSpec, row.material_spec))
+}
+
 function detailCode(row) {
   return displayValue(firstText(row.boardPartCode, row.board_part_code, row.partNo, row.part_no, row.materialNo, row.material_no, row.materialCode, row.material_code, row.code))
 }
 
-function qualityTaskExpanded(task) {
-  return Boolean(expandedQualityTasks.value[taskKey(task)])
+function openQualityDetail(task) {
+  if (!task || isQualityIssue(task)) return
+  activeQualityDetailTask.value = task
+  qualityDetailHandling.value = false
+  qualityDetailPopup.value?.open?.()
 }
 
-function toggleQualityTaskDetails(task) {
-  const key = taskKey(task)
-  expandedQualityTasks.value = {
-    ...expandedQualityTasks.value,
-    [key]: !expandedQualityTasks.value[key]
+function closeQualityDetail() {
+  if (qualityHandlingSubmitting.value) return
+  qualityDetailPopup.value?.close?.()
+  activeQualityDetailTask.value = null
+  qualityDetailHandling.value = false
+}
+
+function openQualityTaskFromDetail() {
+  const task = activeQualityDetailTask.value
+  if (!task) return
+  beginQualityHandling(task)
+}
+
+function openQualityHandling(task) {
+  if (!task || isQualityIssue(task)) return
+  activeQualityDetailTask.value = task
+  qualityDetailPopup.value?.open?.()
+  beginQualityHandling(task)
+}
+
+function beginQualityHandling(task) {
+  const payload = qualityPayload(task)
+  qualityHandlingForm.value = {
+    inspectionType: firstText(payload.inspectionType, payload.inspection_type, 'sampling'),
+    result: firstText(payload.result, payload.inspectionResult, payload.inspection_result, 'qualified'),
+    remark: firstText(payload.remark),
+    details: qualityTaskDetails(task).map((row) => {
+      const inboundQty = numberValue(row.inboundQty ?? row.inbound_qty ?? row.quantity ?? row.qty, 0)
+      return {
+        ...row,
+        inboundQty,
+        sampleQty: numberValue(row.sampleQty ?? row.sample_qty, inboundQty),
+        qualifiedQty: numberValue(row.qualifiedQty ?? row.qualified_qty, inboundQty),
+        unqualifiedQty: numberValue(row.unqualifiedQty ?? row.unqualified_qty, 0),
+        reason: firstText(row.reason),
+        remark: firstText(row.remark)
+      }
+    })
+  }
+  qualityDetailHandling.value = true
+  setQualityInspectionType(qualityHandlingForm.value.inspectionType)
+}
+
+function setQualityInspectionType(value) {
+  if (qualityHandlingSubmitting.value) return
+  qualityHandlingForm.value.inspectionType = value === 'exempt' || value === 'full' ? value : 'sampling'
+  if (value === 'exempt') qualityHandlingForm.value.result = 'qualified'
+  if (value === 'full') qualityHandlingForm.value.details.forEach((row) => { row.sampleQty = row.inboundQty })
+  setQualityInspectionResult(qualityHandlingForm.value.result)
+}
+
+function setQualityInspectionResult(value) {
+  if (qualityHandlingSubmitting.value) return
+  qualityHandlingForm.value.result = value === 'partial' || value === 'unqualified' ? value : 'qualified'
+  qualityHandlingForm.value.details.forEach((row) => {
+    if (qualityHandlingForm.value.result === 'qualified') {
+      row.qualifiedQty = row.inboundQty
+      row.unqualifiedQty = 0
+    } else if (qualityHandlingForm.value.result === 'unqualified') {
+      row.qualifiedQty = 0
+      row.unqualifiedQty = row.inboundQty
+    }
+  })
+}
+
+function qualityHandlingPayload() {
+  const form = qualityHandlingForm.value
+  const result = form.inspectionType === 'exempt' ? 'qualified' : form.result
+  return {
+    taskId: taskIdValue(activeQualityDetailTask.value),
+    inspectionType: form.inspectionType,
+    result,
+    handlingAction: result === 'qualified' ? 'inbound' : result === 'partial' ? 'partial' : 'reject_return',
+    remark: form.remark,
+    details: form.inspectionType === 'exempt' ? [] : form.details.map((row) => {
+      const inboundQty = numberValue(row.inboundQty, 0)
+      const qualifiedQty = numberValue(row.qualifiedQty, 0)
+      const unqualifiedQty = numberValue(row.unqualifiedQty, 0)
+      const detailResult = unqualifiedQty <= 0 ? 'qualified' : qualifiedQty <= 0 ? 'unqualified' : 'partial'
+      return {
+        inboundDetailId: firstText(row.inboundDetailId, row.inbound_detail_id, row.id),
+        materialName: detailName(row), materialNo: detailCode(row), inboundQty,
+        sampleQty: form.inspectionType === 'full' ? inboundQty : numberValue(row.sampleQty, 0),
+        qualifiedQty, unqualifiedQty, result: detailResult, reason: firstText(row.reason), remark: firstText(row.remark),
+        handlingAction: detailResult === 'qualified' ? 'inbound' : detailResult === 'partial' ? 'partial' : 'reject_return'
+      }
+    })
+  }
+}
+
+function validateQualityHandling(payload) {
+  if (payload.inspectionType === 'exempt') return payload.remark ? '' : '请输入免检说明'
+  if (!payload.details.length) return '当前质检任务没有可提交的明细'
+  for (const row of payload.details) {
+    const name = row.materialName || row.materialNo || '物料'
+    if (!row.inboundDetailId) return `${name}缺少入库明细 ID`
+    if (row.inboundQty <= 0) return `${name}入库数量必须大于 0`
+    if (payload.inspectionType === 'sampling' && row.sampleQty <= 0) return `${name}抽检数量必须大于 0`
+    if (row.sampleQty > row.inboundQty) return `${name}抽检数量不能大于入库数量`
+    if (row.qualifiedQty + row.unqualifiedQty !== row.inboundQty) return `${name}合格与不合格数量之和需等于入库数量`
+    if (payload.result === 'qualified' && (row.qualifiedQty !== row.inboundQty || row.unqualifiedQty !== 0)) return `${name}合格结论下必须全部合格`
+    if (payload.result === 'unqualified' && (row.qualifiedQty !== 0 || row.unqualifiedQty !== row.inboundQty)) return `${name}不合格结论下必须全部不合格`
+    if (row.unqualifiedQty > 0 && !row.reason && !payload.remark) return `${name}存在不合格数量，请填写原因`
+  }
+  return ''
+}
+
+async function submitQualityHandling() {
+  const payload = qualityHandlingPayload()
+  const errorMessage = validateQualityHandling(payload)
+  if (errorMessage) { toast.showErrorToast(errorMessage); return }
+  qualityHandlingSubmitting.value = true
+  try {
+    const response = await qualityAiConversationApi.submitQualityInspection(payload)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '提交质检失败')
+    toast.showSuccessToast(response.data?.message || response.message || '质检结果已提交')
+    qualityDetailPopup.value?.close?.()
+    activeQualityDetailTask.value = null
+    qualityDetailHandling.value = false
+    await loadTodoPage()
+    notificationBell.value?.refresh?.()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '提交质检失败')
+  } finally {
+    qualityHandlingSubmitting.value = false
   }
 }
 
@@ -1355,7 +1622,7 @@ function detailUnit(row) {
 
 function taskStageText(task) {
   const status = firstText(task?.status)
-  if (status === 'in_progress') return '处理中'
+  if (status === 'in_progress') return '进行中'
   if (status === 'waiting_external') return '外部等待'
   if (status === 'done' || status === 'completed') return '已完成'
   return '待处理'
@@ -2278,25 +2545,79 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .tag.warning,.tag.orange { border: 1rpx solid #fed7aa; color: #c2410c; background: #fff7ed; }
 .task-title { display: block; max-width: 100%; color: #0f172a; font-size: 27rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
 .task-kind,.task-time { display: block; margin-top: 6rpx; color: #64748b; font-size: 21rpx; }
+.task-summary { display: block; margin-top: 8rpx; color: #64748b; font-size: 22rpx; line-height: 1.4; word-break: break-word; }
 .task-time { flex: 0 1 150rpx; max-width: 150rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .task-meta { margin-top: 18rpx; display: grid; grid-template-columns: 1fr; border-left: 1rpx solid #e2e8f0; }
 .task-meta view { min-width: 0; padding: 8rpx 16rpx; border-bottom: 1rpx solid #e2e8f0; }
 .task-meta view:last-child { border-bottom: 0; }
 .task-meta text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-meta text:first-child { color: #64748b; font-size: 20rpx; }
-.task-meta text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
-.quality-fold-row { margin-top: 18rpx; display: flex; justify-content: flex-end; }
-.quality-fold-button { min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; display: flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 22rpx; font-weight: 800; }
-.detail-title { margin-top: 18rpx; display: flex; align-items: center; justify-content: space-between; color: #0f172a; font-size: 23rpx; font-weight: 900; }
-.table-scroll { display: block; margin-top: 10rpx; width: 100%; max-width: 100%; overflow: hidden; }
-.detail-table { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 12rpx; overflow: hidden; background: #fff; box-sizing: border-box; }
-.detail-row { min-height: 58rpx; display: grid; grid-template-columns: 1.25fr 1.2fr .8fr .7fr; border-bottom: 1rpx solid #e2e8f0; }
-.detail-row:last-child { border-bottom: 0; }
-.detail-row text { min-width: 0; padding: 12rpx 10rpx; border-right: 1rpx solid #e2e8f0; color: #334155; font-size: 20rpx; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
-.detail-row text:last-child { border-right: 0; }
-.detail-head { background: #f8fafc; }
-.detail-head text { color: #64748b; font-weight: 900; }
-.detail-empty { padding: 18rpx; color: #64748b; font-size: 22rpx; }
+.task-meta text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+.quality-metric-grid { margin-top: 14rpx; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8rpx; }
+.quality-metric-cell { min-width: 0; padding: 12rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #f1f5f9; box-sizing: border-box; }
+.quality-metric-cell text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-metric-cell text:first-child { color: #64748b; font-size: 20rpx; line-height: 1.35; }
+.quality-metric-cell text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; line-height: 1.35; font-weight: 900; }
+.task-card-toolbar { margin-top: 18rpx; display: flex; justify-content: flex-end; gap: 10rpx; flex-wrap: wrap; }
+.quality-fold-button { width: auto; height: 58rpx; min-width: 170rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #c9d8e8; border-radius: 12rpx; background: #f8fbff; color: #294866; display: inline-flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 22rpx; line-height: 1; font-weight: 900; white-space: nowrap; box-sizing: border-box; box-shadow: 0 2rpx 6rpx rgba(37, 99, 235, .06); transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s ease; }
+.quality-fold-button:active { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; transform: translateY(1rpx); }
+.task-refresh-button { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 16rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; display: flex; align-items: center; justify-content: center; gap: 7rpx; font-size: 22rpx; font-weight: 800; }
+.task-refresh-button[disabled] { opacity: .65; }
+.quality-detail-dialog { width: 100vw; height: 82vh; max-height: 82vh; border-radius: 20rpx 20rpx 0 0; background: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }
+.quality-detail-head { flex: 0 0 auto; min-height: 92rpx; padding: 16rpx 20rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
+.quality-detail-head > view { flex: 1; min-width: 0; display: grid; gap: 4rpx; }
+.quality-detail-head text:first-child { color: #0f172a; font-size: 28rpx; line-height: 1.3; font-weight: 900; }
+.quality-detail-head text:last-child { color: #64748b; font-size: 20rpx; line-height: 1.4; word-break: break-word; }
+.quality-detail-close { flex: 0 0 auto; width: 56rpx; height: 56rpx; min-height: 56rpx; margin: 0; padding: 0; border: 0; border-radius: 12rpx; background: #f8fafc; display: flex; align-items: center; justify-content: center; }
+.quality-detail-scroll { flex: 1 1 0; min-height: 0; height: 0; }
+.quality-detail-content { padding: 16rpx; display: grid; gap: 14rpx; box-sizing: border-box; }
+.quality-detail-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; overflow: hidden; }
+.quality-detail-summary view { min-width: 0; padding: 12rpx; border-right: 1rpx solid #e2e8f0; border-bottom: 1rpx solid #e2e8f0; }
+.quality-detail-summary view:nth-child(2n) { border-right: 0; }
+.quality-detail-summary view:last-child { grid-column: 1 / -1; border-right: 0; border-bottom: 0; }
+.quality-detail-summary text { display: block; min-width: 0; word-break: break-word; }
+.quality-detail-summary text:first-child { color: #64748b; font-size: 19rpx; }
+.quality-detail-summary text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 21rpx; line-height: 1.35; font-weight: 900; }
+.quality-detail-notice { padding: 14rpx; border: 1rpx solid #a7f3d0; border-radius: 12rpx; background: #ecfdf5; display: flex; align-items: flex-start; gap: 10rpx; color: #28725f; box-sizing: border-box; }
+.quality-detail-notice.is-active { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+.quality-detail-notice-icon { flex: 0 0 auto; width: 34rpx; height: 34rpx; border-radius: 50%; background: rgba(255,255,255,.78); display: flex; align-items: center; justify-content: center; }
+.quality-detail-notice-copy { flex: 1; min-width: 0; display: grid; gap: 3rpx; }
+.quality-detail-notice-copy text { display: block; min-width: 0; font-size: 20rpx; line-height: 1.42; word-break: break-word; }
+.quality-detail-notice-copy .quality-detail-notice-title { font-size: 21rpx; font-weight: 900; }
+.quality-handle-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10rpx; }
+.quality-handle-field,.quality-handle-remark { min-width: 0; display: grid; gap: 7rpx; }
+.quality-handle-remark { grid-column: 1 / -1; }
+.quality-handle-field > text,.quality-handle-remark > text { color: #475569; font-size: 19rpx; font-weight: 800; }
+.quality-handle-options { display: flex; gap: 6rpx; min-width: 0; }
+.quality-handle-options button { flex: 1; min-width: 0; height: 52rpx; min-height: 52rpx; margin: 0; padding: 0 6rpx; border: 1rpx solid #dbe4ef; border-radius: 9rpx; background: #fff; color: #475569; font-size: 19rpx; font-weight: 800; line-height: 50rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quality-handle-options button.active { border-color: #86efac; background: #f0fdf4; color: #28725f; }
+.quality-handle-options button[disabled] { opacity: .55; }
+.quality-handle-remark input { width: 100%; height: 52rpx; padding: 0 12rpx; border: 1rpx solid #dbe4ef; border-radius: 9rpx; background: #fff; color: #0f172a; font-size: 20rpx; box-sizing: border-box; }
+.quality-detail-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; color: #0f172a; }
+.quality-detail-section-head text:first-child { font-size: 24rpx; font-weight: 900; }
+.quality-detail-section-head text:last-child { color: #64748b; font-size: 20rpx; }
+.quality-detail-list { display: grid; gap: 10rpx; }
+.quality-detail-card { padding: 14rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; box-sizing: border-box; box-shadow: 0 4rpx 12rpx rgba(15,23,42,.035); }
+.quality-detail-card-head { display: flex; align-items: flex-start; gap: 10rpx; min-width: 0; }
+.quality-detail-card-index { flex: 0 0 auto; width: 34rpx; height: 34rpx; border-radius: 50%; background: #eff6ff; color: #2563eb; font-size: 19rpx; line-height: 34rpx; font-weight: 900; text-align: center; }
+.quality-detail-card-material { flex: 1; min-width: 0; display: grid; gap: 3rpx; }
+.quality-detail-card-material text { display: block; min-width: 0; color: #0f172a; font-size: 22rpx; line-height: 1.35; font-weight: 900; word-break: break-word; overflow-wrap: anywhere; }
+.quality-detail-card-material text:last-child { color: #64748b; font-size: 19rpx; font-weight: 500; }
+.quality-detail-card-meta { margin-top: 12rpx; display: grid; grid-template-columns: 1.2fr 1fr .7fr; gap: 8rpx; }
+.quality-detail-card-meta view { min-width: 0; padding: 9rpx 10rpx; border-radius: 9rpx; background: #f8fafc; }
+.quality-detail-card-meta text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-detail-card-meta text:first-child { color: #64748b; font-size: 18rpx; }
+.quality-detail-card-meta text:last-child { margin-top: 3rpx; color: #0f172a; font-size: 21rpx; line-height: 1.35; font-weight: 900; }
+.quality-handle-row-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8rpx; }
+.quality-handle-row-fields > view { min-width: 0; display: grid; gap: 5rpx; }
+.quality-handle-row-fields > view > text { color: #64748b; font-size: 18rpx; }
+.quality-handle-row-fields input { width: 100%; height: 50rpx; padding: 0 9rpx; border: 1rpx solid #cbd5e1; border-radius: 8rpx; background: #fff; color: #0f172a; font-size: 20rpx; font-weight: 800; box-sizing: border-box; }
+.quality-handle-row-fields .quality-handle-reason { grid-column: 1 / -1; }
+.quality-detail-empty { min-width: 0; padding: 18rpx; color: #64748b; font-size: 21rpx; }
+.quality-detail-footer { flex: 0 0 auto; padding: 14rpx 18rpx calc(14rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #dbe4ef; background: #fff; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
+.quality-detail-footer button { width: 100%; height: 60rpx; min-height: 60rpx; }
+.quality-detail-footer.single { grid-template-columns: 1fr; }
+.quality-detail-footer.single button { width: 180rpx; justify-self: end; }
 .agent-actions { margin-top: 18rpx; flex-wrap: wrap; }
 .agent-actions > view { min-width: 0; }
 .agent-actions text { display: block; }
