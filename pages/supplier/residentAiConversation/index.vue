@@ -335,6 +335,11 @@
             </view>
           </view>
 
+          <view v-if="supplierExportOpenError" class="supplier-export-retry">
+            <text>{{ supplierExportOpenError }}</text>
+            <text>{{ supplierExportRetryFile?.fileName }}</text>
+            <button :disabled="orderExporting" @click="retrySupplierExportOpen">重新打开</button>
+          </view>
           <view v-if="orderError" class="state-card error">{{ orderError }}</view>
           <view v-else-if="orderLoading && !filteredOrderRows.length" class="state-card">正在读取订单...</view>
           <view v-else-if="!filteredOrderRows.length" class="large-empty">当前没有匹配的待发货订单。</view>
@@ -370,8 +375,9 @@
                       </button>
                       <button class="export-button" :disabled="orderExporting" @click.stop="exportOrderExcel(order)">
                         <uni-icons type="download" size="16" color="#334155" />
-                        <text>导出 Excel</text>
+                        <text>{{ orderExporting ? '导出中...' : '导出 Excel' }}</text>
                       </button>
+                      <button v-if="supplierExportOpenError && supplierExportRetryFile?.orderKey === orderKey(order)" class="export-button" :disabled="orderExporting" @click.stop="retrySupplierExportOpen">重新打开</button>
                     </template>
                     <template v-else>
                       <button class="shipment-button" @click.stop="openShipmentRegistration(order)">
@@ -771,12 +777,17 @@
           </template>
         </scroll-view>
 
+        <view v-if="supplierExportOpenError" class="supplier-export-retry">
+          <text>{{ supplierExportOpenError }}</text>
+          <text>{{ supplierExportRetryFile?.fileName }}</text>
+          <button :disabled="orderExporting" @click="retrySupplierExportOpen">重新打开</button>
+        </view>
         <view class="delivery-preview-footer">
           <text>{{ deliveryPreviewFooterText }}</text>
           <button class="secondary" @click="closeDeliveryPreview">关闭</button>
-          <button class="secondary" :disabled="deliveryPreviewLoading" @click="exportDeliveryPreviewExcel">
+          <button class="secondary" :disabled="deliveryPreviewLoading || orderExporting || !deliveryPreviewNo" @click="exportDeliveryPreviewExcel">
             <uni-icons type="download" size="15" color="#334155" />
-            <text>导出 Excel</text>
+            <text>{{ orderExporting ? '导出中...' : '导出 Excel' }}</text>
           </button>
           <button class="primary" :disabled="deliveryPreviewLoading || !deliveryPreviewRows.length" @click="printDeliveryPreview">
             <uni-icons type="paperplane" size="15" color="#ffffff" />
@@ -1413,6 +1424,7 @@
 </template>
 
 <script setup>
+import { supplierExportDeliveryId, latestSupplierDelivery, prepareSupplierDeliveryExcel, openSupplierDeliveryExcel } from '../../../utils/supplierDeliveryExport'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import qrcodeGenerator from 'qrcode-generator'
@@ -1560,6 +1572,8 @@ const orderProcessSubmitting = ref(false)
 const orderProcessReadonly = ref(false)
 const orderPreviewLoading = ref(false)
 const orderExporting = ref(false)
+const supplierExportRetryFile = ref(null)
+const supplierExportOpenError = ref('')
 const deliveryPreviewPopup = ref(null)
 const deliveryPreviewLoading = ref(false)
 const deliveryPreviewError = ref('')
@@ -5805,34 +5819,29 @@ async function buildDeliveryQrImage(url = '') {
 async function loadLatestOrderDeliveryDetail(order = {}) {
   const resolvedOrder = await resolveSupplierShipmentOrder(order)
   const erpOrderId = supplierOrderErpId(resolvedOrder)
-  const targetOrderNo = orderNo(resolvedOrder)
-  const embeddedRows = supplierDeliveryExportBatches({ ...getObject(order), ...getObject(resolvedOrder) })
-  const sortedRows = embeddedRows.slice().sort((left, right) => {
-    const leftTime = Date.parse(firstText(left.deliveryTime, left.delivery_time, left.createdAt, left.created_at).replace(' ', 'T')) || 0
-    const rightTime = Date.parse(firstText(right.deliveryTime, right.delivery_time, right.createdAt, right.created_at).replace(' ', 'T')) || 0
-    return rightTime - leftTime
-  })
-  let delivery = sortedRows.find((item) => deliveryQrRawUrl(item)) || sortedRows[0] || {}
-
-  if (!deliveryId(delivery) && (erpOrderId || targetOrderNo)) {
-    const response = await supplierApi.listDeliveries({
-      purchaseOrderId: erpOrderId,
-      purchaseOrderNo: targetOrderNo,
-      pageNum: 1,
-      pageSize: 10
-    })
-    if (success(response)) {
-      const rows = normalizeList(response)
-      delivery = rows.find((item) => deliveryQrRawUrl(item)) || rows[0] || delivery
+  let rows = supplierDeliveryExportBatches({ ...getObject(order), ...getObject(resolvedOrder) })
+  if (erpOrderId) {
+    // The ERP list is ordered by ID, so read every page before sorting by delivery time.
+    rows = []
+    const seen = new Set()
+    for (let pageNum = 1; ; pageNum += 1) {
+      const response = await supplierApi.listDeliveries({ purchaseOrderId: erpOrderId, pageNum, pageSize: 100 })
+      if (!success(response)) throw new Error(response?.message || '读取发货记录失败，请重试')
+      const page = normalizeList(response)
+      if (!page.length) break
+      const fresh = page.filter(item => !seen.has(supplierExportDeliveryId(item)))
+      if (!fresh.length) throw new Error('发货记录分页异常，请刷新后重试')
+      fresh.forEach(item => seen.add(supplierExportDeliveryId(item)))
+      rows.push(...fresh)
+      const total = Number(response.total ?? response.data?.total)
+      if ((Number.isFinite(total) && rows.length >= total) || (!Number.isFinite(total) && page.length < 100)) break
     }
   }
-
-  const id = deliveryId(delivery)
-  if (id) {
-    const detailResponse = await supplierApi.getDelivery(id)
-    if (success(detailResponse)) return { ...getObject(delivery), ...getObject(detailResponse.data) }
-  }
-  return getObject(delivery)
+  const delivery = latestSupplierDelivery(rows)
+  if (!delivery) return {}
+  const detailResponse = await supplierApi.getDelivery(supplierExportDeliveryId(delivery))
+  if (!success(detailResponse)) throw new Error(detailResponse?.message || '读取发货单详情失败，请重试')
+  return { ...getObject(delivery), ...getObject(detailResponse.data) }
 }
 
 function closeDeliveryQr() {
@@ -5849,7 +5858,8 @@ function closeDeliveryPreview(closePopup = true) {
 }
 
 async function exportDeliveryPreviewExcel() {
-  await exportOrderExcel(deliveryPreviewSourceOrder.value)
+  if (deliveryPreviewLoading.value) return
+  await exportOrderExcel(deliveryPreviewSourceOrder.value, deliveryPreviewDetail.value)
 }
 
 function printDeliveryPreview() {
@@ -5887,37 +5897,51 @@ async function openOrderDeliveryQr(order = {}) {
   }
 }
 
-function openExportedSupplierOrderFile(file, order = {}) {
-  if (!file) return
-  const filePath = firstText(file.tempFilePath, file.filePath)
-  const fileName = firstText(file.fileName, `${orderNo(order) || '供应商订单'}.xlsx`)
-  if (filePath && file.isObjectUrl && typeof document !== 'undefined') {
-    const link = document.createElement('a')
-    link.href = filePath
-    link.download = fileName
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    setTimeout(() => {
-      if (typeof URL !== 'undefined') URL.revokeObjectURL(filePath)
-    }, 60 * 1000)
-    return
-  }
-  if (filePath && typeof uni.openDocument === 'function') {
-    uni.openDocument({
-      filePath,
-      fileType: 'xlsx',
-      showMenu: true,
-      fail: () => uni.showToast({ title: '文件已导出，请在下载目录查看', icon: 'none' })
-    })
-    return
-  }
-  uni.showToast({ title: '导出成功', icon: 'success' })
+async function openExportedSupplierOrderFile(file) {
+  await openSupplierDeliveryExcel(file)
 }
 
-async function exportOrderExcel(order = {}) {
+async function retrySupplierExportOpen() {
+  if (orderExporting.value || !supplierExportRetryFile.value) return
+  orderExporting.value = true
+  try {
+    await openExportedSupplierOrderFile(supplierExportRetryFile.value)
+    supplierExportOpenError.value = ''
+    supplierExportRetryFile.value = null
+  } catch (error) {
+    supplierExportOpenError.value = error?.message || 'Excel 打开失败，请重试'
+  } finally {
+    orderExporting.value = false
+  }
+}
+
+async function exportOrderExcel(order = {}, previewDelivery = null) {
   if (orderExporting.value) return
-  uni.showToast({ title: '请前往网页端后台导出发货记录 Excel', icon: 'none' })
+  orderExporting.value = true
+  uni.showLoading({ title: '正在导出', mask: true })
+  try {
+    // Preview export must use exactly the document currently displayed.
+    const delivery = previewDelivery === null ? await loadLatestOrderDeliveryDetail(order) : previewDelivery
+    const id = supplierExportDeliveryId(delivery)
+    if (!id) throw new Error('当前没有可导出的发货记录')
+    const response = await supplierApi.downloadDeliveryExport(id)
+    const file = await prepareSupplierDeliveryExcel(response, delivery)
+    supplierExportRetryFile.value = { ...file, orderKey: orderKey(order) }
+    supplierExportOpenError.value = ''
+    uni.hideLoading()
+    try {
+      await openExportedSupplierOrderFile(file)
+      supplierExportRetryFile.value = null
+    } catch (error) {
+      supplierExportOpenError.value = error?.message || 'Excel 已生成，但打开失败，请重新打开'
+      uni.showToast({ title: '文件已生成，打开失败，可重新打开', icon: 'none', duration: 3000 })
+    }
+  } catch (error) {
+    uni.showToast({ title: error?.message || '发货单导出失败，请重试', icon: 'none', duration: 3000 })
+  } finally {
+    uni.hideLoading()
+    orderExporting.value = false
+  }
 }
 
 async function openShipmentRegistration(order) {
@@ -6702,6 +6726,9 @@ onShow(() => {
 </script>
 
 <style scoped>
+.supplier-export-retry { display: flex; flex-direction: column; gap: 12rpx; padding: 20rpx; margin: 12rpx 0; border-radius: 12rpx; background: #fff7ed; color: #9a3412; font-size: 26rpx; overflow-wrap: anywhere; }
+.supplier-export-retry button { min-height: 76rpx; margin: 0; padding: 12rpx 20rpx; line-height: 1.5; font-size: 26rpx; color: #2563eb; background: #eff6ff; }
+
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f3f6fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
 .chat-head { flex:0 0 auto; height:108rpx; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
 .icon-btn { width:56rpx; height:56rpx; min-height:56rpx; margin:0; padding:0; border:0; border-radius:12rpx; background:transparent; display:flex; align-items:center; justify-content:center; }
