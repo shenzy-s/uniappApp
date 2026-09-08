@@ -12228,6 +12228,8 @@ async function openPreplanDialog(section = {}) {
     ? [costSheetReceiptPreplanRowKey(firstPreplanRow, 0)]
     : []
   expandedReceiptPreplanChildrenKeys.value = []
+  // Let the approval footer mount before uni-popup measures this flex layout.
+  await nextTick()
   // The approval dialog must remain responsive when its auxiliary settings
   // request is slow or temporarily unavailable.
   preplanDialog.value?.open?.()
@@ -12259,9 +12261,13 @@ async function openPreplanDialog(section = {}) {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
     if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
-  openedSkippedGroups.value = section.variant === 'approval'
-    ? costSheetApprovalMoldGroups(normalizeList(section.rows)).map((group) => group.key)
+  const approvalMoldGroups = section.variant === 'approval'
+    ? costSheetApprovalMoldGroups(normalizeList(section.rows))
     : []
+  openedSkippedGroups.value = approvalMoldGroups.flatMap((group) => [
+    group.key,
+    ...group.boardGroups.map((boardGroup) => boardGroup.key)
+  ])
 }
 function closePreplanDialog() {
   if (!preplanDueSubmitting.value) {
@@ -12976,17 +12982,23 @@ const PREPLAN_DUE_TASK_COUNT_KEYS = [
   ['materialWaitingCount', 'material_waiting_count'],
   ['failedCount', 'failed_count']
 ]
+function preplanDueTaskRecord(task) {
+  return record(task) || {}
+}
 function preplanDueTaskId(task = {}) {
-  return firstText(task.taskId, task.task_id, task.id)
+  const source = preplanDueTaskRecord(task)
+  return firstText(source.taskId, source.task_id, source.id)
 }
 function preplanDueTaskStatus(task = {}) {
-  return uploadTaskStatus(task)
+  return uploadTaskStatus(preplanDueTaskRecord(task))
 }
 function preplanDueTaskStage(task = {}) {
-  return firstText(task.currentStage, task.current_stage, task.status, task.state).toLowerCase()
+  const source = preplanDueTaskRecord(task)
+  return firstText(source.currentStage, source.current_stage, source.status, source.state).toLowerCase()
 }
 function preplanDueTaskDirectPercent(task = {}) {
-  const value = numberValue(firstText(task.progressPercent, task.progress_percent, task.percent, task.progress), NaN)
+  const source = preplanDueTaskRecord(task)
+  const value = numberValue(firstText(source.progressPercent, source.progress_percent, source.percent, source.progress), NaN)
   if (!Number.isFinite(value)) return NaN
   const normalized = value > 0 && value <= 1 ? value * 100 : value
   return Math.max(0, Math.min(100, Math.round(normalized)))
@@ -12995,8 +13007,9 @@ function preplanDueTaskStageFloor(task = {}) {
   return PREPLAN_DUE_TASK_STAGE_MIN_PERCENT[preplanDueTaskStage(task)] ?? 4
 }
 function preplanDueTaskElapsedText(task = {}, now = Date.now()) {
-  const startedAt = firstText(task.startedAt, task.started_at)
-  const finishedAt = firstText(task.finishedAt, task.finished_at)
+  const source = preplanDueTaskRecord(task)
+  const startedAt = firstText(source.startedAt, source.started_at)
+  const finishedAt = firstText(source.finishedAt, source.finished_at)
   const startedMs = startedAt ? new Date(startedAt).getTime() : NaN
   if (!Number.isFinite(startedMs)) return '等待开始'
   const finishedMs = finishedAt ? new Date(finishedAt).getTime() : now
@@ -13078,7 +13091,8 @@ function mergePreplanDueTask(current = {}, incoming = {}) {
   return merged
 }
 function preplanDueTaskText(task = {}) {
-  const stage = firstText(task.currentStage, task.current_stage, task.status)
+  const source = preplanDueTaskRecord(task)
+  const stage = firstText(source.currentStage, source.current_stage, source.status)
   const stageText = {
     restoring: '正在恢复后台审批任务状态...',
     pending: '等待确认...',
@@ -13093,12 +13107,13 @@ function preplanDueTaskText(task = {}) {
     partial_failed: '部分完成',
     failed: '确认失败'
   }[stage] || '审批排程中...'
-  const total = numberValue(firstText(task.totalPreplanCount, task.total_preplan_count), 0)
-  const processed = numberValue(firstText(task.processedPreplanCount, task.processed_preplan_count), 0)
+  const total = numberValue(firstText(source.totalPreplanCount, source.total_preplan_count), 0)
+  const processed = numberValue(firstText(source.processedPreplanCount, source.processed_preplan_count), 0)
   return total ? `${stageText} ${Math.min(processed, total)}/${total}` : stageText
 }
 function preplanDueTaskStageText(task = {}) {
-  const stage = firstText(task.currentStage, task.current_stage, task.status).toLowerCase()
+  const source = preplanDueTaskRecord(task)
+  const stage = firstText(source.currentStage, source.current_stage, source.status).toLowerCase()
   return {
     restoring: '正在恢复后台审批任务状态',
     submitting: '正在提交后台任务',
@@ -13144,7 +13159,7 @@ function preplanDueTaskStageDisplay(task = {}) {
   return { label: '已处理', count: preplanDueTaskProcessed(task) }
 }
 function preplanDueTaskPercent(task = {}) {
-  const status = uploadTaskStatus(task)
+  const status = preplanDueTaskStatus(task)
   if (isUploadTaskDone(status) || isUploadTaskFailed(status)) return 100
   const direct = preplanDueTaskDirectPercent(task)
   const stageFloor = preplanDueTaskStageFloor(task)

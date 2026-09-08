@@ -32,6 +32,12 @@ test('planner approval restores unfinished durable tasks when its dialog is reop
   assert.match(dialog, /void resumePreplanDueTaskPolling\(restoredTask\)/)
 })
 
+test('planner approval opens both board categories by default', () => {
+  const dialog = page.slice(page.indexOf('async function openPreplanDialog'), page.indexOf('function closePreplanDialog'))
+  assert.match(dialog, /const approvalMoldGroups = section\.variant === 'approval'/)
+  assert.match(dialog, /openedSkippedGroups\.value = approvalMoldGroups\.flatMap\(\(group\) => \[[\s\S]*?group\.key,[\s\S]*?group\.boardGroups\.map\(\(boardGroup\) => boardGroup\.key\)/)
+})
+
 test('planner approval recovery preserves task timing, blocks duplicate submissions, and closes on completion', () => {
   const dialog = page.slice(page.indexOf('async function openPreplanDialog'), page.indexOf('function closePreplanDialog'))
   const footer = page.slice(page.indexOf('<view v-if="activePreplanSection.variant === \'approval\'" class="preplan-approval-footer">'), page.indexOf('</uni-popup>', page.indexOf('preplan-approval-footer')))
@@ -42,6 +48,14 @@ test('planner approval recovery preserves task timing, blocks duplicate submissi
   assert.match(recovery, /if \(completedTask\) await finishRestoredPreplanDueTask\(completedTask\)/)
   assert.match(recovery, /preplanDialog\.value\?\.close\?\.\(\)/)
   assert.match(recovery, /await refreshCurrentSessionMessages\(assistantCountBeforeRefresh, \{ attempts: 4, delay: 500 \}\)/)
+})
+
+test('planner approval task helpers tolerate the empty initial task state', () => {
+  const helpers = page.slice(page.indexOf('function preplanDueTaskRecord'), page.indexOf('function preplanDueTaskHasRealProgress'))
+  assert.match(helpers, /function preplanDueTaskRecord\(task\) \{\s*return record\(task\) \|\| \{\}/)
+  assert.match(helpers, /function preplanDueTaskId\(task = \{\}\) \{\s*const source = preplanDueTaskRecord\(task\)/)
+  assert.match(helpers, /function preplanDueTaskStatus\(task = \{\}\) \{\s*return uploadTaskStatus\(preplanDueTaskRecord\(task\)\)/)
+  assert.match(helpers, /function preplanDueTaskStage\(task = \{\}\) \{\s*const source = preplanDueTaskRecord\(task\)/)
 })
 
 test('planner approval progress matches the Web elapsed time and full task statistics', () => {
@@ -68,6 +82,7 @@ test('planner approval always persists its completion receipt with the server re
 
 test('planner approval dialog opens before loading its auxiliary reminder setting', () => {
   const dialog = page.slice(page.indexOf('async function openPreplanDialog'), page.indexOf('function closePreplanDialog'))
+  assert.match(dialog, /await nextTick\(\)[\s\S]*?preplanDialog\.value\?\.open\?\.\(\)/)
   assert.match(dialog, /preplanDialog\.value\?\.open\?\.\(\)/)
   assert.match(dialog, /void loadPreplanMaterialReminderTime\(\)/)
   assert.doesNotMatch(dialog, /await loadPreplanMaterialReminderTime\(\)/)
