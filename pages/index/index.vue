@@ -1401,6 +1401,18 @@ export default {
             forceStaticGroup: true,
           },
           {
+            name: '拒单原因维护',
+            parentName: '加工商协同',
+            icon: '拒',
+            iconBg: '#fff1f0',
+            iconColor: '#ef4444',
+            path: '/pages/supplyChain/processorRejectReason/index',
+            permissions: ['supplyChain:processorRejectReason:list'],
+            routeKeys: ['outsource/processorRejectReason|processorRejectReason|拒单原因维护', 'supplyChain:processorRejectReason'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '加工方工作台',
             parentName: '加工商协同',
             icon: '台',

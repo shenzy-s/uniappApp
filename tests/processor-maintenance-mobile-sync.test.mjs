@@ -29,6 +29,18 @@ test('web processor maintenance routes map to mobile pages', () => {
   ]) assert.match(home, new RegExp(`['"]${route}['"]`))
 })
 
+test('processor reject reason is visible under the processor collaboration menu', () => {
+  const home = read('pages/index/index.vue')
+  const processorEnd = home.indexOf("name: '加工方工作台',")
+  const processorStart = home.lastIndexOf("name: '拒单原因维护',", processorEnd)
+  const processorSection = home.slice(processorStart, processorEnd)
+  assert.match(processorSection, /parentName: '加工商协同'/)
+  assert.match(processorSection, /path: '\/pages\/supplyChain\/processorRejectReason\/index'/)
+  assert.match(processorSection, /permissions: \['supplyChain:processorRejectReason:list'\]/)
+  assert.match(processorSection, /outsource\/processorRejectReason/)
+  assert.match(processorSection, /supplyChain:processorRejectReason/)
+})
+
 test('maintenance APIs preserve backend permission contracts and paths', () => {
   const cases = [
     ['processorRejectReason', 'processor-order-reject-reasons', 'processorRejectReason'],
@@ -51,14 +63,14 @@ test('maintenance APIs preserve backend permission contracts and paths', () => {
 })
 
 test('reason maintenance keeps backend reason codes read-only', () => {
-  const source = read('components/supply-chain/ReasonMaintenancePage.vue')
+  const source = read('pages/supplyChain/components/ReasonMaintenancePage.vue')
   assert.doesNotMatch(source, /item\.code/)
   assert.doesNotMatch(source, /v-model="form\.code"/)
   assert.match(source, /sortOrder/)
 })
 
 test('reason maintenance matches web card controls', () => {
-  const source = read('components/supply-chain/ReasonMaintenancePage.vue')
+  const source = read('pages/supplyChain/components/ReasonMaintenancePage.vue')
   assert.match(source, /<radio-group v-if="canEdit" class="status-radios"/)
   assert.match(source, /:value="String\(item\.status\)"/)
   assert.match(source, /statusEditOptions/)
@@ -66,6 +78,23 @@ test('reason maintenance matches web card controls', () => {
   assert.doesNotMatch(source, /@click="toggle\(item\)"/)
   assert.doesNotMatch(source, /item\.updatedAt \|\| item\.createdAt/)
   assert.match(source, />修改<\/button>/)
+})
+
+test('supply-chain pages only import the component packaged with their subpackage', () => {
+  for (const file of [
+    'pages/supplyChain/processorRejectReason/index.vue',
+    'pages/supplyChain/processorMaterialReceiptExceptionReason/index.vue',
+  ]) {
+    const source = read(file)
+    assert.match(source, /import ReasonMaintenancePage from '\.\.\/components\/ReasonMaintenancePage\.vue'/)
+    assert.doesNotMatch(source, /components\/supply-chain\/ReasonMaintenancePage/)
+  }
+})
+
+test('supply-chain reason maintenance uses the shared main-package guard', () => {
+  const source = read('pages/supplyChain/components/ReasonMaintenancePage.vue')
+  assert.match(source, /from '\.\.\/\.\.\/\.\.\/router\/guard'/)
+  assert.doesNotMatch(source, /pages\/processor\/router\/guard|\.\.\/\.\.\/processor\/router\/guard/)
 })
 
 test('processor reason list removes empty filters before the mobile GET request', () => {
