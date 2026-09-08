@@ -156,7 +156,7 @@
               <view v-else-if="approvalHistoryError" class="state-card error">{{ approvalHistoryError }}</view>
               <view v-else-if="!filteredApprovalHistoryRows.length" class="state-card">暂无已处理的审批记录。</view>
               <view v-else class="approval-history-list">
-                <view v-for="item in filteredApprovalHistoryRows" :key="approvalHistoryKey(item)" class="approval-history-item">
+                <view v-for="item in filteredApprovalHistoryRows" :key="approvalHistoryKey(item)" class="approval-history-item" @click="openApprovalHistoryDetail(item)">
                   <view class="approval-history-item-head">
                     <text :class="approvalHistoryActionClass(item)">{{ approvalHistoryActionLabel(item) }}</text>
                     <text>{{ formatTime(firstText(item.actionTime, item.action_time, item.createdAt, item.created_at)) }}</text>
@@ -164,6 +164,10 @@
                   <text class="approval-history-item-title">{{ displayValue(firstText(item.title, item.businessNo, item.business_no), '审批记录') }}</text>
                   <text class="approval-history-item-meta">{{ approvalHistoryMeta(item) }}</text>
                   <text class="approval-history-item-comment">{{ firstText(item.comment, item.opinion, item.remark, '未填写审批意见') }}</text>
+                  <button class="approval-history-detail-link" :disabled="approvalDetailLoading" @click.stop="openApprovalHistoryDetail(item)">
+                    <text>查看详情</text>
+                    <uni-icons type="right" size="14" color="#2563eb" />
+                  </button>
                 </view>
               </view>
             </view>
@@ -999,14 +1003,18 @@
             <uni-icons type="closeempty" size="24" color="#64748b" />
           </button>
         </view>
-        <scroll-view class="popup-body" scroll-y>
+        <scroll-view class="popup-body" scroll-y :show-scrollbar="false">
+          <view v-if="approvalDetailLoading" class="approval-loading-state">
+            <uni-icons type="spinner-cycle" size="20" color="#2563eb" />
+            <text>正在加载审批详情...</text>
+          </view>
           <view class="approval-detail-hero">
             <view>
               <text>{{ approvalSummary?.businessLabel || '' }}</text>
               <text>{{ approvalSummary?.headline || '' }}</text>
               <text>{{ approvalSummary?.requestNo || '' }}</text>
             </view>
-            <text class="status-pill warning">{{ approvalSummary?.statusLabel || '' }}</text>
+            <text :class="['approval-status', `tone-${approvalSummary.statusTone}`]">{{ approvalSummary.statusLabel }}</text>
           </view>
           <view class="approval-detail-grid">
             <view v-for="item in (approvalSummary?.meta || [])" :key="item.label">
@@ -1018,11 +1026,20 @@
             <text>{{ approvalDetailError }}</text>
             <button class="small-btn" :disabled="approvalDetailLoading" @click="retryApprovalDetail">重试</button>
           </view>
+          <view v-if="approvalBusinessMeta.length" class="approval-section">
+            <text class="section-title">请购信息</text>
+            <view class="approval-detail-grid">
+              <view v-for="item in approvalBusinessMeta" :key="item.label" :class="{ 'approval-meta-wide': item.wide }">
+                <text>{{ item.label }}</text>
+                <text>{{ item.value }}</text>
+              </view>
+            </view>
+          </view>
           <view v-if="approvalPurchaseDetailRequired" class="approval-section approval-purchase-entry">
             <view class="approval-purchase-entry-head">
               <view>
                 <text class="section-title">{{ managerRoleKey === 'mold_manager' ? '模具董事长审批物料明细' : '采购物料明细' }}</text>
-                <text v-if="approvalPurchaseDetail" class="approval-purchase-entry-count">ERP 权威明细 {{ approvalMaterialTotal }} 条</text>
+                <text v-if="approvalPurchaseDetail" class="approval-purchase-entry-count">共 {{ approvalMaterialTotal }} 条物料</text>
               </view>
               <button
                 class="material-link"
@@ -1039,10 +1056,6 @@
               <button class="small-btn" @click="loadAuthoritativeApprovalPurchaseDetail">重试</button>
             </view>
             <view v-else-if="!approvalPurchaseDetail" class="approval-empty">暂未读取到 ERP 权威采购明细，审批已暂停。</view>
-            <view v-else class="approval-purchase-entry-ready">
-              <text>申请号 {{ displayValue(firstText(approvalPurchaseDetail.requestNo, approvalPurchaseDetail.orderNo, approvalPurchaseDetail.requestId)) }}</text>
-              <text>明细版本 {{ displayValue(approvalPurchaseDetail.approvalVersion, '未返回') }}</text>
-            </view>
           </view>
           <view v-if="approvalMoldRepairQuantitySections.length" class="approval-section approval-mold-repair-section">
             <view class="approval-mold-repair-section-head">
@@ -1080,10 +1093,10 @@
                         step="1"
                         placeholder="输入 PCS"
                         placeholder-class="form-placeholder"
-                        :disabled="moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
+                        :disabled="approvalReadOnly || moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
                       />
                       <button
-                        :disabled="moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
+                        :disabled="approvalReadOnly || moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
                         @click="confirmMoldRepairQuantity(row, rowIndex, sectionIndex)"
                       >
                         {{ moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)] ? '确认中...' : '确认数量' }}
@@ -1103,7 +1116,7 @@
                       <button
                         v-for="option in moldRepairAssociationOptions(row)"
                         :key="`${moldRepairRowKey(row, rowIndex, sectionIndex)}:${moldRepairOrderId(option)}`"
-                        :disabled="moldRepairAssociationSubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
+                        :disabled="approvalReadOnly || moldRepairAssociationSubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
                         @click="confirmMoldRepairOrderLink(row, option, rowIndex, sectionIndex)"
                       >
                         {{ moldRepairAssociationSubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)] ? '确认中...' : `选择 ${moldRepairOrderLabel(option)}` }}
@@ -1133,13 +1146,23 @@
                     </view>
                     <text v-if="node.time">{{ node.time }}</text>
                   </view>
-                  <view v-if="node.people" class="approval-node-person">
-                    <text class="approval-avatar">{{ node.avatar }}</text>
+                  <view v-for="person in node.peopleList" :key="person" class="approval-node-person">
+                    <text class="approval-avatar">{{ workflowAvatarText(person) }}</text>
                     <view>
-                      <text>{{ node.people }}</text>
+                      <text>{{ person }}</text>
                       <text>{{ node.assigneeStatus }}</text>
                     </view>
-                    <button v-if="node.materialButton" class="material-link" @click="openApprovalMaterial(node.materialButton)">
+                  </view>
+                  <view v-if="node.parallelNodes.length" class="approval-parallel-list">
+                    <view v-for="(branch, branchIndex) in node.parallelNodes" :key="branchIndex" :class="['approval-parallel-node', `tone-${branch.tone}`]">
+                      <view><text>{{ branch.title }}</text><text>{{ branch.status }}</text></view>
+                      <text v-if="branch.people">{{ branch.people }}</text>
+                      <text v-if="branch.time">{{ branch.time }}</text>
+                      <text v-if="branch.comment">{{ branch.comment }}</text>
+                    </view>
+                  </view>
+                  <view v-if="node.materialButton" class="approval-node-material">
+                    <button class="material-link" @click="openApprovalMaterial(node.materialButton)">
                       <uni-icons type="paperclip" size="14" color="#2563eb" />
                       <text>{{ node.materialButton }}</text>
                     </button>
@@ -1149,6 +1172,15 @@
                     <text>{{ node.comment }}</text>
                   </view>
                 </view>
+              </view>
+            </view>
+          </view>
+          <view v-if="approvalCopyNames.length" class="approval-section">
+            <text class="section-title">抄送人</text>
+            <view class="approval-copy-list">
+              <view v-for="person in approvalCopyNames" :key="person">
+                <text class="approval-avatar">{{ workflowAvatarText(person) }}</text>
+                <text>{{ person }}</text>
               </view>
             </view>
           </view>
@@ -1184,7 +1216,7 @@
         </scroll-view>
         <view v-if="!approvalReadOnly" class="approval-actions">
           <button v-if="approvalRejectSupported" class="reject-btn" :disabled="approvalRejectActionBlocked" @click="submitApproval('reject')">驳回</button>
-          <button class="approve-btn" :disabled="approvalApproveActionBlocked" @click="submitApproval('approve')">通过</button>
+          <button class="approve-btn" :disabled="approvalApproveActionBlocked" @click="submitApproval('approve')">{{ approvalActionLoading ? '提交中...' : '通过' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -1535,6 +1567,16 @@ import {
   paginateDesignApprovalPurchaseRows,
   resolveDesignApprovalPurchaseContext
 } from '../utils/designApprovalPurchaseDetail'
+import {
+  approvalCcNames,
+  approvalInstanceInfo,
+  approvalNodePeople,
+  approvalPresentationList,
+  approvalPresentationStatus,
+  approvalPresentationValue,
+  buildApprovalHistoryDetailRow,
+  mergeApprovalPurchasePresentation
+} from '../utils/designApprovalPresentation'
 import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../../../utils/designMaterialSemantics'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
@@ -1903,6 +1945,22 @@ watch(approvalMoldRepairQuantitySections, (sections) => {
 })
 const approvalWorkflowRows = computed(() => normalizeWorkflowRows(activeApprovalDetail.value, approvalWidgetSections(activeApprovalWidget.value).filter((section) => String(section.title || '').includes(approvalLabels.workflow))))
 const approvalRecordRows = computed(() => normalizeApprovalRecords(activeApprovalDetail.value))
+const approvalCopyNames = computed(() => approvalCcNames(activeApprovalDetail.value))
+const approvalBusinessMeta = computed(() => {
+  const detail = activeApprovalDetail.value
+  return [
+    ['模具号', ['moldNo', 'mold_no', 'moldCode', 'mold_code']],
+    ['设计员', ['designerName', 'designer_name', 'designerAccount', 'designer_account']],
+    ['请购类型', ['designOrderTypeLabel', 'design_order_type_label', 'typeLabel', 'type_label']],
+    ['提交日期', ['submitDate', 'submit_date']],
+    ['交期', ['expectedDate', 'expected_date', 'deliveryDate', 'delivery_date']],
+    ['设计要求交期', ['designExpectedDate', 'design_expected_date']],
+    ['最终要求到货日期', ['finalExpectedDate', 'final_expected_date']],
+    ['请购原因', ['purchaseReasonLabel', 'purchase_reason_label', 'purchaseReason', 'purchase_reason']],
+    ['备注', ['remark', 'remarks']]
+  ].map(([label, keys]) => ({ label, value: approvalPresentationValue(detail, ...keys), wide: ['请购原因', '备注'].includes(label) }))
+    .filter(item => item.value)
+})
 const approvalSummary = computed(() => buildApprovalSummary(activeApprovalDetail.value, activeApprovalWidget.value, approvalWorkflowRows.value, activeApprovalSelected.value))
 const approvalMaterialSubtitle = computed(() => displayValue(firstText(activeApprovalWidget.value?.subtitle, activeApprovalWidget.value?.title, approvalSummary.value.headline), '设计上传提交明细'))
 const approvalExpectedDateField = computed(() => normalizeList(activeApprovalInteraction.value?.schema).find((field) => {
@@ -2054,6 +2112,15 @@ function applyManagerRoleNotificationResponse(data = {}) {
 }
 function approvalHistoryKey(item = {}) {
   return firstText(item.id, item.instanceId, item.instance_id, item.businessId, item.business_id, `${item.businessNo || item.business_no || 'approval'}-${item.actionTime || item.action_time || ''}`)
+}
+async function openApprovalHistoryDetail(item = {}) {
+  if (approvalDetailLoading.value) return
+  const row = buildApprovalHistoryDetailRow(item)
+  if (!row) {
+    toast.showErrorToast('该审批记录缺少业务 ID，无法查看详情')
+    return
+  }
+  await openApprovalDetail(row, { readOnly: true })
 }
 function approvalHistoryAction(item = {}) {
   return firstText(item.action, item.actionLabel, item.action_label, item.status, item.statusLabel, item.status_label).toLowerCase()
@@ -3742,8 +3809,8 @@ function approvalDetailFromState(state = {}) {
 function approvalRowsFromSection(section = {}) { return normalizeList(section.rows || section.data || section.items) }
 function workflowTitle(row = {}, index = 0) { return displayValue(firstText(row.nodeName, row.node_name, row.title, row.name), index === 0 ? approvalLabels.designSubmit : approvalLabels.node + ' ' + (index + 1)) }
 function workflowStatus(row = {}) { return designApprovalStatusLabel(firstText(row.statusLabel, row.status_label, row.statusText, row.status_text, row.status), '-') }
-function workflowPeople(row = {}) { return firstText(row.approvers, row.approverName, row.approver_name, row.actionUser, row.actionUserName, row.action_user_name) }
-function workflowTime(row = {}) { return firstText(row.actionTime, row.action_time, row.updatedAt, row.updated_at, row.createdAt, row.created_at) }
+function workflowPeople(row = {}) { return approvalNodePeople(row).join('、') }
+function workflowTime(row = {}) { return firstText(row.completedAt, row.completed_at, row.actionTime, row.action_time, row.startedAt, row.started_at, row.timeText, row.time_text, row.updatedAt, row.updated_at, row.createdAt, row.created_at) }
 function workflowComment(row = {}) { return firstText(row.actionComment, row.action_comment, row.comment, row.opinion) }
 function workflowTone(row = {}) {
   const text = [workflowStatus(row), row.status, row.state].map((item) => firstText(item).toLowerCase()).join(' ')
@@ -3755,10 +3822,14 @@ function workflowTone(row = {}) {
 }
 function workflowAvatarText(people = '') { return firstText(people).slice(0, 1) || zh('\\u7406') }
 function workflowAssigneeStatus(row = {}) {
+  const nodeType = firstText(row.nodeType, row.node_type)
+  if (nodeType === 'start') return '已提交'
+  if (nodeType === 'end') return workflowTone(row) === 'done' ? '已结束' : '待流转'
+  if (workflowTone(row) === 'reject') return '已驳回'
   const status = workflowStatus(row)
   if (status.includes(approvalLabels.pending) || /pending/i.test(status)) return approvalLabels.pendingHandle
   if (status.includes(approvalLabels.waiting) || /waiting/i.test(status)) return approvalLabels.waiting
-  if (status.includes(approvalLabels.pass) || status.includes(approvalLabels.done) || /approved|completed/i.test(status)) return approvalLabels.submitted
+  if (status.includes(approvalLabels.pass) || status.includes(approvalLabels.done) || /approved|completed/i.test(status)) return '已处理'
   return status
 }
 function workflowMaterialButton(row = {}, index = 0) {
@@ -3769,20 +3840,22 @@ function workflowMaterialButton(row = {}, index = 0) {
 function normalizeWorkflowRows(detail = {}, workflowSections = []) {
   const safeDetail = record(detail)
   let rows = normalizeList(workflowSections).flatMap((section) => approvalRowsFromSection(section))
-  const progress = record(safeDetail.progress)
-  const workflow = record(safeDetail.workflow)
-  const detailRows = normalizeList(safeDetail.nodes || progress.nodes || workflow.nodes)
-  if (!rows.length || detailRows.length > rows.length) rows = detailRows.length ? detailRows : rows
-  const records = normalizeList(safeDetail.records || progress.records || workflow.records)
+  const detailRows = approvalPresentationList(safeDetail, 'nodes')
+  if (detailRows.length) rows = detailRows
+  const records = approvalPresentationList(safeDetail, 'records')
+  const instance = approvalInstanceInfo(safeDetail)
   const submitRecord = records.find((item) => /submit/i.test(firstText(item.action)) || [approvalLabels.designSubmit, zh('\\u53d1\\u8d77'), zh('\\u63d0\\u4ea4'), zh('\\u5f00\\u59cb')].some((token) => firstText(item.nodeName, item.node_name).includes(token)))
   const hasSubmit = rows.some((row, index) => index === 0 && [zh('\\u4e0a\\u4f20'), zh('\\u63d0\\u4ea4'), zh('\\u53d1\\u8d77')].some((token) => workflowTitle(row, index).includes(token)))
-  if (!hasSubmit) {
+  const submitter = firstText(submitRecord?.approverName, submitRecord?.approver_name, submitRecord?.operatorName, submitRecord?.operator_name, instance.initiatorName, instance.initiator_name, approvalPresentationValue(safeDetail, 'submitterName', 'submitter_name'))
+  const submitTime = firstText(submitRecord?.actionTime, submitRecord?.action_time, instance.startTime, instance.start_time, approvalPresentationValue(safeDetail, 'createdAt', 'created_at', 'createTime', 'create_time'))
+  if (!hasSubmit && !rows.some(row => firstText(row.nodeType, row.node_type) === 'start') && (rows.length || submitRecord || submitter || submitTime)) {
     rows = [{
       nodeName: approvalLabels.designSubmit,
       statusLabel: approvalLabels.approved,
-      approvers: firstText(submitRecord?.approverName, submitRecord?.approver_name, submitRecord?.operatorName, submitRecord?.operator_name, safeDetail.submitterName, safeDetail.submitter_name, approvalLabels.manager),
-      actionComment: firstText(submitRecord?.comment, submitRecord?.opinion, approvalLabels.designSubmit),
-      actionTime: firstText(submitRecord?.actionTime, submitRecord?.action_time, submitRecord?.createdAt, submitRecord?.created_at, safeDetail.createdAt, safeDetail.created_at)
+      nodeType: 'start',
+      approvers: submitter,
+      actionComment: firstText(submitRecord?.comment, submitRecord?.opinion),
+      actionTime: submitTime
     }, ...rows]
   }
   return rows.map((row, index) => {
@@ -3793,6 +3866,15 @@ function normalizeWorkflowRows(detail = {}, workflowSections = []) {
       status: workflowStatus(row),
       tone,
       people,
+      peopleList: approvalNodePeople(row),
+      parallelNodes: normalizeList(row.parallelNodes || row.parallel_nodes).map((branch, branchIndex) => ({
+        title: workflowTitle(branch, branchIndex),
+        people: workflowPeople(branch),
+        status: workflowStatus(branch),
+        tone: workflowTone(branch),
+        time: workflowTime(branch) ? formatDateTime(workflowTime(branch)) : '',
+        comment: workflowComment(branch)
+      })),
       avatar: workflowAvatarText(people),
       assigneeStatus: workflowAssigneeStatus(row, tone),
       time: workflowTime(row) ? formatDateTime(workflowTime(row)) : '',
@@ -3803,9 +3885,7 @@ function normalizeWorkflowRows(detail = {}, workflowSections = []) {
 }
 function normalizeApprovalRecords(detail = {}) {
   const safeDetail = record(detail)
-  const progress = record(safeDetail.progress)
-  const workflow = record(safeDetail.workflow)
-  return normalizeList(safeDetail.records || progress.records || workflow.records).map((row, index) => {
+  return approvalPresentationList(safeDetail, 'records').filter(row => firstText(row.action).toLowerCase() !== 'submit').map((row, index) => {
     const actionValue = firstText(row.actionLabel, row.action_label, row.action, row.statusLabel, row.status_label, row.status)
     const actionMap = {
       submit: '提交',
@@ -3825,7 +3905,7 @@ function normalizeApprovalRecords(detail = {}) {
   })
 }
 function cleanApprovalTitle(value = '') { return firstText(value).replace(approvalLabels.designApprovalDetail, '').replace(/^[:?]\s*/, '').trim() }
-function currentWorkflow(rows = []) { return rows.find((row, index) => index > 0 && row.tone === 'active') || rows.find((row, index) => index > 0 && row.title !== approvalLabels.end) || rows[0] || {} }
+function currentWorkflow(rows = []) { return rows.find(row => row.tone === 'active') || rows.find(row => row.tone === 'reject') || rows.find(row => row.tone === 'waiting') || rows[rows.length - 1] || {} }
 function submitWorkflow(rows = []) { return rows[0] || {} }
 function approvalRequestInfo(detail = {}) { return record(detail.request || detail.requestInfo || detail.request_info || detail.approvalRequest || detail.approval_request) }
 function approvalTaskInfo(detail = {}) { return record(detail.task || detail.taskInfo || detail.task_info || detail.currentTask || detail.current_task) }
@@ -3998,13 +4078,17 @@ function buildApprovalSummary(detail = {}, widget = {}, workflowRows = [], selec
   const selected = { ...payloadOf(safeSelectedRow), ...safeSelectedRow, ...record(safeDetail.selected) }
   const requestInfo = approvalRequestInfo(safeDetail)
   const taskInfo = approvalTaskInfo(safeDetail)
+  const instance = approvalInstanceInfo(safeDetail)
   const requestNo = displayValue(firstText(
+    instance.businessNo, instance.business_no,
+    approvalPresentationValue(safeDetail, 'requestNo', 'request_no', 'orderNo', 'order_no'),
     selected.requestNo, selected.request_no,
     requestInfo.requestNo, requestInfo.request_no, requestInfo.businessNo, requestInfo.business_no,
     values.requestNo, safeWidget.subtitle, approvalRequestNo(selected), approvalRequestNo(safeDetail)
   ))
   const moldNo = firstText(selected.moldCode, selected.mold_code, selected.moldNo, selected.mold_no, requestInfo.moldCode, requestInfo.moldNo, safeDetail.moldCode, safeDetail.moldNo)
   const rawTitle = firstText(
+    instance.title, instance.processName, instance.process_name,
     values.businessLabel,
     selected.title, selected.businessTitle, selected.business_title,
     requestInfo.title, requestInfo.businessTitle, requestInfo.business_title,
@@ -4016,19 +4100,18 @@ function buildApprovalSummary(detail = {}, widget = {}, workflowRows = [], selec
   if (moldNo && !headline.includes(moldNo)) headline = moldNo + ' ' + headline
   const current = currentWorkflow(safeWorkflowRows)
   const submit = submitWorkflow(safeWorkflowRows)
-  const status = firstText(current.status)
-  const statusLabel = status.includes(approvalLabels.pass) || status.includes(approvalLabels.done) || status.includes(approvalLabels.end) ? approvalLabels.approved : status.includes(approvalLabels.reject) || status.includes(approvalLabels.refused) ? approvalLabels.rejected : approvalLabels.approving
-  const submitter = firstText(submit.people, requestInfo.submitterName, requestInfo.submitter_name, requestInfo.applyUserName, requestInfo.apply_user_name, safeDetail.submitterName, safeDetail.submitter_name, approvalLabels.manager)
-  const submitTime = firstText(submit.time, requestInfo.createTime, requestInfo.create_time, requestInfo.createdAt, requestInfo.created_at, safeDetail.createTime, safeDetail.create_time, safeDetail.createdAt, safeDetail.created_at)
+  const status = approvalPresentationStatus(safeDetail, safeWorkflowRows)
+  const submitter = firstText(instance.initiatorName, instance.initiator_name, submit.people, requestInfo.submitterName, requestInfo.submitter_name, requestInfo.applyUserName, requestInfo.apply_user_name, safeDetail.submitterName, safeDetail.submitter_name)
+  const submitTime = firstText(instance.startTime, instance.start_time, submit.time, requestInfo.createTime, requestInfo.create_time, requestInfo.createdAt, requestInfo.created_at, safeDetail.createTime, safeDetail.create_time, safeDetail.createdAt, safeDetail.created_at)
   return {
     businessLabel: firstText(values.businessLabel, approvalLabels.designOrder),
     headline,
     requestNo,
-    statusLabel,
+    ...status,
     meta: [
-      { label: approvalLabels.flowName, value: firstText(requestNo, headline) },
-      { label: approvalLabels.currentNode, value: displayValue(current.title, firstText(taskInfo.nodeName, taskInfo.node_name, approvalNodeLabel(selected))) },
-      { label: approvalLabels.initiator, value: displayValue(submitter, approvalLabels.manager) },
+      { label: approvalLabels.flowName, value: displayValue(firstText(instance.processName, instance.process_name, approvalPresentationValue(safeDetail, 'processName', 'process_name', 'flowName', 'flow_name'))) },
+      { label: approvalLabels.currentNode, value: displayValue(firstText(instance.currentNodeName, instance.current_node_name, taskInfo.nodeName, taskInfo.node_name, current.title, approvalNodeLabel(selected))) },
+      { label: approvalLabels.initiator, value: displayValue(submitter) },
       { label: approvalLabels.initiateTime, value: displayValue(formatDateTime(submitTime)) }
     ]
   }
@@ -4088,8 +4171,7 @@ async function loadAuthoritativeApprovalPurchaseDetail() {
     approvalPurchaseDetail.value = detail
     approvalMaterialPage.value = 1
     activeApprovalDetail.value = {
-      ...record(activeApprovalDetail.value),
-      ...detail,
+      ...mergeApprovalPurchasePresentation(activeApprovalDetail.value, detail),
       selected: activeApprovalSelected.value
     }
     return detail
@@ -5282,6 +5364,7 @@ function approvalDetailPayload(row = {}) {
     taskId,
     instanceId: approvalInstanceIdFromSource(row),
     sourceMode: firstText(sourceMode, taskId ? 'workflow' : ''),
+    ...(approvalReadOnly.value ? { readOnly: true } : {}),
     ...(businessType ? { businessType } : {}),
     processCode: firstText(approvalProcessCodeFromSource(row), row.processCode, row.process_code)
   }
@@ -7176,26 +7259,26 @@ function findArrayDeep(value, keys, depth = 5) {
 function extractApprovalDetailResponse(res = {}, fallback = {}) {
   const data = record(res.data)
   const payload = nonEmptyRecord(data.data) || data
+  if (/\.(detail_failed|detail_missing_request|missing_token|detail_node_mismatch)$/.test(firstText(payload.decision, data.decision))) {
+    throw new Error(firstText(payload.assistant_message, payload.assistantMessage, data.assistant_message, data.message, '审批详情读取失败'))
+  }
   const directApprovalState = nonEmptyRecord(
     payload.approvalState || payload.approval_state || data.approvalState || data.approval_state
-  )
+  ) || {}
   const responseState = nonEmptyRecord(
     res.state || data.state || payload.state || data.session?.state || payload.session?.state
-  )
+  ) || {}
   const state = Object.keys(responseState).length
     ? responseState
     : Object.keys(directApprovalState).length
       ? { [activeApprovalStateKey()]: directApprovalState }
       : sessionState.value
-  const transferState = Object.keys(responseState).length
-    ? responseState
-    : directApprovalState
-  const transferDetail = Object.keys(transferState).length
-    ? approvalDetailFromState(transferState)
-    : {}
+  const transferDetail = Object.keys(responseState).length
+    ? approvalDetailFromState(responseState)
+    : record(directApprovalState.detail || directApprovalState.approvalDetail || directApprovalState.approval_detail)
   const widget = nonEmptyRecord(payload.detailWidget || payload.detail_widget || data.detailWidget || data.detail_widget) || normalizeList(payload.widgets || payload.uiWidgets || payload.ui_widgets || data.widgets || data.uiWidgets || data.ui_widgets)[0] || activeApprovalWidget.value || null
   const interaction = payload.interaction || payload.uiInteraction || payload.ui_interaction || data.interaction || data.uiInteraction || data.ui_interaction || nonEmptyRecord(payload.detailInteraction || payload.detail_interaction || data.detailInteraction || data.detail_interaction) || activeApprovalInteraction.value || null
-  const isDirectErpDetail = ['request', 'task', 'nodes', 'records', 'details', 'items', 'workflow', 'progress'].some((key) => payload[key] !== undefined)
+  const isDirectErpDetail = ['request', 'task', 'nodes', 'records', 'details', 'items', 'workflow', 'progress', 'instance', 'businessData', 'business_data', 'ccTasks', 'cc_tasks'].some((key) => payload[key] !== undefined)
   const detail = [
     payload.detail,
     payload.approvalDetail,
@@ -7270,8 +7353,10 @@ async function maybeAutoOpenApprovalFromRoute(options = {}) {
   })
 }
 async function openApprovalDetail(row, options = {}) {
-  approvalReadOnly.value = options.readOnly === true
-  const resolvedRow = await resolveCurrentApprovalRow(row, !approvalTaskIdFromSource(row))
+  approvalReadOnly.value = options.readOnly === true || row?.readOnly === true || row?.historyMode === true
+  const resolvedRow = approvalReadOnly.value
+    ? { ...payloadOf(row), ...record(row) }
+    : await resolveCurrentApprovalRow(row, !approvalTaskIdFromSource(row))
   if (isAttachedOrderCostingTask(resolvedRow)) {
     const todoId = attachedOrderCostingTodoId(resolvedRow) || attachedOrderCostingTodoId(row)
     const taskId = attachedOrderCostingTaskId(resolvedRow) || attachedOrderCostingTaskId(row)
@@ -7309,12 +7394,20 @@ async function openApprovalDetail(row, options = {}) {
     const detailMatches = sameApprovalIdentity(parsed.detail, resolvedRow)
     const stateSelectedMatches = sameApprovalIdentity(parsed.approvalState?.selected, resolvedRow)
     const parsedIdentity = approvalIdentity(parsed.detail)
+    if (resolvedRow.historyMode && parsedIdentity.requestId && identity.requestId && parsedIdentity.requestId !== identity.requestId) {
+      throw new Error('审批详情与所选历史记录不匹配，请刷新后重试')
+    }
+    const detailInstance = approvalInstanceInfo(parsed.detail)
+    const detailInstanceId = firstText(detailInstance.id, detailInstance.instanceId, detailInstance.instance_id)
+    if (resolvedRow.historyMode && resolvedRow.instanceId && detailInstanceId && String(resolvedRow.instanceId) !== detailInstanceId) {
+      throw new Error('返回的流程实例与历史记录不一致，请刷新后重试')
+    }
     const detail = detailMatches || (!parsedIdentity.requestId && !parsedIdentity.requestNo) ? parsed.detail : resolvedRow
     const responseMatches = Boolean(detailMatches || stateSelectedMatches || taskId)
     sessionState.value = parsed.state || sessionState.value
     activeApprovalDetail.value = { ...detail, selected: activeApprovalSelected.value }
-    activeApprovalWidget.value = responseMatches ? parsed.widget : null
-    activeApprovalInteraction.value = responseMatches ? parsed.interaction : null
+    activeApprovalWidget.value = responseMatches || approvalReadOnly.value ? parsed.widget : null
+    activeApprovalInteraction.value = approvalReadOnly.value ? null : (responseMatches ? parsed.interaction : null)
     approvalWidgetMaterialFallbackTrusted.value = Boolean(detailMatches || stateSelectedMatches)
     syncApprovalFormValues(activeApprovalInteraction.value)
     approvalPurchaseDetailRequired.value = isDesignManagerPurchaseApproval({
@@ -7627,6 +7720,9 @@ onUnload(() => {
 .drawing-anomaly-card-head .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
 .approval-history-list { margin:18rpx 22rpx; display:grid; gap:12rpx; }
 .approval-history-item { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:8rpx; }
+.approval-history-item:active { background:#f8fbff; }
+.approval-history-detail-link { justify-self:end; display:flex; align-items:center; gap:6rpx; min-height:52rpx; margin:0; padding:4rpx 0 0 16rpx; border:0; background:transparent; color:#2563eb; font-size:24rpx; line-height:1.5; }
+.approval-history-detail-link::after { border:0; }
 .approval-history-item-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#64748b; font-size:20rpx; }
 .approval-history-action { padding:4rpx 10rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
 .approval-history-action.success { background:#ecfdf5; color:#047857; }
@@ -7982,21 +8078,62 @@ onUnload(() => {
 .density-actions { display:flex; align-items:center; gap:18rpx; }
 .density-actions text { padding:0; }
 .link-text { color:#0052b8 !important; font-weight:900; }
-.approval-popup { height:86vh; padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
+.approval-popup { height:90vh; width:100%; max-width:900px; margin:0 auto; padding:28rpx 32rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
 .popup-head { flex:0 0 auto; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .popup-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }
 .popup-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
 .popup-body { flex:1; min-height:0; padding-top:18rpx; }
-.approval-detail-hero { margin-bottom:14rpx; padding:18rpx; border:1rpx solid #bfdbfe; border-radius:14rpx; background:#f8fbff; display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.approval-detail-hero { margin-bottom:20rpx; padding:12rpx 0 20rpx; border-bottom:1rpx solid #e5e7eb; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .approval-detail-hero view { flex:1; min-width:0; display:grid; gap:5rpx; }
-.approval-detail-hero view text:first-child { color:#2563eb; font-size:20rpx; font-weight:900; }
-.approval-detail-hero view text:nth-child(2) { color:#0f172a; font-size:28rpx; font-weight:900; word-break:break-word; }
-.approval-detail-hero view text:last-child { color:#64748b; font-size:21rpx; word-break:break-word; }
-.approval-detail-grid { margin-top:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8rpx; }
-.approval-detail-grid view { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:grid; gap:4rpx; }
-.approval-detail-grid text:first-child { color:#64748b; font-size:20rpx; }
-.approval-detail-grid text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.approval-section { margin-top:20rpx; display:grid; gap:10rpx; }
+.approval-detail-hero view text:first-child { color:#2f6f5f; font-size:24rpx; font-weight:600; }
+.approval-detail-hero view text:nth-child(2) { color:#20252b; font-size:32rpx; line-height:1.45; font-weight:600; overflow-wrap:anywhere; }
+.approval-detail-hero view text:last-child { color:#6b7280; font-size:24rpx; overflow-wrap:anywhere; }
+.approval-detail-grid { margin-top:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:28rpx; row-gap:20rpx; }
+.approval-detail-grid view { min-width:0; display:grid; align-content:start; gap:7rpx; }
+.approval-detail-grid text:first-child { color:#6b7280; font-size:24rpx; }
+.approval-detail-grid text:last-child { color:#20252b; font-size:26rpx; line-height:1.5; font-weight:500; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.approval-meta-wide { grid-column:1 / -1; }
+.approval-section { margin-top:28rpx; padding-top:24rpx; border-top:1rpx solid #edf0f2; display:grid; gap:18rpx; }
+.approval-loading-state { display:flex; align-items:center; gap:12rpx; padding:16rpx 0; color:#6b7280; font-size:24rpx; }
+.approval-status { flex:0 0 auto; max-width:180rpx; padding:8rpx 14rpx; border-radius:8rpx; background:#f3f4f6; color:#6b7280; font-size:24rpx; line-height:1.4; overflow-wrap:anywhere; }
+.approval-status.tone-active { background:#fff3dc; color:#946200; }
+.approval-status.tone-done { background:#eaf5ef; color:#26704a; }
+.approval-status.tone-reject { background:#fdf0ef; color:#b93832; }
+.approval-popup .popup-head > view { flex:1; min-width:0; }
+.approval-popup .popup-subtitle { overflow-wrap:anywhere; line-height:1.45; }
+.approval-popup .popup-body { height:0; box-sizing:border-box; }
+.approval-popup .section-title { font-size:28rpx; font-weight:600; color:#20252b; }
+.approval-popup .approval-comment { width:100%; min-height:160rpx; margin-bottom:24rpx; font-size:26rpx; }
+.approval-popup .approval-actions { border-top:1rpx solid #e5e7eb; padding-top:20rpx; }
+.approval-popup .approval-actions button { height:84rpx; display:flex; align-items:center; justify-content:center; font-weight:600; }
+.approval-popup .approval-actions button:only-child { grid-column:1 / -1; }
+.approval-popup .reject-btn { background:#fff; border:1rpx solid #e6b7b4; color:#b93832; }
+.approval-popup .approval-actions button[disabled] { opacity:.45; }
+.approval-popup .material-link { height:auto; min-height:60rpx; padding:8rpx 14rpx; line-height:1.4; font-size:24rpx; font-weight:500; white-space:normal; }
+.approval-node-material { display:flex; margin-top:14rpx; }
+.approval-purchase-entry-head { display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
+.approval-purchase-entry-head > view { flex:1; min-width:0; display:grid; gap:8rpx; overflow-wrap:anywhere; }
+.approval-purchase-entry-count { color:#6b7280; font-size:24rpx; }
+.approval-copy-list { display:flex; flex-wrap:wrap; gap:18rpx 28rpx; }
+.approval-copy-list > view { display:flex; align-items:center; gap:12rpx; min-width:0; max-width:100%; font-size:26rpx; overflow-wrap:anywhere; }
+.approval-parallel-list { display:grid; gap:14rpx; margin-top:14rpx; }
+.approval-parallel-node { min-width:0; padding:16rpx; border:1rpx solid #e5e7eb; border-radius:8rpx; display:grid; gap:8rpx; color:#6b7280; font-size:24rpx; overflow-wrap:anywhere; }
+.approval-parallel-node > view { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8rpx; }
+.approval-parallel-node > view text:first-child { color:#20252b; font-weight:500; }
+.approval-popup .approval-node-head { flex-wrap:wrap; gap:8rpx; }
+.approval-popup .approval-node-head view text:first-child { font-size:28rpx; font-weight:600; overflow-wrap:anywhere; }
+.approval-popup .approval-node-head view text:last-child,.approval-popup .approval-node-head > text { font-size:24rpx; }
+.approval-popup .approval-node-person view text:first-child { font-size:26rpx; font-weight:500; overflow-wrap:anywhere; }
+.approval-popup .approval-node-person view text:last-child { font-size:23rpx; color:#6b7280; }
+.approval-popup .tone-done .approval-node-person view text:last-child { color:#26704a; }
+.approval-popup .tone-active .approval-node-person view text:last-child { color:#946200; }
+.approval-popup .tone-reject .approval-node-person view text:last-child { color:#b93832; }
+.approval-popup .approval-node-comment { display:grid; font-size:24rpx; white-space:pre-wrap; overflow-wrap:anywhere; }
+.approval-popup .approval-record-card { background:#fff; padding:18rpx; border-radius:8rpx; }
+.approval-popup .approval-record-card::before { display:none; }
+.approval-popup .approval-record-card > view { flex-wrap:wrap; }
+.approval-popup .approval-record-card > view text { font-size:26rpx; font-weight:500; overflow-wrap:anywhere; }
+.approval-popup .approval-record-card > text { font-size:24rpx; white-space:pre-wrap; overflow-wrap:anywhere; }
 .section-title { color:#0f172a; font-size:25rpx; font-weight:900; }
 .approval-mold-repair-section { padding:14rpx; border:1rpx solid #fed7aa; border-radius:12rpx; background:#fffaf5; box-sizing:border-box; }
 .approval-mold-repair-section-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
