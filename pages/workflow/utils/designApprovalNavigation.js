@@ -1,6 +1,7 @@
 // Workflow-subpackage-only design-order approval routing.
 export const DESIGN_ORDER_BUSINESS_TYPE = 'design_order'
 export const DESIGN_ORDER_APPROVAL_PATH = '/pages/design/managerAiConversation/index'
+export const MOLD_MANAGER_APPROVAL_PATH = '/pages/design/moldManagerAiConversation/index'
 
 function isRecord(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -111,6 +112,9 @@ function appendQuery(path, query = {}) {
 export function resolveDesignOrderApprovalRoute(input = {}, options = {}) {
   const context = resolveDesignOrderTodoContext(input)
   const canRoute = context.isDedicatedApproval && Boolean(context.taskId && context.businessId)
+  const approvalPath = context.roleResident === 'mold_manager'
+    ? MOLD_MANAGER_APPROVAL_PATH
+    : DESIGN_ORDER_APPROVAL_PATH
   const query = {
     businessType: DESIGN_ORDER_BUSINESS_TYPE,
     roleResident: context.roleResident,
@@ -124,8 +128,8 @@ export function resolveDesignOrderApprovalRoute(input = {}, options = {}) {
   return {
     ...context,
     canRoute,
-    path: DESIGN_ORDER_APPROVAL_PATH,
+    path: approvalPath,
     query,
-    url: canRoute ? appendQuery(DESIGN_ORDER_APPROVAL_PATH, query) : '',
+    url: canRoute ? appendQuery(approvalPath, query) : '',
   }
 }
