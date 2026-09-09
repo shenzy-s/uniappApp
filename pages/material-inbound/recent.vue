@@ -1455,6 +1455,8 @@ button::after {
 }
 /* #endif */
 
-.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
-.page-paging { height:100%; min-height:0; }
+/* The list uses z-paging's page scroll mode. Let the document grow with the
+   records instead of constraining the outer page to one viewport. */
+.page { height:auto; min-height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); }
+.page-paging { height:auto; min-height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); }
 </style>
