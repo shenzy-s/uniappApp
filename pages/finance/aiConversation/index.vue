@@ -77,7 +77,7 @@
                         <text>财务逐行核对金额及扣款/调整</text>
                         <text>{{ financeReconcileGroups(task).length }} 组 / {{ financeReconcileDetailRows(task).length }} 条</text>
                       </view>
-                      <view v-for="group in financeReconcileGroups(task)" :key="group.key" class="finance-reconcile-overview-row">
+                      <view v-for="group in financeReconcileGroups(task)" :key="group.key" class="finance-reconcile-overview-row" @click.stop="openFinanceReconcileGroup(task, group)">
                         <text>{{ group.documentType }} {{ group.documentNo }}</text>
                         <text>{{ financeReconcileGroupSummary(task, group) }}</text>
                         <text>{{ group.rows.length }} 条 / {{ financeReconcileGroupPendingCount(task, group) ? `待复核 ${financeReconcileGroupPendingCount(task, group)} 条` : '已复核' }}</text>
@@ -809,7 +809,13 @@ const canSend = computed(() => inputText.value.trim().length > 0 && !sending.val
 const financeReconcileTasks = computed(() => todoItems.value.filter(isFinanceReconcileTask))
 const financeOtherTasks = computed(() => todoItems.value.filter((task) => !isFinanceReconcileTask(task)))
 const activeFinanceReconcileDetail = computed(() => financeReconcileTaskDetail(activeFinanceReconcileTask.value))
-const activeFinanceReconcileRows = computed(() => financeReconcileDetailRows(activeFinanceReconcileTask.value))
+const activeFinanceReconcileGroupKey = ref('')
+const activeFinanceReconcileRows = computed(() => {
+  const rows = financeReconcileDetailRows(activeFinanceReconcileTask.value)
+  if (!activeFinanceReconcileGroupKey.value) return rows
+  const group = financeReconcileGroups(activeFinanceReconcileTask.value).find((item) => item.key === activeFinanceReconcileGroupKey.value)
+  return group?.rows || rows
+})
 const activeFinanceReconcileReviews = computed(() => normalizeList(
   activeFinanceReconcileDetail.value?.detailReviews || activeFinanceReconcileDetail.value?.detail_reviews
 ))
@@ -1457,10 +1463,16 @@ async function openFinanceReconcilePreview(task = {}) {
   try {
     await ensureFinanceReconcileTaskDetail(task)
     activeFinanceReconcileTask.value = task
+    activeFinanceReconcileGroupKey.value = ''
     financeReconcilePreviewPopup.value?.open?.('bottom')
   } catch (error) {
     toast.showErrorToast(error?.message || '读取财务对账明细失败')
   }
+}
+
+async function openFinanceReconcileGroup(task = {}, group = {}) {
+  await openFinanceReconcilePreview(task)
+  activeFinanceReconcileGroupKey.value = group.key || ''
 }
 
 function closeFinanceReconcilePreview() {

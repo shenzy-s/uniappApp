@@ -429,11 +429,11 @@
               </view>
             </view>
             <view v-for="(item, detailIndex) in detailRows" :key="`${item.id || item.ledgerNo || 'review-detail'}-${detailIndex}`" :class="isWarehouseScopedDetail && warehouseActionText(item) === '供应商退货' ? 'warehouse-detail-row returned' : 'warehouse-detail-row'">
-              <view class="detail-row-head">
+              <view class="detail-row-head" @click="toggleInternalDetail(item, detailIndex)">
                 <view><text class="detail-row-title">{{ displayText(item.ledgerNo) }}</text><text class="detail-row-subtitle">{{ isQualityScopedDetail ? qualityInspectionText(item) : warehouseActionText(item) }} · {{ dateTimeText(item.occurTime || item.occur_time) }}</text></view>
-                <text class="warehouse-review-state">{{ isQualityScopedDetail ? (hasDetailReviewForRole(item, 'quality') ? '已确认' : '待确认') : warehouseReviewText(item) }}</text>
+                <text class="warehouse-review-state">{{ internalDetailExpanded(item, detailIndex) ? '收起' : '展开' }} · {{ isQualityScopedDetail ? (hasDetailReviewForRole(item, 'quality') ? '已确认' : '待确认') : warehouseReviewText(item) }}</text>
               </view>
-              <view class="detail-row-extra">
+              <view v-if="internalDetailExpanded(item, detailIndex)" class="detail-row-extra">
                 <text v-if="isWarehouseScopedDetail">入库/退货单：{{ displayText(item.returnNo || item.inboundNo, '待关联') }}</text>
                 <text v-if="isQualityScopedDetail">质检单：{{ displayText(item.inspectionNo || item.qualityReferenceNo) }}</text>
                 <text>模具/组装：{{ [item.moldNo, item.assemblyNo].filter(Boolean).join(' / ') || '-' }}</text>
@@ -446,8 +446,7 @@
                 <text>扣/补金额：{{ detailBusinessAdjustmentText(item) }}</text>
                 <text>本次结算：{{ detailSettlementResultText(item) }}</text>
               </view>
-              <view class="detail-row-actions">
-                <button @click="openDetailDocumentChain(item)">查看单据链</button>
+              <view v-if="internalDetailExpanded(item, detailIndex)" class="detail-row-actions">
                 <button v-if="canReviewDetailRow(item) && hasDetailReviewRecordForRole(item, approvalReviewRole)" @click="openDetailReview(item)">修改</button>
                 <template v-else-if="canReviewDetailRow(item)">
                   <button :disabled="detailReviewSubmittingKey === `${item.id}:confirm`" @click="submitSingleDetailReview(item, true)">确认</button>
@@ -1106,6 +1105,7 @@ const sourceChainLoading = ref(false)
 const sourceChainData = ref({ statement: null, detail: null, chain: null, visibleScope: '' })
 const exceptionListExpanded = ref(false)
 const expandedExceptionEvidenceKeys = ref(new Set())
+const expandedInternalDetailKeys = ref(new Set())
 const detailReviewTarget = ref(null)
 const detailReviewRows = ref([])
 const detailReviewSaving = ref(false)
@@ -1737,6 +1737,7 @@ async function openDetail(row, options = {}) {
   const requestVersion = ++detailRequestVersion.value
   exceptionListExpanded.value = false
   expandedExceptionEvidenceKeys.value = new Set()
+  expandedInternalDetailKeys.value = new Set()
   detailOpen.value = true
   detailPopup.value?.open('bottom')
   detail.value = { statement: normalizeRow(row), details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} }
@@ -4247,6 +4248,19 @@ function toggleExceptionEvidence(exception = {}, scope = 'statement') {
   if (next.has(key)) next.delete(key)
   else next.add(key)
   expandedExceptionEvidenceKeys.value = next
+}
+function internalDetailKey(row = {}, index = 0) {
+  return String(row.id || row.ledgerNo || row.ledger_no || `review-detail-${index}`)
+}
+function internalDetailExpanded(row = {}, index = 0) {
+  return expandedInternalDetailKeys.value.has(internalDetailKey(row, index))
+}
+function toggleInternalDetail(row = {}, index = 0) {
+  const key = internalDetailKey(row, index)
+  const next = new Set(expandedInternalDetailKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedInternalDetailKeys.value = next
 }
 function exceptionEvidenceItems(exception = {}) {
   const summary = exception.evidenceSummary || exception.evidence_summary || {}
