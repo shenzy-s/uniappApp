@@ -1,4 +1,4 @@
-import { requestSupplierDeliveryExcel } from '../../../../utils/supplierDeliveryExport'
+import { requestSupplierDeliveryExcel } from '../../utils/supplierDeliveryExport'
 import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 

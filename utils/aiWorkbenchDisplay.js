@@ -1,7 +1,7 @@
 const WORKBENCH_TITLES = Object.freeze({
   design_user: '设计员工作台',
   design_manager: '设计主管工作台',
-  mold_manager: '模具董事长工作台',
+  mold_manager: '模具总经理工作台',
   purchase_user: '采购人员工作台',
   purchase_manager: '采购主管工作台',
   warehouse_user: '仓库人员工作台',

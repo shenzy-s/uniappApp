@@ -441,7 +441,7 @@
         {
           "path": "moldManagerAiConversation/index",
           "style": {
-            "navigationBarTitleText": "模具董事长工作台",
+            "navigationBarTitleText": "模具总经理工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }

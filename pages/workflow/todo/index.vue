@@ -237,7 +237,7 @@ import { workflowTodoApi } from '../api/workflow/todo'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNavigation'
-import { resolveDesignOrderApprovalRoute, resolveDesignOrderTodoContext } from '@/utils/designApprovalNavigation'
+import { resolveDesignOrderApprovalRoute, resolveDesignOrderTodoContext } from '../utils/designApprovalNavigation'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 

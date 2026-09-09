@@ -1068,7 +1068,7 @@ import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../ut
 import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import { applyDesignUploadAuthority, extractDesignUploadAuthority } from '../utils/designUploadAuthority'
 import { designApprovalTypeConflictsWithParsed, effectiveDesignImportOrderType } from '../utils/designImportOrderType'
-import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../../../utils/designMaterialSemantics'
+import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../utils/designMaterialSemantics'
 import {
   DESIGN_UPLOAD_COMPLETION_DISPLAY_MS,
   clearPendingDesignUploadProgress,

@@ -15,8 +15,8 @@ const ROLE_CONTEXTS = Object.freeze({
   design_manager: ROLE_CONTEXT,
   mold_manager: {
     key: 'mold_manager',
-    label: '模具董事长',
-    title: '模具董事长工作台'
+    label: '模具总经理',
+    title: '模具总经理工作台'
   }
 })
 

@@ -1586,7 +1586,7 @@ export default {
             routeKeys: ['ai:designManager'],
           },
           {
-            name: '模具董事长工作台',
+            name: '模具总经理工作台',
             icon: '模',
             iconBg: '#f0fdf4',
             iconColor: '#16a34a',
@@ -3266,11 +3266,15 @@ export default {
       const route = createCatalogRoute(node, routerIndex)
       const routeItem = createMenuItemFromRoute(route, orderPath, parent.name || '', parent.orderPath || [])
       const palette = getPaletteForOrder(orderPath)
-      const title = workbenchTitleForPath(
-        routeItem?.path || resolveAiConversationPath(route),
-        normalizeText(node.title) || getRouteTitle(route) || '未命名菜单'
-      )
       const navKey = normalizeText(node.navKey ?? node.nav_key)
+      const catalogTitle = normalizeText(node.title) || getRouteTitle(route) || '未命名菜单'
+      const roleResident = normalizeText(catalogQuery(node).roleResident).toLowerCase()
+      // The navigation catalog owns drawer labels except for these two approved sidebar aliases.
+      const title = roleResident === 'mold_manager'
+        ? '模具总经理工作台'
+        : navKey === 'ai.general-manager'
+          ? '董事长工作台'
+          : catalogTitle
       const localPathFallbacks = {
         'production.aps.machine-task-swap': '/pages/scheduling/planning/machine-task-swap/index',
       }

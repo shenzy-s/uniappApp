@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-const helperSource = readFileSync(new URL('../utils/designMaterialSemantics.js', import.meta.url), 'utf8')
+const helperSource = readFileSync(new URL('../pages/design/utils/designMaterialSemantics.js', import.meta.url), 'utf8')
 const helper = await import(`data:text/javascript;base64,${Buffer.from(helperSource).toString('base64')}`)
 const orderPageSource = readFileSync(new URL('../pages/design/order/index.vue', import.meta.url), 'utf8')
 const designAiPageSource = readFileSync(new URL('../pages/design/aiConversation/index.vue', import.meta.url), 'utf8')
@@ -79,7 +79,7 @@ test('图纸区域对非全钢料显示可用资源或明确图纸状态', () =>
 })
 
 test('设计订单页接入统一材料语义并归一化材料类型字段', () => {
-  assert.match(orderPageSource, /from '\.\.\/\.\.\/\.\.\/utils\/designMaterialSemantics'/)
+  assert.match(orderPageSource, /from '\.\.\/utils\/designMaterialSemantics'/)
   assert.match(orderPageSource, /材料类型 \{\{ displayText\(materialTypeDisplay\(item\)\) \}\}/)
   assert.match(orderPageSource, /materialCategoryLabel: item\.materialCategoryLabel \?\? item\.material_category_label/)
   assert.match(orderPageSource, /materialType: item\.materialType \?\? item\.material_type/)
@@ -90,7 +90,7 @@ test('设计订单页接入统一材料语义并归一化材料类型字段', ()
 })
 
 test('设计人员订单详情复用统一材料语义', () => {
-  assert.match(designAiPageSource, /from '\.\.\/\.\.\/\.\.\/utils\/designMaterialSemantics'/)
+  assert.match(designAiPageSource, /from '\.\.\/utils\/designMaterialSemantics'/)
   assert.match(designAiPageSource, /materialTypeDisplay\(item\)/)
   assert.match(designAiPageSource, /resolveMaterialCollectionCategory\(items,/)
 })

@@ -59,7 +59,7 @@ export function designApprovalNodeName(node = {}) {
   const code = designApprovalNodeCode(node).toUpperCase()
   const names = {
     DESIGN_MANAGER_APPROVAL: '设计主管审批',
-    MOLD_MANAGER_APPROVAL: '模具董事长审批',
+    MOLD_MANAGER_APPROVAL: '模具总经理审批',
     GENERAL_MANAGER_APPROVAL: '董事长审批',
     PURCHASE_MANAGER_APPROVAL: '采购主管审批',
     PROCUREMENT_MANAGER_APPROVAL: '采购主管审批',

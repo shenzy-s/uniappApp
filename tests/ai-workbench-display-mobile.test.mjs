@@ -16,7 +16,7 @@ test('mobile workbench display titles keep role keys and page paths stable', asy
   assert.deepEqual(display.AI_WORKBENCH_TITLES, {
     design_user: '设计员工作台',
     design_manager: '设计主管工作台',
-    mold_manager: '模具董事长工作台',
+    mold_manager: '模具总经理工作台',
     purchase_user: '采购人员工作台',
     purchase_manager: '采购主管工作台',
     warehouse_user: '仓库人员工作台',
@@ -37,11 +37,15 @@ test('mobile workbench display titles keep role keys and page paths stable', asy
   assert.match(landing, /general_manager:\s*'\/pages\/generalManager\/aiConversation\/index'/)
 })
 
-test('home catalog replaces legacy backend AI titles with mobile workbench titles', () => {
+test('home catalog preserves API menu titles except for the two approved sidebar aliases', () => {
   const home = read('pages/index/index.vue')
   assert.match(home, /import \{ chairmanDisplayText, workbenchTitleForPath \} from '\.\.\/\.\.\/utils\/aiWorkbenchDisplay'/)
   assert.match(home, /workbenchTitleForPath\(appPath, getRouteTitle\(route\)/)
-  assert.match(home, /workbenchTitleForPath\(\s*routeItem\?\.path \|\| resolveAiConversationPath\(route\)/)
+  const catalogItem = home.slice(home.indexOf('function createCatalogMenuItem'), home.indexOf('function catalogPrimaryRouteTitle'))
+  assert.match(catalogItem, /const catalogTitle = normalizeText\(node\.title\) \|\| getRouteTitle\(route\) \|\| '未命名菜单'/)
+  assert.match(catalogItem, /const roleResident = normalizeText\(catalogQuery\(node\)\.roleResident\)\.toLowerCase\(\)/)
+  assert.match(catalogItem, /roleResident === 'mold_manager'\s*\? '模具总经理工作台'[\s\S]*navKey === 'ai\.general-manager'[\s\S]*\? '董事长工作台'/)
+  assert.doesNotMatch(catalogItem, /workbenchTitleForPath/)
 })
 
 test('price approval accepts the legacy status but renders the chairman title', () => {

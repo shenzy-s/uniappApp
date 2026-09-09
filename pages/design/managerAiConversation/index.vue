@@ -1038,13 +1038,13 @@
           <view v-if="approvalPurchaseDetailRequired" class="approval-section approval-purchase-entry">
             <view class="approval-purchase-entry-head">
               <view>
-                <text class="section-title">{{ managerRoleKey === 'mold_manager' ? '模具董事长审批物料明细' : '采购物料明细' }}</text>
+                <text class="section-title">{{ managerRoleKey === 'mold_manager' ? '模具总经理审批物料明细' : '采购物料明细' }}</text>
                 <text v-if="approvalPurchaseDetail" class="approval-purchase-entry-count">共 {{ approvalMaterialTotal }} 条物料</text>
               </view>
               <button
                 class="material-link"
                 :disabled="approvalPurchaseDetailLoading || Boolean(approvalPurchaseDetailError)"
-                @click="openApprovalMaterial(managerRoleKey === 'mold_manager' ? '模具董事长审批物料明细' : '采购物料明细')"
+                @click="openApprovalMaterial(managerRoleKey === 'mold_manager' ? '模具总经理审批物料明细' : '采购物料明细')"
               >
                 <uni-icons type="paperclip" size="14" color="#2563eb" />
                 <text>{{ approvalPurchaseDetailLoading ? '读取中' : '查看明细' }}</text>
@@ -1577,14 +1577,14 @@ import {
   buildApprovalHistoryDetailRow,
   mergeApprovalPurchasePresentation
 } from '../utils/designApprovalPresentation'
-import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../../../utils/designMaterialSemantics'
+import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../utils/designMaterialSemantics'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
 
 const toast = useToast()
 const managerRoleKey = ref('design_manager')
-const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具董事长' : '设计主管')
+const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具总经理' : '设计主管')
 function roleKeyFromUserInfo(userInfo = {}) {
   return resolveUserRoleKeys(userInfo)
     .find((role) => role === 'mold_manager' || role === 'design_manager') || ''
@@ -4164,7 +4164,7 @@ async function loadAuthoritativeApprovalPurchaseDetail() {
     }
     if (!detail) {
       throw new Error(usesWorkflowEmbeddedDetail
-        ? '当前工作流未返回模具董事长可读取的完整采购明细，审批已暂停。'
+        ? '当前工作流未返回模具总经理可读取的完整采购明细，审批已暂停。'
         : 'ERP 权威采购明细返回为空或业务 ID 不匹配')
     }
     if (generation !== approvalPurchaseDetailGeneration) return null

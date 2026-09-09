@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 
 const root = resolve(import.meta.dirname, '..')
-const apiSource = readFileSync(resolve(root, 'api/supplier/supplier.js'), 'utf8')
+const apiSource = readFileSync(resolve(root, 'pages/supplier/api/supplier/supplier.js'), 'utf8')
 const listSource = readFileSync(resolve(root, 'pages/supplier/order/index.vue'), 'utf8')
 const detailSource = readFileSync(resolve(root, 'pages/supplier/order/detail.vue'), 'utf8')
 const itemDetailSource = readFileSync(resolve(root, 'pages/supplier/order/item-detail.vue'), 'utf8')

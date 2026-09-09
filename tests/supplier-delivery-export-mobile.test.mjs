@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const XLSX = require('xlsx-js-style')
-const source = readFileSync(new URL('../utils/supplierDeliveryExport.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../pages/supplier/utils/supplierDeliveryExport.js', import.meta.url), 'utf8')
 const model = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const page = readFileSync(new URL('../pages/supplier/residentAiConversation/index.vue', import.meta.url), 'utf8')
 const workbook = XLSX.utils.book_new()
@@ -25,8 +25,8 @@ test('选择最新发货时间，不优先带二维码或较大的数据库 ID',
   assert.equal(model.supplierExportDeliveryId({ id: 'order:88' }), '')
 })
 
-test('主包与供应商分包调用相同真实接口并带登录凭证', async () => {
-  for (const file of ['api/supplier/supplier.js', 'pages/supplier/api/supplier/supplier.js']) {
+test('供应商分包调用真实接口并带登录凭证', async () => {
+  for (const file of ['pages/supplier/api/supplier/supplier.js']) {
     const apiSource = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
       .replace(/^import .*$/gm, '').replace(/^export /gm, '')
     let options

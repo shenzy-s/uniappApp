@@ -13,7 +13,7 @@ test('mobile drawer preserves the order returned by menu APIs', () => {
   assert.doesNotMatch(backendGroups, /applyMenuGroupDisplayOrder/)
   assert.doesNotMatch(backendGroups, /mergeStaticFallbackItems/)
   assert.doesNotMatch(visibleItems, /reorderProcessorItems/)
-  assert.match(groupedMenus, /return buildCatalogGroups\(\)\s*\.map\(filterVisibleItems\)/)
+  assert.match(groupedMenus, /ensureProcessorRejectReasonItem\(buildCatalogGroups\(\)\)\s*\.map\(filterVisibleItems\)/)
   assert.doesNotMatch(groupedMenus, /mergeStaticFallbackItems\(buildCatalogGroups\(\)\)/)
   assert.doesNotMatch(groupedMenus, /buildStaticGroups/)
   assert.match(groupedMenus, /return groups/)

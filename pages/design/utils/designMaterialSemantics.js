@@ -1,3 +1,4 @@
+// Material presentation rules used only by the design subpackage.
 const STEEL_CATEGORY_ALIASES = new Set([
   'steel',
   'steel_plate',

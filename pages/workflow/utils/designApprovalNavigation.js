@@ -1,3 +1,4 @@
+// Workflow-subpackage-only design-order approval routing.
 export const DESIGN_ORDER_BUSINESS_TYPE = 'design_order'
 export const DESIGN_ORDER_APPROVAL_PATH = '/pages/design/managerAiConversation/index'
 

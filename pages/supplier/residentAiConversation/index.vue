@@ -1424,7 +1424,7 @@
 </template>
 
 <script setup>
-import { supplierExportDeliveryId, latestSupplierDelivery, prepareSupplierDeliveryExcel, openSupplierDeliveryExcel } from '../../../utils/supplierDeliveryExport'
+import { supplierExportDeliveryId, latestSupplierDelivery, prepareSupplierDeliveryExcel, openSupplierDeliveryExcel } from '../utils/supplierDeliveryExport'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import qrcodeGenerator from 'qrcode-generator'

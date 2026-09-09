@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const read = (relative) => readFileSync(new URL(`../${relative}`, import.meta.url), 'utf8')
-const navigationSource = read('utils/designApprovalNavigation.js')
+const navigationSource = read('pages/workflow/utils/designApprovalNavigation.js')
 const navigation = await import(`data:text/javascript;base64,${Buffer.from(navigationSource).toString('base64')}`)
 const pageSource = read('pages/workflow/todo/index.vue')
 
