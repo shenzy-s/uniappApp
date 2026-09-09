@@ -1240,71 +1240,107 @@
           </view>
           <view v-else-if="!approvalMaterialSections.length" class="approval-empty">{{ approvalLabels.noMaterial }}</view>
           <view v-else class="approval-material-sections">
-            <view v-for="(section, sectionIndex) in approvalMaterialSections" :key="`approval-material-${sectionIndex}`" class="approval-material-section">
-              <view class="approval-material-section-head">
-                <view>
-                  <text>{{ widgetSectionTitle(section) }}</text>
-                  <text>{{ approvalMaterialSectionTotal(section) }} 条明细</text>
-                </view>
+            <view class="approval-material-heading">
+              <view>
+                <text>采购申请</text>
+                <text>{{ approvalMaterialHeadingNo }}</text>
               </view>
+              <view>
+                <text>模具号</text>
+                <text>{{ approvalMaterialHeadingMoldNo }}</text>
+              </view>
+              <view>
+                <text>明细数量</text>
+                <text>{{ approvalMaterialTotal }} 条</text>
+              </view>
+            </view>
+            <view v-for="(section, sectionIndex) in approvalMaterialSections" :key="`approval-material-${sectionIndex}`" class="approval-material-section">
               <scroll-view v-if="widgetRows(section).length" class="approval-material-table-scroll" scroll-x>
-                <view class="widget-table" :style="widgetTableStyle(section)">
-                  <view class="widget-row widget-head" :style="widgetRowStyle(section)">
-                    <text v-for="column in widgetColumns(section)" :key="column.key">{{ column.label }}</text>
+                <view class="widget-table approval-material-table" :style="approvalMaterialTableStyle(section)">
+                  <view class="widget-row widget-head approval-material-row" :style="approvalMaterialRowStyle(section)">
+                    <view
+                      v-for="column in widgetColumns(section)"
+                      :key="column.key"
+                      :class="['approval-material-cell', approvalMaterialCellAlignClass(column)]"
+                    >
+                      <text>{{ column.label }}</text>
+                    </view>
                   </view>
-                  <view v-for="(row, rowIndex) in widgetRows(section)" :key="approvalMaterialRowKey(row, rowIndex, sectionIndex)" class="approval-material-row-wrap">
-                    <view class="widget-row approval-material-row" :style="widgetRowStyle(section)" @click.stop="openApprovalMaterialItem(row)">
-                    <view v-for="column in widgetColumns(section)" :key="column.key" class="approval-material-cell">
+                  <view
+                    v-for="(row, rowIndex) in widgetRows(section)"
+                    :key="approvalMaterialRowKey(row, rowIndex, sectionIndex)"
+                    class="widget-row approval-material-row"
+                    :style="approvalMaterialRowStyle(section)"
+                    @click.stop="openApprovalMaterialItem(row)"
+                  >
+                    <view
+                      v-for="column in widgetColumns(section)"
+                      :key="column.key"
+                      :class="['approval-material-cell', approvalMaterialCellAlignClass(column)]"
+                    >
                       <view v-if="isIdleDecisionColumn(column)" class="approval-idle-cell">
-                        <view v-if="idleDecisionDisplayLines(row).length && (!canChooseIdleMaterial(row) || canReleaseIdleMaterial(row))" class="approval-idle-label">
-                          <text v-for="(line, lineIndex) in idleDecisionDisplayLines(row)" :key="`idle-line-${lineIndex}`">{{ line }}</text>
-                        </view>
-                        <button v-if="canChooseIdleMaterial(row)" class="approval-idle-trigger" :disabled="idleActionLoading" @click.stop="openIdleDecision(row)">
-                          有可用闲置料
-                        </button>
-                        <button v-if="canReleaseIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="releaseIdleDecision(row)">
-                          释放
-                        </button>
-                        <button v-if="canReselectIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="openIdleDecision(row)">
-                          重选
-                        </button>
-                        <text v-if="!idleDecisionDisplayLines(row).length && !canChooseIdleMaterial(row) && !canReleaseIdleMaterial(row) && !canReselectIdleMaterial(row)">-</text>
+                        <text
+                          v-if="canChooseIdleMaterial(row)"
+                          class="approval-idle-tag warning"
+                          @click.stop="openIdleDecision(row)"
+                        >{{ approvalIdleDecisionLabel(row) || '有可用闲置料' }}</text>
+                        <text
+                          v-else-if="approvalIdleDecisionLabel(row)"
+                          :class="['approval-idle-tag', approvalIdleTagTone(row)]"
+                        >{{ approvalIdleDecisionLabel(row) }}</text>
+                        <button
+                          v-if="canReleaseIdleMaterial(row)"
+                          class="approval-idle-link"
+                          :disabled="idleActionLoading"
+                          @click.stop="releaseIdleDecision(row)"
+                        >释放</button>
+                        <button
+                          v-if="canReselectIdleMaterial(row)"
+                          class="approval-idle-link"
+                          :disabled="idleActionLoading"
+                          @click.stop="openIdleDecision(row)"
+                        >重选</button>
+                        <text v-if="!canChooseIdleMaterial(row) && !approvalIdleDecisionLabel(row) && !canReleaseIdleMaterial(row) && !canReselectIdleMaterial(row)">-</text>
                       </view>
                       <view v-else-if="isApprovalDrawingColumn(column)" class="approval-drawing-cell">
-                        <text :class="approvalDrawingStatusClass(row)">{{ approvalDrawingStatusLabel(row) }}</text>
-                        <button v-if="approvalDrawingCanPreview(row)" class="approval-drawing-action" @click.stop="previewOrderDrawing(row)">
-                          查看图纸
-                        </button>
+                        <button
+                          v-if="approvalDrawingCanPreview(row)"
+                          class="approval-drawing-action"
+                          @click.stop="previewOrderDrawing(row)"
+                        >查看图纸</button>
+                        <text v-else :class="approvalDrawingStatusClass(row)">{{ approvalDrawingStatusLabel(row) }}</text>
+                      </view>
+                      <text v-else-if="isApprovalQuantityColumn(column)">{{ approvalMaterialQuantityText(row) }}</text>
+                      <view v-else-if="isApprovalActionColumn(column)" class="approval-action-cell">
+                        <button
+                          v-if="approvalItemEditable(row)"
+                          class="approval-action-link"
+                          @click.stop="openApprovalItemEdit(row)"
+                        >修改</button>
+                        <text v-else class="approval-action-disabled">{{ approvalItemBlockedReason(row) || '禁止修改' }}</text>
                       </view>
                       <text v-else>{{ cellText(tableCellValue(row, column.key)) }}</text>
-                    </view>
-                    </view>
-                    <view class="approval-material-row-footer" @click.stop>
-                      <view class="approval-material-row-hint">
-                        <text>{{ approvalMaterialRowLabel(row) }}</text>
-                        <text v-if="!approvalItemEditable(row) && approvalItemBlockedReason(row)">{{ approvalItemBlockedReason(row) }}</text>
-                      </view>
-                      <button v-if="approvalItemEditable(row)" class="approval-material-action edit" @click.stop="openApprovalMaterialItem(row)">
-                        修改
-                      </button>
-                      <button v-if="approvalDrawingCanPreview(row)" class="approval-material-action preview" @click.stop="previewOrderDrawing(row)">
-                        查看图纸
-                      </button>
-                      <button v-if="approvalDrawingCanDownload(row)" class="approval-material-action download" @click.stop="downloadOrderDrawing(row)">
-                        下载
-                      </button>
                     </view>
                   </view>
                 </view>
               </scroll-view>
               <view v-else class="approval-empty">{{ section.emptyText || '暂无物料明细。' }}</view>
             </view>
-            <view v-if="approvalMaterialCanLoadMore" class="approval-material-load-more">
+            <view v-if="approvalMaterialTotal" class="approval-material-pagination">
+              <text>每页 {{ DESIGN_APPROVAL_PURCHASE_PAGE_SIZE }} 条</text>
               <text>已展示 {{ approvalMaterialVisibleCount }} / {{ approvalMaterialTotal }} 条</text>
-              <button class="small-btn" :disabled="approvalPurchaseDetailLoading" @click="loadMoreApprovalMaterialRows">加载更多</button>
+              <button
+                v-if="approvalMaterialCanLoadMore"
+                class="small-btn"
+                :disabled="approvalPurchaseDetailLoading"
+                @click="loadMoreApprovalMaterialRows"
+              >加载更多</button>
             </view>
           </view>
         </scroll-view>
+        <view class="approval-material-footer">
+          <button class="approval-material-close" @click="approvalMaterialPopup?.close()">关闭</button>
+        </view>
       </view>
     </uni-popup>
 
@@ -1886,14 +1922,17 @@ const approvalMaterialSourceSections = computed(() => {
   }
   return buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value)
 })
-const approvalMaterialSections = computed(() => approvalMaterialSourceSections.value.map((section) => ({
-  ...section,
-  rows: paginateDesignApprovalPurchaseRows(
-    widgetRows(section),
-    approvalMaterialPage.value,
-    DESIGN_APPROVAL_PURCHASE_PAGE_SIZE
-  )
-})))
+const approvalMaterialSections = computed(() => approvalMaterialSourceSections.value.map((section) => {
+  const next = withApprovalMaterialActionColumn(section)
+  return {
+    ...next,
+    rows: paginateDesignApprovalPurchaseRows(
+      widgetRows(next),
+      approvalMaterialPage.value,
+      DESIGN_APPROVAL_PURCHASE_PAGE_SIZE
+    )
+  }
+}))
 const approvalMaterialTotal = computed(() => approvalMaterialSourceSections.value.reduce((total, section) => total + widgetRows(section).length, 0))
 const approvalMaterialVisibleCount = computed(() => approvalMaterialSections.value.reduce((total, section) => total + widgetRows(section).length, 0))
 const approvalMaterialCanLoadMore = computed(() => approvalMaterialVisibleCount.value < approvalMaterialTotal.value)
@@ -1963,6 +2002,26 @@ const approvalBusinessMeta = computed(() => {
 })
 const approvalSummary = computed(() => buildApprovalSummary(activeApprovalDetail.value, activeApprovalWidget.value, approvalWorkflowRows.value, activeApprovalSelected.value))
 const approvalMaterialSubtitle = computed(() => displayValue(firstText(activeApprovalWidget.value?.subtitle, activeApprovalWidget.value?.title, approvalSummary.value.headline), '设计上传提交明细'))
+const approvalMaterialHeadingNo = computed(() => displayValue(firstText(
+  approvalPurchaseDetail.value?.requestNo,
+  approvalPurchaseDetail.value?.orderNo,
+  approvalPurchaseDetail.value?.businessNo,
+  approvalPurchaseDetail.value?.request_no,
+  approvalPurchaseDetail.value?.order_no,
+  approvalPurchaseDetail.value?.business_no,
+  approvalSummary.value.requestNo,
+  approvalRequestNo(activeApprovalDetail.value),
+  approvalRequestNo(activeApprovalSelected.value)
+), '-'))
+const approvalMaterialHeadingMoldNo = computed(() => displayValue(firstText(
+  approvalPurchaseDetail.value?.moldNo,
+  approvalPurchaseDetail.value?.moldCode,
+  approvalPurchaseDetail.value?.mold_no,
+  approvalPurchaseDetail.value?.mold_code,
+  approvalMoldNo(activeApprovalDetail.value),
+  approvalMoldNo(activeApprovalSelected.value),
+  approvalPresentationValue(activeApprovalDetail.value, 'moldNo', 'mold_no', 'moldCode', 'mold_code')
+), '-'))
 const approvalExpectedDateField = computed(() => normalizeList(activeApprovalInteraction.value?.schema).find((field) => {
   const item = record(field)
   return firstText(item.name, item.prop) === 'expectedDate' && item.type === 'date'
@@ -3531,20 +3590,20 @@ function buildAuthoritativeApprovalMaterialSections(detail = {}) {
     return row
   })
   const columns = [
-    { key: 'seq', label: '序号' },
-    { key: 'materialNo', label: '编码' },
-    { key: 'materialName', label: '名称' },
-    { key: 'materialMark', label: '材质' },
-    { key: 'specification', label: '规格' },
-    { key: 'materialType', label: '材料类型' },
-    { key: 'quantity', label: '数量' },
-    { key: 'unit', label: '单位' }
+    { key: 'seq', label: '序号', width: 80, align: 'center' },
+    { key: 'materialNo', label: '编码', width: 200 },
+    { key: 'materialName', label: '名称', width: 180 }
   ]
-  if (authoritativeApprovalDrawingColumn(category)) columns.push({ key: 'drawing', label: '图纸' })
-  columns.push({ key: 'idleDecision', label: '闲置匹配' })
-  columns.push({ key: 'statusLabel', label: '状态' })
-  columns.push({ key: 'supplierName', label: '供应商' })
-  columns.push({ key: 'modifyReason', label: '修改原因' })
+  if (authoritativeApprovalDrawingColumn(category)) columns.push({ key: 'drawing', label: '图纸', width: 148, align: 'center' })
+  columns.push({ key: 'materialMark', label: '材质', width: 130 })
+  columns.push({ key: 'specification', label: '规格', width: 240 })
+  columns.push({ key: 'materialType', label: '材料类型', width: 160 })
+  columns.push({ key: 'quantity', label: '数量', width: 140, align: 'right' })
+  columns.push({ key: 'idleDecision', label: '闲置匹配', width: 200, align: 'center' })
+  columns.push({ key: 'statusLabel', label: '状态', width: 120, align: 'center' })
+  columns.push({ key: 'supplierName', label: '供应商', width: 150 })
+  columns.push({ key: 'modifyReason', label: '修改原因', width: 180 })
+  columns.push({ key: 'actions', label: '操作', width: 140, align: 'center' })
   return [{
     title: category === 'mixed' ? '采购物料明细（混合）' : '采购物料明细',
     rows,
@@ -4198,7 +4257,7 @@ function openApprovalMaterial(title = approvalLabels.material) {
     toast.showErrorToast(approvalLabels.noMaterial)
     return
   }
-  approvalMaterialTitle.value = title || approvalLabels.material
+  approvalMaterialTitle.value = title || '采购明细'
   approvalMaterialPopup.value?.open('bottom')
 }
 
@@ -4914,13 +4973,98 @@ function widgetRows(section) { return normalizeList(section.rows || section.item
 function widgetColumns(section) {
   const cols = normalizeList(section.columns).map((column) => ({
     key: firstText(column.key, column.dataIndex, column.field, column.name),
-    label: firstText(column.label, column.title, column.name)
+    label: firstText(column.label, column.title, column.name),
+    width: Number(column.width) || 0,
+    align: firstText(column.align)
   })).filter((column) => column.key)
   if (cols.length) return cols
   return Object.keys(widgetRows(section)[0] || {}).slice(0, 4).map((key) => ({ key, label: key }))
 }
 function widgetTableStyle(section) { const count = Math.max(widgetColumns(section).length, 1); return `min-width:${Math.max(count * 150, 520)}rpx;` }
 function widgetRowStyle(section) { return `grid-template-columns: repeat(${Math.max(widgetColumns(section).length, 1)}, minmax(130rpx, 1fr));` }
+const APPROVAL_MATERIAL_COLUMN_WIDTHS = Object.freeze({
+  seq: 80,
+  materialNo: 200,
+  materialName: 180,
+  drawing: 148,
+  materialMark: 130,
+  specification: 240,
+  materialType: 160,
+  quantity: 140,
+  idleDecision: 200,
+  statusLabel: 120,
+  supplierName: 150,
+  modifyReason: 180,
+  actions: 140
+})
+function approvalMaterialColumnWidth(column = {}) {
+  const explicit = Number(column.width)
+  if (Number.isFinite(explicit) && explicit > 0) return explicit
+  return APPROVAL_MATERIAL_COLUMN_WIDTHS[firstText(column.key)] || 150
+}
+function approvalMaterialColumnAlign(column = {}) {
+  const explicit = firstText(column.align)
+  if (explicit) return explicit
+  const key = firstText(column.key)
+  if (['seq', 'drawing', 'idleDecision', 'statusLabel', 'actions', 'action'].includes(key)) return 'center'
+  if (key === 'quantity') return 'right'
+  return 'left'
+}
+function approvalMaterialCellAlignClass(column = {}) {
+  const align = approvalMaterialColumnAlign(column)
+  return align === 'center' || align === 'right' ? `align-${align}` : ''
+}
+function approvalMaterialTableStyle(section) {
+  const columns = widgetColumns(section)
+  const total = columns.reduce((sum, column) => sum + approvalMaterialColumnWidth(column), 0)
+  return `min-width:${Math.max(total, 520)}rpx;`
+}
+function approvalMaterialRowStyle(section) {
+  const columns = widgetColumns(section)
+  return `grid-template-columns: ${columns.map((column) => `${approvalMaterialColumnWidth(column)}rpx`).join(' ')};`
+}
+function isApprovalQuantityColumn(column = {}) {
+  return ['quantity', 'qty', 'num'].includes(firstText(column.key, column.prop, column.field).toLowerCase())
+}
+function isApprovalActionColumn(column = {}) {
+  const key = firstText(column.key, column.prop, column.field).toLowerCase()
+  const label = firstText(column.label, column.title, column.name)
+  return key === 'actions' || key === 'action' || label === '操作'
+}
+function withApprovalMaterialActionColumn(section = {}) {
+  const columns = widgetColumns(section)
+  if (columns.some((column) => isApprovalActionColumn(column))) return { ...section, columns }
+  return {
+    ...section,
+    columns: [...columns, { key: 'actions', label: '操作', width: 140, align: 'center' }]
+  }
+}
+function approvalMaterialQuantityText(row = {}) {
+  const raw = firstText(row.quantity, row.qty, row.num)
+  const number = Number(raw)
+  const quantity = Number.isFinite(number)
+    ? (Number.isInteger(number) ? String(number) : number.toFixed(3).replace(/0+$/, '').replace(/\.$/, ''))
+    : (raw || '-')
+  const unit = firstText(row.unit, row.unitName, row.unit_name)
+  return unit ? `${quantity} ${unit}` : quantity
+}
+function approvalIdleDecisionLabel(row = {}) {
+  const label = firstText(row.scrapDecisionLabel, row.scrap_decision_label)
+  if (label) return label
+  const decision = firstText(row.scrapDecision, row.scrap_decision).toLowerCase()
+  if (decision === 'skip') return '不使用闲置料'
+  if (decision === 'partial') return '部分使用闲置料'
+  if (decision === 'use') return '已使用闲置料'
+  return ''
+}
+function approvalIdleTagTone(row = {}) {
+  if (canChooseIdleMaterial(row)) return 'warning'
+  const decision = firstText(row.scrapDecision, row.scrap_decision).toLowerCase()
+  const status = idleDecisionStatus(row)
+  if (decision === 'skip' || status === 'skipped') return 'info'
+  if (approvalIdleDecisionLabel(row)) return 'success'
+  return ''
+}
 function approvalMaterialSectionTotal(section = {}) {
   const explicit = Number(section.__totalRows)
   return Number.isFinite(explicit) && explicit >= 0 ? explicit : widgetRows(section).length
@@ -4960,12 +5104,6 @@ function approvalItemBlockedReason(row = {}) {
   const editability = approvalItemEditability(row)
   if (!rowDetailId(row) && editability.editable) return '物料明细缺少标识，无法修改'
   return editability.reason
-}
-function approvalMaterialRowLabel(row = {}) {
-  const no = firstText(row.materialNo, row.material_no, row.code, row.itemCode, row.item_code)
-  const name = firstText(row.materialName, row.material_name, row.name, row.itemName, row.item_name)
-  const seq = firstText(row.seq, row.lineNo, row.line_no)
-  return [seq ? `#${seq}` : '', no, name].filter(Boolean).join(' / ') || '物料明细'
 }
 function isApprovalDrawingColumn(column = {}) {
   const key = firstText(column.key, column.prop, column.field).toLowerCase()
@@ -7911,12 +8049,20 @@ onUnload(() => {
 .widget-row text:last-child { border-right:0; }
 .widget-head { background:#f1f5f9; }
 .widget-head text { color:#0f172a !important; font-weight:900 !important; }
-.approval-material-cell { min-width:0; padding:12rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; font-weight:500; word-break:break-word; box-sizing:border-box; display:flex; align-items:center; }
+.approval-material-cell { min-width:0; height:72rpx; padding:0 12rpx; border-right:1rpx solid #ebeef5; color:#606266; font-size:24rpx; line-height:1.35; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; word-break:keep-all; box-sizing:border-box; display:flex; align-items:center; }
 .approval-material-cell:last-child { border-right:0; }
-.approval-material-cell text { min-width:0; padding:0 !important; border-right:0 !important; color:#334155 !important; font-size:20rpx !important; line-height:1.35; }
-.approval-idle-cell { width:100%; min-width:0; display:flex; align-items:center; gap:8rpx; flex-wrap:wrap; }
+.approval-material-cell.align-center { justify-content:center; text-align:center; }
+.approval-material-cell.align-right { justify-content:flex-end; text-align:right; }
+.approval-material-cell text { min-width:0; padding:0 !important; border-right:0 !important; color:#606266 !important; font-size:24rpx !important; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.approval-idle-cell { width:100%; min-width:0; display:flex; align-items:center; justify-content:center; gap:8rpx; flex-wrap:nowrap; overflow:hidden; }
 .approval-idle-label { display:grid; gap:3rpx; color:#166534; font-size:20rpx; line-height:1.3; }
 .approval-idle-label text { color:#166534 !important; font-weight:800 !important; }
+.approval-idle-tag { max-width:100%; height:44rpx; padding:0 12rpx; border-radius:8rpx; font-size:22rpx !important; line-height:44rpx; font-weight:600 !important; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-idle-tag.warning { border:1rpx solid #f5dab1; background:#fdf6ec; color:#e6a23c !important; }
+.approval-idle-tag.success { border:1rpx solid #e1f3d8; background:#f0f9eb; color:#67c23a !important; }
+.approval-idle-tag.info { border:1rpx solid #e9e9eb; background:#f4f4f5; color:#909399 !important; }
+.approval-idle-link { flex:0 0 auto; width:auto; height:auto; min-height:0; margin:0; padding:0; border:0; background:transparent; color:#409eff; font-size:22rpx; font-weight:600; line-height:1.2; }
+.approval-idle-link[disabled] { opacity:.55; }
 .approval-idle-trigger,.approval-idle-release { width:auto; min-height:44rpx; height:44rpx; margin:0; padding:0 12rpx; border-radius:999rpx; font-size:19rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
 .approval-idle-trigger { border:1rpx solid #fdba74; background:#fff7ed; color:#ea580c; }
 .approval-idle-release { border:1rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
@@ -8201,29 +8347,31 @@ onUnload(() => {
 .approval-material-popup { height:82vh; padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
 .approval-material-body { flex:1; min-height:0; padding-top:18rpx; }
 .approval-material-sections { display:grid; gap:16rpx; }
-.approval-material-section { border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
-.approval-material-section-head { min-height:72rpx; padding:14rpx 16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fbff; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
-.approval-material-section-head view { min-width:0; display:grid; gap:4rpx; }
-.approval-material-section-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
-.approval-material-section-head text:last-child { color:#64748b; font-size:20rpx; }
+.approval-material-heading { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1rpx solid #e5e7eb; border-radius:16rpx; overflow:hidden; background:#fff; }
+.approval-material-heading > view { min-width:0; padding:20rpx 24rpx; border-right:1rpx solid #e5e7eb; display:grid; gap:8rpx; }
+.approval-material-heading > view:last-child { border-right:0; }
+.approval-material-heading text:first-child { color:#8a95a8; font-size:22rpx; }
+.approval-material-heading text:last-child { color:#1f2937; font-size:26rpx; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-material-section { border:1rpx solid #ebeef5; border-radius:8rpx; background:#fff; overflow:hidden; }
 .approval-material-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
-.approval-material-row-wrap { border-bottom:1rpx solid #e2e8f0; }
-.approval-material-row-wrap:last-child { border-bottom:0; }
-.approval-material-row { background:#fff; }
-.approval-material-row:active { background:#f8fbff; }
-.approval-material-row-footer { min-height:62rpx; padding:10rpx 12rpx; border-top:1rpx solid #eef2f7; background:#f8fbff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
-.approval-material-row-hint { flex:1; min-width:0; display:grid; gap:3rpx; }
-.approval-material-row-hint text:first-child { color:#334155; font-size:20rpx; line-height:1.35; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.approval-material-row-hint text:last-child { color:#b45309; font-size:18rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.approval-material-action { flex:0 0 auto; min-width:74rpx; height:44rpx; min-height:44rpx; margin:0; padding:0 12rpx; border-radius:8rpx; font-size:19rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
-.approval-material-action.edit { border:1rpx solid #2563eb; background:#2563eb; color:#fff; }
-.approval-material-action.preview { border:1rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
-.approval-material-action.download { border:1rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
-.approval-drawing-cell { width:100%; min-width:0; display:flex; align-items:center; gap:8rpx; flex-wrap:wrap; }
-.approval-drawing-status { color:#64748b; font-size:19rpx; line-height:1.3; }
-.approval-drawing-status.ready { color:#047857; font-weight:900; }
-.approval-drawing-status.unavailable { color:#b91c1c; }
-.approval-drawing-action { flex:0 0 auto; min-height:40rpx; height:40rpx; margin:0; padding:0 10rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:18rpx; font-weight:900; }
+.approval-material-table { border-top:0; }
+.approval-material-row { background:#fff; align-items:center; min-height:72rpx; border-bottom:1rpx solid #ebeef5; }
+.approval-material-row.widget-head { background:#f5f7fa; }
+.approval-material-row.widget-head .approval-material-cell text { color:#909399 !important; font-weight:700 !important; }
+.approval-material-row:last-child { border-bottom:0; }
+.approval-material-row:active { background:#f5f7fa; }
+.approval-material-pagination { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:16rpx; }
+.approval-material-pagination text { color:#8a95a8; font-size:22rpx; white-space:nowrap; }
+.approval-material-footer { flex:0 0 auto; padding-top:16rpx; display:flex; justify-content:flex-end; }
+.approval-material-close { width:auto; min-width:128rpx; height:64rpx; min-height:64rpx; margin:0; padding:0 28rpx; border:1rpx solid #dcdfe6; border-radius:8rpx; background:#fff; color:#606266; font-size:26rpx; }
+.approval-drawing-cell { width:100%; min-width:0; display:flex; align-items:center; justify-content:center; gap:8rpx; flex-wrap:nowrap; overflow:hidden; }
+.approval-drawing-status { color:#909399; font-size:24rpx; line-height:1.3; }
+.approval-drawing-status.ready { color:#67c23a; font-weight:700; }
+.approval-drawing-status.unavailable { color:#f56c6c; }
+.approval-drawing-action { flex:0 0 auto; width:auto; min-height:0; height:auto; margin:0; padding:0; border:0; background:transparent; color:#409eff; font-size:24rpx; font-weight:500; }
+.approval-action-cell { width:100%; min-width:0; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+.approval-action-link { flex:0 0 auto; width:auto; min-height:0; height:auto; margin:0; padding:0; border:0; background:transparent; color:#409eff; font-size:24rpx; font-weight:500; }
+.approval-action-disabled { min-width:0; color:#c0c4cc !important; font-size:22rpx !important; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .approval-item-edit-popup { height:72vh; padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
 .approval-item-edit-body { flex:1; min-height:0; padding-top:18rpx; }
 .approval-item-edit-context { padding:14rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }

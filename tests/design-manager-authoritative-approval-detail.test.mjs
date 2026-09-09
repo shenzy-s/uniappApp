@@ -245,7 +245,7 @@ test('设计主管审批页接入 ERP 权威明细、错误重试、稳定分页
   assert.match(managerPage, /options\.taskId|options\['taskId'\]|resolveDesignApprovalPurchaseContext\(options\)/)
   assert.match(managerPage, /options\.businessId|options\['businessId'\]|resolveDesignApprovalPurchaseContext\(options\)/)
   assert.match(managerPage, /resolveDesignApprovalPurchaseContext|findDesignApprovalRouteRow/)
-  assert.match(managerPage, /columns\.push\(\{ key: 'supplierName', label: '供应商' \}\)[\s\S]*?columns\.push\(\{ key: 'modifyReason', label: '修改原因' \}\)/)
+  assert.match(managerPage, /columns\.push\(\{ key: 'supplierName', label: '供应商'[\s\S]*?columns\.push\(\{ key: 'modifyReason', label: '修改原因'/)
   assert.doesNotMatch(managerPage, /if \(category !== 'hardware'\) columns\.push\(\{ key: 'modifyReason'/)
 })
 
