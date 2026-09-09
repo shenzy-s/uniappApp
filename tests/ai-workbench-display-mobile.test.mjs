@@ -37,6 +37,15 @@ test('mobile workbench display titles keep role keys and page paths stable', asy
   assert.match(landing, /general_manager:\s*'\/pages\/generalManager\/aiConversation\/index'/)
 })
 
+test('班组长侧边栏关闭按钮固定在标题栏右侧', () => {
+  const teamLeaderPage = read('pages/production/teamLeaderAiConversation/index.vue')
+
+  assert.match(teamLeaderPage, /class="icon-btn drawer-session-close"/)
+  assert.match(teamLeaderPage, /\.drawer-head \{ width: 100%;[^}]*box-sizing: border-box;/)
+  assert.match(teamLeaderPage, /\.drawer-title \{ flex: 1; min-width: 0;/)
+  assert.match(teamLeaderPage, /\.drawer-session-close \{ flex: 0 0 60rpx; margin-left: auto; \}/)
+})
+
 test('home catalog preserves API menu titles except for the two approved sidebar aliases', () => {
   const home = read('pages/index/index.vue')
   assert.match(home, /import \{ chairmanDisplayText, workbenchTitleForPath \} from '\.\.\/\.\.\/utils\/aiWorkbenchDisplay'/)

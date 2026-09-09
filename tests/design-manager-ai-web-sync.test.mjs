@@ -57,6 +57,15 @@ test("design manager mobile tabs match the supplier workbench presentation", () 
   assert.match(pageSource, /\.mode-tab\.active \{ background:#dce8f5; \}/, "selected tab should match the supplier active state");
 });
 
+test("design manager drawer matches the design user workbench presentation", () => {
+  assert.match(pageSource, /<uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">/);
+  assert.match(pageSource, /class="icon-btn drawer-session-close"/);
+  assert.match(pageSource, /<uni-icons type="chatbubble" size="17" color="#64748b"/);
+  assert.match(pageSource, /\.drawer-link \{[^}]*min-height:72rpx[^}]*border-radius:14rpx[^}]*background:transparent/);
+  assert.match(pageSource, /\.drawer-link\.active \{ background:#dde7f3; \}/);
+  assert.match(pageSource, /\.drawer-nav \.drawer-link::after,\.drawer-session-close::after \{ border:0; \}/);
+});
+
 test("design manager new sessions only send fields accepted by the sessions endpoint", () => {
   for (const source of [apiSource, subpackageApiSource]) {
     const start = source.indexOf("async createChatSession");

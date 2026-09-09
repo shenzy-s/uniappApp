@@ -1459,25 +1459,25 @@
 
     <procurement-amount-tree-popup ref="amountTreePopup" />
 
-    <uni-popup ref="sessionDrawer" type="left">
+    <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
           <text class="drawer-title">{{ roleLabelText }}</text>
-          <button class="drawer-close" @click="closeSessionDrawer">
-            <uni-icons type="closeempty" size="24" color="#64748b" />
+          <button class="icon-btn drawer-session-close" @click="closeSessionDrawer">
+            <uni-icons type="closeempty" size="19" color="#64748b" />
           </button>
         </view>
         <view class="drawer-nav">
           <button :class="drawerModeClass('todo')" @click="openTodo">
-            <uni-icons type="checkbox" size="17" color="#0f172a" />
+            <uni-icons type="checkbox" size="17" color="#334155" />
             <text>待办事项</text>
           </button>
           <button :class="drawerModeClass('orderCenter')" @click="openOrderCenter">
-            <uni-icons type="list" size="17" color="#0f172a" />
+            <uni-icons type="list" size="17" color="#334155" />
             <text>订单中心</text>
           </button>
           <button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat">
-            <uni-icons type="plusempty" size="17" color="#0f172a" />
+            <uni-icons type="plusempty" size="17" color="#334155" />
             <text>新对话</text>
           </button>
         </view>
@@ -1494,11 +1494,11 @@
           />
           <view class="drawer-section">
             <view class="drawer-section-title">
-              <uni-icons type="chat" size="17" color="#64748b" />
-              <text>对话</text>
+              <uni-icons type="chatbubble" size="17" color="#64748b" />
+              <text>历史记录</text>
             </view>
             <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
-            <view v-else-if="!arrayLength(localSessions)" class="session-empty">暂无对话</view>
+            <view v-else-if="!arrayLength(localSessions)" class="session-empty">暂无历史会话</view>
             <template v-else>
               <view
                 v-for="item in localSessions"
@@ -13192,12 +13192,16 @@ onUnload(() => {
 .drawer-title {
   font-size: 30rpx;
   font-weight: 900;
+  color: #0f172a;
 }
-.drawer-close {
+.drawer-session-close {
   width: 58rpx;
   height: 58rpx;
-  border-radius: 50%;
-  background: #eef2f7;
+  min-height: 58rpx;
+  border: 0 !important;
+  border-radius: 12rpx;
+  background: #f1f5f9;
+  box-shadow: none !important;
 }
 .drawer-nav {
   padding: 18rpx 0;
@@ -13206,20 +13210,29 @@ onUnload(() => {
 .drawer-link {
   width: 100%;
   height: 72rpx;
+  min-height: 72rpx;
   margin: 0 0 10rpx;
   padding: 0 18rpx;
   border: 0;
-  border-radius: 10rpx;
+  border-radius: 14rpx;
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 12rpx;
-  font-size: 25rpx;
-  font-weight: 900;
 }
 .drawer-link.active {
-  background: #dbe7f6;
+  background: #dde7f3;
+}
+.drawer-link text {
+  margin-left: 12rpx;
+  color: #334155;
+  font-size: 25rpx;
+  font-weight: 800;
+}
+.drawer-nav .drawer-link::after,
+.drawer-session-close::after,
+.session-delete::after {
+  border: 0;
 }
 .drawer-content-scroll {
   flex: 1;
@@ -13232,23 +13245,29 @@ onUnload(() => {
 }
 .drawer-section-title {
   display: flex;
-  gap: 10rpx;
-  padding: 0 14rpx 14rpx;
+  align-items: center;
+  padding: 0 14rpx 12rpx;
+}
+.drawer-section-title text {
+  margin-left: 10rpx;
   color: #64748b;
-  font-size: 27rpx;
+  font-size: 24rpx;
   font-weight: 900;
 }
 .session-empty {
-  padding: 16rpx 14rpx;
+  padding: 24rpx 14rpx;
   color: #94a3b8;
-  font-size: 24rpx;
+  font-size: 23rpx;
 }
 .session-item {
+  position: relative;
   min-height: 72rpx;
-  padding: 12rpx 10rpx 12rpx 18rpx;
+  padding: 12rpx 8rpx 12rpx 18rpx;
   border-radius: 14rpx;
   display: flex;
   align-items: center;
+  gap: 8rpx;
+  background: transparent;
 }
 .session-item.active {
   background: #eaf2ff;

@@ -14,6 +14,7 @@ const partStatusPopup = read('components/ai/PartStatusTimelinePopup.vue')
 const quoteStatusComponent = read('components/purchase-agent-quote-status/purchase-agent-quote-status.vue')
 const splitWorkbenchComponent = read('components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
 const roleWorkbenchHeader = read('components/ai/RoleAiWorkbenchHeader.vue')
+const aiConversationDrawer = read('components/ai/AiConversationDrawer.vue')
 const purchaseAiWorkbenchApi = read('api/purchase/aiWorkbench.js')
 const purchaseSubpackageAiWorkbenchApi = read('pages/purchase/api/purchase/aiWorkbench.js')
 
@@ -88,6 +89,31 @@ test('采购类移动端 AI 页头部菜单、标题和通知铃铛不被返回�
     assert.doesNotMatch(source, /@touchstart="handleEdgeSwipeStart"/)
     assert.doesNotMatch(source, /function handleEdgeSwipeStart/)
   }
+})
+
+test('采购人员侧边菜单沿用设计员工作台的抽屉导航样式', () => {
+  assert.match(purchasePage, /<uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">/)
+  assert.match(purchasePage, /class="icon-btn drawer-session-close"/)
+  assert.match(purchasePage, /<uni-icons type="chatbubble" size="17" color="#64748b" \/>/)
+  assert.match(purchasePage, /<text>历史记录<\/text>/)
+  assert.match(purchasePage, /暂无历史会话/)
+  assert.match(purchasePage, /\.drawer-link \{[^}]*min-height: 72rpx[^}]*border-radius: 14rpx[^}]*background: transparent/)
+  assert.match(purchasePage, /\.drawer-link\.active \{\s*background: #dde7f3;/)
+  assert.match(purchasePage, /\.drawer-nav \.drawer-link::after,[\s\S]*?\.session-delete::after \{\s*border: 0;/)
+})
+
+test('采购主管侧边菜单沿用设计员工作台的抽屉导航样式', () => {
+  assert.match(managerPage, /<ai-conversation-drawer ref="sessionDrawer"/)
+  assert.match(aiConversationDrawer, /<uni-popup ref="popup" type="left" background-color="#ffffff">/)
+  assert.match(aiConversationDrawer, /class="drawer-session-close"/)
+  assert.match(aiConversationDrawer, /\.drawer-session-close\{width:60rpx;height:60rpx;min-height:60rpx[^}]*border-radius:14rpx;background:#eff6ff;display:flex;align-items:center;justify-content:center/)
+  assert.match(aiConversationDrawer, /\.drawer-link\{[^}]*min-height:72rpx[^}]*border-radius:14rpx[^}]*background:transparent/)
+  assert.match(aiConversationDrawer, /\.drawer-link\.active\{background:#dde7f3;color:#334155\}/)
+  assert.match(aiConversationDrawer, /\.drawer-nav \.drawer-link::after,.drawer-session-close::after,.session-item button::after\{border:0\}/)
+  assert.match(aiConversationDrawer, /class="session-item-main"/)
+  assert.match(aiConversationDrawer, /class="session-delete"/)
+  assert.match(aiConversationDrawer, /\.session-item-main\{flex:1;min-width:0/)
+  assert.match(aiConversationDrawer, /\.session-delete\{flex:0 0 54rpx;width:54rpx;height:54rpx;min-height:54rpx;display:flex;align-items:center;justify-content:center\}/)
 })
 
 test('采购人员 AI 页在后台初始化，避免阻塞小程序页面跳转', () => {

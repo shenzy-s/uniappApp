@@ -947,37 +947,37 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="sessionDrawer" type="left">
+    <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
           <text class="drawer-title">设计主管</text>
-          <button class="drawer-close" @click="closeSessionDrawer">
-            <uni-icons type="closeempty" size="24" color="#64748b" />
+          <button class="icon-btn drawer-session-close" @click="closeSessionDrawer">
+            <uni-icons type="closeempty" size="19" color="#64748b" />
           </button>
         </view>
         <view class="drawer-nav">
           <button :class="drawerModeClass('todo')" @click="openTodo">
-            <uni-icons type="checkbox" size="17" color="#0f172a" />
+            <uni-icons type="checkbox" size="17" color="#334155" />
             <text>待办事项</text>
           </button>
           <button :class="drawerModeClass('orderCenter')" @click="openOrderCenter">
-            <uni-icons type="list" size="17" color="#0f172a" />
+            <uni-icons type="list" size="17" color="#334155" />
             <text>订单中心</text>
           </button>
           <button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat">
-            <uni-icons type="plusempty" size="17" color="#0f172a" />
+            <uni-icons type="plusempty" size="17" color="#334155" />
             <text>新对话</text>
           </button>
         </view>
         <view class="drawer-section">
           <view class="drawer-section-title">
-            <uni-icons type="chat" size="17" color="#64748b" />
+            <uni-icons type="chatbubble" size="17" color="#64748b" />
             <text>历史记录</text>
           </view>
           <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
           <view v-else-if="!localSessions.length" class="session-empty">暂无历史会话</view>
           <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
-            <text class="session-group-label">{{ group.label }}</text>
+            <text class="session-group-title">{{ group.label }}</text>
             <view v-for="item in group.items" :key="item.sessionId" :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'">
               <view class="session-item-main" @click="openHistorySession(item)">
                 <text class="session-title">{{ item.title || '设计主管对话' }}</text>
@@ -8030,23 +8030,26 @@ onUnload(() => {
 .send-btn[disabled] { background:#e5e7eb; color:#94a3b8; }
 .chat-round-send { flex:0 0 auto; margin-left:0; }
 .session-drawer { width:560rpx; max-width:82vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
-.drawer-head { display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
+.drawer-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-title { font-size:30rpx; font-weight:900; color:#0f172a; }
-.drawer-close { width:58rpx; height:58rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eef2f7; display:flex; align-items:center; justify-content:center; }
-.drawer-nav { padding:18rpx 0; border-bottom:1rpx solid #e2e8f0; }
-.drawer-link { width:100%; height:72rpx; margin:0 0 10rpx; padding:0 18rpx; border:0; border-radius:10rpx; background:transparent; display:flex; align-items:center; justify-content:flex-start; gap:12rpx; color:#0f172a; font-size:25rpx; font-weight:900; }
-.drawer-link.active { background:#dbe7f6; }
-.drawer-section { flex:1; min-height:0; padding-top:18rpx; overflow-y:auto; }
-.drawer-section-title { display:flex; align-items:center; gap:10rpx; padding:0 14rpx 14rpx; color:#64748b; font-size:27rpx; font-weight:900; }
-.session-empty { padding:16rpx 14rpx; color:#94a3b8; font-size:24rpx; }
+.drawer-session-close { border-radius:12rpx; background:#eff6ff; }
+.drawer-nav { flex:0 0 auto; padding:18rpx 0; border-bottom:1rpx solid #e2e8f0; }
+.drawer-link { width:100%; height:72rpx; min-height:72rpx; margin:0 0 10rpx; padding:0 18rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:flex-start; }
+.drawer-link.active { background:#dde7f3; }
+.drawer-link text { margin-left:12rpx; font-size:25rpx; font-weight:800; color:#334155; }
+.drawer-nav .drawer-link::after,.drawer-session-close::after { border:0; }
+.drawer-section { flex:1; min-height:0; padding-top:18rpx; overflow:auto; }
+.drawer-section-title { display:flex; align-items:center; padding:0 14rpx 12rpx; }
+.drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
+.session-empty { padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
 .session-group { margin-bottom:18rpx; }
-.session-group-label { display:block; padding:8rpx 14rpx; color:#94a3b8; font-size:21rpx; }
-.session-item { min-height:72rpx; padding:12rpx 6rpx 12rpx 18rpx; border-radius:10rpx; display:flex; align-items:center; background:transparent; }
+.session-group-title { display:block; padding:8rpx 14rpx 10rpx; color:#94a3b8; font-size:21rpx; line-height:1.35; }
+.session-item { min-height:72rpx; padding:12rpx 10rpx 12rpx 18rpx; border-radius:14rpx; display:flex; align-items:center; background:transparent; }
 .session-item.active { background:#eaf2ff; }
 .session-item-main { flex:1; min-width:0; }
 .session-title { display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .session-time { display:block; margin-top:4rpx; color:#94a3b8; font-size:21rpx; }
-.session-delete { width:54rpx; height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.session-delete { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
 .dialog-panel { width:calc(100vw - 48rpx); max-width:1280rpx; max-height:86vh; border-radius:14rpx; background:#fff; overflow:hidden; box-shadow:0 26rpx 80rpx rgba(15,23,42,.22); display:flex; flex-direction:column; }
 .density-dialog-panel { max-width:980rpx; }
 .dialog-head { flex:0 0 auto; min-height:92rpx; padding:0 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }

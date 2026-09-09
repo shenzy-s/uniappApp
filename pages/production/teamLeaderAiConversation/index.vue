@@ -120,7 +120,7 @@
       <view class="session-drawer">
         <view class="drawer-head">
           <text class="drawer-title">班组长</text>
-          <button class="icon-btn" @click="closeSessionDrawer"><uni-icons type="closeempty" size="19" color="#64748b" /></button>
+          <button class="icon-btn drawer-session-close" @click="closeSessionDrawer"><uni-icons type="closeempty" size="19" color="#64748b" /></button>
         </view>
         <view class="drawer-nav">
           <button :class="['drawer-link', { active: mode === 'todo' }]" @click="openTodo"><uni-icons type="checkbox" size="17" color="#334155" /><text>待办事项</text></button>
@@ -418,8 +418,9 @@ onShow(() => {
 .send { width: 56rpx; height: 56rpx; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #1f2937; display: flex; align-items: center; justify-content: center; }
 .send[disabled] { background: #e2e8f0; }
 .session-drawer { width: 560rpx; height: 100vh; background: #f8fbff; box-sizing: border-box; display: flex; flex-direction: column; }
-.drawer-head { height: 100rpx; padding: 0 22rpx; display: flex; align-items: center; justify-content: space-between; border-bottom: 1rpx solid #e2e8f0; background: #fff; }
-.drawer-title { font-size: 30rpx; font-weight: 900; }
+.drawer-head { width: 100%; height: 100rpx; padding: 0 22rpx; display: flex; align-items: center; justify-content: space-between; border-bottom: 1rpx solid #e2e8f0; background: #fff; box-sizing: border-box; }
+.drawer-title { flex: 1; min-width: 0; font-size: 30rpx; font-weight: 900; }
+.drawer-session-close { flex: 0 0 60rpx; margin-left: auto; }
 .drawer-nav { padding: 20rpx; display: grid; gap: 12rpx; border-bottom: 1rpx solid #e2e8f0; }
 .drawer-link { height: 72rpx; margin: 0; padding: 0 18rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: flex-start; gap: 12rpx; color: #334155; font-size: 25rpx; font-weight: 800; }
 .drawer-link.active { background: #e2edf8; }

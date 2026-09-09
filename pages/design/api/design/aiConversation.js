@@ -430,6 +430,19 @@ export const designAiConversationApi = {
     }
   },
 
+  async archiveSession(sessionId, archived = true) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/archive`,
+        method: 'PATCH',
+        data: { archived: Boolean(archived) }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '归档会话失败')
+    }
+  },
+
   async sendMessage(sessionId, content, attachments = []) {
     try {
       const data = await caigouRequest({
