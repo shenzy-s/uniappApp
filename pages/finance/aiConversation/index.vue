@@ -531,7 +531,16 @@
                   <text v-if="financeReconcileLineDispute(row).reason">说明：{{ financeReconcileLineDispute(row).reason }}</text>
                 </view>
                 <text>扣款/调整：{{ financeReconcileAdjustmentText(activeFinanceReconcileDetail, row) }}</text>
-                <button :disabled="financeReconcileChainLoading" @click="openFinanceReconcileDocumentChain(row)">查看单据链</button>
+                <button :disabled="financeReconcileChainLoading" @click="toggleFinanceReconcileInlineChain(row)">{{ financeReconcileInlineExpanded(row) ? '收起单据链' : '展开单据链（查看单据链）' }}</button>
+                <view v-if="financeReconcileInlineExpanded(row)" class="finance-reconcile-inline-chain">
+                  <view v-if="financeReconcileChainLoading" class="finance-reconcile-message">正在读取 ERP 单据节点...</view>
+                  <view v-else-if="financeReconcileChainError" class="finance-reconcile-message error">{{ financeReconcileChainError }}</view>
+                  <view v-else-if="!financeReconcileChainNodes.length" class="finance-reconcile-message">当前流水没有返回单据链节点。</view>
+                  <view v-else v-for="(node, nodeIndex) in financeReconcileChainNodes" :key="`inline-chain-${financeReconcileChainNodeNo(node)}-${nodeIndex}`" class="finance-reconcile-chain-node">
+                    <text>{{ nodeIndex + 1 }}</text>
+                    <view><text>{{ financeReconcileChainNodeTitle(node) }}</text><text>{{ financeReconcileChainNodeNo(node) }} · {{ financeReconcileChainNodeStatus(node) }}</text><text>{{ financeReconcileChainNodeTime(node) }}</text></view>
+                  </view>
+                </view>
               </view>
             </view>
             <view class="finance-reconcile-dialog-section">
@@ -758,6 +767,7 @@ const financeReconcileRemarks = ref({})
 const financeReconcileRejectReason = ref('')
 const financeReconcileChainRow = ref(null)
 const financeReconcileChainNodes = ref([])
+const financeReconcileInlineChainId = ref('')
 const financeReconcileChainLoading = ref(false)
 const financeReconcileChainError = ref('')
 const archivedAllRows = ref([])
@@ -1592,14 +1602,29 @@ function financeReconcileChainNodeTime(node = {}) {
   return reconcileDocumentChainNodeTime(node)
 }
 
-async function openFinanceReconcileDocumentChain(row = {}) {
+function financeReconcileInlineExpanded(row = {}) {
+  return financeReconcileInlineChainId.value === financeReconcileDetailId(row)
+}
+
+async function toggleFinanceReconcileInlineChain(row = {}) {
+  const id = financeReconcileDetailId(row)
+  if (!id) return
+  if (financeReconcileInlineExpanded(row)) {
+    financeReconcileInlineChainId.value = ''
+    return
+  }
+  financeReconcileInlineChainId.value = id
+  await openFinanceReconcileDocumentChain(row, false)
+}
+
+async function openFinanceReconcileDocumentChain(row = {}, openPopup = true) {
   if (financeReconcileChainLoading.value) return
   const statementId = financeReconcileStatementId(activeFinanceReconcileTask.value)
   const detailId = financeReconcileDetailId(row)
   financeReconcileChainRow.value = row
   financeReconcileChainNodes.value = []
   financeReconcileChainError.value = ''
-  financeReconcileChainPopup.value?.open?.('bottom')
+  if (openPopup) financeReconcileChainPopup.value?.open?.('bottom')
   financeReconcileChainLoading.value = true
   try {
     if (!statementId || !detailId) throw new Error('当前明细缺少单据链标识')
@@ -2878,6 +2903,7 @@ onUnload(() => pauseFinanceReconcileConversationPolling())
 .finance-reconcile-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:18rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:first-child{display:grid;gap:5rpx}.finance-reconcile-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900}.finance-reconcile-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-reject-dialog textarea{width:100%;min-height:150rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;font-size:21rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.finance-reconcile-reject-dialog>view:last-child button{min-height:62rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:9rpx;background:#fff;color:#475569;font-size:21rpx;font-weight:900}.finance-reconcile-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.finance-reconcile-reject-dialog button[disabled]{opacity:.45}
 .finance-reconcile-dispute-summary{padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:7rpx}.finance-reconcile-dispute-summary>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.finance-reconcile-dispute-summary>view text:first-child{color:#991b1b;font-size:21rpx;font-weight:900}.finance-reconcile-dispute-summary>view text:last-child{padding:4rpx 8rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:17rpx;font-weight:900}.finance-reconcile-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.finance-reconcile-preview-row.disputed,.finance-reconcile-review-row.disputed{border:2rpx solid #ef4444;background:#fff1f2}.finance-reconcile-line-dispute{padding:10rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-line-dispute>text{color:#7f1d1d;font-size:18rpx;line-height:1.45}.finance-reconcile-line-dispute>text:first-child{font-weight:900;color:#b91c1c}
 .finance-reconcile-chain-note{padding:7rpx 9rpx;border-radius:8rpx;background:#fff7ed;color:#b45309!important}
+.finance-reconcile-inline-chain{margin-top:4rpx;padding:10rpx;border-left:4rpx solid #93c5fd;background:#eff6ff;display:grid;gap:8rpx}
 .finance-reconcile-chain-node.tone-deduction>text{background:#fff8eb;color:#9a4c08}.finance-reconcile-chain-node.tone-exception>text{background:#f7f2ff;color:#6d28d9}
 .finance-reconcile-conversation-card{margin:0 0 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx;box-sizing:border-box}.finance-reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.finance-reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.finance-reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b;word-break:break-all}.finance-reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.finance-reconcile-conversation-state{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#64748b;font-size:21rpx}.finance-reconcile-conversation-state.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-state.error button{width:auto;min-height:48rpx;margin:0;padding:0 13rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;color:#b91c1c;font-size:19rpx}.finance-reconcile-conversation-flow-scroll{width:100%}.finance-reconcile-conversation-flow{min-width:max-content;padding:4rpx 8rpx 7rpx;display:flex;align-items:flex-start}.finance-reconcile-conversation-flow-step{position:relative;width:150rpx;display:grid;justify-items:center;gap:5rpx;color:#64748b;text-align:center}.finance-reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#cbd5e1}.finance-reconcile-conversation-flow-step:first-child:before{display:none}.finance-reconcile-conversation-flow-dot{z-index:1;width:22rpx;height:22rpx;border:4rpx solid #cbd5e1;border-radius:50%;background:#fff;box-sizing:border-box}.finance-reconcile-conversation-flow-step.done .finance-reconcile-conversation-flow-dot{border-color:#3b82f6;background:#dbeafe}.finance-reconcile-conversation-flow-step>text:nth-child(2){font-size:19rpx;font-weight:900;color:#0f172a}.finance-reconcile-conversation-flow-step>text:last-child{font-size:17rpx;color:#64748b}.finance-reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.finance-reconcile-conversation-summary>view{min-width:0;padding:11rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-conversation-summary>view:last-child:nth-child(odd){grid-column:1/-1}.finance-reconcile-conversation-summary text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-conversation-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.finance-reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 /* Use the actual uni-app viewport when a native navigation bar or safe area is present. */

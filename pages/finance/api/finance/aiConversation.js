@@ -146,7 +146,7 @@ export const financeAiConversationApi = {
   async getReconcileStatement(statementId) {
     try {
       const data = await caigouRequest({
-        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key, pageNum: 1, pageSize: 200 })}`
       })
       return success(data?.data || data)
     } catch (error) {
