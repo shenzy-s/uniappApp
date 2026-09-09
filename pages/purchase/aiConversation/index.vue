@@ -7,9 +7,19 @@
       subtitle="采购协同工作台"
       :active-mode="currentMode"
       :mode-items="purchaseModeItems"
+      mode-variant="supplier"
       @open-drawer="openSessionDrawer"
       @change-mode="changePurchaseMode"
-    />
+    >
+      <template #notification>
+        <agent-notification-bell
+          :role-resident="roleKey"
+          :role-notifications="roleNotifications"
+          :refresh-role-notification-list="refreshRoleNotifications"
+          @open="handleNotificationOpen"
+        />
+      </template>
+    </role-ai-workbench-header>
 
     <scroll-view
       class="content-scroll"
@@ -21,13 +31,6 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="todo-title-row">
             <text class="view-title">{{ roleLabelText }}待办事项</text>
-            <agent-notification-bell
-              class="todo-title-notification"
-              :role-resident="roleKey"
-              :role-notifications="roleNotifications"
-              :refresh-role-notification-list="refreshRoleNotifications"
-              @open="handleNotificationOpen"
-            />
           </view>
 
           <view class="purchase-workbench-tabs" role="tablist">
@@ -1941,6 +1944,7 @@ import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAward
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
 import OutsourceBuyerQuoteSheet from '../../../components/entrust/OutsourceBuyerQuoteSheet.vue'
 import OutsourceFinalPriceSheet from '../../../components/entrust/OutsourceFinalPriceSheet.vue'
+import RoleAiWorkbenchHeader from '../../../components/ai/RoleAiWorkbenchHeader.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import {

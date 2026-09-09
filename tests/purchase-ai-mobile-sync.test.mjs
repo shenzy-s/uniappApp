@@ -122,6 +122,9 @@ test('采购类移动端 AI 页样式不使用微信小程序不支持的子选�
 })
 
 test('采购移动端工作台使用专用 Web 风格头部和单列概览', () => {
+  assert.match(purchasePage, /import RoleAiWorkbenchHeader from '\.\.\/\.\.\/\.\.\/components\/ai\/RoleAiWorkbenchHeader\.vue'/)
+  assert.match(purchasePage, /mode-variant="supplier"/)
+  assert.match(purchasePage, /<role-ai-workbench-header[\s\S]*?<template #notification>[\s\S]*?agent-notification-bell/)
   assert.match(roleWorkbenchHeader, /role-ai-mode-tab active/)
   assert.match(roleWorkbenchHeader, /role-ai-mode-badge/)
   assert.match(roleWorkbenchHeader, /scroll-x/)
