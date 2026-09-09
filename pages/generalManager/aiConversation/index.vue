@@ -5,6 +5,7 @@
       subtitle="董事长工作台"
       :active-mode="currentTab"
       :mode-items="generalManagerModeItems"
+      mode-variant="chairman"
       @open-drawer="openDrawer"
       @change-mode="switchTab"
     >
