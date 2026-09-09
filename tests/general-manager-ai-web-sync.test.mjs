@@ -34,16 +34,19 @@ test("general manager mobile syncs web project tree and query entry", () => {
 test("general manager mobile uses the shared workbench header instead of the legacy page navigation", () => {
   assert.match(pageSource, /<role-ai-workbench-header[\s\S]*?:title="headTitle"/, "header should use the role workbench title");
   assert.match(pageSource, /subtitle="董事长工作台"/, "header should identify the chairman workbench");
-  assert.match(pageSource, /mode-variant="chairman"/, "header should use the chairman tab presentation");
+  assert.match(pageSource, /mode-variant="chairman"/, "header should use the supplier-style chairman tab presentation");
   assert.match(pageSource, /@open-drawer="openDrawer"/, "header menu should retain the project drawer entry");
   assert.match(pageSource, /role-resident="general_manager"/, "header should retain the notification bell");
   assert.doesNotMatch(pageSource, /class="page-nav"/, "legacy page navigation should not render");
   assert.doesNotMatch(pageSource, /function goBack\(/, "legacy navigation handler should be removed");
   assert.match(workbenchHeaderSource, /role-ai-mode-badge/, "shared header should render tab badges");
-  assert.match(workbenchHeaderSource, /is-chairman-mode/, "shared header should scope the chairman tab presentation");
+  assert.match(workbenchHeaderSource, /has-supplier-tabs/, "shared header should scope the supplier-style tab presentation");
   assert.match(workbenchHeaderSource, /<view class="role-ai-menu-button" role="button"/, "menu trigger should avoid the mini-program button outline");
-  assert.match(workbenchHeaderSource, /is-chairman-mode \.role-ai-menu-button\{border:0;background:transparent;box-shadow:none\}/, "chairman menu button should not render a visible container");
-  assert.match(workbenchHeaderSource, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, "chairman tabs should remain equal-width");
+  assert.match(workbenchHeaderSource, /:class="item\.key === activeMode \? 'role-ai-mode-tab active' : 'role-ai-mode-tab'"[\s\S]*?role="tab"/, "mode triggers should avoid the mini-program button outline");
+  assert.match(workbenchHeaderSource, /has-supplier-tabs \.role-ai-menu-button\{border:0;background:transparent;box-shadow:none\}/, "supplier-style workbench menus should not render a visible container");
+  assert.match(workbenchHeaderSource, /has-supplier-tabs \.role-ai-mode-tabs\{display:grid[\s\S]*?grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, "chairman tabs should match the supplier three-column layout");
+  assert.match(workbenchHeaderSource, /has-supplier-tabs \.role-ai-mode-scroll\{height:98rpx;border-top:0;border-bottom:0/, "chairman tab bar should use a single bottom divider");
+  assert.match(workbenchHeaderSource, /has-supplier-tabs \.role-ai-mode-tab\.active\{background:#dce8f5/, "chairman selected tab should match the supplier active state");
 });
 
 test("general manager mobile renders the workbench summary and processed records from existing queues", () => {

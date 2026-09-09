@@ -7,6 +7,7 @@
       subtitle="采购主管工作台"
       :active-mode="currentMode"
       :mode-items="managerModeItems"
+      mode-variant="supplier"
       @open-drawer="openSessionDrawer"
       @change-mode="changeMode"
     >

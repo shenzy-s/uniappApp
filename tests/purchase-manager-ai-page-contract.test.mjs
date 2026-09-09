@@ -23,6 +23,8 @@ test('采购主管使用独立页面和统一正式名称', () => {
   assert.doesNotMatch(page, /class="top-title"/)
   assert.match(page, /<role-ai-workbench-header[\s\S]*?:title="pageTitle"/)
   assert.match(page, /subtitle="采购主管工作台"/)
+  assert.match(page, /mode-variant="supplier"/)
+  assert.match(page, /@open-drawer="openSessionDrawer"/)
   assert.match(page, /currentMode\.value === PAGE_MODE\.TODO[\s\S]*?采购主管待办事项/)
   assert.match(page, /currentMode\.value === PAGE_MODE\.ORDER[\s\S]*?采购主管订单中心/)
   assert.match(page, /return '采购主管工作台'/)

@@ -48,6 +48,15 @@ test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /filteredDrawingAnomalyRows/);
 });
 
+test("design manager mobile tabs match the supplier workbench presentation", () => {
+  assert.match(pageSource, /<view class="icon-btn menu-btn" role="button"/, "menu trigger should avoid the mini-program button outline");
+  assert.match(pageSource, /\.menu-btn \{ border-width:0 !important; border-style:none !important;[^}]*box-shadow:none !important; \}/, "menu trigger should suppress injected visual container styles");
+  assert.match(pageSource, /<view :class="modeClass\('todo'\)" role="tab"/, "top tabs should avoid mini-program button outlines");
+  assert.match(pageSource, /\.mode-tabs \{[^}]*height:98rpx[^}]*background:#edf4fb[^}]*grid-template-columns:repeat\(3, minmax\(0, 1fr\)\)/, "tab bar should use the supplier layout");
+  assert.match(pageSource, /\.mode-tab \{[^}]*padding:0 12rpx[^}]*border-radius:12rpx[^}]*font-size:25rpx[^}]*font-weight:900/, "tab dimensions should match the supplier workbench");
+  assert.match(pageSource, /\.mode-tab\.active \{ background:#dce8f5; \}/, "selected tab should match the supplier active state");
+});
+
 test("design manager new sessions only send fields accepted by the sessions endpoint", () => {
   for (const source of [apiSource, subpackageApiSource]) {
     const start = source.indexOf("async createChatSession");

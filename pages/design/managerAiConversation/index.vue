@@ -3,9 +3,9 @@
     <workbench-reminder />
 
     <view class="chat-head">
-      <button class="icon-btn menu-btn" @click="openSessionDrawer">
+      <view class="icon-btn menu-btn" role="button" aria-label="打开工作台菜单" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
-      </button>
+      </view>
       <view class="chat-title-wrap">
         <text class="chat-title">{{ managerLabel }}工作台</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
@@ -21,18 +21,18 @@
     </view>
 
     <view class="mode-tabs">
-      <button :class="modeClass('todo')" @click="openTodo">
+      <view :class="modeClass('todo')" role="tab" :aria-selected="modeClass('todo') === 'mode-tab active'" @click="openTodo">
         <uni-icons type="checkbox" size="16" color="#334155" />
         <text>待办事项</text>
-      </button>
-      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
+      </view>
+      <view :class="modeClass('orderCenter')" role="tab" :aria-selected="modeClass('orderCenter') === 'mode-tab active'" @click="openOrderCenter">
         <uni-icons type="list" size="16" color="#334155" />
         <text>订单中心</text>
-      </button>
-      <button :class="modeClass('chat')" @click="startNewChat">
+      </view>
+      <view :class="modeClass('chat')" role="tab" :aria-selected="modeClass('chat') === 'mode-tab active'" @click="startNewChat">
         <uni-icons type="plusempty" size="16" color="#334155" />
         <text>新对话</text>
-      </button>
+      </view>
     </view>
 
     <scroll-view class="content-scroll" scroll-y :scroll-into-view="scrollIntoView" :scroll-with-animation="true">
@@ -7664,10 +7664,11 @@ onUnload(() => {
 .chat-title { display:block; font-size:31rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-subtitle { display:block; margin-top:4rpx; color:#64748b; font-size:23rpx; }
 .icon-btn { width:50rpx; height:50rpx; min-height:50rpx; margin:0; padding:0; border:0; background:transparent; display:flex; align-items:center; justify-content:center; }
-.mode-tabs { flex:0 0 auto; padding:14rpx 20rpx; background:#eef3f9; border-bottom:1rpx solid #dbe4ef; display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; }
-.mode-tab { min-width:0; height:70rpx; min-height:70rpx; margin:0; padding:0 8rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:center; gap:8rpx; }
-.mode-tab text { color:#334155; font-size:24rpx; font-weight:800; }
-.mode-tab.active { background:#dbe7f6; }
+.menu-btn { border-width:0 !important; border-style:none !important; border-color:transparent !important; background:transparent !important; background-color:transparent !important; box-shadow:none !important; }
+.mode-tabs { flex:0 0 auto; height:98rpx; padding:14rpx 20rpx; background:#edf4fb; border-bottom:1rpx solid #d7e1ee; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10rpx; box-sizing:border-box; }
+.mode-tab { min-width:0; height:70rpx; min-height:70rpx; margin:0; padding:0 12rpx; border:0; border-radius:12rpx; background:transparent; color:#0f172a; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:25rpx; font-weight:900; }
+.mode-tab text { color:#0f172a; font-size:25rpx; font-weight:900; }
+.mode-tab.active { background:#dce8f5; }
 .content-scroll { flex:1 1 0; height:0; min-height:0; }
 .content-inner { width:100%; min-height:100%; padding:20rpx; box-sizing:border-box; overflow-x:hidden; }
 .todo-page { width:100%; max-width:1040px; margin:0 auto; display:grid; gap:18rpx; }
