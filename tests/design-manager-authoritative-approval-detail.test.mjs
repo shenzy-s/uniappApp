@@ -225,6 +225,8 @@ test('设计主管审批页接入 ERP 权威明细、错误重试、稳定分页
   assert.match(managerPage, /approvalPurchaseDetailLoading/)
   assert.match(managerPage, /approvalPurchaseDetailError/)
   assert.match(managerPage, /loadAuthoritativeApprovalPurchaseDetail/)
+  assert.match(managerPage, /if \(approvalPurchaseDetail\.value\) \{[\s\S]*?buildAuthoritativeApprovalMaterialSections\(approvalPurchaseDetail\.value\)/)
+  assert.match(managerPage, /function openApprovalMaterial\([\s\S]*?isDesignManagerPurchaseApproval\(source\).*?approvalPurchaseDetailRequired\.value = true/)
   assert.match(managerPage, /retryApprovalDetail/)
   assert.match(managerPage, /DESIGN_APPROVAL_PURCHASE_PAGE_SIZE/)
   assert.match(managerPage, /paginateDesignApprovalPurchaseRows\(/)

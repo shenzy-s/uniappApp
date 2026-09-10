@@ -49,6 +49,20 @@ test('page summary uses ERP instance fields even when the inbox has stale values
   assert.equal(presentation.buildApprovalSummary({}).meta[2].value, '-')
 })
 
+test('approval business dates render without raw ISO suffixes', () => {
+  const formatApprovalDate = new Function(
+    'firstText', 'displayValue',
+    [
+      slice('function formatDateTime(', 'function approvalBusinessDateValue('),
+      slice('function approvalBusinessDateValue(', 'function formatDialogDate('),
+      'return approvalBusinessDateValue'
+    ].join('\n')
+  )(firstText, dependencies.displayValue)
+
+  assert.equal(formatApprovalDate('2026-09-10T08:39:31.359248'), '2026-09-10 08:39')
+  assert.equal(formatApprovalDate('2026-09-12T00:00:00', true), '2026-09-12')
+})
+
 test('approval inbox and detail identify hardware and steel material types', () => {
   const materialType = new Function(
     'record', 'payloadOf', 'detailItems', 'approvalPresentationValue', 'firstText',
