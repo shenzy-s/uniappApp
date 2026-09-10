@@ -708,7 +708,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { authGuard } from '../../../router/guard'
-import { chairmanDisplayText } from '../../../utils/aiWorkbenchDisplay'
+import { generalManagerDisplayText } from '../../../utils/aiWorkbenchDisplay'
 import { financeAiConversationApi } from '../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
@@ -2180,7 +2180,7 @@ function buildFinanceFlowLines(eventMessages = []) {
 }
 
 function buildFinanceFlowSteps(currentNode = '') {
-  const displayNode = chairmanDisplayText(currentNode)
+  const displayNode = generalManagerDisplayText(currentNode)
   const titles = [
     '采购主管提交对账',
     '品质/仓库并行通过',
@@ -2188,7 +2188,7 @@ function buildFinanceFlowSteps(currentNode = '') {
     '供应商金额异议',
     '采购主管处理异议',
     '财务通过',
-    '董事长通过',
+    '总经理通过',
     '异议审批完成',
     '供应商再次确认',
     '归档'

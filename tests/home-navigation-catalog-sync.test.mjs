@@ -27,7 +27,7 @@ test('catalog groups preserve web titles, hierarchy, order, and unavailable entr
   assert.match(source, /name: '模具总经理工作台'[\s\S]*?permissions: \[\][\s\S]*?accessRoles: \['mold_manager'\]/)
   const catalogItem = source.slice(source.indexOf('function createCatalogMenuItem'), source.indexOf('function catalogPrimaryRouteTitle'))
   assert.match(catalogItem, /const catalogTitle = normalizeText\(node\.title\) \|\| getRouteTitle\(route\) \|\| '未命名菜单'/)
-  assert.match(catalogItem, /roleResident === 'mold_manager'\s*\? '模具总经理工作台'[\s\S]*navKey === 'ai\.general-manager'[\s\S]*\? '董事长工作台'/)
+  assert.match(catalogItem, /roleResident === 'mold_manager'\s*\? '模具总经理工作台'[\s\S]*navKey === 'ai\.general-manager'[\s\S]*\? '总经理工作台'/)
   assert.doesNotMatch(catalogItem, /workbenchTitleForPath/)
   assert.match(source, /const roleKeys = computed\(\(\) => resolveUserRoleKeys\(userInfo\.value\)\)/)
   assert.match(source, /if \(!permissions\.length && !accessRoles\.length\) \{\s*return true\s*\}/)

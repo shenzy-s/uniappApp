@@ -482,7 +482,7 @@ const defaultQuickSource = [
   { key: 'warehouseAiConversation', group: 'ai', label: '仓库人员工作台', desc: '仓库人员工作台', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/warehouse/aiConversation/index', permissions: ['ai:procurementConversation:warehouseUser'], exactRoles: ['warehouse_user'] },
   { key: 'materialAiConversation', group: 'ai', label: '物料人员工作台', desc: '物料人员工作台', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/material/aiConversation/index', permissions: ['ai:procurementConversation:materialUser'], exactRoles: ['material_user'] },
   { key: 'financeAiConversation', group: 'ai', label: '财务人员工作台', desc: '财务人员工作台', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/finance/aiConversation/index', permissions: ['ai:procurementConversation:financeUser'], exactRoles: ['finance_user'] },
-  { key: 'generalManagerAiConversation', group: 'ai', label: '董事长工作台', desc: '董事长工作台', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/generalManager/aiConversation/index', permissions: ['ai:procurementConversation:generalManager'], exactRoles: ['general_manager'] },
+  { key: 'generalManagerAiConversation', group: 'ai', label: '总经理工作台', desc: '总经理工作台', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/generalManager/aiConversation/index', permissions: ['ai:procurementConversation:generalManager'], exactRoles: ['general_manager'] },
   { key: 'supplierAiConversation', group: 'ai', label: '供应商工作台', desc: '供应商工作台', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/supplier/residentAiConversation/index', permissions: ['ai:procurementConversation:supplier'], exactRoles: ['supplier'] },
   { key: 'processorAiConversation', group: 'ai', label: '加工方工作台', desc: '加工方工作台', icon: 'AI', bg: '#fff7ed', color: '#ea580c', path: '/pages/processor/aiConversation/index', permissions: ['ai:procurementConversation:processor'], exactRoles: ['processor'] },
   { key: 'message', group: 'workflow', label: '消息中心', desc: '审批和系统消息', icon: '消', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/message/index', permissions: ['system:message:list'] },
@@ -552,7 +552,7 @@ const quickRouteMappings = [
   routeMapping(['quality/aiconversation', '品质人员ai'], '/pages/quality/aiConversation/index', '品质角色会话', ['ai:procurementConversation:qualityUser'], '#fff7ed', '#ea580c', ['quality_user']),
   routeMapping(['warehouse/aiconversation', '仓库人员ai'], '/pages/warehouse/aiConversation/index', '仓库角色会话', ['ai:procurementConversation:warehouseUser'], '#fff7ed', '#ea580c', ['warehouse_user']),
   routeMapping(['finance/aiconversation', '财务人员ai'], '/pages/finance/aiConversation/index', '财务角色会话', ['ai:procurementConversation:financeUser'], '#fff7ed', '#ea580c', ['finance_user']),
-  routeMapping(['generalmanager/aiconversation', '总经理ai', '董事长ai'], '/pages/generalManager/aiConversation/index', '董事长工作台', ['ai:procurementConversation:generalManager'], '#fff7ed', '#2563eb', ['general_manager']),
+  routeMapping(['generalmanager/aiconversation', '总经理ai', '董事长ai'], '/pages/generalManager/aiConversation/index', '总经理工作台', ['ai:procurementConversation:generalManager'], '#fff7ed', '#2563eb', ['general_manager']),
   routeMapping(['supplier/residentaiconversation', '供应商ai'], '/pages/supplier/residentAiConversation/index', '供应商驻场助手', ['ai:procurementConversation:supplier'], '#fff7ed', '#ea580c', ['supplier']),
   routeMapping(['processor/aiconversation', '加工方ai', '加工商ai'], '/pages/processor/aiConversation/index', '加工方角色会话', ['ai:procurementConversation:processor'], '#fff7ed', '#ea580c', ['processor']),
 ]

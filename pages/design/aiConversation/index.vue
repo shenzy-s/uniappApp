@@ -1877,13 +1877,13 @@ function designOrderNextAction(row, detail = null) {
   const nodeName = firstText(detail?.currentApprovalNodeName, detail?.current_approval_node_name, row.currentApprovalNodeName, row.current_approval_node_name)
   const nodeMap = {
     design_manager_approval: '等待设计主管审批',
-    general_manager_approval: '等待董事长审批',
+    general_manager_approval: '等待总经理审批',
     procurement_manager_approval: '等待采购主管审批'
   }
   if (nodeCode && nodeMap[nodeCode]) return nodeMap[nodeCode]
   if (nodeName) {
     if (nodeName.includes('设计主管')) return '等待设计主管审批'
-    if (nodeName.includes('总经理') || nodeName.includes('董事长')) return '等待董事长审批'
+    if (nodeName.includes('总经理') || nodeName.includes('董事长')) return '等待总经理审批'
     if (nodeName.includes('采购主管')) return '等待采购主管审批'
     return `等待${nodeName}`
   }

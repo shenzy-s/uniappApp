@@ -33,7 +33,7 @@ test("general manager mobile syncs web project tree and query entry", () => {
 
 test("general manager mobile uses the shared workbench header instead of the legacy page navigation", () => {
   assert.match(pageSource, /<role-ai-workbench-header[\s\S]*?:title="headTitle"/, "header should use the role workbench title");
-  assert.match(pageSource, /subtitle="董事长工作台"/, "header should identify the chairman workbench");
+  assert.match(pageSource, /subtitle="总经理工作台"/, "header should identify the general manager workbench");
   assert.match(pageSource, /mode-variant="chairman"/, "header should use the supplier-style chairman tab presentation");
   assert.match(pageSource, /@open-drawer="openDrawer"/, "header menu should retain the project drawer entry");
   assert.match(pageSource, /role-resident="general_manager"/, "header should retain the notification bell");

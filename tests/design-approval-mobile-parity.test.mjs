@@ -36,7 +36,7 @@ test('design approval users match the Web nickname and metadata contract', () =>
   assert.deepEqual(candidates.map((user) => user.label), ['张主管', '李主管'])
   assert.equal(candidates[0].roleName, '设计主管')
   assert.equal(helper.designApprovalUserMeta(candidates[0]), '设计部 / 主管 / 设计主管')
-  assert.equal(helper.designApprovalNodeName({ nodeCode: 'GENERAL_MANAGER_APPROVAL', nodeType: 'approval' }), '董事长审批')
+  assert.equal(helper.designApprovalNodeName({ nodeCode: 'GENERAL_MANAGER_APPROVAL', nodeType: 'approval' }), '总经理审批')
 })
 
 test('fixed approver ids resolve through candidate and resolved-assignee names', () => {

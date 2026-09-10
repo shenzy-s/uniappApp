@@ -12,7 +12,7 @@ const WORKBENCH_TITLES = Object.freeze({
   material_user: '物料人员工作台',
   quality_user: '品质人员工作台',
   finance_user: '财务人员工作台',
-  general_manager: '董事长工作台',
+  general_manager: '总经理工作台',
 })
 
 const PATH_ROLE_ENTRIES = Object.freeze([
@@ -34,16 +34,16 @@ const PATH_ROLE_ENTRIES = Object.freeze([
 
 export const AI_WORKBENCH_TITLES = WORKBENCH_TITLES
 
-export function chairmanDisplayText(value) {
-  return value == null ? '' : String(value).replace(/总经理/g, '董事长')
+export function generalManagerDisplayText(value) {
+  return value == null ? '' : String(value).replace(/董事长/g, '总经理')
 }
 
 export function workbenchTitleForRole(roleKey, fallback = '') {
-  return WORKBENCH_TITLES[String(roleKey || '').trim()] || chairmanDisplayText(fallback)
+  return WORKBENCH_TITLES[String(roleKey || '').trim()] || generalManagerDisplayText(fallback)
 }
 
 export function workbenchTitleForPath(path, fallback = '') {
   const normalizedPath = String(path || '').split('?')[0]
   const entry = PATH_ROLE_ENTRIES.find(([candidate]) => normalizedPath === candidate)
-  return entry ? workbenchTitleForRole(entry[1], fallback) : chairmanDisplayText(fallback)
+  return entry ? workbenchTitleForRole(entry[1], fallback) : generalManagerDisplayText(fallback)
 }

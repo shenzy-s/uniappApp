@@ -422,7 +422,7 @@ function confirmSubmit() {
   return new Promise((resolve) => {
     uni.showModal({
       title: '提交审批',
-      content: '提交后方案将锁定，并依次交由采购主管、董事长审批。确认提交吗？',
+      content: '提交后方案将锁定，并依次交由采购主管、总经理审批。确认提交吗？',
       confirmText: '确认提交',
       success: (result) => resolve(Boolean(result.confirm)),
       fail: () => resolve(false),

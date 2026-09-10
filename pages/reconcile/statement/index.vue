@@ -2965,7 +2965,7 @@ function sourceChainQuantityText(row = {}) {
   return quantity === undefined || quantity === null || quantity === '' ? '-' : `${quantity}${row.unit || ''}`
 }
 function approvalRoleLabel(role) {
-  return { quality: '品质', warehouse: '仓储', purchase_manager: '采购主管', finance: '财务', general_manager: '董事长' }[role] || '当前角色'
+  return { quality: '品质', warehouse: '仓储', purchase_manager: '采购主管', finance: '财务', general_manager: '总经理' }[role] || '当前角色'
 }
 function positiveRevision(value) {
   const revision = Number(value)

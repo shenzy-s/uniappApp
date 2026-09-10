@@ -144,7 +144,7 @@ import { isPressCollectionUser } from '../../utils/roleHome'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
 import { hideNativeTabBarSafely } from '../../utils/tabBar'
 import { AI_LANDING_STACK_TARGET_KEY, isAiLandingPage } from '../../utils/aiLandingPage'
-import { chairmanDisplayText, workbenchTitleForPath } from '../../utils/aiWorkbenchDisplay'
+import { generalManagerDisplayText, workbenchTitleForPath } from '../../utils/aiWorkbenchDisplay'
 import {
   RECONCILE_PROCESSOR_ROLE_KEYS,
   RECONCILE_SUPPLIER_ROLE_KEYS,
@@ -1718,7 +1718,7 @@ export default {
             routeKeys: ['ai:financeUser'],
           },
           {
-            name: '董事长工作台',
+            name: '总经理工作台',
             icon: '总',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
@@ -2957,7 +2957,7 @@ export default {
         iconColor: mappedItem?.iconColor || palette.iconColor,
         icon: getRouteIcon(route, mappedItem || {}),
         name: mappedItem?.keepName
-          ? chairmanDisplayText(mappedItem.name)
+          ? generalManagerDisplayText(mappedItem.name)
           : workbenchTitleForPath(appPath, getRouteTitle(route) || mappedItem?.name || '未命名菜单'),
         path: appPath,
         permissions: Array.from(new Set([...routePerms, ...mappedPerms])),
@@ -3273,7 +3273,7 @@ export default {
       const title = roleResident === 'mold_manager'
         ? '模具总经理工作台'
         : navKey === 'ai.general-manager'
-          ? '董事长工作台'
+          ? '总经理工作台'
           : catalogTitle
       const localPathFallbacks = {
         'production.aps.machine-task-swap': '/pages/scheduling/planning/machine-task-swap/index',

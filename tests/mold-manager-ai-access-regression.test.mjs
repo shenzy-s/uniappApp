@@ -50,5 +50,5 @@ test('历史模具董事长流程节点仍可识别为模具总经理', () => {
 
 test('普通总经理不会被模具总经理页面角色守卫放行', () => {
   assert.match(managerPage, /isMoldManager \? \['mold_manager'\] : \['design_manager'\]/)
-  assert.match(homePage, /name: '董事长工作台'[\s\S]*?permissions: \['ai:procurementConversation:generalManager'\][\s\S]*?accessRoles: \['general_manager'\][\s\S]*?exactRoles: \['general_manager'\]/)
+  assert.match(homePage, /name: '总经理工作台'[\s\S]*?permissions: \['ai:procurementConversation:generalManager'\][\s\S]*?accessRoles: \['general_manager'\][\s\S]*?exactRoles: \['general_manager'\]/)
 })

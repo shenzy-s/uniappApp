@@ -4622,7 +4622,7 @@ function workbenchStatusFromRow(row = {}) {
     return { label: '待提交价格审批', tone: 'active' }
   }
   if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批') || exactValues.includes('待董事长审批')) {
-    return { label: '待董事长审批', tone: 'active' }
+    return { label: '待总经理审批', tone: 'active' }
   }
   if (['pending_supplier_confirm', 'pending_supplier_decision', 'supplier_decision'].includes(normalized)) {
     return { label: '待确认供应商', tone: 'active' }
@@ -4697,7 +4697,7 @@ function aggregateWorkbenchStatus(rows = []) {
   if (statuses.some((item) => item.tone === 'pending')) return { label: '待拆单', tone: 'pending' }
   if (statuses.some((item) => item.tone === 'active')) {
     const active = statuses.filter((item) => item.tone === 'active')
-    return active.find((item) => item.label === '待董事长审批') ||
+    return active.find((item) => item.label === '待总经理审批') ||
       active.find((item) => item.label === '待审批') ||
       active.find((item) => item.label === '退回修改') ||
       active.find((item) => item.label === '正在落单') ||
@@ -7916,7 +7916,7 @@ async function loadPriceApprovalApprovers() {
       priceApprovalApproverId.value = ''
     }
     if (!priceApprovalApprovers.value.length) {
-      priceApprovalApproversError.value = '未加载到可用审批人，请联系管理员配置董事长审批角色。'
+      priceApprovalApproversError.value = '未加载到可用审批人，请联系管理员配置总经理审批角色。'
     }
   } catch (error) {
     priceApprovalApprovers.value = []

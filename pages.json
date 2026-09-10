@@ -895,7 +895,7 @@
         {
           "path": "aiConversation/index",
           "style": {
-            "navigationBarTitleText": "董事长工作台",
+            "navigationBarTitleText": "总经理工作台",
             "app-plus": {
               "softinputMode": "adjustResize"
             }

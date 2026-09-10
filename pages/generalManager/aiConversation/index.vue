@@ -2,7 +2,7 @@
   <view class="finance-page">
     <role-ai-workbench-header
       :title="headTitle"
-      subtitle="董事长工作台"
+      subtitle="总经理工作台"
       :active-mode="currentTab"
       :mode-items="generalManagerModeItems"
       mode-variant="chairman"
@@ -16,7 +16,7 @@
       <view class="body-inner">
         <view v-if="currentTab === 'todo'" class="todo-view">
           <view class="title-row">
-            <text class="page-title">董事长待办事项</text>
+            <text class="page-title">总经理待办事项</text>
             <button class="refresh-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
           </view>
 
@@ -133,7 +133,7 @@
                         </button>
                       </view>
                     </view>
-                    <text class="gm-reconcile-task-summary">请核对完整对账明细及审批流程后，完成董事长确认。</text>
+                    <text class="gm-reconcile-task-summary">请核对完整对账明细及审批流程后，完成总经理确认。</text>
                     <view class="gm-reconcile-task-meta">
                       <view><text>对账单</text><text>{{ generalManagerReconcileStatementNo(task) }}</text></view>
                       <view><text>当前节点</text><text>{{ generalManagerReconcileStepName(task) }}</text></view>
@@ -152,7 +152,7 @@
                   <view class="approval-task-head">
                     <view class="approval-task-tags">
                       <text class="approval-task-status">{{ todoStatus(item) }}</text>
-                      <text class="approval-task-role">董事长价格审批</text>
+                      <text class="approval-task-role">总经理价格审批</text>
                     </view>
                     <view class="approval-task-entry">
                       <text>去审批</text>
@@ -338,7 +338,7 @@
             <view class="panel-head compact-panel-head">
               <view>
                 <text class="panel-title">全链路查询</text>
-                <text class="panel-subtitle">同步网页端董事长项目、模具和单据状态</text>
+                <text class="panel-subtitle">同步网页端总经理项目、模具和单据状态</text>
               </view>
             </view>
             <view v-if="traceLoading" class="plain-state">正在查询全链路数据...</view>
@@ -408,7 +408,7 @@
                     :class="['gm-reconcile-conversation-flow-step', { done: generalManagerReconcileConversationStepDone(step) }]"
                   >
                     <view class="gm-reconcile-conversation-flow-dot" />
-                    <text>{{ chairmanDisplayText(step.stepName || step.step_name || '流程节点') }}</text>
+                    <text>{{ generalManagerDisplayText(step.stepName || step.step_name || '流程节点') }}</text>
                     <text>{{ generalManagerReconcileStepStatusLabel(step.status) }}</text>
                   </view>
                 </view>
@@ -440,7 +440,7 @@
             <view v-if="message.role !== 'user'" class="avatar">AI</view>
             <view class="message-main">
               <view class="message-meta">
-                <text>{{ message.role === 'user' ? '董事长' : '董事长助手' }}</text>
+                <text>{{ message.role === 'user' ? '总经理' : '总经理助手' }}</text>
                 <text>{{ formatTime(message.createdAt) }}</text>
               </view>
               <view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'">
@@ -571,7 +571,7 @@
             <view class="gm-reconcile-dialog-section">
               <view class="gm-reconcile-section-head"><text>审批流程</text><text>{{ activeGeneralManagerReconcileApprovalSteps.length }} 个节点</text></view>
               <view v-for="step in activeGeneralManagerReconcileApprovalSteps" :key="`${step.stepCode || step.step_code}-${step.id || step.stepOrder}`" class="gm-reconcile-flow-row">
-                <view><text>{{ chairmanDisplayText(step.stepName || step.step_name || '流程节点') }}</text><text>{{ generalManagerReconcileApproverNames(step) }}</text></view>
+                <view><text>{{ generalManagerDisplayText(step.stepName || step.step_name || '流程节点') }}</text><text>{{ generalManagerReconcileApproverNames(step) }}</text></view>
                 <text>{{ step.statusLabel || generalManagerReconcileStepStatusLabel(step.status) }}</text>
               </view>
             </view>
@@ -776,7 +776,7 @@
             <view v-if="isPriceApprovalTodoDetail" class="price-approval-summary-grid price-approval-todo-summary-grid">
               <view><text>明细数</text><text>{{ priceApprovalDetailRows.length }}</text></view>
               <view><text>候选供应商</text><text>{{ normalizedPriceApprovalDetail.summary.quotedSupplierCount || 0 }} 家</text></view>
-              <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '董事长价格审批' }}</text></view>
+              <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '总经理价格审批' }}</text></view>
             </view>
             <view v-else class="erp-approval-overview-grid">
               <view v-for="entry in erpApprovalOverviewEntries" :key="entry.key">
@@ -962,7 +962,7 @@
     <uni-popup ref="drawerPopup" type="left">
       <view class="drawer">
         <view class="drawer-head">
-          <text>董事长</text>
+          <text>总经理</text>
           <button class="drawer-close-btn" @click="drawerPopup?.close()">×</button>
         </view>
         <button :class="drawerLinkClass('todo')" @click="switchTab('todo')"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button>
@@ -1001,7 +1001,7 @@
           <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>对话</text></view>
           <reconcile-statement-drawer
             role-key="general_manager"
-            role-label="董事长"
+            role-label="总经理"
             :show-header="false"
             @open-session="openReconcileStatementSession"
           />
@@ -1023,7 +1023,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { authGuard } from '../../../router/guard'
-import { chairmanDisplayText } from '../../../utils/aiWorkbenchDisplay'
+import { generalManagerDisplayText } from '../../../utils/aiWorkbenchDisplay'
 import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
@@ -1207,14 +1207,14 @@ const canSubmitPriceApproval = computed(() => {
     && (canApproveErpApproval.value || canRejectErpApproval.value)
 })
 const headTitle = computed(() => {
-  if (currentTab.value === 'todo') return '董事长待办事项'
-  if (currentTab.value === 'order') return '董事长订单中心'
-  return '董事长工作台'
+  if (currentTab.value === 'todo') return '总经理待办事项'
+  if (currentTab.value === 'order') return '总经理订单中心'
+  return '总经理工作台'
 })
 const approvalToolSubtitle = computed(() => {
-  if (priceApprovalLoading.value && !priceApprovalRows.value.length) return '董事长审批正在读取待办...'
-  if (priceApprovalRows.value.length) return `董事长审批待处理 ${priceApprovalRows.value.length} 项`
-  return '董事长审批暂无待处理审批'
+  if (priceApprovalLoading.value && !priceApprovalRows.value.length) return '总经理审批正在读取待办...'
+  if (priceApprovalRows.value.length) return `总经理审批待处理 ${priceApprovalRows.value.length} 项`
+  return '总经理审批暂无待处理审批'
 })
 const generalManagerModeItems = computed(() => [
   { key: 'todo', label: '待办事项', icon: 'checkbox', badge: generalManagerPendingCount.value || undefined },
@@ -1237,7 +1237,7 @@ const generalManagerPriceApprovalRows = computed(() => priceApprovalRows.value.f
 const generalManagerAwardApprovalRows = computed(() => priceApprovalRows.value.filter(isGeneralManagerAwardApproval))
 const generalManagerPendingCount = computed(() => todoTaskStats.value.pending + priceApprovalRows.value.length)
 const generalManagerSummaryCards = computed(() => [
-  { key: 'pending', label: '待处理', subtitle: '需要处理的董事长任务', count: generalManagerPendingCount.value, tone: 'active' },
+  { key: 'pending', label: '待处理', subtitle: '需要处理的总经理任务', count: generalManagerPendingCount.value, tone: 'active' },
   { key: 'price', label: '价格审批', subtitle: '采购价格与成交待审核', count: generalManagerPriceApprovalRows.value.length, tone: 'warning' },
   { key: 'award', label: '定标审批', subtitle: '委外下单与定标确认', count: generalManagerAwardApprovalRows.value.length, tone: 'warning' },
   { key: 'reconcile', label: '对账确认', subtitle: '采购对账结果待确认', count: generalManagerReconcileTasks.value.length, tone: 'teal' },
@@ -1558,12 +1558,12 @@ const previewFlowNodes = computed(() => {
     },
     { key: 'purchase-pass', title: '采购主管通过', status: '已通过', time: date, ...flowActor('采购主管', '赵六', '采购主管通过') },
     { key: 'finance-pass', title: '财务通过', status: '已通过', time: date, ...flowActor('财务', '陈财务', '财务通过') },
-    { key: 'general-pass', title: '董事长通过', status: '已通过', time: date, ...flowActor('董事长', '刘七', '董事长通过') },
+    { key: 'general-pass', title: '总经理通过', status: '已通过', time: date, ...flowActor('总经理', '刘七', '总经理通过') },
     { key: 'internal-complete', title: '内部确认完成，转对账方', status: '已完成', time: date, ...flowActor('系统', '系统', '内部确认完成，转对账方') },
     { key: 'supplier-dispute', title: '对账方金额异议', status: '已提交', time: date, ...flowActor('对账方', partner, '对账方金额异议') },
     { key: 'purchase-dispute', title: '采购主管处理异议', status: '已通过', time: date, ...flowActor('采购主管', '赵六', '采购主管处理异议') },
     { key: 'finance-dispute', title: '财务人员复核异议', status: '已通过', time: date, ...flowActor('财务', '陈财务', '财务人员已通过金额异议复核') },
-    { key: 'general-dispute', title: '董事长审批异议', status: '已通过', time: date, ...flowActor('董事长', '刘七', '董事长已通过金额异议审批') },
+    { key: 'general-dispute', title: '总经理审批异议', status: '已通过', time: date, ...flowActor('总经理', '刘七', '总经理已通过金额异议审批') },
     { key: 'supplier-confirm', title: '对账方再次确认', status: statementNode(row), time: date, ...flowActor('对账方', partner, '对账方已确认对账结果') },
     { key: 'archive', title: '归档', status: '已完成', time: date, ...flowActor('系统', '系统', '对账单已归档') }
   ]
@@ -1672,7 +1672,7 @@ function erpApprovalFailureMessage(error, fallback) {
   const code = firstText(error?.code)
   const message = {
     ERP_APPROVAL_UNAUTHORIZED: '登录凭证已失效，请重新登录后读取 ERP 审批。',
-    ERP_APPROVAL_FORBIDDEN: '当前 ERP 账号无权访问董事长审批，请确认 management-system 已分配董事长或代理董事长角色。',
+    ERP_APPROVAL_FORBIDDEN: '当前 ERP 账号无权访问总经理审批，请确认 management-system 已分配总经理或代理总经理角色。',
     ERP_APPROVAL_VERSION_CONFLICT: '审批任务版本已变化，请刷新后重试。',
     ERP_APPROVAL_TASK_NOT_FOUND: '审批任务状态已变化，请刷新列表。',
     ERP_APPROVAL_COMMENT_REQUIRED: '请填写 ERP 要求的审批意见后重试。'
@@ -2048,7 +2048,7 @@ function normalizePriceApprovalDetail(value = {}) {
         selected.status,
         '待审批'
       ),
-      nodeName: chairmanDisplayText(firstText(
+      nodeName: generalManagerDisplayText(firstText(
         summarySource.nodeName,
         summarySource.node_name,
         source.nodeName,
@@ -2063,7 +2063,7 @@ function normalizePriceApprovalDetail(value = {}) {
         pendingNode.node_name,
         instance.currentNodeName,
         instance.current_node_name,
-        '董事长审批'
+        '总经理审批'
       )),
       processName: approvalProcessLabel(firstText(
         instance.processName,
@@ -2559,7 +2559,7 @@ function approvalWorkflowKey(node = {}, index = 0) {
 }
 
 function approvalWorkflowTitle(node = {}) {
-  return chairmanDisplayText(firstText(node.nodeName, node.node_name, '审批节点'))
+  return generalManagerDisplayText(firstText(node.nodeName, node.node_name, '审批节点'))
 }
 
 function approvalWorkflowStatus(node = {}) {
@@ -2777,7 +2777,7 @@ function priceApprovalPendingCount(row = {}) {
 function priceApprovalNode(row = {}) {
   const todo = record(row.todo)
   const payload = record(row.payload)
-  return chairmanDisplayText(firstText(row.nodeName, row.node_name, todo.nodeName, todo.node_name, payload.nodeName, payload.node_name, row.nextActionLabel, row.next_action_label, '董事长价格审批'))
+  return generalManagerDisplayText(firstText(row.nodeName, row.node_name, todo.nodeName, todo.node_name, payload.nodeName, payload.node_name, row.nextActionLabel, row.next_action_label, '总经理价格审批'))
 }
 
 function priceApprovalStatus(row = {}) {
@@ -2896,7 +2896,7 @@ function normalizeFlowNode(node = {}, index = 0) {
   )
   return {
     key: displayText(node.id || node.nodeId || node.node_id || index, index),
-    title: chairmanDisplayText(displayText(node.nodeName || node.node_name || node.name || node.title, `流程节点 ${index + 1}`)),
+    title: generalManagerDisplayText(displayText(node.nodeName || node.node_name || node.name || node.title, `流程节点 ${index + 1}`)),
     status: displayText(node.statusLabel || node.status_label || node.stateLabel || node.state_label || node.status || node.state, '-'),
     actor,
     roleLabel,
@@ -3180,7 +3180,7 @@ function generalManagerReconcileWorkflowTaskId(task = {}) {
 function generalManagerReconcileStepName(task = {}) {
   const payload = generalManagerReconcilePayload(task)
   const workflow = generalManagerReconcileWorkflowRecord(task)
-  return chairmanDisplayText(displayText(workflow.stepName || workflow.step_name || payload.nodeName || payload.node_name, '董事长确认'))
+  return generalManagerDisplayText(displayText(workflow.stepName || workflow.step_name || payload.nodeName || payload.node_name, '总经理确认'))
 }
 
 function generalManagerReconcileBusinessTitle(task = {}) {
@@ -3224,7 +3224,7 @@ function generalManagerReconcileDetailId(row = {}) {
 
 async function ensureGeneralManagerReconcileDetail(task = {}) {
   const statementId = generalManagerReconcileStatementId(task)
-  if (!statementId) throw new Error('当前董事长对账待办缺少对账单信息')
+  if (!statementId) throw new Error('当前总经理对账待办缺少对账单信息')
   if (
     activeGeneralManagerReconcileTask.value === task &&
     activeGeneralManagerReconcileDetail.value?.statement
@@ -3237,9 +3237,9 @@ async function ensureGeneralManagerReconcileDetail(task = {}) {
   generalManagerReconcileLoading.value = true
   try {
     const result = await generalManagerAiConversationApi.getReconcileStatement(statementId)
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取董事长对账明细失败')
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取总经理对账明细失败')
     const detail = result.data && typeof result.data === 'object' ? result.data : {}
-    if (!detail.statement || typeof detail.statement !== 'object') throw new Error('董事长对账明细未返回正式对账单信息')
+    if (!detail.statement || typeof detail.statement !== 'object') throw new Error('总经理对账明细未返回正式对账单信息')
     activeGeneralManagerReconcileDetail.value = detail
     return detail
   } finally {
@@ -3255,7 +3255,7 @@ async function openGeneralManagerReconcilePreview(task = {}) {
     await ensureGeneralManagerReconcileDetail(task)
     generalManagerReconcilePreviewPopup.value?.open?.('bottom')
   } catch (error) {
-    toast.showErrorToast(error?.message || '读取董事长对账明细失败')
+    toast.showErrorToast(error?.message || '读取总经理对账明细失败')
   }
 }
 
@@ -3415,23 +3415,23 @@ async function submitGeneralManagerReconcileAction(task, action, comment) {
     const detail = await ensureGeneralManagerReconcileDetail(task)
     const taskId = generalManagerReconcileWorkflowTaskId(task)
     const businessRevision = generalManagerReconcileStatementRevision(detail)
-    if (!taskId || businessRevision <= 0) throw new Error('当前董事长对账待办缺少审批任务或版本信息')
+    if (!taskId || businessRevision <= 0) throw new Error('当前总经理对账待办缺少审批任务或版本信息')
     const authority = await assertAgentReconcileAction({ statementId: generalManagerReconcileStatementId(task), taskId, roleKey: 'general_manager', action })
     const result = await generalManagerAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
       businessRevision: authority.businessRevision,
       comment
     })
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '董事长对账审批提交失败')
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '总经理对账审批提交失败')
     generalManagerReconcilePreviewPopup.value?.close?.()
     generalManagerReconcileRejectPopup.value?.close?.()
     activeGeneralManagerReconcileTask.value = null
     activeGeneralManagerReconcileDetail.value = null
     generalManagerReconcileRejectReason.value = ''
     await loadTodo()
-    toast.showSuccessToast(action === 'approve' ? '董事长对账已确认，待办已刷新' : '董事长对账已退回，待办已刷新')
+    toast.showSuccessToast(action === 'approve' ? '总经理对账已确认，待办已刷新' : '总经理对账已退回，待办已刷新')
     return true
   } catch (error) {
-    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '董事长对账审批提交失败'))
+    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '总经理对账审批提交失败'))
     return false
   } finally {
     setGeneralManagerReconcileTaskSubmitting(task)
@@ -3450,7 +3450,7 @@ async function openGeneralManagerReconcileReject(task = {}) {
     generalManagerReconcileRejectReason.value = ''
     generalManagerReconcileRejectPopup.value?.open?.('center')
   } catch (error) {
-    toast.showErrorToast(error?.message || '读取董事长对账明细失败')
+    toast.showErrorToast(error?.message || '读取总经理对账明细失败')
   }
 }
 
@@ -3518,7 +3518,7 @@ async function ensureResidentSession() {
   return residentSessionId.value
 }
 
-async function ensureChatSession(title = '董事长工作台') {
+async function ensureChatSession(title = '总经理工作台') {
   if (sessionId.value) return sessionId.value
   const res = await generalManagerAiConversationApi.createChatSession(title)
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '创建会话失败')
@@ -3539,15 +3539,15 @@ async function loadPriceApprovalInbox() {
   priceApprovalError.value = ''
   try {
     const residentId = await ensureResidentSession()
-    if (!residentId) throw new Error('董事长常驻会话不可用，请稍后重试')
+    if (!residentId) throw new Error('总经理常驻会话不可用，请稍后重试')
     const response = await generalManagerAiConversationApi.bootstrapApproval(residentId)
     if (response.code !== API_CODE_SUCCESS) {
-      throw erpApprovalResponseError(response, '读取董事长审批待办失败')
+      throw erpApprovalResponseError(response, '读取总经理审批待办失败')
     }
     priceApprovalState.value = extractPriceApprovalState(response)
   } catch (error) {
     priceApprovalState.value = {}
-    priceApprovalError.value = erpApprovalFailureMessage(error, '读取董事长审批待办失败')
+    priceApprovalError.value = erpApprovalFailureMessage(error, '读取总经理审批待办失败')
   } finally {
     priceApprovalLoading.value = false
   }
@@ -3556,7 +3556,7 @@ async function loadPriceApprovalInbox() {
 async function loadRoleQueueTodo({ syncPriceApprovals = false } = {}) {
   const response = await generalManagerAiConversationApi.listAiTodos()
   if (response.code !== API_CODE_SUCCESS) {
-    throw new Error(response.message || '读取董事长待办失败')
+    throw new Error(response.message || '读取总经理待办失败')
   }
   const summary = normalizeRoleQueueSummary(response.data)
   if (syncPriceApprovals) await loadPriceApprovalInbox()
@@ -3606,7 +3606,7 @@ async function openPriceApproval(row = {}) {
       detail = record(response.data)
     } else {
       const residentId = await ensureResidentSession()
-      if (!residentId) throw new Error('董事长常驻会话不可用，请稍后重试')
+      if (!residentId) throw new Error('总经理常驻会话不可用，请稍后重试')
       response = await generalManagerAiConversationApi.openPriceApprovalDetail(
         residentId,
         detailPayload
@@ -3747,7 +3747,7 @@ async function submitPriceApproval(action) {
       idempotencyKey: `general-manager-approval-${taskId}-${action}-${Date.now()}`
     })
     const residentId = await ensureResidentSession()
-    if (!residentId) throw new Error('董事长常驻会话不可用，请稍后重试')
+    if (!residentId) throw new Error('总经理常驻会话不可用，请稍后重试')
     const response = await generalManagerAiConversationApi.submitPriceApprovalAction(
       residentId,
       cleanRecord({
@@ -3827,12 +3827,12 @@ async function loadProjectSidebarTree() {
   try {
     const response = await generalManagerAiConversationApi.getProjectSidebarTree({ state: 'active' })
     if (response.code !== API_CODE_SUCCESS) {
-      throw new Error(response.message || '读取董事长项目列表失败')
+      throw new Error(response.message || '读取总经理项目列表失败')
     }
     projectRows.value = normalizeProjectTreeRows(response.data)
   } catch (error) {
     projectRows.value = []
-    projectError.value = error?.message || '读取董事长项目列表失败'
+    projectError.value = error?.message || '读取总经理项目列表失败'
   } finally {
     projectLoading.value = false
   }
@@ -4051,7 +4051,7 @@ function traceTitle(row = {}) {
 }
 
 function traceStatus(row = {}) {
-  return chairmanDisplayText(displayText(firstValue(row, ['statusLabel', 'status_label', 'statusName', 'status_name', 'status', 'nodeName', 'node_name']), '-'))
+  return generalManagerDisplayText(displayText(firstValue(row, ['statusLabel', 'status_label', 'statusName', 'status_name', 'status', 'nodeName', 'node_name']), '-'))
 }
 
 function traceProject(row = {}) {
@@ -4232,7 +4232,7 @@ function buildFinanceFlowSteps(currentNode = '') {
     '供应商金额异议',
     '采购主管处理异议',
     '财务通过',
-    '董事长通过',
+    '总经理通过',
     '异议审批完成',
     '供应商再次确认',
     '归档'
@@ -4254,7 +4254,7 @@ async function sendMessage() {
   messages.value.push({ role: 'user', content, createdAt: new Date().toISOString(), cards: [] })
   scrollToBottom()
   try {
-    const id = await ensureChatSession(content.slice(0, 28) || '董事长工作台')
+    const id = await ensureChatSession(content.slice(0, 28) || '总经理工作台')
     const res = await generalManagerAiConversationApi.sendMessage(id, content)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '发送失败')
     const sessionRes = await generalManagerAiConversationApi.getSession(id)
@@ -4267,7 +4267,7 @@ async function sendMessage() {
     scrollToBottom()
   } catch (error) {
     messages.value.push(buildFallbackReply(content))
-    toast.showErrorToast(error?.message || '发送失败，已显示本地董事长建议')
+    toast.showErrorToast(error?.message || '发送失败，已显示本地总经理建议')
     scrollToBottom()
   } finally {
     sending.value = false
@@ -4285,8 +4285,8 @@ function buildFallbackReply(content) {
     role: 'assistant',
     createdAt: new Date().toISOString(),
     content: isReconcile
-      ? `已按董事长角色梳理“${content}”：建议先核对对账单归档状态、金额口径、扣款来源和付款确认节点，再回到对账单管理查看明细。`
-      : `已收到“${content}”。董事长 AI 可继续帮你查询审批详情、整理风险、说明处理意见和对账归档记录。`,
+      ? `已按总经理角色梳理“${content}”：建议先核对对账单归档状态、金额口径、扣款来源和付款确认节点，再回到对账单管理查看明细。`
+      : `已收到“${content}”。总经理 AI 可继续帮你查询审批详情、整理风险、说明处理意见和对账归档记录。`,
     cards: [
       { title: '采购对账', desc: '打开对账单管理，查看归档对账记录和明细', action: 'reconcile' }
     ]
@@ -4359,7 +4359,7 @@ function fullChainCell(row = {}, key = '') {
 
 function fillTodoPrompt(item) {
   currentTab.value = 'chat'
-  inputText.value = `${displayText(item.title || item.statementNo, '董事长待办')} 如何处理`
+  inputText.value = `${displayText(item.title || item.statementNo, '总经理待办')} 如何处理`
 }
 
 function toggleTodo(item) {
@@ -4372,7 +4372,7 @@ function todoTitle(item = {}) {
   const no = displayText(statement.statementNo || statement.statement_no || statement.no || statement.code || item.statementNo || item.statement_no, '')
   const title = displayText(item.title || statement.title || item.name || statement.name, '')
   if (title && no && !title.includes(no)) return `${title}： ${no}`
-  return displayText(title || no, '董事长待办')
+  return displayText(title || no, '总经理待办')
 }
 
 function todoSubtitle(item = {}) {
@@ -4595,7 +4595,7 @@ async function openHistory(session) {
       data.roleContextKey,
       data.role_context_key
     )
-    if (loadedRole !== 'general_manager') throw new Error('该会话不属于董事长，已阻止打开。')
+    if (loadedRole !== 'general_manager') throw new Error('该会话不属于总经理，已阻止打开。')
     drawerPopup.value?.close()
     currentTab.value = 'chat'
     sessionId.value = targetSessionId
@@ -4616,7 +4616,7 @@ function normalizeSessionSummary(session = {}) {
   const updatedAt = session.updatedAt || session.updated_at || session.lastMessageAt || session.last_message_at || session.createdAt || session.created_at || new Date().toISOString()
   return {
     sessionId: displayText(session.sessionId || session.session_id || session.id, ''),
-    title: displayText(session.title || session.name, '董事长对话'),
+    title: displayText(session.title || session.name, '总经理对话'),
     roleResidentKey: displayText(session.roleResidentKey || session.role_resident_key || session.roleContextKey || session.role_context_key, ''),
     conversationKind: displayText(session.conversationKind || session.conversation_kind || session.kind || session.sessionKind || session.session_kind, ''),
     timeLabel: relativeTime(updatedAt)
@@ -4752,7 +4752,7 @@ function statementPeriod(row = {}) {
 
 function statementNode(row = {}) {
   const statement = statementRecord(row)
-  return chairmanDisplayText(displayText(firstValue(statement, ['currentNode', 'current_node', 'nodeName', 'node_name', 'statusLabel', 'status_label', 'statusName', 'status_name', 'currentStatus', 'current_status', 'status']), '已归档'))
+  return generalManagerDisplayText(displayText(firstValue(statement, ['currentNode', 'current_node', 'nodeName', 'node_name', 'statusLabel', 'status_label', 'statusName', 'status_name', 'currentStatus', 'current_status', 'status']), '已归档'))
 }
 function statementAmount(row = {}, type = 'total') {
   const statement = statementRecord(row)

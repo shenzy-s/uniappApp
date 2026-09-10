@@ -27,11 +27,15 @@ test('mobile workbench display titles keep role keys and page paths stable', asy
     material_user: '物料人员工作台',
     quality_user: '品质人员工作台',
     finance_user: '财务人员工作台',
-    general_manager: '董事长工作台',
+    general_manager: '总经理工作台',
   })
   assert.equal(display.workbenchTitleForPath('/pages/purchase/aiConversation/index'), '采购人员工作台')
-  assert.equal(display.workbenchTitleForPath('/pages/generalManager/aiConversation/index'), '董事长工作台')
-  assert.equal(display.chairmanDisplayText('待总经理审批'), '待董事长审批')
+  assert.equal(display.workbenchTitleForPath('/pages/generalManager/aiConversation/index'), '总经理工作台')
+  assert.equal(display.generalManagerDisplayText('待总经理审批'), '待总经理审批')
+  assert.equal(display.generalManagerDisplayText('待董事长审批'), '待总经理审批')
+  assert.equal(display.generalManagerDisplayText('模具总经理审批'), '模具总经理审批')
+  assert.equal(display.generalManagerDisplayText(null), '')
+  assert.equal(display.workbenchTitleForPath('/unknown', '董事长工作台'), '总经理工作台')
 
   const landing = read('utils/aiLandingPage.js')
   assert.match(landing, /general_manager:\s*'\/pages\/generalManager\/aiConversation\/index'/)
@@ -48,17 +52,17 @@ test('班组长侧边栏关闭按钮固定在标题栏右侧', () => {
 
 test('home catalog preserves API menu titles except for the two approved sidebar aliases', () => {
   const home = read('pages/index/index.vue')
-  assert.match(home, /import \{ chairmanDisplayText, workbenchTitleForPath \} from '\.\.\/\.\.\/utils\/aiWorkbenchDisplay'/)
+  assert.match(home, /import \{ generalManagerDisplayText, workbenchTitleForPath \} from '\.\.\/\.\.\/utils\/aiWorkbenchDisplay'/)
   assert.match(home, /workbenchTitleForPath\(appPath, getRouteTitle\(route\)/)
   const catalogItem = home.slice(home.indexOf('function createCatalogMenuItem'), home.indexOf('function catalogPrimaryRouteTitle'))
   assert.match(catalogItem, /const catalogTitle = normalizeText\(node\.title\) \|\| getRouteTitle\(route\) \|\| '未命名菜单'/)
   assert.match(catalogItem, /const roleResident = normalizeText\(catalogQuery\(node\)\.roleResident\)\.toLowerCase\(\)/)
-  assert.match(catalogItem, /roleResident === 'mold_manager'\s*\? '模具总经理工作台'[\s\S]*navKey === 'ai\.general-manager'[\s\S]*\? '董事长工作台'/)
+  assert.match(catalogItem, /roleResident === 'mold_manager'\s*\? '模具总经理工作台'[\s\S]*navKey === 'ai\.general-manager'[\s\S]*\? '总经理工作台'/)
   assert.doesNotMatch(catalogItem, /workbenchTitleForPath/)
 })
 
-test('price approval accepts the legacy status but renders the chairman title', () => {
+test('price approval accepts the legacy status but renders the general manager title', () => {
   const purchasePage = read('pages/purchase/aiConversation/index.vue')
   assert.match(purchasePage, /exactValues\.includes\('待总经理审批'\).*exactValues\.includes\('待董事长审批'\)/)
-  assert.match(purchasePage, /return \{ label: '待董事长审批', tone: 'active' \}/)
+  assert.match(purchasePage, /return \{ label: '待总经理审批', tone: 'active' \}/)
 })
