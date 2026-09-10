@@ -1247,56 +1247,49 @@
                   <text>{{ approvalMaterialSectionTotal(section) }} 条明细</text>
                 </view>
               </view>
-              <scroll-view v-if="widgetRows(section).length" class="approval-material-table-scroll" scroll-x>
-                <view class="widget-table" :style="widgetTableStyle(section)">
-                  <view class="widget-row widget-head" :style="widgetRowStyle(section)">
-                    <text v-for="column in widgetColumns(section)" :key="column.key">{{ column.label }}</text>
+              <view v-if="widgetRows(section).length" class="approval-material-card-list">
+                <view
+                  v-for="(row, rowIndex) in widgetRows(section)"
+                  :key="approvalMaterialRowKey(row, rowIndex, sectionIndex)"
+                  class="approval-material-card"
+                  @click.stop="openApprovalMaterialItem(row)"
+                >
+                  <view class="approval-material-card-head">
+                    <text class="approval-material-card-index">{{ approvalMaterialCardIndex(row, rowIndex) }}</text>
+                    <view class="approval-material-card-heading">
+                      <text class="approval-material-card-title">{{ approvalMaterialCardTitle(row) }}</text>
+                      <text class="approval-material-card-code">{{ approvalMaterialCardCode(row) }}</text>
+                    </view>
+                    <text v-if="approvalMaterialCardStatus(section, row)" class="approval-material-card-status">{{ approvalMaterialCardStatus(section, row) }}</text>
                   </view>
-                  <view v-for="(row, rowIndex) in widgetRows(section)" :key="approvalMaterialRowKey(row, rowIndex, sectionIndex)" class="approval-material-row-wrap">
-                    <view class="widget-row approval-material-row" :style="widgetRowStyle(section)" @click.stop="openApprovalMaterialItem(row)">
-                    <view v-for="column in widgetColumns(section)" :key="column.key" class="approval-material-cell">
+                  <view v-if="approvalMaterialCardColumns(section).length" class="approval-material-card-fields">
+                    <view
+                      v-for="column in approvalMaterialCardColumns(section)"
+                      :key="column.key"
+                      :class="['approval-material-card-field', { wide: isApprovalMaterialCardWideColumn(column) }]"
+                    >
+                      <text>{{ column.label }}</text>
                       <view v-if="isIdleDecisionColumn(column)" class="approval-idle-cell">
-                        <view v-if="idleDecisionDisplayLines(row).length && (!canChooseIdleMaterial(row) || canReleaseIdleMaterial(row))" class="approval-idle-label">
-                          <text v-for="(line, lineIndex) in idleDecisionDisplayLines(row)" :key="`idle-line-${lineIndex}`">{{ line }}</text>
-                        </view>
-                        <button v-if="canChooseIdleMaterial(row)" class="approval-idle-trigger" :disabled="idleActionLoading" @click.stop="openIdleDecision(row)">
-                          有可用闲置料
-                        </button>
-                        <button v-if="canReleaseIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="releaseIdleDecision(row)">
-                          释放
-                        </button>
-                        <button v-if="canReselectIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="openIdleDecision(row)">
-                          重选
-                        </button>
-                        <text v-if="!idleDecisionDisplayLines(row).length && !canChooseIdleMaterial(row) && !canReleaseIdleMaterial(row) && !canReselectIdleMaterial(row)">-</text>
+                        <text v-if="canChooseIdleMaterial(row)" class="approval-idle-tag warning" @click.stop="openIdleDecision(row)">{{ approvalIdleDecisionLabel(row) || '有可用闲置料' }}</text>
+                        <text v-else-if="approvalIdleDecisionLabel(row)" :class="['approval-idle-tag', approvalIdleTagTone(row)]">{{ approvalIdleDecisionLabel(row) }}</text>
+                        <button v-if="canReleaseIdleMaterial(row)" class="approval-idle-link" :disabled="idleActionLoading" @click.stop="releaseIdleDecision(row)">释放</button>
+                        <button v-if="canReselectIdleMaterial(row)" class="approval-idle-link" :disabled="idleActionLoading" @click.stop="openIdleDecision(row)">重选</button>
+                        <text v-if="!canChooseIdleMaterial(row) && !approvalIdleDecisionLabel(row) && !canReleaseIdleMaterial(row) && !canReselectIdleMaterial(row)">-</text>
                       </view>
                       <view v-else-if="isApprovalDrawingColumn(column)" class="approval-drawing-cell">
-                        <text :class="approvalDrawingStatusClass(row)">{{ approvalDrawingStatusLabel(row) }}</text>
-                        <button v-if="approvalDrawingCanPreview(row)" class="approval-drawing-action" @click.stop="previewOrderDrawing(row)">
-                          查看图纸
-                        </button>
+                        <button v-if="approvalDrawingCanPreview(row)" class="approval-drawing-action" @click.stop="previewOrderDrawing(row)">查看图纸</button>
+                        <text v-else :class="approvalDrawingStatusClass(row)">{{ approvalDrawingStatusLabel(row) }}</text>
                       </view>
+                      <text v-else-if="isApprovalQuantityColumn(column)">{{ approvalMaterialQuantityText(row) }}</text>
                       <text v-else>{{ cellText(tableCellValue(row, column.key)) }}</text>
                     </view>
-                    </view>
-                    <view class="approval-material-row-footer" @click.stop>
-                      <view class="approval-material-row-hint">
-                        <text>{{ approvalMaterialRowLabel(row) }}</text>
-                        <text v-if="!approvalItemEditable(row) && approvalItemBlockedReason(row)">{{ approvalItemBlockedReason(row) }}</text>
-                      </view>
-                      <button v-if="managerRoleKey !== 'mold_manager' && approvalItemEditable(row)" class="approval-material-action edit" @click.stop="openApprovalMaterialItem(row)">
-                        修改
-                      </button>
-                      <button v-if="approvalDrawingCanPreview(row)" class="approval-material-action preview" @click.stop="previewOrderDrawing(row)">
-                        查看图纸
-                      </button>
-                      <button v-if="approvalDrawingCanDownload(row)" class="approval-material-action download" @click.stop="downloadOrderDrawing(row)">
-                        下载
-                      </button>
-                    </view>
+                  </view>
+                  <view v-if="approvalDrawingCanPreview(row) || approvalDrawingCanDownload(row)" class="approval-material-card-footer">
+                    <button v-if="approvalDrawingCanPreview(row)" class="approval-material-card-drawing preview" @click.stop="previewOrderDrawing(row)"><uni-icons type="eye" size="16" color="#0f766e" /><text>查看图纸</text></button>
+                    <button v-if="approvalDrawingCanDownload(row)" class="approval-material-card-drawing download" @click.stop="downloadOrderDrawing(row)"><uni-icons type="download" size="16" color="#fff" /><text>下载图纸</text></button>
                   </view>
                 </view>
-              </scroll-view>
+              </view>
               <view v-else class="approval-empty">{{ section.emptyText || '暂无物料明细。' }}</view>
             </view>
             <view v-if="approvalMaterialCanLoadMore" class="approval-material-load-more">
@@ -4983,6 +4976,71 @@ function approvalMaterialRowLabel(row = {}) {
   const seq = firstText(row.seq, row.lineNo, row.line_no)
   return [seq ? `#${seq}` : '', no, name].filter(Boolean).join(' / ') || '物料明细'
 }
+function isApprovalQuantityColumn(column = {}) {
+  return ['quantity', 'qty', 'num'].includes(firstText(column.key, column.prop, column.field).toLowerCase())
+}
+function isApprovalActionColumn(column = {}) {
+  const key = firstText(column.key, column.prop, column.field).toLowerCase()
+  const label = firstText(column.label, column.title, column.name)
+  return key === 'actions' || key === 'action' || label === '操作'
+}
+function approvalMaterialCardTitle(row = {}) {
+  return displayValue(firstText(row.materialName, row.material_name, row.name, row.partName, row.part_name, row.materialNo, row.material_no, row.code), '未命名物料')
+}
+function approvalMaterialCardCode(row = {}) {
+  return displayValue(firstText(row.materialNo, row.material_no, row.code, row.materialCode, row.material_code), '-')
+}
+function approvalMaterialCardIndex(row = {}, rowIndex = 0) {
+  return firstText(row.seq, row.rowIndex, row.row_index, rowIndex + 1)
+}
+function approvalMaterialCardColumns(section = {}) {
+  const identityKeys = new Set(['seq', 'materialno', 'material_no', 'code', 'materialcode', 'material_code', 'materialname', 'material_name', 'name', 'partname', 'part_name'])
+  return widgetColumns(section).filter((column) => !identityKeys.has(firstText(column.key, column.prop, column.field).toLowerCase()) && !isApprovalActionColumn(column) && !isApprovalMaterialCardStatusColumn(column) && !isApprovalMaterialCardAuxiliaryColumn(column))
+}
+function isApprovalMaterialCardAuxiliaryColumn(column = {}) {
+  const key = firstText(column.key, column.prop, column.field).toLowerCase()
+  const label = firstText(column.label, column.title, column.name)
+  return ['materialtype', 'material_type', 'materialshape', 'material_shape'].includes(key) || label === '材料类型'
+}
+function isApprovalMaterialCardStatusColumn(column = {}) {
+  const key = firstText(column.key, column.prop, column.field).toLowerCase()
+  const label = firstText(column.label, column.title, column.name)
+  return label === '状态' || ['status', 'state', 'orderstatus', 'order_status', 'purchasestatus', 'purchase_status'].includes(key)
+}
+function approvalMaterialCardStatus(section = {}, row = {}) {
+  const column = widgetColumns(section).find((item) => isApprovalMaterialCardStatusColumn(item))
+  return column ? cellText(tableCellValue(row, column.key)) : ''
+}
+function isApprovalMaterialCardWideColumn(column = {}) {
+  const key = firstText(column.key, column.prop, column.field).toLowerCase()
+  return ['specification', 'spec', 'materialmark', 'material_mark', 'suppliername', 'supplier_name', 'idledecision', 'idle_decision', 'modifyreason', 'modify_reason'].includes(key)
+}
+function approvalMaterialQuantityText(row = {}) {
+  const raw = firstText(row.quantity, row.qty, row.num)
+  const number = Number(raw)
+  const quantity = Number.isFinite(number)
+    ? (Number.isInteger(number) ? String(number) : number.toFixed(3).replace(/0+$/, '').replace(/\.$/, ''))
+    : (raw || '-')
+  const unit = firstText(row.unit, row.unitName, row.unit_name)
+  return unit ? `${quantity} ${unit}` : quantity
+}
+function approvalIdleDecisionLabel(row = {}) {
+  const label = firstText(row.scrapDecisionLabel, row.scrap_decision_label)
+  if (label) return label
+  const decision = firstText(row.scrapDecision, row.scrap_decision).toLowerCase()
+  if (decision === 'skip') return '不使用闲置料'
+  if (decision === 'partial') return '部分使用闲置料'
+  if (decision === 'use') return '已使用闲置料'
+  return ''
+}
+function approvalIdleTagTone(row = {}) {
+  if (canChooseIdleMaterial(row)) return 'warning'
+  const decision = firstText(row.scrapDecision, row.scrap_decision).toLowerCase()
+  const status = idleDecisionStatus(row)
+  if (decision === 'skip' || status === 'skipped') return 'info'
+  if (approvalIdleDecisionLabel(row)) return 'success'
+  return ''
+}
 function isApprovalDrawingColumn(column = {}) {
   const key = firstText(column.key, column.prop, column.field).toLowerCase()
   const label = firstText(column.label, column.title, column.name)
@@ -8216,6 +8274,30 @@ onUnload(() => {
 .approval-material-section-head view { min-width:0; display:grid; gap:4rpx; }
 .approval-material-section-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
 .approval-material-section-head text:last-child { color:#64748b; font-size:20rpx; }
+.approval-material-card-list { display:grid; gap:12rpx; padding:12rpx; }
+.approval-material-card { padding:16rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#fff; display:grid; gap:14rpx; box-sizing:border-box; }
+.approval-material-card:active { background:#f8fafc; }
+.approval-material-card-head { display:flex; align-items:flex-start; gap:12rpx; }
+.approval-material-card-index { flex:0 0 auto; min-width:34rpx; height:34rpx; border-radius:50%; background:#eff6ff; color:#2563eb; font-size:18rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.approval-material-card-heading { flex:1; min-width:0; display:grid; gap:5rpx; }
+.approval-material-card-title { color:#0f172a; font-size:25rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.approval-material-card-code { color:#64748b; font-size:20rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-material-card-status { flex:0 0 auto; max-width:150rpx; padding:5rpx 10rpx; border-radius:999rpx; background:#fff7e6; color:#b7791f; font-size:19rpx; line-height:1.3; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-material-card-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.approval-material-card-field { min-width:0; min-height:72rpx; padding:10rpx 12rpx; border-radius:6rpx; background:#f8fafc; display:grid; align-content:start; gap:5rpx; box-sizing:border-box; }
+.approval-material-card-field.wide { grid-column:1 / -1; }
+.approval-material-card-field > text:first-child { color:#64748b; font-size:19rpx; line-height:1.25; }
+.approval-material-card-field > text:last-child { color:#1e293b; font-size:22rpx; line-height:1.35; font-weight:800; overflow-wrap:anywhere; }
+.approval-material-card-field .approval-idle-cell,.approval-material-card-field .approval-drawing-cell { justify-content:flex-start; }
+.approval-material-card-footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10rpx; padding-top:2rpx; }
+.approval-material-card-drawing { width:auto; min-width:136rpx; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border-radius:6rpx; font-size:21rpx; font-weight:800; display:flex; align-items:center; justify-content:center; gap:6rpx; }
+.approval-material-card-drawing.preview { border:1rpx solid #99f6e4; background:#f0fdfa; color:#0f766e; }
+.approval-material-card-drawing.download { border:0; background:#0f766e; color:#fff; }
+.approval-material-card-drawing::after { border:0; }
+.approval-idle-tag { width:auto; min-height:38rpx; padding:4rpx 9rpx; border-radius:999rpx; background:#dcfce7; color:#166534; font-size:18rpx; line-height:1.3; font-weight:800; box-sizing:border-box; }
+.approval-idle-tag.warning { background:#fff7e6; color:#b7791f; }
+.approval-idle-tag.info { background:#eff6ff; color:#2563eb; }
+.approval-idle-link { width:auto; min-height:38rpx; margin:0; padding:0 10rpx; border:1rpx solid #bfdbfe; border-radius:6rpx; background:#eff6ff; color:#2563eb; font-size:18rpx; font-weight:800; }
 .approval-material-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .approval-material-row-wrap { border-bottom:1rpx solid #e2e8f0; }
 .approval-material-row-wrap:last-child { border-bottom:0; }
