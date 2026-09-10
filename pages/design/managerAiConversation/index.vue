@@ -124,8 +124,17 @@
                   class="approval-chip"
                   @click="openRoleQueueTask(row)"
                 >
-                  <text>{{ approvalRequestNo(row) }}</text>
-                  <text>{{ approvalTitle(row) }}</text>
+                  <view class="approval-chip-icon">
+                    <uni-icons type="list" size="18" color="#2563eb" />
+                  </view>
+                  <view class="approval-chip-copy">
+                    <view class="approval-chip-head">
+                      <text class="approval-chip-title">{{ approvalTitle(row) }}</text>
+                      <text v-if="approvalMaterialType(row)" :class="['approval-material-type', `type-${approvalMaterialKind(row)}`]">{{ approvalMaterialType(row) }}</text>
+                    </view>
+                    <text class="approval-chip-no">{{ approvalRequestNo(row) }}</text>
+                  </view>
+                  <uni-icons type="right" size="16" color="#94a3b8" />
                 </button>
               </view>
             </view>
@@ -999,8 +1008,8 @@
             <text class="popup-title">审批详情</text>
             <text class="popup-subtitle">{{ approvalRequestNo(activeApprovalDetail) || `${managerLabel}审批` }}</text>
           </view>
-          <button class="drawer-close" @click="approvalPopup?.close()">
-            <uni-icons type="closeempty" size="24" color="#64748b" />
+          <button class="drawer-close approval-popup-close" aria-label="关闭审批详情" @click="approvalPopup?.close()">
+            <uni-icons type="closeempty" size="20" color="#475569" />
           </button>
         </view>
         <scroll-view class="popup-body" scroll-y :show-scrollbar="false">
@@ -1008,6 +1017,7 @@
             <uni-icons type="spinner-cycle" size="20" color="#2563eb" />
             <text>正在加载审批详情...</text>
           </view>
+          <view v-else class="approval-detail-content">
           <view class="approval-detail-hero">
             <view>
               <text>{{ approvalSummary?.businessLabel || '' }}</text>
@@ -1213,8 +1223,9 @@
             <text class="section-title">{{ approvalLabels.commentTitle }}</text>
             <textarea v-model="approvalComment" class="approval-comment" auto-height maxlength="300" :placeholder="approvalLabels.commentPlaceholder" />
           </view>
+          </view>
         </scroll-view>
-        <view v-if="!approvalReadOnly" class="approval-actions">
+        <view v-if="!approvalReadOnly && !approvalDetailLoading" class="approval-actions">
           <button v-if="approvalRejectSupported" class="reject-btn" :disabled="approvalRejectActionBlocked" @click="submitApproval('reject')">驳回</button>
           <button class="approve-btn" :disabled="approvalApproveActionBlocked" @click="submitApproval('approve')">{{ approvalActionLoading ? '提交中...' : '通过' }}</button>
         </view>
@@ -1988,6 +1999,7 @@ const approvalCopyNames = computed(() => approvalCcNames(activeApprovalDetail.va
 const approvalBusinessMeta = computed(() => {
   const detail = activeApprovalDetail.value
   return [
+    { label: '物料类型', value: approvalMaterialType(activeApprovalSelected.value, detail) },
     ['模具号', ['moldNo', 'mold_no', 'moldCode', 'mold_code']],
     ['设计员', ['designerName', 'designer_name', 'designerAccount', 'designer_account']],
     ['请购类型', ['designOrderTypeLabel', 'design_order_type_label', 'typeLabel', 'type_label']],
@@ -1997,7 +2009,9 @@ const approvalBusinessMeta = computed(() => {
     ['最终要求到货日期', ['finalExpectedDate', 'final_expected_date']],
     ['请购原因', ['purchaseReasonLabel', 'purchase_reason_label', 'purchaseReason', 'purchase_reason']],
     ['备注', ['remark', 'remarks']]
-  ].map(([label, keys]) => ({ label, value: approvalPresentationValue(detail, ...keys), wide: ['请购原因', '备注'].includes(label) }))
+  ].map((item) => Array.isArray(item)
+    ? { label: item[0], value: approvalPresentationValue(detail, ...item[1]), wide: ['请购原因', '备注'].includes(item[0]) }
+    : item)
     .filter(item => item.value)
 })
 const approvalSummary = computed(() => buildApprovalSummary(activeApprovalDetail.value, activeApprovalWidget.value, approvalWorkflowRows.value, activeApprovalSelected.value))
@@ -2572,6 +2586,24 @@ function approvalTitle(row = {}) {
   const title = firstText(source.title, source.businessTitle, source.business_title, source.approvalTitle, source.approval_title, payload.title, payload.businessTitle, payload.business_title, payload.businessType, payload.business_type, '设计新模审批')
   if (moldNo && title.includes(moldNo)) return title
   return firstText(moldNo && title ? `${moldNo} ${title}` : '', title)
+}
+function approvalMaterialKind(row = {}, detail = null) {
+  const source = { ...payloadOf(record(row)), ...record(row) }
+  const materialDetail = detail || source
+  const items = detailItems(materialDetail)
+  const text = [
+    firstText(source.approvalMaterialKind, source.approval_material_kind),
+    firstText(source.typeLabel, source.type_label, source.sourceLabel, source.source_label, source.sourceType, source.source_type, source.sheetType, source.sheet_type, source.businessType, source.business_type, source.orderType, source.order_type, source.materialCategory, source.material_category),
+    approvalPresentationValue(materialDetail, 'typeLabel', 'type_label', 'sourceLabel', 'source_label', 'sourceType', 'source_type', 'sheetType', 'sheet_type', 'businessType', 'business_type', 'orderType', 'order_type', 'materialCategory', 'material_category'),
+    ...items.map((item) => firstText(item.materialCategory, item.material_category, item.materialType, item.material_type, item.materialMark, item.material_mark, item.steelGrade, item.steel_grade, item.drawingStatus, item.drawing_status, item.drawingName, item.drawing_name, item.drawingFileName, item.drawing_file_name))
+  ].filter(Boolean).join(' ')
+  if (/五金|hardware|standard|标准件/i.test(text)) return 'hardware'
+  if (/钢料|钢材|钢板|steel|steel_plate/i.test(text)) return 'steel'
+  return ''
+}
+function approvalMaterialType(row = {}, detail = null) {
+  const kind = approvalMaterialKind(row, detail)
+  return kind === 'hardware' ? '五金' : kind === 'steel' ? '钢料' : ''
 }
 function approvalKey(row = {}) {
   const source = record(row)
@@ -4356,7 +4388,7 @@ async function loadApprovalInbox() {
     const nextState = res.state || res.data?.state || res.data?.session?.state || sessionState.value
     const inbox = extractApprovalRows({ data: res.data, state: nextState, sessionState: nextState })
     if (res.state || res.data?.state || res.data?.session?.state) sessionState.value = nextState
-    approvalRows.value = inbox.rows
+    approvalRows.value = await hydrateApprovalInboxMaterialTypes(id, inbox.rows)
     approvalTotal.value = inbox.total
   } catch (error) {
     approvalRows.value = []
@@ -4365,6 +4397,19 @@ async function loadApprovalInbox() {
   } finally {
     approvalLoading.value = false
   }
+}
+async function hydrateApprovalInboxMaterialTypes(sessionId, rows = []) {
+  return Promise.all(normalizeList(rows).map(async (row) => {
+    try {
+      const res = await designManagerAiConversationApi.openApprovalDetail(sessionId, approvalDetailPayload(row))
+      if (res.code !== API_CODE_SUCCESS) return row
+      const detail = extractApprovalDetailResponse(res, row).detail
+      const kind = approvalMaterialKind(row, detail)
+      return kind ? { ...row, approvalMaterialKind: kind } : row
+    } catch (_) {
+      return row
+    }
+  }))
 }
 async function loadRoleQueue() {
   roleQueueLoading.value = true
@@ -7817,8 +7862,8 @@ onUnload(() => {
 .small-btn,.query-btn,.icon-refresh { height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; color:#334155; font-size:22rpx; font-weight:800; }
 .drawing-anomaly-panel,.approval-history-panel,.quality-dispatch-panel,.task-panel,.approval-panel,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
 .drawing-anomaly-panel,.approval-history-panel,.quality-dispatch-panel,.task-panel,.approval-panel { margin-bottom:20rpx; }
-.approval-panel { border-color:#9fc4ff; }
-.approval-panel-primary { margin:0 auto 20rpx; border-color:#9fc4ff; box-shadow:0 20rpx 52rpx rgba(37,99,235,.12); }
+.approval-panel { border-color:#dbe4ef; }
+.approval-panel-primary { margin:0 auto 20rpx; border-color:#dbe4ef; box-shadow:0 8rpx 22rpx rgba(15,23,42,.05); }
 .panel-head,.approval-head,.order-summary,.order-panel-head { min-height:88rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
 .panel-head > view,.approval-head > view,.order-summary > view,.order-panel-head > view { min-width:0; display:grid; gap:4rpx; }
 .panel-title { display:block; color:#0f172a; font-size:28rpx; font-weight:900; }
@@ -7920,10 +7965,17 @@ onUnload(() => {
 .approval-group-title view { min-width:0; display:flex; align-items:center; gap:8rpx; flex-wrap:wrap; }
 .approval-group-title view text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
 .approval-group-title view text:last-child,.approval-group-title > text { color:#64748b; font-size:21rpx; }
-.approval-chip-list { padding:10rpx 0 0; display:flex; flex-wrap:wrap; gap:10rpx; }
-.approval-chip { width:auto; max-width:100%; min-height:72rpx; margin:0; padding:10rpx 20rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; display:grid; gap:4rpx; text-align:left; box-sizing:border-box; }
-.approval-chip text:first-child { color:#1d4ed8; font-size:24rpx; font-weight:900; }
-.approval-chip text:last-child { max-width:280rpx; color:#2563eb; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-chip-list { padding:10rpx 0 0; display:grid; gap:12rpx; }
+.approval-chip { width:100%; min-height:100rpx; margin:0; padding:14rpx 16rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#fff; display:flex; align-items:center; gap:14rpx; text-align:left; box-sizing:border-box; }
+.approval-chip::after { border:0; }
+.approval-chip-icon { flex:0 0 auto; width:54rpx; height:54rpx; border-radius:8rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
+.approval-chip-copy { flex:1; min-width:0; display:grid; gap:7rpx; }
+.approval-chip-head { min-width:0; display:flex; align-items:flex-start; gap:10rpx; }
+.approval-chip-title { flex:1; min-width:0; color:#1e293b; font-size:23rpx; line-height:1.4; font-weight:900; white-space:normal; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.approval-chip-no { color:#64748b; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-material-type { flex:0 0 auto; margin-top:1rpx; padding:4rpx 9rpx; border-radius:6rpx; font-size:18rpx; line-height:1.3; font-weight:900; }
+.approval-material-type.type-steel { background:#e0f2fe; color:#0369a1; }
+.approval-material-type.type-hardware { background:#fef3c7; color:#a16207; }
 .order-search { margin-bottom:18rpx; min-height:66rpx; padding:0 10rpx 0 18rpx; border:1rpx solid #cbd5e1; border-radius:12rpx; background:#fff; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
 .order-search input { flex:1; min-width:0; height:66rpx; font-size:24rpx; color:#0f172a; }
 .query-btn { width:86rpx; padding:0; border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }
@@ -8229,6 +8281,9 @@ onUnload(() => {
 .density-actions text { padding:0; }
 .link-text { color:#0052b8 !important; font-weight:900; }
 .approval-popup { height:90vh; width:100%; max-width:900px; margin:0 auto; padding:28rpx 32rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
+.approval-popup-close { flex:0 0 auto; width:64rpx; min-width:64rpx; height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:50%; background:#f1f5f9; display:flex; align-items:center; justify-content:center; }
+.approval-popup-close::after { border:0; }
+.approval-popup-close:active { background:#e2e8f0; }
 .popup-head { flex:0 0 auto; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .popup-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }
 .popup-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
@@ -8244,7 +8299,8 @@ onUnload(() => {
 .approval-detail-grid text:last-child { color:#20252b; font-size:26rpx; line-height:1.5; font-weight:500; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
 .approval-meta-wide { grid-column:1 / -1; }
 .approval-section { margin-top:28rpx; padding-top:24rpx; border-top:1rpx solid #edf0f2; display:grid; gap:18rpx; }
-.approval-loading-state { display:flex; align-items:center; gap:12rpx; padding:16rpx 0; color:#6b7280; font-size:24rpx; }
+.approval-detail-content { display:grid; }
+.approval-loading-state { min-height:220rpx; display:flex; align-items:center; justify-content:center; gap:12rpx; padding:16rpx 0; color:#6b7280; font-size:24rpx; box-sizing:border-box; }
 .approval-status { flex:0 0 auto; max-width:180rpx; padding:8rpx 14rpx; border-radius:8rpx; background:#f3f4f6; color:#6b7280; font-size:24rpx; line-height:1.4; overflow-wrap:anywhere; }
 .approval-status.tone-active { background:#fff3dc; color:#946200; }
 .approval-status.tone-done { background:#eaf5ef; color:#26704a; }

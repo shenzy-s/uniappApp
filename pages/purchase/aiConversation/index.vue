@@ -29,10 +29,6 @@
     >
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
-          <view class="todo-title-row">
-            <text class="view-title">{{ roleLabelText }}待办事项</text>
-          </view>
-
           <view class="purchase-workbench-tabs" role="tablist">
             <button
               :class="['purchase-workbench-tab', { active: activeTodoTab === 'workbench' }]"
@@ -1939,6 +1935,12 @@ import {
   splitGroupDisplayName as splitGroupDisplayLabel,
   splitGroupPriceStatus as splitGroupPricePresentation
 } from '../api/purchase/splitGroupDisplayAdapter'
+import {
+  buildQuoteCompareButtonState,
+  formalQuoteDispatches,
+  hasCompleteFormalQuoteCandidate,
+  quoteReplySummaryCount
+} from '../utils/purchaseQuoteCompare'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
@@ -6959,44 +6961,44 @@ function isQuoteWorkbenchRow(todo = {}) {
   return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
 }
 
+function todoFormalQuoteSourceRecords(todo = {}) {
+  const owner = record(todo.__owner)
+  return uniqueRecordRows([
+    ...workbenchSourceRecords(todo),
+    ...(recordHasValues(owner) ? workbenchSourceRecords(owner) : [])
+  ])
+}
+
+function todoFormalQuoteDispatches(todo = {}) {
+  const dispatches = todoFormalQuoteSourceRecords(todo).flatMap((source) => {
+    const payload = record(source.payload)
+    return [
+      ...normalizeList(source.dispatches),
+      ...normalizeList(payload.dispatches)
+    ]
+  })
+  return uniqueRecordRows(dispatches)
+}
+
 function todoHasQuotedCandidate(todo = {}) {
-  return purchaseQuoteStatusCandidates(todo).some((candidate) => candidate.hasQuote)
+  return hasCompleteFormalQuoteCandidate(todoFormalQuoteDispatches(todo), workbenchDetailRows(todo))
+}
+
+function todoHasFormalQuoteEvidence(todo = {}) {
+  return formalQuoteDispatches(todoFormalQuoteDispatches(todo)).length > 0
+}
+
+function todoQuoteReplySummaryCount(todo = {}) {
+  const records = todoFormalQuoteSourceRecords(todo).flatMap((source) => {
+    const payload = record(source.payload)
+    const erpExecutionItem = record(source.erpExecutionItem || payload.erpExecutionItem)
+    return [source, payload, erpExecutionItem]
+  })
+  return quoteReplySummaryCount(records)
 }
 
 function todoHasQuoteReplySummary(todo = {}) {
-  const records = workbenchSourceRecords(todo)
-  if (firstPositiveNumber(records, [
-    'quotedCount',
-    'quoted_count',
-    'replyCount',
-    'reply_count',
-    'submittedQuoteCount',
-    'submitted_quote_count',
-    'supplierQuotedCount',
-    'supplier_quoted_count'
-  ])) {
-    return true
-  }
-  if (firstRecordText(records, [
-    'replySummary',
-    'reply_summary',
-    'quoteReplySummary',
-    'quote_reply_summary',
-    'supplierReplySummary',
-    'supplier_reply_summary',
-    'quoteSummary',
-    'quote_summary'
-  ])) {
-    return true
-  }
-  return recordArrayByKeys(records, [
-    'quoteReplies',
-    'quote_replies',
-    'replySummaries',
-    'reply_summaries',
-    'quoteSummaryRows',
-    'quote_summary_rows'
-  ]).length > 0
+  return todoQuoteReplySummaryCount(todo) > 0
 }
 
 function todoInQuoteCompareStage(todo = {}) {
@@ -7022,7 +7024,23 @@ function todoInQuoteCompareStage(todo = {}) {
 }
 
 function todoQuoteReadyForConfirmation(todo = {}) {
-  return todoInQuoteCompareStage(todo) && (todoHasQuotedCandidate(todo) || todoHasQuoteReplySummary(todo))
+  const compareState = todoCompareButtonState(todo)
+  return compareState.visible && compareState.enabled && compareState.label === '比价'
+}
+
+function todoCompareButtonState(todo = {}) {
+  if (!recordHasValues(record(todo))) {
+    return { visible: false, enabled: false, label: '比价', title: '', requiresDetail: false }
+  }
+  return buildQuoteCompareButtonState({
+    approvalPending: todoAwaitingPriceApproval(todo),
+    approvalRequired: todoNeedsPriceApprovalSubmission(todo),
+    groupId: todoGroupId(todo),
+    hasCandidate: todoHasQuotedCandidate(todo),
+    hasEvidence: todoHasFormalQuoteEvidence(todo),
+    inCompareStage: todoInQuoteCompareStage(todo),
+    replySummaryCount: todoQuoteReplySummaryCount(todo)
+  })
 }
 
 function todoNeedsPriceApprovalSubmission(todo = {}) {
@@ -7068,12 +7086,13 @@ function todoActions(todo = {}) {
   if (quoteReminderPayload(todo)) {
     actions.push({ value: 'remind_quote', label: '提醒报价' })
   }
-  if (todoAwaitingPriceApproval(todo)) {
+  const compareState = todoCompareButtonState(todo)
+  if (!compareState.visible || !compareState.enabled) {
     return actions
   }
-  if (todoNeedsPriceApprovalSubmission(todo)) {
+  if (compareState.label === '提交审批') {
     actions.push({ value: 'price_approval', label: '提交审批' })
-  } else if (todoQuoteReadyForConfirmation(todo)) {
+  } else {
     actions.push({ value: 'submit_quotes', label: '比价' })
   }
   return actions

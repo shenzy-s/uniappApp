@@ -49,6 +49,26 @@ test('page summary uses ERP instance fields even when the inbox has stale values
   assert.equal(presentation.buildApprovalSummary({}).meta[2].value, '-')
 })
 
+test('approval inbox and detail identify hardware and steel material types', () => {
+  const materialType = new Function(
+    'record', 'payloadOf', 'detailItems', 'approvalPresentationValue', 'firstText',
+    slice('function approvalMaterialKind(', 'function approvalKey(') + '\nreturn { approvalMaterialKind, approvalMaterialType }'
+  )(
+    dependencies.record,
+    dependencies.payloadOf,
+    detail => Array.isArray(detail?.items) ? detail.items : [],
+    (detail, ...keys) => keys.map(key => detail?.[key] ?? detail?.businessData?.[key]).find(value => String(value ?? '').trim()) || '',
+    firstText
+  )
+
+  assert.equal(materialType.approvalMaterialType({ sheetType: 'hardware' }), '五金')
+  assert.equal(materialType.approvalMaterialType({ businessType: 'design_order' }), '')
+  assert.equal(materialType.approvalMaterialKind({ businessType: 'design_order' }, { businessData: { materialCategory: 'steel_plate' } }), 'steel')
+  assert.match(page, /approvalMaterialType\(row\)/)
+  assert.match(page, /hydrateApprovalInboxMaterialTypes\(id, inbox\.rows\)/)
+  assert.match(page, /label: '物料类型'/)
+})
+
 test('direct ERP instance and business-data responses reach the popup without a detail wrapper', () => {
   const response = { data: { instance: { processName: '新模审批', initiatorName: '设计员甲' }, businessData: { finalExpectedDate: '2026-09-15' }, ccTasks: [{ ccUserName: '采购员甲' }] } }
   const parsed = presentation.extractApprovalDetailResponse(response, { requestNo: 'fallback' })
@@ -118,7 +138,8 @@ test('history detail entry and retry retain read-only behavior and skip the curr
   assert.match(page, /@click="openApprovalHistoryDetail\(item\)"/)
   assert.match(page, /await openApprovalDetail\(row, \{ readOnly: true \}\)/)
   assert.match(page, /readOnly: approvalReadOnly.value/)
-  assert.match(page, /<view v-if="!approvalReadOnly" class="approval-actions">/)
+  assert.match(page, /<view v-else class="approval-detail-content">/)
+  assert.match(page, /<view v-if="!approvalReadOnly && !approvalDetailLoading" class="approval-actions">/)
 })
 
 test('page timeline retains multiple people, completion time and parallel comments', () => {
