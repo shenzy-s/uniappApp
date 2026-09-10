@@ -1958,7 +1958,14 @@ const approvalBusinessMeta = computed(() => {
     ['最终要求到货日期', ['finalExpectedDate', 'final_expected_date']],
     ['请购原因', ['purchaseReasonLabel', 'purchase_reason_label', 'purchaseReason', 'purchase_reason']],
     ['备注', ['remark', 'remarks']]
-  ].map(([label, keys]) => ({ label, value: approvalPresentationValue(detail, ...keys), wide: ['请购原因', '备注'].includes(label) }))
+  ].map(([label, keys]) => {
+    const value = approvalPresentationValue(detail, ...keys)
+    return {
+      label,
+      value: ['交期', '设计要求交期', '最终要求到货日期'].includes(label) ? formatDeliveryDate(value) : value,
+      wide: ['请购原因', '备注'].includes(label)
+    }
+  })
     .filter(item => item.value)
 })
 const approvalSummary = computed(() => buildApprovalSummary(activeApprovalDetail.value, activeApprovalWidget.value, approvalWorkflowRows.value, activeApprovalSelected.value))
@@ -3124,6 +3131,11 @@ async function downloadOrderDrawing(item = {}) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸下载失败')
   }
+}
+function formatDeliveryDate(value) {
+  const text = firstText(value)
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/)
+  return match ? `${match[1]}年${match[2]}月${match[3]}日` : text
 }
 function formatDateTime(value) {
   const text = firstText(value).replace('T', ' ')
