@@ -174,6 +174,10 @@ test('page timeline retains multiple people, completion time and parallel commen
   assert.equal(rows[1].parallelNodes[0].time, '2026-09-07 10:20:00')
   assert.equal(rows[1].parallelNodes[0].comment, '同意采购')
   assert.equal(presentation.normalizeApprovalRecords(detail).length, 1)
+  const recordsWithSubmit = presentation.normalizeApprovalRecords(detail, { includeSubmit: true })
+  assert.equal(recordsWithSubmit.length, 2)
+  assert.equal(recordsWithSubmit[0].title, '发起')
+  assert.equal(recordsWithSubmit[0].action, '已提交')
 })
 
 test('ERP workflow users retain nicknames, multiple assignees and completed actors', () => {

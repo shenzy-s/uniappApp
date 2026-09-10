@@ -3619,7 +3619,9 @@ function approvalItemEditability(row = {}) {
   const explicitReason = firstText(row.editBlockedReason, row.edit_blocked_reason)
   if (explicitEditable === true) return { editable: true, reason: '' }
   if (explicitEditable === false && explicitReason) return { editable: false, reason: explicitReason }
-  if (managerRoleKey.value !== 'design_manager') return { editable: false, reason: explicitReason || '当前角色不允许修改设计订单明细' }
+  if (!['design_manager', 'mold_manager'].includes(managerRoleKey.value)) {
+    return { editable: false, reason: explicitReason || '当前角色不允许修改设计订单明细' }
+  }
 
   const stageCode = approvalItemCurrentStageCode(row)
   if (['place_order', 'follow_up'].includes(stageCode)) {

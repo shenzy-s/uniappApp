@@ -1994,7 +1994,10 @@ watch(approvalMoldRepairQuantitySections, (sections) => {
   })
 })
 const approvalWorkflowRows = computed(() => normalizeWorkflowRows(activeApprovalDetail.value, approvalWidgetSections(activeApprovalWidget.value).filter((section) => String(section.title || '').includes(approvalLabels.workflow))))
-const approvalRecordRows = computed(() => normalizeApprovalRecords(activeApprovalDetail.value))
+// The workbench keeps the initial submission in the history section as the
+// desktop page does. Other consumers can retain the legacy filtered view by
+// leaving `includeSubmit` disabled.
+const approvalRecordRows = computed(() => normalizeApprovalRecords(activeApprovalDetail.value, { includeSubmit: true }))
 const approvalCopyNames = computed(() => approvalCcNames(activeApprovalDetail.value))
 const approvalBusinessMeta = computed(() => {
   const detail = activeApprovalDetail.value
@@ -3711,7 +3714,9 @@ function approvalItemEditability(row = {}) {
   const explicitReason = firstText(row.editBlockedReason, row.edit_blocked_reason)
   if (explicitEditable === true) return { editable: true, reason: '' }
   if (explicitEditable === false && explicitReason) return { editable: false, reason: explicitReason }
-  if (managerRoleKey.value !== 'design_manager') return { editable: false, reason: explicitReason || '当前角色不允许修改设计订单明细' }
+  if (!['design_manager', 'mold_manager'].includes(managerRoleKey.value)) {
+    return { editable: false, reason: explicitReason || '当前角色不允许修改设计订单明细' }
+  }
 
   const stageCode = approvalItemCurrentStageCode(row)
   if (['place_order', 'follow_up'].includes(stageCode)) {
@@ -3987,21 +3992,24 @@ function normalizeWorkflowRows(detail = {}, workflowSections = []) {
     }
   })
 }
-function normalizeApprovalRecords(detail = {}) {
+function normalizeApprovalRecords(detail = {}, options = {}) {
   const safeDetail = record(detail)
-  return approvalPresentationList(safeDetail, 'records').filter(row => firstText(row.action).toLowerCase() !== 'submit').map((row, index) => {
+  const includeSubmit = options?.includeSubmit === true
+  return approvalPresentationList(safeDetail, 'records').filter(row => includeSubmit || firstText(row.action).toLowerCase() !== 'submit').map((row, index) => {
     const actionValue = firstText(row.actionLabel, row.action_label, row.action, row.statusLabel, row.status_label, row.status)
     const actionMap = {
-      submit: '提交',
+      submit: approvalLabels.submitted,
       approve: '通过',
       approved: '通过',
       reject: '驳回',
       rejected: '驳回',
       transfer: '转交'
     }
+    const normalizedAction = actionMap[actionValue.toLowerCase()] || designStatusLabel(actionValue, '操作')
+    const isSubmit = actionValue.toLowerCase() === 'submit'
     return {
-      title: displayValue(firstText(row.nodeName, row.node_name, row.title), `审批记录 ${index + 1}`),
-      action: actionMap[actionValue.toLowerCase()] || designStatusLabel(actionValue, '操作'),
+      title: displayValue(firstText(row.nodeName, row.node_name, row.title), isSubmit ? '发起' : `审批记录 ${index + 1}`),
+      action: normalizedAction,
       people: displayValue(firstText(row.approverName, row.approver_name, row.operatorName, row.operator_name, row.actionUserName, row.action_user_name)),
       comment: firstText(row.comment, row.opinion, row.actionComment, row.action_comment),
       time: workflowTime(row) ? formatDateTime(workflowTime(row)) : ''

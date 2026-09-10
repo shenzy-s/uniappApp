@@ -752,17 +752,17 @@
     </uni-popup>
 
     <uni-popup ref="priceApprovalPopup" type="bottom" :is-mask-click="!priceApprovalActionLoading" @change="handlePriceApprovalPopupChange">
-      <view class="price-approval-detail-popup">
-        <view class="price-approval-popup-head">
+      <view class="price-approval-detail-popup chairman-approval-popup">
+        <view class="price-approval-popup-head chairman-approval-popup-head">
           <view>
-            <text>{{ isPriceApprovalTodoDetail ? '价格审批' : 'ERP审批详情' }}</text>
-            <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
+            <text class="chairman-approval-popup-title">{{ isPriceApprovalTodoDetail ? '价格审批详情' : '审批详情' }}</text>
+            <text class="chairman-approval-popup-subtitle">{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
           </view>
           <button :disabled="priceApprovalActionLoading" @click="closePriceApprovalPopup">
             <uni-icons type="closeempty" size="22" color="#64748b" />
           </button>
         </view>
-        <scroll-view class="price-approval-detail-scroll" scroll-y>
+        <scroll-view class="price-approval-detail-scroll chairman-approval-popup-body" scroll-y>
           <view v-if="priceApprovalDetailLoading" class="plain-state">正在读取 ERP 审批详情...</view>
           <view v-else-if="priceApprovalDetailError" class="plain-state error-state">{{ priceApprovalDetailError }}</view>
           <view v-else class="price-approval-detail-content">
@@ -778,7 +778,7 @@
               <view><text>候选供应商</text><text>{{ normalizedPriceApprovalDetail.summary.quotedSupplierCount || 0 }} 家</text></view>
               <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '董事长价格审批' }}</text></view>
             </view>
-            <view v-else class="erp-approval-overview-grid">
+            <view v-else class="erp-approval-overview-grid chairman-approval-overview-grid">
               <view v-for="entry in erpApprovalOverviewEntries" :key="entry.key">
                 <text>{{ entry.label }}</text>
                 <text>{{ entry.value }}</text>
@@ -841,7 +841,7 @@
             </view>
 
             <template v-else>
-              <button class="erp-approval-detail-entry" @click="openPriceApprovalMaterialPopup">
+              <button class="erp-approval-detail-entry chairman-approval-detail-entry" @click="openPriceApprovalMaterialPopup">
                 <view class="erp-approval-detail-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view>
                 <view class="erp-approval-detail-entry-copy">
                   <text>{{ erpApprovalDetailTitle }}</text>
@@ -850,20 +850,31 @@
                 <uni-icons type="right" size="17" color="#94a3b8" />
               </button>
 
-              <view v-if="erpApprovalWorkflowRows.length" class="erp-approval-card-section">
-                <text class="price-approval-section-title">流程节点</text>
-                <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" class="erp-approval-workflow-card">
-                  <view class="erp-approval-workflow-card-head">
-                    <text>{{ approvalWorkflowTitle(node) }}</text>
-                    <text :class="['erp-flow-status', approvalWorkflowTone(node)]">{{ approvalWorkflowStatus(node) }}</text>
+              <view v-if="erpApprovalWorkflowRows.length" class="erp-approval-card-section chairman-approval-section">
+                <view class="chairman-approval-section-heading">
+                  <text>流程节点</text>
+                  <text>{{ erpApprovalWorkflowRows.length }} 个节点</text>
+                </view>
+                <view class="chairman-approval-timeline">
+                  <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" :class="['chairman-approval-node', approvalWorkflowTone(node)]">
+                    <view class="chairman-approval-node-rail"><view /></view>
+                    <view class="chairman-approval-node-card">
+                      <view class="erp-approval-workflow-card-head">
+                        <text>{{ approvalWorkflowTitle(node) }}</text>
+                        <text :class="['erp-flow-status', approvalWorkflowTone(node)]">{{ approvalWorkflowStatus(node) }}</text>
+                      </view>
+                      <text class="erp-approval-workflow-meta">{{ approvalWorkflowMeta(node) }}</text>
+                    </view>
                   </view>
-                  <text class="erp-approval-workflow-meta">{{ approvalWorkflowMeta(node) }}</text>
                 </view>
               </view>
 
-              <view v-if="erpApprovalHistoryRows.length" class="erp-approval-card-section">
-                <text class="price-approval-section-title">审批历史</text>
-                <view v-for="(history, index) in erpApprovalHistoryRows" :key="`approval-history-${index}`" class="erp-approval-workflow-card">
+              <view v-if="erpApprovalHistoryRows.length" class="erp-approval-card-section chairman-approval-section">
+                <view class="chairman-approval-section-heading">
+                  <text>审批记录</text>
+                  <text>{{ erpApprovalHistoryRows.length }} 条</text>
+                </view>
+                <view v-for="(history, index) in erpApprovalHistoryRows" :key="`approval-history-${index}`" class="erp-approval-workflow-card chairman-approval-record-card">
                   <view class="erp-approval-workflow-card-head">
                     <text>{{ approvalWorkflowTitle(history) }}</text>
                     <text :class="['erp-flow-status', approvalWorkflowTone(history)]">{{ approvalWorkflowStatus(history) }}</text>
@@ -873,10 +884,13 @@
                 </view>
               </view>
             </template>
-            <textarea v-if="canRejectErpApproval || canApproveErpApproval" v-model="priceApprovalComment" class="erp-approval-comment" maxlength="500" placeholder="请输入审批意见（选填）" placeholder-class="price-approval-comment-placeholder" />
+            <view v-if="canRejectErpApproval || canApproveErpApproval" class="chairman-approval-comment-section">
+              <text>审批意见</text>
+              <textarea v-model="priceApprovalComment" class="erp-approval-comment" maxlength="500" placeholder="请输入审批意见（选填）" placeholder-class="price-approval-comment-placeholder" />
+            </view>
           </view>
         </scroll-view>
-        <view v-if="canRejectErpApproval || canApproveErpApproval" class="price-approval-actions">
+        <view v-if="canRejectErpApproval || canApproveErpApproval" class="price-approval-actions chairman-approval-actions">
           <button v-if="canRejectErpApproval" class="price-approval-reject-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('reject')">驳回</button>
           <button v-if="canApproveErpApproval" class="price-approval-approve-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('approve')">{{ priceApprovalActionLoading ? '提交中...' : '通过' }}</button>
         </view>
@@ -912,13 +926,60 @@
                 <view class="erp-approval-detail-grid">
                   <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
                     <text>{{ field.label }}</text>
-                    <text>{{ field.value }}</text>
+                    <text v-if="isApprovalDrawingField(field)">{{ chairmanDrawingStatusLabel(row) }}</text>
+                    <text v-else>{{ field.value }}</text>
                   </view>
+                </view>
+                <view
+                  v-if="chairmanMaterialItemEditable(row) || chairmanDrawingCanPreview(row) || chairmanDrawingCanDownload(row)"
+                  class="chairman-material-card-actions"
+                >
+                  <button
+                    v-if="chairmanMaterialItemEditable(row)"
+                    class="chairman-material-action action-edit"
+                    @click.stop="openChairmanMaterialItemEdit(row)"
+                  ><uni-icons type="compose" size="15" color="#1d4ed8" /><text>修改</text></button>
+                  <button v-if="chairmanDrawingCanPreview(row)" class="chairman-material-action action-preview" @click.stop="previewChairmanDrawing(row)"><uni-icons type="eye" size="15" color="#0f766e" /><text>预览图纸</text></button>
+                  <button v-if="chairmanDrawingCanDownload(row)" class="chairman-material-action action-download" @click.stop="downloadChairmanDrawing(row)"><uni-icons type="download" size="15" color="#fff" /><text>下载图纸</text></button>
                 </view>
               </view>
             </view>
           </template>
         </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="chairmanMaterialItemEditPopup" type="bottom" :is-mask-click="false" @change="onChairmanMaterialItemEditPopupChange">
+      <view class="chairman-material-edit-popup">
+        <view class="price-approval-popup-head">
+          <view>
+            <text>修改物料明细</text>
+            <text>{{ chairmanMaterialItemEditSubtitle }}</text>
+          </view>
+          <button :disabled="chairmanMaterialItemEditSubmitting" @click="closeChairmanMaterialItemEdit"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <scroll-view class="chairman-material-edit-scroll" scroll-y>
+          <view class="chairman-material-edit-context">
+            <view><text>物料名称</text><text>{{ approvalDetailPrimaryText(activeChairmanMaterialEditItem || {}) }}</text></view>
+            <view><text>物料编码</text><text>{{ firstText(activeChairmanMaterialEditItem?.materialNo, activeChairmanMaterialEditItem?.material_no, '-') }}</text></view>
+          </view>
+          <view class="chairman-material-edit-field">
+            <text>材质</text>
+            <input v-model="chairmanMaterialItemEditForm.materialMark" maxlength="100" placeholder="请输入材质" placeholder-class="price-approval-comment-placeholder" />
+          </view>
+          <view class="chairman-material-edit-field">
+            <text>规格</text>
+            <input v-model="chairmanMaterialItemEditForm.specification" maxlength="200" placeholder="请输入规格" placeholder-class="price-approval-comment-placeholder" />
+          </view>
+          <view class="chairman-material-edit-field">
+            <text class="chairman-material-edit-required">修改原因</text>
+            <textarea v-model="chairmanMaterialItemEditForm.modifyReason" maxlength="500" :show-confirm-bar="false" placeholder="请填写修改原因" placeholder-class="price-approval-comment-placeholder" />
+          </view>
+        </scroll-view>
+        <view class="chairman-material-edit-actions">
+          <button :disabled="chairmanMaterialItemEditSubmitting" @click="closeChairmanMaterialItemEdit">取消</button>
+          <button :disabled="chairmanMaterialItemEditSubmitting" @click="saveChairmanMaterialItemEdit">{{ chairmanMaterialItemEditSubmitting ? '保存中...' : '保存修改' }}</button>
+        </view>
       </view>
     </uni-popup>
 
@@ -1016,6 +1077,7 @@
         </view>
       </view>
     </uni-popup>
+    <DrawingPreviewDialog ref="chairmanDrawingPreviewDialog" />
   </view>
 </template>
 
@@ -1035,6 +1097,21 @@ import {
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import RoleAiWorkbenchHeader from '../../../components/ai/RoleAiWorkbenchHeader.vue'
 import OutsourcePricingDetail from '../../../components/entrust/OutsourcePricingDetail.vue'
+import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
+import {
+  drawingAuthHeader,
+  drawingFileNameFromDisposition,
+  drawingResourceMimeType,
+  drawingResourceObjectUrl,
+  drawingResourcePreviewUrl,
+  drawingResourceText,
+  downloadDrawingFile,
+  fetchDrawingPreviewResource,
+  isDxfDrawingResource,
+  isImageDrawingResource,
+  isPdfDrawingResource,
+  resolveDrawingFileUrl
+} from '../../../utils/drawingPreviewResource'
 import {
   RECONCILE_CONVERSATION_POLL_INTERVAL,
   reconcileConversationIsTerminal,
@@ -1107,6 +1184,8 @@ let generalManagerReconcileConversationPolling = false
 let generalManagerReconcileConversationProgressKey = ''
 const priceApprovalPopup = ref(null)
 const priceApprovalMaterialPopup = ref(null)
+const chairmanMaterialItemEditPopup = ref(null)
+const chairmanDrawingPreviewDialog = ref(null)
 const priceApprovalLoading = ref(false)
 const priceApprovalError = ref('')
 const priceApprovalState = ref({})
@@ -1117,6 +1196,13 @@ const priceApprovalDetailError = ref('')
 const priceApprovalActionLoading = ref(false)
 const priceApprovalComment = ref('')
 const priceApprovalLineDecisions = ref([])
+const activeChairmanMaterialEditItem = ref(null)
+const chairmanMaterialItemEditSubmitting = ref(false)
+const chairmanMaterialItemEditForm = ref({
+  materialMark: '',
+  specification: '',
+  modifyReason: ''
+})
 const archivedAllRows = ref([])
 const archivedRows = ref([])
 const archiveTotal = ref(0)
@@ -1163,6 +1249,13 @@ const isPriceApprovalTodoDetail = computed(() => (
   isGeneralManagerPriceApprovalTodo(selectedPriceApproval.value)
   && Object.keys(record(record(priceApprovalDetail.value).todo)).length > 0
 ))
+const chairmanMaterialItemEditSubtitle = computed(() => {
+  const item = activeChairmanMaterialEditItem.value || {}
+  return [
+    firstText(item.materialNo, item.material_no),
+    approvalDetailPrimaryText(item)
+  ].filter(Boolean).join(' / ') || '设计订单物料明细'
+})
 const priceApprovalTodoPending = computed(() => (
   isOpenPriceApprovalStatus(firstText(
     record(priceApprovalDetail.value).todo?.status,
@@ -2490,6 +2583,158 @@ function approvalDetailFields(section = {}, row = {}) {
   ].filter((field) => field.value !== '-')
 }
 
+function isApprovalDrawingField(field = {}) {
+  const key = firstText(field.key).toLowerCase()
+  const label = firstText(field.label)
+  return key.includes('drawing') || key.includes('draw_') || label.includes('图纸') || label.includes('预览')
+}
+
+function chairmanDrawingUrl(row = {}, preferred = 'preview') {
+  const resourceId = firstText(row.drawingResourceId, row.drawing_resource_id)
+  const drawingId = firstText(row.drawingId, row.drawing_id)
+  const fallback = resourceId
+    ? `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/${preferred === 'download' ? 'download' : 'preview'}`
+    : drawingId
+      ? `/entrust/drawing/${preferred === 'download' ? 'download' : 'preview-file'}/${encodeURIComponent(drawingId)}`
+      : ''
+  const raw = preferred === 'download'
+    ? firstText(row.drawingDownloadUrl, row.drawing_download_url, row.downloadUrl, row.download_url, row.dxfUrl, row.dxf_url, fallback)
+    : firstText(row.drawingPreviewUrl, row.drawing_preview_url, row.previewUrl, row.preview_url, row.dxfUrl, row.dxf_url, fallback)
+  return resolveDrawingFileUrl(raw, { transport: 'agent' })
+}
+
+function chairmanDrawingAccessStatus(row = {}) {
+  return firstText(row.drawingAccessStatus, row.drawing_access_status).toLowerCase().replace(/[-\s]+/g, '_')
+}
+
+function chairmanDrawingStatusLabel(row = {}) {
+  const status = firstText(row.drawingStatus, row.drawing_status, row.drawingStatusLabel, row.drawing_status_label).toLowerCase().replace(/[-\s]+/g, '_')
+  if (['no_drawing', '无图', 'none', 'false', '0'].includes(status)) return '无图'
+  if (['unavailable', 'denied', 'forbidden', 'blocked', 'not_allowed', 'no_access', 'unauthorized', 'expired', 'revoked', 'false', '0'].includes(chairmanDrawingAccessStatus(row))) return '图纸不可用'
+  return firstText(row.drawingStatusLabel, row.drawing_status_label, row.drawingStatus, row.drawing_status, '图纸不可用')
+}
+
+function chairmanDrawingCanAccess(row = {}) {
+  const status = chairmanDrawingStatusLabel(row)
+  return !['无图', '图纸不可用'].includes(status)
+}
+
+function chairmanDrawingCanPreview(row = {}) {
+  return chairmanDrawingCanAccess(row) && Boolean(chairmanDrawingUrl(row, 'preview'))
+}
+
+function chairmanDrawingCanDownload(row = {}) {
+  return chairmanDrawingCanAccess(row) && Boolean(chairmanDrawingUrl(row, 'download'))
+}
+
+function chairmanDrawingFileName(row = {}) {
+  return firstText(row.drawingFileName, row.drawing_file_name, row.materialNo, row.material_no, row.materialName, row.material_name, 'drawing')
+}
+
+function chairmanDrawingFileType(fileName = '') {
+  return firstText(fileName).match(/\.([a-z0-9]{1,12})(?:[?#].*)?$/i)?.[1]?.toLowerCase() || ''
+}
+
+function openChairmanDrawingPreview(options = {}) {
+  chairmanDrawingPreviewDialog.value?.open?.({
+    title: firstText(options.title, '采购图纸'),
+    fileName: firstText(options.fileName, 'drawing'),
+    ...options
+  })
+}
+
+async function previewChairmanDrawing(row = {}) {
+  const url = chairmanDrawingUrl(row, 'preview')
+  if (!url) {
+    toast.showToast(chairmanDrawingStatusLabel(row))
+    return
+  }
+  const fileName = chairmanDrawingFileName(row)
+  uni.showLoading({ title: '加载图纸', mask: true })
+  try {
+    const resource = await fetchDrawingPreviewResource(url, { label: '图纸加载失败', transport: 'agent' })
+    const contentType = drawingResourceMimeType(resource, 'application/octet-stream')
+    const title = firstText(row.materialName, row.material_name, '采购图纸')
+    uni.hideLoading()
+    if (isImageDrawingResource({ ...resource, contentType, url, fileName })) {
+      const preview = await drawingResourcePreviewUrl(resource, contentType, fileName)
+      if (!preview.imageUrl) throw new Error('图纸图片预览失败')
+      openChairmanDrawingPreview({ mode: 'image', title, fileName: drawingFileNameFromDisposition(resource, fileName), imageUrl: preview.imageUrl, releaseUrl: preview.releaseUrl })
+      return
+    }
+    if (isPdfDrawingResource(resource, [url, fileName])) {
+      const preview = await drawingResourcePreviewUrl(resource, contentType || 'application/pdf', fileName)
+      if (!preview.imageUrl) throw new Error('PDF 图纸预览失败')
+      openChairmanDrawingPreview({ mode: 'pdf', title, fileName, documentUrl: preview.imageUrl, releaseUrl: preview.releaseUrl })
+      return
+    }
+    const dxfText = await drawingResourceText(resource)
+    resource.text = dxfText
+    if (await isDxfDrawingResource(resource, [url, fileName])) {
+      openChairmanDrawingPreview({ mode: 'dxf', title, fileName, dxfText })
+      return
+    }
+    openChairmanDrawingPreview({ title, fileName, notice: '当前图纸格式不支持预览，请下载后使用对应软件查看。' })
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸预览失败')
+  }
+}
+
+async function downloadChairmanDrawing(row = {}) {
+  const url = chairmanDrawingUrl(row, 'download')
+  if (!url) {
+    toast.showToast(chairmanDrawingStatusLabel(row))
+    return
+  }
+  const fileName = chairmanDrawingFileName(row)
+  uni.showLoading({ title: '下载图纸', mask: true })
+  try {
+    // #ifdef H5
+    const resource = await fetchDrawingPreviewResource(url, { label: '图纸下载失败', transport: 'agent' })
+    const downloadUrl = drawingResourceObjectUrl(resource, drawingResourceMimeType(resource, 'application/octet-stream'))
+    if (!downloadUrl || typeof document === 'undefined') throw new Error('图纸下载失败')
+    const link = document.createElement('a')
+    link.href = downloadUrl
+    link.download = drawingFileNameFromDisposition(resource, fileName)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(downloadUrl), 60 * 1000)
+    // #endif
+    // #ifndef H5
+    const response = await downloadDrawingFile(url, { header: drawingAuthHeader() })
+    const filePath = response.tempFilePath || response.filePath
+    if (!filePath) throw new Error('图纸下载失败')
+    const downloadedFileName = drawingFileNameFromDisposition(response, fileName)
+    let savedFilePath = filePath
+    if (typeof uni.saveFile === 'function') {
+      const saved = await new Promise((resolve, reject) => uni.saveFile({ tempFilePath: filePath, success: resolve, fail: reject }))
+      savedFilePath = firstText(saved?.savedFilePath, saved?.filePath, filePath)
+    }
+    uni.hideLoading()
+    toast.showSuccessToast('图纸已下载')
+    if (typeof uni.openDocument === 'function') {
+      const openOptions = {
+        filePath: savedFilePath,
+        showMenu: true,
+        fail: () => toast.showToast('图纸已保存，当前设备无法打开该格式，请使用 CAD 软件查看')
+      }
+      const fileType = chairmanDrawingFileType(downloadedFileName)
+      if (fileType) openOptions.fileType = fileType
+      try {
+        uni.openDocument(openOptions)
+      } catch (_error) {
+        toast.showToast('图纸已保存，当前设备无法打开该格式，请使用 CAD 软件查看')
+      }
+    }
+    // #endif
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸下载失败')
+  }
+}
+
 function approvalDetailPrimaryText(row = {}, index = 0) {
   return firstText(row.materialName, row.material_name, row.itemName, row.item_name, row.targetName, row.target_name, row.title, `明细 ${index + 1}`)
 }
@@ -3645,8 +3890,150 @@ function closePriceApprovalMaterialPopup() {
   priceApprovalMaterialPopup.value?.close()
 }
 
+function chairmanMaterialDetailId(row = {}) {
+  return firstNumber(
+    row.detailId,
+    row.detail_id,
+    row.purchaseRequestDetailId,
+    row.purchase_request_detail_id,
+    row.id
+  )
+}
+
+function chairmanBooleanLike(value) {
+  if (value === true || value === 1) return true
+  if (value === false || value === 0) return false
+  const normalized = String(value ?? '').trim().toLowerCase()
+  if (['true', '1', 'yes', 'y'].includes(normalized)) return true
+  if (['false', '0', 'no', 'n'].includes(normalized)) return false
+  return null
+}
+
+function chairmanMaterialItemEditability(row = {}) {
+  const businessType = normalizedPriceApprovalDetail.value.businessType
+  if (
+    isPriceApprovalTodoDetail.value
+    || isOutsourceOrderApprovalDetail.value
+    || businessType === 'purchase_manual_dispatch'
+  ) return { editable: false, reason: '当前审批不支持修改设计订单物料' }
+
+  const explicitEditable = chairmanBooleanLike(
+    row.editable ?? row.isEditable ?? row.is_editable ?? row.canEdit ?? row.can_edit
+  )
+  const explicitReason = firstText(row.editBlockedReason, row.edit_blocked_reason)
+  if (explicitEditable === true) return { editable: true, reason: '' }
+  if (explicitEditable === false && explicitReason) return { editable: false, reason: explicitReason }
+
+  const detail = record(priceApprovalDetail.value)
+  const stageCode = firstText(
+    row.requestStageCode,
+    row.request_stage_code,
+    row.currentStageCode,
+    row.current_stage_code,
+    detail.requestStageCode,
+    detail.request_stage_code,
+    detail.currentStageCode,
+    detail.current_stage_code
+  ).toLowerCase()
+  if (['place_order', 'follow_up'].includes(stageCode)) {
+    return { editable: false, reason: '当前阶段请先联系供应商沟通修改' }
+  }
+  if (['shipping_logistics', 'receiving_inspection', 'finish_inbound', 'reconcile_launch', 'reconcile_closure', 'cancelled'].includes(stageCode)) {
+    return { editable: false, reason: '发货后禁止修改' }
+  }
+  if (['upload_import', 'approval_confirm', 'split_group', 'supplier_decision'].includes(stageCode)) {
+    return { editable: true, reason: '' }
+  }
+  const statusLabel = firstText(row.statusLabel, row.status_label)
+  const orderedQuantity = Number(row.orderedQuantity ?? row.ordered_quantity)
+  if (statusLabel === '待下单' || (Number.isFinite(orderedQuantity) && orderedQuantity <= 0) || !stageCode) {
+    return { editable: true, reason: '' }
+  }
+  return { editable: false, reason: explicitReason || '当前阶段不允许修改' }
+}
+
+function chairmanMaterialItemEditable(row = {}) {
+  return chairmanMaterialItemEditability(row).editable && Boolean(chairmanMaterialDetailId(row))
+}
+
+function openChairmanMaterialItemEdit(row = {}) {
+  const detailId = chairmanMaterialDetailId(row)
+  if (!detailId) {
+    toast.showErrorToast('物料明细缺少标识，无法修改')
+    return
+  }
+  const editability = chairmanMaterialItemEditability(row)
+  if (!editability.editable) {
+    toast.showErrorToast(editability.reason || '当前物料禁止修改')
+    return
+  }
+  activeChairmanMaterialEditItem.value = row
+  chairmanMaterialItemEditForm.value = {
+    materialMark: firstText(row.materialMark, row.material_mark),
+    specification: firstText(row.specification, row.spec),
+    modifyReason: firstText(row.modifyReason, row.modify_reason)
+  }
+  chairmanMaterialItemEditPopup.value?.open('bottom')
+}
+
+function resetChairmanMaterialItemEdit() {
+  activeChairmanMaterialEditItem.value = null
+  chairmanMaterialItemEditForm.value = { materialMark: '', specification: '', modifyReason: '' }
+}
+
+function closeChairmanMaterialItemEdit() {
+  if (!chairmanMaterialItemEditSubmitting.value) chairmanMaterialItemEditPopup.value?.close()
+}
+
+function onChairmanMaterialItemEditPopupChange(event = {}) {
+  if (!event.show && !chairmanMaterialItemEditSubmitting.value) resetChairmanMaterialItemEdit()
+}
+
+async function saveChairmanMaterialItemEdit() {
+  if (chairmanMaterialItemEditSubmitting.value) return
+  const item = activeChairmanMaterialEditItem.value
+  const detailId = chairmanMaterialDetailId(item)
+  const editability = chairmanMaterialItemEditability(item || {})
+  if (!item || !detailId || !editability.editable) {
+    toast.showErrorToast(editability.reason || '当前物料禁止修改')
+    return
+  }
+  const materialMark = firstText(chairmanMaterialItemEditForm.value.materialMark)
+  const specification = firstText(chairmanMaterialItemEditForm.value.specification)
+  const modifyReason = firstText(chairmanMaterialItemEditForm.value.modifyReason)
+  if (!modifyReason) {
+    toast.showErrorToast('请填写修改原因')
+    return
+  }
+  if (materialMark === firstText(item.materialMark, item.material_mark) && specification === firstText(item.specification, item.spec)) {
+    toast.showErrorToast('未检测到变更')
+    return
+  }
+
+  chairmanMaterialItemEditSubmitting.value = true
+  try {
+    const residentId = await ensureResidentSession()
+    if (!residentId) throw new Error('董事长常驻会话不可用，请稍后重试')
+    const response = await generalManagerAiConversationApi.updateDesignOrderItem(residentId, detailId, {
+      materialMark,
+      specification,
+      modifyReason
+    })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '修改设计订单明细失败')
+    toast.showSuccessToast('修改成功')
+    chairmanMaterialItemEditPopup.value?.close()
+    await openPriceApproval(selectedPriceApproval.value || {})
+  } catch (error) {
+    toast.showErrorToast(error?.message || '修改设计订单明细失败')
+  } finally {
+    chairmanMaterialItemEditSubmitting.value = false
+    resetChairmanMaterialItemEdit()
+  }
+}
+
 function closePriceApprovalPopup() {
   if (priceApprovalActionLoading.value) return
+  closeChairmanMaterialItemEdit()
   closePriceApprovalMaterialPopup()
   priceApprovalPopup.value?.close()
   resetPriceApprovalDetail()
@@ -5020,20 +5407,22 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   line-height: 1;
 }
 
-/* ERP 审批弹窗与采购主管审批页保持一致 */
-.price-approval-detail-popup {
+/* 董事长审批详情沿用设计主管工作台的标题、时间线和记录层级。 */
+.chairman-approval-popup {
   height: 78vh;
   max-height: 78vh;
   padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
   border-radius: 24rpx 24rpx 0 0;
-  background: #f8fafc;
+  background: #fff;
 }
-.price-approval-popup-head {
+.chairman-approval-popup-head {
   min-height: auto;
   padding: 0 0 18rpx;
   background: transparent;
+  align-items: flex-start;
+  border-bottom: 1rpx solid #e2e8f0;
 }
-.price-approval-popup-head button {
+.chairman-approval-popup-head button {
   flex: 0 0 56rpx;
   width: 56rpx;
   min-width: 56rpx;
@@ -5044,59 +5433,60 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   background: #fff;
   box-sizing: border-box;
 }
-.price-approval-popup-head button::after,
+.chairman-approval-popup-head button::after,
 .erp-approval-detail-entry::after {
   border: 0;
 }
-.price-approval-detail-scroll {
+.chairman-approval-popup-body {
   padding: 18rpx 0;
   box-sizing: border-box;
 }
-.price-approval-detail-content {
+.chairman-approval-popup .price-approval-detail-content {
   padding: 0;
+  display: grid;
+  gap: 24rpx;
 }
-.erp-approval-overview-grid {
+.chairman-approval-overview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12rpx;
 }
-.erp-approval-overview-grid > view {
+.chairman-approval-overview-grid > view {
   min-width: 0;
-  padding: 14rpx;
-  border: 1rpx solid #e2e8f0;
-  border-radius: 12rpx;
-  background: #fff;
+  padding: 12rpx 14rpx;
+  border-radius: 8rpx;
+  background: #f8fafc;
   display: grid;
   gap: 6rpx;
 }
-.erp-approval-overview-grid text:first-child {
+.chairman-approval-overview-grid text:first-child {
   color: #64748b;
   font-size: 20rpx;
 }
-.erp-approval-overview-grid text:last-child {
+.chairman-approval-overview-grid text:last-child {
   color: #0f172a;
   font-size: 23rpx;
   font-weight: 800;
   line-height: 1.4;
   word-break: break-all;
 }
-.erp-approval-detail-entry {
+.chairman-approval-detail-entry {
   width: 100%;
   margin: 0;
-  padding: 18rpx;
+  padding: 16rpx;
   border: 1rpx solid #bfdbfe;
-  border-radius: 14rpx;
+  border-radius: 8rpx;
   background: #eff6ff;
   text-align: left;
   display: flex;
   align-items: center;
   gap: 14rpx;
 }
-.erp-approval-detail-entry-icon {
+.chairman-approval-detail-entry .erp-approval-detail-entry-icon {
   flex: 0 0 58rpx;
   width: 58rpx;
   height: 58rpx;
-  border-radius: 14rpx;
+  border-radius: 8rpx;
   background: #dbeafe;
   display: flex;
   align-items: center;
@@ -5117,14 +5507,76 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   color: #64748b;
   font-size: 21rpx;
 }
-.erp-approval-card-section {
+.chairman-approval-section {
   display: grid;
-  gap: 10rpx;
+  gap: 16rpx;
+  padding-top: 22rpx;
+  border-top: 1rpx solid #edf0f2;
 }
-.erp-approval-workflow-card {
-  padding: 14rpx;
-  border-radius: 10rpx;
+.chairman-approval-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.chairman-approval-section-heading text:first-child {
+  color: #0f172a;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.chairman-approval-section-heading text:last-child {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.chairman-approval-timeline {
+  display: grid;
+  gap: 0;
+}
+.chairman-approval-node {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding-bottom: 18rpx;
+}
+.chairman-approval-node:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 12rpx;
+  top: 23rpx;
+  bottom: -2rpx;
+  width: 2rpx;
+  background: #dbe4ef;
+}
+.chairman-approval-node-rail {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 24rpx;
+  width: 24rpx;
+  height: 24rpx;
+  margin-top: 7rpx;
+  border: 4rpx solid #94a3b8;
+  border-radius: 50%;
   background: #fff;
+  box-sizing: border-box;
+}
+.chairman-approval-node.done .chairman-approval-node-rail { border-color: #22c55e; }
+.chairman-approval-node.current .chairman-approval-node-rail { border-color: #2563eb; }
+.chairman-approval-node.rejected .chairman-approval-node-rail { border-color: #ef4444; }
+.chairman-approval-node-card {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 16rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  color: #334155;
+  display: grid;
+  gap: 9rpx;
+}
+.chairman-approval-node:last-child .chairman-approval-node-card { padding-bottom: 0; }
+.chairman-approval-record-card {
+  padding: 14rpx;
+  border-radius: 8rpx;
+  background: #f8fafc;
   color: #334155;
   display: grid;
   gap: 9rpx;
@@ -5161,19 +5613,30 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   font-size: 22rpx;
   line-height: 1.5;
 }
-.erp-approval-comment {
+.chairman-approval-comment-section {
+  display: grid;
+  gap: 12rpx;
+  padding-top: 22rpx;
+  border-top: 1rpx solid #edf0f2;
+}
+.chairman-approval-comment-section > text {
+  color: #0f172a;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.chairman-approval-popup .erp-approval-comment {
   width: 100%;
   min-height: 110rpx;
   padding: 16rpx;
   border: 1rpx solid #cbd5e1;
-  border-radius: 12rpx;
-  background: #fff;
+  border-radius: 8rpx;
+  background: #f8fafc;
   box-sizing: border-box;
   font-size: 24rpx;
 }
-.price-approval-actions {
+.chairman-approval-actions {
   padding: 16rpx 0 0;
-  border-top: 0;
+  border-top: 1rpx solid #e2e8f0;
   background: transparent;
 }
 .erp-approval-material-popup {
@@ -5201,6 +5664,28 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .erp-approval-material-section + .erp-approval-material-section {
   margin-top: 22rpx;
 }
+.chairman-material-card-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(0,1fr)); gap:10rpx; padding:14rpx 0 0; border-top:1rpx solid #e2e8f0; }
+.chairman-material-action { min-width:0; height:56rpx; min-height:56rpx; margin:0; padding:0 10rpx; border-radius:8rpx; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:21rpx; font-weight:900; line-height:1; box-sizing:border-box; white-space:nowrap; }
+.chairman-material-action text { font-size:21rpx; font-weight:900; line-height:1; }
+.chairman-material-action.action-edit { border:1rpx solid #93c5fd; background:#eff6ff; color:#1d4ed8; }
+.chairman-material-action.action-preview { border:1rpx solid #99f6e4; background:#f0fdfa; color:#0f766e; }
+.chairman-material-action.action-download { border:1rpx solid #0f766e; background:#0f766e; color:#fff; }
+.chairman-material-action:active { opacity:.78; }
+.chairman-material-edit-popup { width:100vw; max-width:960rpx; height:72vh; margin:0 auto; padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.chairman-material-edit-scroll { flex:1; min-height:0; padding:18rpx 0; box-sizing:border-box; }
+.chairman-material-edit-context { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.chairman-material-edit-context>view { min-width:0; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:5rpx; }
+.chairman-material-edit-context text:first-child,.chairman-material-edit-field>text { color:#64748b; font-size:20rpx; }
+.chairman-material-edit-context text:last-child { overflow:hidden; color:#0f172a; font-size:22rpx; font-weight:800; text-overflow:ellipsis; white-space:nowrap; }
+.chairman-material-edit-field { margin-top:14rpx; display:grid; gap:7rpx; }
+.chairman-material-edit-field>text { color:#334155; font-weight:800; }
+.chairman-material-edit-required::after { content:' *'; color:#dc2626; }
+.chairman-material-edit-field input,.chairman-material-edit-field textarea { width:100%; min-height:66rpx; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; line-height:1.45; box-sizing:border-box; }
+.chairman-material-edit-field textarea { min-height:138rpx; padding-top:12rpx; padding-bottom:12rpx; }
+.chairman-material-edit-actions { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; padding-top:14rpx; }
+.chairman-material-edit-actions button { height:68rpx; min-height:68rpx; margin:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:24rpx; font-weight:900; }
+.chairman-material-edit-actions button:last-child { border-color:#2563eb; background:#2563eb; color:#fff; }
+.chairman-material-edit-actions button[disabled] { opacity:.55; }
 .finance-page { background: #f4f7fb; }
 .finance-page .agent-notification-bell { margin-left: 0; }
 .body-inner { padding: 18rpx 20rpx calc(120rpx + env(safe-area-inset-bottom)); }
@@ -5388,6 +5873,63 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   .price-approval-actions button {
     height: 62rpx;
     font-size: 24rpx;
+  }
+  .chairman-approval-popup {
+    padding: 18rpx 16rpx calc(16rpx + env(safe-area-inset-bottom));
+    background: #fff;
+  }
+  .chairman-approval-popup-head {
+    min-height: auto;
+    padding: 0 0 14rpx;
+    align-items: flex-start;
+  }
+  .chairman-approval-popup-head button {
+    flex-basis: 52rpx;
+    width: 52rpx;
+    min-width: 52rpx;
+    height: 52rpx;
+    min-height: 52rpx;
+    border-radius: 8rpx;
+  }
+  .chairman-approval-popup .price-approval-detail-content {
+    gap: 20rpx;
+  }
+  .chairman-approval-overview-grid {
+    gap: 8rpx;
+  }
+  .chairman-approval-overview-grid > view {
+    min-height: 76rpx;
+    padding: 10rpx 12rpx;
+  }
+  .chairman-approval-detail-entry {
+    padding: 14rpx;
+  }
+  .chairman-approval-detail-entry .erp-approval-detail-entry-icon {
+    flex-basis: 52rpx;
+    width: 52rpx;
+    height: 52rpx;
+  }
+  .chairman-approval-section {
+    gap: 14rpx;
+    padding-top: 20rpx;
+  }
+  .chairman-approval-section-heading text:first-child,
+  .chairman-approval-comment-section > text {
+    font-size: 25rpx;
+  }
+  .chairman-approval-node {
+    gap: 12rpx;
+    padding-bottom: 16rpx;
+  }
+  .chairman-approval-node-card {
+    padding-bottom: 14rpx;
+  }
+  .chairman-approval-comment-section {
+    gap: 10rpx;
+    padding-top: 20rpx;
+  }
+  .chairman-approval-actions {
+    padding: 14rpx 0 0;
   }
 }
 
