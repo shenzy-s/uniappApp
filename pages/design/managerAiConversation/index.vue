@@ -1324,11 +1324,22 @@
                       <text v-else>{{ cellText(tableCellValue(row, column.key)) }}</text>
                     </view>
                   </view>
-                  <view v-if="approvalItemEditable(row)" class="approval-material-card-footer">
+                  <view v-if="approvalItemEditable(row) || approvalDrawingCanPreview(row) || approvalDrawingCanDownload(row)" class="approval-material-card-footer">
                     <button
+                      v-if="approvalItemEditable(row)"
                       class="approval-material-card-edit"
                       @click.stop="openApprovalItemEdit(row)"
                     ><uni-icons type="compose" size="16" color="#2563eb" /><text>修改物料</text></button>
+                    <button
+                      v-if="approvalDrawingCanPreview(row)"
+                      class="approval-material-card-drawing preview"
+                      @click.stop="previewOrderDrawing(row)"
+                    ><uni-icons type="eye" size="16" color="#0f766e" /><text>查看图纸</text></button>
+                    <button
+                      v-if="approvalDrawingCanDownload(row)"
+                      class="approval-material-card-drawing download"
+                      @click.stop="downloadOrderDrawing(row)"
+                    ><uni-icons type="download" size="16" color="#fff" /><text>下载图纸</text></button>
                   </view>
                 </view>
               </view>
@@ -8477,9 +8488,13 @@ onUnload(() => {
 .approval-material-card-title { color:#0f172a; font-size:25rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .approval-material-card-code { color:#64748b; font-size:20rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .approval-material-card-status { flex:0 0 auto; max-width:150rpx; padding:5rpx 10rpx; border-radius:999rpx; background:#fff7e6; color:#b7791f; font-size:19rpx; line-height:1.3; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.approval-material-card-footer { display:flex; justify-content:flex-end; padding-top:2rpx; }
+.approval-material-card-footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10rpx; padding-top:2rpx; }
 .approval-material-card-edit { width:auto; min-width:144rpx; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border:0; border-radius:6rpx; background:#eff6ff; color:#2563eb; font-size:21rpx; font-weight:800; display:flex; align-items:center; justify-content:center; gap:6rpx; }
 .approval-material-card-edit::after { border:0; }
+.approval-material-card-drawing { width:auto; min-width:136rpx; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border-radius:6rpx; font-size:21rpx; font-weight:800; display:flex; align-items:center; justify-content:center; gap:6rpx; }
+.approval-material-card-drawing.preview { border:1rpx solid #99f6e4; background:#f0fdfa; color:#0f766e; }
+.approval-material-card-drawing.download { border:0; background:#0f766e; color:#fff; }
+.approval-material-card-drawing::after { border:0; }
 .approval-material-card-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
 .approval-material-card-field { min-width:0; min-height:72rpx; padding:10rpx 12rpx; border-radius:6rpx; background:#f8fafc; display:grid; align-content:start; gap:5rpx; box-sizing:border-box; }
 .approval-material-card-field.wide { grid-column:1 / -1; }
