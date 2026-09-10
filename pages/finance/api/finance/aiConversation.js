@@ -146,7 +146,7 @@ export const financeAiConversationApi = {
   async getReconcileStatement(statementId) {
     try {
       const data = await caigouRequest({
-        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key, pageNum: 1, pageSize: 200 })}`
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
       })
       return success(data?.data || data)
     } catch (error) {
@@ -279,6 +279,45 @@ export const financeAiConversationApi = {
 
   async downloadReconcileStatement(statementId) {
     try {
+      // #ifdef H5
+      const file = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest()
+        xhr.open('GET', caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export`), true)
+        xhr.responseType = 'blob'
+        xhr.timeout = 120000
+        Object.entries(reconcileDownloadHeaders()).forEach(([key, value]) => xhr.setRequestHeader(key, value))
+        xhr.onload = () => {
+          if (xhr.status < 200 || xhr.status >= 300) {
+            reject(new Error(`下载对账单失败 (${xhr.status})`))
+            return
+          }
+          const disposition = xhr.getResponseHeader('content-disposition') || ''
+          const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+          const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1]
+          let fileName = plainName || `对账单-${statementId}.xlsx`
+          if (encodedName) {
+            try { fileName = decodeURIComponent(encodedName) } catch (error) {}
+          }
+          resolve({ blob: xhr.response, fileName })
+        }
+        xhr.onerror = () => reject(new Error('下载对账单失败，请检查网络'))
+        xhr.ontimeout = () => reject(new Error('下载对账单超时，请重试'))
+        xhr.send()
+      })
+      const objectUrl = URL.createObjectURL(file.blob)
+      const link = document.createElement('a')
+      try {
+        link.href = objectUrl
+        link.download = file.fileName
+        document.body.appendChild(link)
+        link.click()
+      } finally {
+        link.remove()
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+      }
+      return success({ fileName: file.fileName })
+      // #endif
+      // #ifndef H5
       const tempFilePath = await new Promise((resolve, reject) => {
         uni.downloadFile({
           url: caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export`),
@@ -297,12 +336,14 @@ export const financeAiConversationApi = {
       await new Promise((resolve, reject) => {
         uni.openDocument({
           filePath: tempFilePath,
+          fileType: 'xlsx',
           showMenu: true,
           success: resolve,
           fail: (error) => reject(new Error(error.errMsg || '打开对账单失败'))
         })
       })
       return success({ tempFilePath })
+      // #endif
     } catch (error) {
       return failure(error, '下载对账单失败')
     }

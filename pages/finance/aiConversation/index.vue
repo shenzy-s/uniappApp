@@ -39,6 +39,7 @@
               </view>
               <button class="small-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
+            <view v-if="todoError" class="finance-reconcile-message error">{{ todoError }}，请点击刷新重试。</view>
             <view v-if="todoItems.length" class="todo-list">
               <view v-if="financeReconcileTasks.length" class="finance-reconcile-group">
                 <button class="finance-reconcile-group-head" @click="toggleFinanceReconcileGroup">
@@ -71,16 +72,32 @@
                       <view><text>复核范围</text><text>财务逐行核对金额及扣款/调整</text></view>
                       <view><text>数据来源</text><text>实时业务数据</text></view>
                     </view>
-                    <view v-if="financeReconcileTaskError(task)" class="finance-reconcile-message error">{{ financeReconcileTaskError(task) }}</view>
+                    <view v-if="financeReconcileTaskError(task)" class="finance-reconcile-message error" @click.stop="openFinanceReconcilePreview(task)">{{ financeReconcileTaskError(task) }}，点击重试</view>
                     <view v-else-if="financeReconcileTaskDetail(task)" class="finance-reconcile-overview">
                       <view>
                         <text>财务逐行核对金额及扣款/调整</text>
                         <text>{{ financeReconcileGroups(task).length }} 组 / {{ financeReconcileDetailRows(task).length }} 条</text>
                       </view>
-                      <view v-for="group in financeReconcileGroups(task)" :key="group.key" class="finance-reconcile-overview-row" @click.stop="openFinanceReconcileGroup(task, group)">
-                        <text>{{ group.documentType }} {{ group.documentNo }}</text>
-                        <text>{{ financeReconcileGroupSummary(task, group) }}</text>
-                        <text>{{ group.rows.length }} 条 / {{ financeReconcileGroupPendingCount(task, group) ? `待复核 ${financeReconcileGroupPendingCount(task, group)} 条` : '已复核' }}</text>
+                      <view v-for="group in financeReconcileGroups(task)" :key="group.key" class="finance-reconcile-overview-row" @click.stop>
+                        <button class="finance-reconcile-group-toggle" :aria-expanded="financeReconcileGroupExpanded(task, group)" @click.stop="toggleFinanceReconcileDetailGroup(task, group)">
+                          <view class="finance-reconcile-group-copy">
+                            <text>{{ group.documentType }} {{ group.documentNo }}</text>
+                            <text>{{ financeReconcileGroupSummary(task, group) }}</text>
+                            <text>{{ group.rows.length }} 条 / {{ financeReconcileGroupPendingCount(task, group) ? `待复核 ${financeReconcileGroupPendingCount(task, group)} 条` : '已复核' }}</text>
+                          </view>
+                          <view class="finance-reconcile-group-indicator">
+                            <text>{{ financeReconcileGroupExpanded(task, group) ? '收起' : '展开' }}</text>
+                            <uni-icons :type="financeReconcileGroupExpanded(task, group) ? 'up' : 'down'" size="14" color="#64748b" />
+                          </view>
+                        </button>
+                        <view v-if="financeReconcileGroupExpanded(task, group)" class="finance-reconcile-group-details">
+                          <view v-for="(row, index) in group.rows" :key="financeReconcileDetailId(row) || index" class="finance-reconcile-preview-row">
+                            <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileReviewForRow(financeReconcileTaskDetail(task), row) ? '已确认' : '待复核' }}</text></view>
+                            <text>{{ financeReconcileRowMeta(row, financeReconcileTaskDetail(task)) }}</text>
+                            <text>含税金额：{{ financeReconcileMoney(row.amountWithTax ?? row.amount_with_tax) }}</text>
+                            <text>扣款/调整：{{ financeReconcileAdjustmentText(financeReconcileTaskDetail(task), row) }}</text>
+                          </view>
+                        </view>
                       </view>
                     </view>
                     <view class="finance-reconcile-task-actions">
@@ -137,8 +154,8 @@
             <view v-else class="empty-card">
               <uni-icons type="list" size="18" color="#334155" />
               <view>
-                <text>暂无待办任务</text>
-                <text>当前角色没有需要及时处理的任务。</text>
+                <text>{{ todoLoading ? '正在读取待办任务' : todoError ? '待办读取失败' : '暂无待办任务' }}</text>
+                <text>{{ todoLoading ? '请稍候，正在同步当前角色的任务。' : todoError ? '请点击刷新重新读取待办。' : '当前角色没有需要及时处理的任务。' }}</text>
               </view>
             </view>
           </view>
@@ -500,8 +517,10 @@
                 <view><text>未税金额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('amountWithoutTax', 0)) }}</text></view>
                 <view><text>税额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('taxAmount', 0)) }}</text></view>
                 <view><text>价税合计</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('amountWithTax', 0)) }}</text></view>
-                <view><text>协商扣款</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('adjustmentAmount', 0)) }}</text></view>
-                <view><text>最终对账金额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('invoiceAmount', 0)) }}</text></view>
+                <view><text>扣款/调整（正扣负补）</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('adjustmentAmount', 0)) }}</text></view>
+                <view><text>抹零金额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('roundingAmount', 0)) }}</text></view>
+                <view><text>对账单版本</text><text>{{ financeReconcileStatementRevision(activeFinanceReconcileDetail) || '—' }}</text></view>
+                <view><text>最终对账金额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('invoiceAmount')) }}</text></view>
               </view>
               <view v-if="activeFinanceReconcileDisputeComparison.hasDispute" class="finance-reconcile-dispute-summary">
                 <view><text>{{ activeFinanceReconcileDisputeComparison.scopeLabel }}</text><text>{{ activeFinanceReconcileDisputeComparison.statusLabel }}</text></view>
@@ -538,7 +557,7 @@
                   <view v-else-if="!financeReconcileChainNodes.length" class="finance-reconcile-message">当前流水没有返回单据链节点。</view>
                   <view v-else v-for="(node, nodeIndex) in financeReconcileChainNodes" :key="`inline-chain-${financeReconcileChainNodeNo(node)}-${nodeIndex}`" class="finance-reconcile-chain-node">
                     <text>{{ nodeIndex + 1 }}</text>
-                    <view><text>{{ financeReconcileChainNodeTitle(node) }}</text><text>{{ financeReconcileChainNodeNo(node) }} · {{ financeReconcileChainNodeStatus(node) }}</text><text>{{ financeReconcileChainNodeTime(node) }}</text></view>
+                    <view><text>{{ financeReconcileChainNodeTitle(node) }}</text><text>{{ financeReconcileChainNodeNo(node) }} · {{ financeReconcileChainNodeStatus(node) }}</text><text>{{ financeReconcileChainNodeTime(node) }}</text><text v-if="node.note" class="finance-reconcile-chain-note">{{ node.note }}</text></view>
                   </view>
                 </view>
               </view>
@@ -546,7 +565,7 @@
             <view class="finance-reconcile-dialog-section">
               <view class="finance-reconcile-section-head"><text>审批流程</text><text>{{ activeFinanceReconcileApprovalSteps.length }} 个节点</text></view>
               <view v-for="step in activeFinanceReconcileApprovalSteps" :key="`${step.stepCode || step.step_code}-${step.id || step.stepOrder}`" class="finance-reconcile-flow-row">
-                <view><text>{{ step.stepName || step.step_name || '流程节点' }}</text><text>{{ financeReconcileApproverNames(step) }}</text></view>
+                <view><text>{{ step.stepName || step.step_name || '流程节点' }}</text><text>{{ financeReconcileApproverNames(step) }}</text><text v-if="step.operatedAt || step.operated_at">{{ step.operatedAt || step.operated_at }}</text><text v-if="step.comment">{{ step.comment }}</text></view>
                 <text>{{ step.statusLabel || financeReconcileStepStatusLabel(step.status) }}</text>
               </view>
             </view>
@@ -642,6 +661,7 @@
     <uni-popup ref="financeReconcileRejectPopup" type="center">
       <view class="finance-reconcile-reject-dialog">
         <view><text>整单退回</text><text>{{ financeReconcileStatementNo(activeFinanceReconcileTask) }}</text></view>
+        <text class="finance-reconcile-message">整单退回将结束当前审批流程，并把整张对账单标记为内部退回。</text>
         <textarea v-model="financeReconcileRejectReason" maxlength="500" auto-height placeholder="请输入整单退回原因" />
         <view>
           <button :disabled="Boolean(financeReconcileSubmitting)" @click="closeFinanceReconcileReject">取消</button>
@@ -745,8 +765,13 @@ const sessionState = ref({})
 const residentSessionId = ref('')
 const sending = ref(false)
 const todoLoading = ref(false)
+const todoError = ref('')
+const financeReconcileDetailRequests = new Map()
+const financeReconcileSubmittedTaskIds = new Set()
+let financeReconcileChainRequest = 0
 const todoItems = ref([])
 const financeReconcileOpen = ref(false)
+const financeReconcileExpandedGroups = ref({})
 const financeReconcileTaskDetails = ref({})
 const financeReconcileLoadingState = ref({})
 const financeReconcileErrors = ref({})
@@ -829,7 +854,7 @@ const activeFinanceReconcileRows = computed(() => {
 const activeFinanceReconcileReviews = computed(() => normalizeList(
   activeFinanceReconcileDetail.value?.detailReviews || activeFinanceReconcileDetail.value?.detail_reviews
 ))
-const activeFinanceReconcileMissingRows = computed(() => activeFinanceReconcileRows.value.filter((row) => (
+const activeFinanceReconcileMissingRows = computed(() => financeReconcileDetailRows(activeFinanceReconcileTask.value).filter((row) => (
   !financeReconcileReviewForRow(activeFinanceReconcileDetail.value, row)
 )))
 const activeFinanceReconcileRejectedIds = computed(() => new Set(activeFinanceReconcileReviews.value
@@ -1434,17 +1459,25 @@ function financeReconcileGroupPendingCount(task = {}, group = {}) {
   return normalizeList(group.rows).filter((row) => !financeReconcileReviewForRow(detail, row)).length
 }
 
-async function ensureFinanceReconcileTaskDetail(task = {}) {
+async function ensureFinanceReconcileTaskDetail(task = {}, force = false) {
   const key = financeReconcileTaskStateKey(task)
   const statementId = financeReconcileStatementId(task)
   if (!statementId) throw new Error('当前财务对账待办缺少对账单信息')
-  if (financeReconcileTaskDetails.value[key]) return financeReconcileTaskDetails.value[key]
-  if (financeReconcileLoadingState.value[key]) {
-    while (financeReconcileLoadingState.value[key]) {
-      await new Promise((resolve) => setTimeout(resolve, 30))
-    }
-    if (financeReconcileTaskDetails.value[key]) return financeReconcileTaskDetails.value[key]
+  while (financeReconcileDetailRequests.has(key)) {
+    await financeReconcileDetailRequests.get(key)
+    if (!force) return financeReconcileTaskDetails.value[key]
   }
+  if (!force && financeReconcileTaskDetails.value[key]) return financeReconcileTaskDetails.value[key]
+  const request = fetchFinanceReconcileTaskDetail(key, statementId)
+  financeReconcileDetailRequests.set(key, request)
+  try {
+    return await request
+  } finally {
+    if (financeReconcileDetailRequests.get(key) === request) financeReconcileDetailRequests.delete(key)
+  }
+}
+
+async function fetchFinanceReconcileTaskDetail(key, statementId) {
   financeReconcileLoadingState.value = { ...financeReconcileLoadingState.value, [key]: true }
   financeReconcileErrors.value = { ...financeReconcileErrors.value, [key]: '' }
   try {
@@ -1456,6 +1489,9 @@ async function ensureFinanceReconcileTaskDetail(task = {}) {
     return detail
   } catch (error) {
     const message = error?.message || '读取财务对账明细失败'
+    const nextDetails = { ...financeReconcileTaskDetails.value }
+    delete nextDetails[key]
+    financeReconcileTaskDetails.value = nextDetails
     financeReconcileErrors.value = { ...financeReconcileErrors.value, [key]: message }
     throw error
   } finally {
@@ -1466,23 +1502,39 @@ async function ensureFinanceReconcileTaskDetail(task = {}) {
 async function toggleFinanceReconcileGroup() {
   financeReconcileOpen.value = !financeReconcileOpen.value
   if (!financeReconcileOpen.value) return
-  await Promise.allSettled(financeReconcileTasks.value.map((task) => ensureFinanceReconcileTaskDetail(task)))
+  await Promise.allSettled(financeReconcileTasks.value.map((task) => ensureFinanceReconcileTaskDetail(task, true)))
 }
 
 async function openFinanceReconcilePreview(task = {}) {
+  if (financeReconcileTaskLoading(task)) return
   try {
-    await ensureFinanceReconcileTaskDetail(task)
+    await ensureFinanceReconcileTaskDetail(task, true)
+    closeFinanceReconcileDocumentChain()
     activeFinanceReconcileTask.value = task
     activeFinanceReconcileGroupKey.value = ''
     financeReconcilePreviewPopup.value?.open?.('bottom')
+    return true
   } catch (error) {
     toast.showErrorToast(error?.message || '读取财务对账明细失败')
+    return false
   }
 }
 
-async function openFinanceReconcileGroup(task = {}, group = {}) {
-  await openFinanceReconcilePreview(task)
-  activeFinanceReconcileGroupKey.value = group.key || ''
+function financeReconcileGroupExpanded(task = {}, group = {}) {
+  const taskKey = financeReconcileTaskStateKey(task)
+  return Boolean(financeReconcileExpandedGroups.value[taskKey]?.[group.key])
+}
+
+function toggleFinanceReconcileDetailGroup(task = {}, group = {}) {
+  const taskKey = financeReconcileTaskStateKey(task)
+  if (!taskKey || !group.key) return
+  financeReconcileExpandedGroups.value = {
+    ...financeReconcileExpandedGroups.value,
+    [taskKey]: {
+      ...financeReconcileExpandedGroups.value[taskKey],
+      [group.key]: !financeReconcileGroupExpanded(task, group)
+    }
+  }
 }
 
 function closeFinanceReconcilePreview() {
@@ -1512,8 +1564,8 @@ function financeReconcileLineDispute(row = {}) {
   return reconcileDisputeLineComparison(activeFinanceReconcileDetail.value || {}, row)
 }
 
-function financeReconcileRowIsOutsource(row = {}) {
-  const statement = activeFinanceReconcileDetail.value?.statement || {}
+function financeReconcileRowIsOutsource(row = {}, detail = activeFinanceReconcileDetail.value) {
+  const statement = detail?.statement || {}
   const type = displayText(row.purchaseType || row.purchase_type || statement.bizType || statement.biz_type, '').toLowerCase()
   return ['part_outsource', 'process_outsource', 'outsource'].includes(type)
 }
@@ -1522,8 +1574,8 @@ function financeReconcileRowTitle(row = {}) {
   return displayText(row.ledgerNo || row.ledger_no || row.partName || row.part_name || row.materialName || row.material_name, '对账流水')
 }
 
-function financeReconcileRowMeta(row = {}) {
-  const outsource = financeReconcileRowIsOutsource(row)
+function financeReconcileRowMeta(row = {}, detail = activeFinanceReconcileDetail.value) {
+  const outsource = financeReconcileRowIsOutsource(row, detail)
   return [
     displayText(row.moldNo || row.mold_no, '') ? `模具 ${displayText(row.moldNo || row.mold_no)}` : '',
     displayText(row.assemblyNo || row.assembly_no, '') ? `组装 ${displayText(row.assemblyNo || row.assembly_no)}` : '',
@@ -1618,7 +1670,7 @@ async function toggleFinanceReconcileInlineChain(row = {}) {
 }
 
 async function openFinanceReconcileDocumentChain(row = {}, openPopup = true) {
-  if (financeReconcileChainLoading.value) return
+  const requestId = ++financeReconcileChainRequest
   const statementId = financeReconcileStatementId(activeFinanceReconcileTask.value)
   const detailId = financeReconcileDetailId(row)
   financeReconcileChainRow.value = row
@@ -1629,6 +1681,7 @@ async function openFinanceReconcileDocumentChain(row = {}, openPopup = true) {
   try {
     if (!statementId || !detailId) throw new Error('当前明细缺少单据链标识')
     const result = await financeAiConversationApi.getReconcileStatementDetailDocumentChain(statementId, detailId)
+    if (requestId !== financeReconcileChainRequest) return
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单据链失败')
     const payload = result.data && typeof result.data === 'object' ? result.data : {}
     const chain = payload.chain && typeof payload.chain === 'object' ? payload.chain : {}
@@ -1644,17 +1697,24 @@ async function openFinanceReconcileDocumentChain(row = {}, openPopup = true) {
       { formatMoney: financeReconcileMoney }
     )
   } catch (error) {
-    financeReconcileChainError.value = error?.message || '读取对账单据链失败'
+    if (requestId === financeReconcileChainRequest) financeReconcileChainError.value = error?.message || '读取对账单据链失败'
   } finally {
-    financeReconcileChainLoading.value = false
+    if (requestId === financeReconcileChainRequest) financeReconcileChainLoading.value = false
   }
 }
 
 function closeFinanceReconcileDocumentChain() {
+  financeReconcileChainRequest += 1
+  financeReconcileInlineChainId.value = ''
+  financeReconcileChainRow.value = null
+  financeReconcileChainNodes.value = []
+  financeReconcileChainError.value = ''
+  financeReconcileChainLoading.value = false
   financeReconcileChainPopup.value?.close?.()
 }
 
 function openFinanceReconcileReview() {
+  activeFinanceReconcileGroupKey.value = ''
   financeReconcileRemarks.value = Object.fromEntries(activeFinanceReconcileRows.value.map((row) => {
     const review = financeReconcileLatestReview(activeFinanceReconcileDetail.value, row)
     return [financeReconcileDetailId(row), displayText(review?.remark, '')]
@@ -1667,8 +1727,10 @@ function closeFinanceReconcileReview() {
 }
 
 async function handleFinanceReconcilePrimaryAction(task = {}) {
+  if (financeReconcileTaskLoading(task) || financeReconcileTaskSubmitting(task)) return
   try {
-    await ensureFinanceReconcileTaskDetail(task)
+    await ensureFinanceReconcileTaskDetail(task, true)
+    activeFinanceReconcileGroupKey.value = ''
     activeFinanceReconcileTask.value = task
     if (financeReconcileTaskReviewed(task)) {
       await approveActiveFinanceReconcile()
@@ -1708,6 +1770,10 @@ function withSavedFinanceReconcileReview(detail = {}, saved = {}) {
 }
 
 async function saveFinanceReconcileRow(row, confirmed) {
+  if (financeReconcileRowSaving(row)) return false
+  const task = activeFinanceReconcileTask.value
+  const detail = activeFinanceReconcileDetail.value
+  const key = financeReconcileTaskStateKey(task)
   const detailId = financeReconcileDetailId(row)
   const statementId = financeReconcileStatementId(activeFinanceReconcileTask.value)
   const businessRevision = financeReconcileStatementRevision(activeFinanceReconcileDetail.value)
@@ -1728,12 +1794,11 @@ async function saveFinanceReconcileRow(row, confirmed) {
       confirmed
     })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '保存财务明细复核失败')
-    const key = financeReconcileTaskStateKey(activeFinanceReconcileTask.value)
     financeReconcileTaskDetails.value = {
       ...financeReconcileTaskDetails.value,
-      [key]: withSavedFinanceReconcileReview(activeFinanceReconcileDetail.value, result.data || {})
+      [key]: withSavedFinanceReconcileReview(financeReconcileTaskDetails.value[key] || detail, result.data || {})
     }
-    if (!confirmed) {
+    if (!confirmed && activeFinanceReconcileTask.value === task) {
       const rejected = await submitActiveFinanceReconcileAction('reject', remark)
       if (rejected) closeFinanceReconcileReview()
       return rejected
@@ -1754,6 +1819,7 @@ async function confirmAllFinanceReconcileRows() {
   setFinanceReconcileTaskSubmitting(task, 'review-all')
   try {
     for (const row of [...activeFinanceReconcileConfirmableRows.value]) {
+      if (activeFinanceReconcileTask.value !== task) break
       const saved = await saveFinanceReconcileRow(row, true)
       if (!saved) break
     }
@@ -1770,26 +1836,42 @@ async function submitActiveFinanceReconcileAction(action, comment) {
     toast.showErrorToast('当前财务对账待办缺少审批任务或版本信息')
     return false
   }
-  if (financeReconcileTaskSubmitting(task)) return false
+  if (financeReconcileTaskSubmitting(task) || financeReconcileSubmittedTaskIds.has(taskId)) return false
   setFinanceReconcileTaskSubmitting(task, action)
   try {
+    const currentDetail = await ensureFinanceReconcileTaskDetail(task, true)
+    const currentRevision = financeReconcileStatementRevision(currentDetail)
+    if (currentRevision !== businessRevision) {
+      throw new Error('对账单版本已变化，请重新复核当前版本后再提交')
+    }
+    if (action === 'approve' && !financeReconcileTaskReviewed(task)) {
+      if (activeFinanceReconcileTask.value === task) openFinanceReconcileReview()
+      throw new Error('请先完成财务对账明细逐条复核')
+    }
     const authority = await assertAgentReconcileAction({ statementId: financeReconcileStatementId(task), taskId, roleKey: 'finance_user', action })
+    if (authority.businessRevision !== currentRevision) {
+      throw new Error('对账单版本已变化，请刷新并重新复核后再提交')
+    }
     const result = await financeAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
-      businessRevision: authority.businessRevision,
+      businessRevision: currentRevision,
       comment
     })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '财务对账审批提交失败')
+    financeReconcileSubmittedTaskIds.add(taskId)
     const key = financeReconcileTaskStateKey(task)
     const nextDetails = { ...financeReconcileTaskDetails.value }
     delete nextDetails[key]
     financeReconcileTaskDetails.value = nextDetails
-    financeReconcilePreviewPopup.value?.close?.()
-    financeReconcileReviewPopup.value?.close?.()
-    financeReconcileRejectPopup.value?.close?.()
-    activeFinanceReconcileTask.value = null
-    financeReconcileRejectReason.value = ''
+    if (activeFinanceReconcileTask.value === task) {
+      closeFinanceReconcilePreview()
+      financeReconcileReviewPopup.value?.close?.()
+      financeReconcileRejectPopup.value?.close?.()
+      activeFinanceReconcileTask.value = null
+      financeReconcileRejectReason.value = ''
+    }
+    todoItems.value = todoItems.value.filter((item) => financeReconcileWorkflowTaskId(item) !== taskId)
     await loadTodo()
-    toast.showSuccessToast(action === 'approve' ? '财务对账已确认，待办已刷新' : '财务对账已退回，待办已刷新')
+    toast.showSuccessToast(action === 'approve' ? '财务对账已确认' : '财务对账已退回')
     return true
   } catch (error) {
     toast.showErrorToast(reconcileWorkflowErrorMessage(error, '财务对账审批提交失败'))
@@ -1800,7 +1882,7 @@ async function submitActiveFinanceReconcileAction(action, comment) {
 }
 
 async function approveActiveFinanceReconcile() {
-  if (activeFinanceReconcileMissingRows.value.length) {
+  if (!activeFinanceReconcileDetail.value || activeFinanceReconcileMissingRows.value.length) {
     toast.showErrorToast('请先完成财务对账明细逐条复核')
     return
   }
@@ -1808,8 +1890,9 @@ async function approveActiveFinanceReconcile() {
 }
 
 async function openFinanceReconcileReject(task = {}) {
+  if (financeReconcileTaskLoading(task) || financeReconcileTaskSubmitting(task)) return
   try {
-    const detail = await ensureFinanceReconcileTaskDetail(task)
+    const detail = await ensureFinanceReconcileTaskDetail(task, true)
     if (financeReconcileStatementRevision(detail) <= 0) throw new Error('当前对账单缺少版本信息')
     activeFinanceReconcileTask.value = task
     financeReconcileRejectReason.value = ''
@@ -1910,19 +1993,23 @@ async function ensureChatSession(title = '财务人员工作台') {
 }
 
 async function loadTodo() {
+  if (todoLoading.value) return
   todoLoading.value = true
+  todoError.value = ''
   try {
     await ensureResidentSession()
     const res = await financeAiConversationApi.getRoleQueueSummary()
     if (res.code === API_CODE_SUCCESS) {
       const summary = normalizeRoleQueueSummary(res.data)
-      todoItems.value = summary.activeTasks
+      todoItems.value = summary.activeTasks.filter((task) => !financeReconcileSubmittedTaskIds.has(financeReconcileWorkflowTaskId(task)))
       if (financeReconcileOpen.value) {
-        await Promise.allSettled(financeReconcileTasks.value.map((task) => ensureFinanceReconcileTaskDetail(task)))
+        await Promise.allSettled(financeReconcileTasks.value.map((task) => ensureFinanceReconcileTaskDetail(task, true)))
       }
     } else {
-      todoItems.value = []
+      throw new Error(res.message || '读取待办失败')
     }
+  } catch (error) {
+    todoError.value = error?.message || '读取待办失败，请重试'
   } finally {
     todoLoading.value = false
   }
@@ -2908,4 +2995,41 @@ onUnload(() => pauseFinanceReconcileConversationPolling())
 .finance-reconcile-conversation-card{margin:0 0 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx;box-sizing:border-box}.finance-reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.finance-reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.finance-reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b;word-break:break-all}.finance-reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.finance-reconcile-conversation-state{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#64748b;font-size:21rpx}.finance-reconcile-conversation-state.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-state.error button{width:auto;min-height:48rpx;margin:0;padding:0 13rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;color:#b91c1c;font-size:19rpx}.finance-reconcile-conversation-flow-scroll{width:100%}.finance-reconcile-conversation-flow{min-width:max-content;padding:4rpx 8rpx 7rpx;display:flex;align-items:flex-start}.finance-reconcile-conversation-flow-step{position:relative;width:150rpx;display:grid;justify-items:center;gap:5rpx;color:#64748b;text-align:center}.finance-reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#cbd5e1}.finance-reconcile-conversation-flow-step:first-child:before{display:none}.finance-reconcile-conversation-flow-dot{z-index:1;width:22rpx;height:22rpx;border:4rpx solid #cbd5e1;border-radius:50%;background:#fff;box-sizing:border-box}.finance-reconcile-conversation-flow-step.done .finance-reconcile-conversation-flow-dot{border-color:#3b82f6;background:#dbeafe}.finance-reconcile-conversation-flow-step>text:nth-child(2){font-size:19rpx;font-weight:900;color:#0f172a}.finance-reconcile-conversation-flow-step>text:last-child{font-size:17rpx;color:#64748b}.finance-reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.finance-reconcile-conversation-summary>view{min-width:0;padding:11rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-conversation-summary>view:last-child:nth-child(odd){grid-column:1/-1}.finance-reconcile-conversation-summary text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-conversation-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.finance-reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 /* Use the actual uni-app viewport when a native navigation bar or safe area is present. */
 .finance-page { height:calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); max-height:calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); }
+.finance-reconcile-group-toggle {
+  width: 100%;
+  margin: 0;
+  padding: 4rpx 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  line-height: 1.5;
+  text-align: left;
+}
+.finance-reconcile-group-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5rpx;
+  overflow-wrap: anywhere;
+}
+.finance-reconcile-group-indicator {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+}
+.finance-reconcile-group-indicator text {
+  font-size: 20rpx !important;
+  color: #64748b !important;
+}
+.finance-reconcile-group-details {
+  display: grid;
+  gap: 10rpx;
+  margin-top: 10rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid #e2e8f0;
+}
 </style>
