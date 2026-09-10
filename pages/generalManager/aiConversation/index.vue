@@ -859,11 +859,25 @@
                   <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" :class="['chairman-approval-node', approvalWorkflowTone(node)]">
                     <view class="chairman-approval-node-rail"><view /></view>
                     <view class="chairman-approval-node-card">
-                      <view class="erp-approval-workflow-card-head">
-                        <text>{{ approvalWorkflowTitle(node) }}</text>
+                      <view class="chairman-approval-node-head">
+                        <view>
+                          <text>{{ approvalWorkflowTitle(node, index) }}</text>
+                          <text>{{ approvalWorkflowActorStatus(node) }}</text>
+                        </view>
                         <text :class="['erp-flow-status', approvalWorkflowTone(node)]">{{ approvalWorkflowStatus(node) }}</text>
                       </view>
-                      <text class="erp-approval-workflow-meta">{{ approvalWorkflowMeta(node) }}</text>
+                      <text v-if="approvalWorkflowTime(node)" class="chairman-approval-node-time">{{ approvalWorkflowTimeLabel(node, index) }}：{{ formatApprovalTime(approvalWorkflowTime(node)) }}</text>
+                      <view v-for="person in approvalWorkflowPeopleList(node)" :key="`${approvalWorkflowKey(node, index)}-${person}`" class="chairman-approval-node-person">
+                        <text>{{ approvalPersonInitial(person) }}</text>
+                        <view>
+                          <text>{{ person }}</text>
+                          <text>{{ approvalWorkflowActorStatus(node) }}</text>
+                        </view>
+                      </view>
+                      <view v-if="approvalWorkflowComment(node)" class="chairman-approval-node-comment">
+                        <text>意见</text>
+                        <text>{{ approvalWorkflowComment(node) }}</text>
+                      </view>
                     </view>
                   </view>
                 </view>
@@ -931,14 +945,9 @@
                   </view>
                 </view>
                 <view
-                  v-if="chairmanMaterialItemEditable(row) || chairmanDrawingCanPreview(row) || chairmanDrawingCanDownload(row)"
+                  v-if="chairmanDrawingCanPreview(row) || chairmanDrawingCanDownload(row)"
                   class="chairman-material-card-actions"
                 >
-                  <button
-                    v-if="chairmanMaterialItemEditable(row)"
-                    class="chairman-material-action action-edit"
-                    @click.stop="openChairmanMaterialItemEdit(row)"
-                  ><uni-icons type="compose" size="15" color="#1d4ed8" /><text>修改</text></button>
                   <button v-if="chairmanDrawingCanPreview(row)" class="chairman-material-action action-preview" @click.stop="previewChairmanDrawing(row)"><uni-icons type="eye" size="15" color="#0f766e" /><text>预览图纸</text></button>
                   <button v-if="chairmanDrawingCanDownload(row)" class="chairman-material-action action-download" @click.stop="downloadChairmanDrawing(row)"><uni-icons type="download" size="15" color="#fff" /><text>下载图纸</text></button>
                 </view>
@@ -2461,30 +2470,87 @@ function approvalWorkflowRows(detail = {}) {
   const workflow = record(source.workflow || data.workflow)
   const progress = record(source.progress || data.progress)
   const nodes = normalizeList(source.nodes || data.nodes || workflow.nodes || progress.nodes)
-  if (nodes.length) return nodes
   const widgetSection = normalizeList(approvalDetailWidget(detail).sections).find(isApprovalWorkflowSection)
   const widgetRows = normalizeList(widgetSection?.rows)
-  if (widgetRows.length) {
-    return widgetRows.filter((row) => firstText(row.source).toLowerCase() !== 'record')
-  }
-  const records = normalizeList(source.records || data.records || workflow.records || progress.records)
-  const submitRecord = records.find((item) => {
-    const action = firstText(item.action).toLowerCase()
-    const nodeName = firstText(item.nodeName, item.node_name)
-    return action === 'submit' || ['发起', '提交', '开始'].includes(nodeName)
-  })
-  const submitRow = submitRecord
-    ? [{
-        nodeName: normalizedPriceApprovalDetail.value.businessType === 'outsource_order' ? '委外下单提交' : '审批提交',
-        statusLabel: '已提交',
-        approvers: firstText(submitRecord.approverName, submitRecord.approver_name, submitRecord.operatorName, submitRecord.operator_name),
-        actionUser: firstText(submitRecord.approverName, submitRecord.approver_name, submitRecord.operatorName, submitRecord.operator_name),
-        actionComment: firstText(submitRecord.comment, submitRecord.opinion),
-        actionTime: firstText(submitRecord.actionTime, submitRecord.action_time, submitRecord.createdAt, submitRecord.created_at),
-        status: 'submitted'
-      }]
-    : []
-  return [...submitRow, ...nodes]
+  const rows = nodes.length
+    ? nodes
+    : widgetRows.filter((row) => firstText(row.source).toLowerCase() !== 'record')
+  if (!rows.length || approvalWorkflowIsSubmit(rows[0]) || /提交|发起/.test(approvalWorkflowTitle(rows[0]))) return rows
+  return [{
+    nodeName: approvalWorkflowSubmitNodeName(detail),
+    status: 'submitted',
+    statusLabel: '已提交',
+    approvers: approvalWorkflowSubmitterName(detail),
+    actionUser: approvalWorkflowSubmitterName(detail),
+    actionComment: approvalWorkflowSubmitComment(detail),
+    actionTime: approvalWorkflowSubmitTime(detail, rows),
+    syntheticSubmitNode: true
+  }, ...rows]
+}
+
+function approvalWorkflowSubmitNodeName(detail = {}) {
+  const source = record(detail)
+  const data = record(source.data)
+  const explicit = firstText(source.submitNodeName, source.submit_node_name, data.submitNodeName, data.submit_node_name)
+  if (explicit) return explicit
+  const businessType = normalizedPriceApprovalDetail.value.businessType
+  if (businessType === 'outsource_order') return '委外下单申请'
+  if (businessType === 'purchase_manual_dispatch') return '重采申请提交'
+  return '设计上传提交'
+}
+
+function approvalWorkflowSubmitterName(detail = {}) {
+  const source = record(detail)
+  const data = record(source.data)
+  const summary = record(source.summary || data.summary)
+  const request = record(source.request || data.request)
+  return firstText(
+    source.submitterName,
+    source.submitter_name,
+    source.applyUserName,
+    source.apply_user_name,
+    source.applicantName,
+    source.applicant_name,
+    source.creatorName,
+    source.creator_name,
+    summary.initiatorName,
+    summary.initiator_name,
+    request.submitterName,
+    request.submitter_name,
+    request.creatorName,
+    request.creator_name,
+    '超级管理员'
+  )
+}
+
+function approvalWorkflowSubmitTime(detail = {}, rows = []) {
+  const source = record(detail)
+  const data = record(source.data)
+  const summary = record(source.summary || data.summary)
+  const request = record(source.request || data.request)
+  return firstText(
+    source.submitTime,
+    source.submit_time,
+    source.startedAt,
+    source.started_at,
+    source.createdAt,
+    source.created_at,
+    data.submitTime,
+    data.submit_time,
+    summary.startTime,
+    summary.start_time,
+    request.submitTime,
+    request.submit_time,
+    request.createdAt,
+    request.created_at,
+    approvalWorkflowTime(rows[0])
+  )
+}
+
+function approvalWorkflowSubmitComment(detail = {}) {
+  const source = record(detail)
+  const data = record(source.data)
+  return firstText(source.submitComment, source.submit_comment, data.submitComment, data.submit_comment, approvalWorkflowSubmitNodeName(detail))
 }
 
 function approvalHistoryRows(detail = {}) {
@@ -2803,8 +2869,10 @@ function approvalWorkflowKey(node = {}, index = 0) {
   return firstText(node.nodeCode, node.node_code, node.id, node.nodeName, node.node_name, `${index}`)
 }
 
-function approvalWorkflowTitle(node = {}) {
-  return chairmanDisplayText(firstText(node.nodeName, node.node_name, '审批节点'))
+function approvalWorkflowTitle(node = {}, index = -1) {
+  const title = firstText(node.nodeName, node.node_name, node.name, node.title, '审批节点')
+  if (index === 0 && ['提交', '发起'].includes(title.trim())) return '设计上传提交'
+  return title
 }
 
 function approvalWorkflowStatus(node = {}) {
@@ -2824,20 +2892,42 @@ function approvalWorkflowTone(node = {}) {
 }
 
 function approvalWorkflowPeople(node = {}) {
-  const direct = [node.actionUserName, node.action_user_name, node.actionUser, node.action_user, node.approvers, node.approverName, node.approver_name]
-    .map((value) => firstText(value))
-    .find((value) => value && value !== '-') || ''
-  if (direct) return direct
-  const users = normalizeList(node.pendingUsers || node.pending_users || node.approverUsers || node.approver_users)
-  return users.map((user) => firstText(user.nickName, user.nick_name, user.userName, user.user_name, user.assigneeName, user.assignee_name)).filter(Boolean).join('、')
+  return approvalWorkflowPeopleList(node).join('、')
+}
+
+function approvalWorkflowPeopleList(node = {}) {
+  const users = normalizeList(node.actionUsers || node.action_users || node.pendingUsers || node.pending_users || node.approverUsers || node.approver_users)
+  const names = users.map((user) => firstText(
+    user.nickName,
+    user.nick_name,
+    user.userName,
+    user.user_name,
+    user.assigneeName,
+    user.assignee_name,
+    user.actionUserName,
+    user.action_user_name
+  )).filter(Boolean)
+  if (names.length) return [...new Set(names)]
+  const direct = firstText(
+    node.actionUserName,
+    node.action_user_name,
+    node.actionUser,
+    node.action_user,
+    node.approvers,
+    node.approverName,
+    node.approver_name
+  )
+  return direct && direct !== '-' ? direct.split(/[、,，]/).map((name) => name.trim()).filter(Boolean) : []
 }
 
 function approvalWorkflowActorStatus(node = {}) {
-  const status = approvalWorkflowRawStatus(node)
-  if (status === 'pending' || status.includes('待审批')) return '待审批'
-  if (status.includes('reject') || status.includes('驳回')) return '已驳回'
-  if (status === 'waiting' || status.includes('待流转')) return '待流转'
-  return '已处理'
+  const tone = approvalWorkflowTone(node)
+  if (approvalWorkflowIsSubmit(node)) return '已提交'
+  if (approvalWorkflowTitle(node).includes('结束')) return tone === 'done' ? '已结束' : '待结束'
+  if (tone === 'done') return '已处理'
+  if (tone === 'current') return '待处理'
+  if (tone === 'rejected') return '已退回'
+  return '待流转'
 }
 
 function approvalWorkflowComment(node = {}) {
@@ -2847,7 +2937,38 @@ function approvalWorkflowComment(node = {}) {
 }
 
 function approvalWorkflowTime(node = {}) {
-  return firstText(node.completedAt, node.completed_at, node.startedAt, node.started_at, node.updatedAt, node.updated_at, node.actionTime, node.action_time)
+  return firstText(
+    node.actionTime,
+    node.action_time,
+    node.completedAt,
+    node.completed_at,
+    node.processedAt,
+    node.processed_at,
+    node.handledAt,
+    node.handled_at,
+    node.approvedAt,
+    node.approved_at,
+    node.startedAt,
+    node.started_at,
+    node.updatedAt,
+    node.updated_at,
+    node.createdAt,
+    node.created_at,
+    node.createTime,
+    node.create_time,
+    node.time
+  )
+}
+
+function approvalWorkflowIsSubmit(node = {}) {
+  if (node.syntheticSubmitNode === true) return true
+  const code = firstText(node.nodeCode, node.node_code, node.stepCode, node.step_code).toUpperCase()
+  if (code.includes('SUBMIT') || code.includes('CREATE')) return true
+  return ['设计上传提交', '委外下单申请', '采购申请提交', '重采申请提交', '提交', '发起'].includes(approvalWorkflowTitle(node).trim())
+}
+
+function approvalWorkflowTimeLabel(node = {}, index = 0) {
+  return index === 0 && approvalWorkflowIsSubmit(node) ? '发起日期' : '处理日期'
 }
 
 function approvalWorkflowMeta(node = {}) {
@@ -5566,13 +5687,85 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .chairman-approval-node-card {
   flex: 1;
   min-width: 0;
-  padding-bottom: 16rpx;
+  padding: 0 0 16rpx;
   border-bottom: 1rpx solid #e2e8f0;
   color: #334155;
   display: grid;
-  gap: 9rpx;
+  gap: 10rpx;
 }
 .chairman-approval-node:last-child .chairman-approval-node-card { padding-bottom: 0; }
+.chairman-approval-node-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.chairman-approval-node-head > view {
+  min-width: 0;
+  display: grid;
+  gap: 3rpx;
+}
+.chairman-approval-node-head > view text:first-child {
+  color: #0f172a;
+  font-size: 25rpx;
+  font-weight: 900;
+  line-height: 1.35;
+}
+.chairman-approval-node-head > view text:last-child,
+.chairman-approval-node-time {
+  color: #64748b;
+  font-size: 20rpx;
+  line-height: 1.35;
+}
+.chairman-approval-node-person {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.chairman-approval-node-person > text {
+  flex: 0 0 46rpx;
+  width: 46rpx;
+  height: 46rpx;
+  border-radius: 50%;
+  background: #eaf2ff;
+  color: #2563eb;
+  font-size: 20rpx;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.chairman-approval-node-person > view {
+  min-width: 0;
+  display: grid;
+  gap: 2rpx;
+}
+.chairman-approval-node-person > view text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.chairman-approval-node-person > view text:last-child {
+  color: #f97316;
+  font-size: 20rpx;
+  line-height: 1.3;
+}
+.chairman-approval-node.done .chairman-approval-node-person > view text:last-child { color: #16a34a; }
+.chairman-approval-node.rejected .chairman-approval-node-person > view text:last-child { color: #dc2626; }
+.chairman-approval-node-comment {
+  padding: 10rpx 12rpx;
+  border-radius: 8rpx;
+  background: #f8fafc;
+  display: flex;
+  gap: 8rpx;
+  color: #64748b;
+  font-size: 20rpx;
+  line-height: 1.45;
+}
+.chairman-approval-node-comment text:first-child { flex: 0 0 auto; color: #94a3b8; }
+.chairman-approval-node-comment text:last-child { min-width: 0; overflow-wrap: anywhere; }
 .chairman-approval-record-card {
   padding: 14rpx;
   border-radius: 8rpx;
@@ -5667,7 +5860,6 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .chairman-material-card-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(0,1fr)); gap:10rpx; padding:14rpx 0 0; border-top:1rpx solid #e2e8f0; }
 .chairman-material-action { min-width:0; height:56rpx; min-height:56rpx; margin:0; padding:0 10rpx; border-radius:8rpx; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:21rpx; font-weight:900; line-height:1; box-sizing:border-box; white-space:nowrap; }
 .chairman-material-action text { font-size:21rpx; font-weight:900; line-height:1; }
-.chairman-material-action.action-edit { border:1rpx solid #93c5fd; background:#eff6ff; color:#1d4ed8; }
 .chairman-material-action.action-preview { border:1rpx solid #99f6e4; background:#f0fdfa; color:#0f766e; }
 .chairman-material-action.action-download { border:1rpx solid #0f766e; background:#0f766e; color:#fff; }
 .chairman-material-action:active { opacity:.78; }

@@ -1284,7 +1284,7 @@
                         <text>{{ approvalMaterialRowLabel(row) }}</text>
                         <text v-if="!approvalItemEditable(row) && approvalItemBlockedReason(row)">{{ approvalItemBlockedReason(row) }}</text>
                       </view>
-                      <button v-if="approvalItemEditable(row)" class="approval-material-action edit" @click.stop="openApprovalMaterialItem(row)">
+                      <button v-if="managerRoleKey !== 'mold_manager' && approvalItemEditable(row)" class="approval-material-action edit" @click.stop="openApprovalMaterialItem(row)">
                         修改
                       </button>
                       <button v-if="approvalDrawingCanPreview(row)" class="approval-material-action preview" @click.stop="previewOrderDrawing(row)">
@@ -4967,9 +4967,11 @@ function tableCellValue(row = {}, key = '') {
   return undefined
 }
 function approvalItemEditable(row = {}) {
+  if (managerRoleKey.value === 'mold_manager') return false
   return !approvalReadOnly.value && approvalItemEditability(row).editable && Boolean(rowDetailId(row))
 }
 function approvalItemBlockedReason(row = {}) {
+  if (managerRoleKey.value === 'mold_manager') return ''
   if (approvalReadOnly.value) return '当前为只读查看，不能修改物料明细'
   const editability = approvalItemEditability(row)
   if (!rowDetailId(row) && editability.editable) return '物料明细缺少标识，无法修改'
