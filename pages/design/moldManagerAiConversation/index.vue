@@ -849,7 +849,7 @@
       </view>
     </view>
 
-    <uni-popup ref="designImportConfirmPopup" type="bottom" background-color="transparent">
+    <uni-popup ref="designImportConfirmPopup" type="bottom" :safe-area="false" background-color="#ffffff">
       <view class="design-import-popup">
         <view class="design-import-popup-head">
           <view>
@@ -992,7 +992,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="approvalPopup" type="bottom">
+    <uni-popup ref="approvalPopup" type="bottom" :safe-area="false">
       <view class="approval-popup">
         <view class="popup-head">
           <view>
@@ -1221,7 +1221,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="approvalMaterialPopup" type="bottom">
+    <uni-popup ref="approvalMaterialPopup" type="bottom" :safe-area="false">
       <view class="approval-material-popup">
         <view class="popup-head">
           <view>
@@ -1301,7 +1301,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="approvalItemEditPopup" type="bottom" :is-mask-click="false" @change="onApprovalItemEditPopupChange">
+    <uni-popup ref="approvalItemEditPopup" type="bottom" :safe-area="false" :is-mask-click="false" @change="onApprovalItemEditPopupChange">
       <view class="approval-item-edit-popup">
         <view class="popup-head">
           <view>

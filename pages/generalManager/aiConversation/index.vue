@@ -751,7 +751,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="priceApprovalPopup" type="bottom" :is-mask-click="!priceApprovalActionLoading" @change="handlePriceApprovalPopupChange">
+    <uni-popup ref="priceApprovalPopup" type="bottom" :safe-area="false" :is-mask-click="!priceApprovalActionLoading" @change="handlePriceApprovalPopupChange">
       <view class="price-approval-detail-popup chairman-approval-popup">
         <view class="price-approval-popup-head chairman-approval-popup-head">
           <view>
@@ -911,7 +911,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="priceApprovalMaterialPopup" type="bottom">
+    <uni-popup ref="priceApprovalMaterialPopup" type="bottom" :safe-area="false">
       <view class="erp-approval-material-popup">
         <view class="price-approval-popup-head">
           <view>
@@ -958,7 +958,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="chairmanMaterialItemEditPopup" type="bottom" :is-mask-click="false" @change="onChairmanMaterialItemEditPopupChange">
+    <uni-popup ref="chairmanMaterialItemEditPopup" type="bottom" :safe-area="false" :is-mask-click="false" @change="onChairmanMaterialItemEditPopupChange">
       <view class="chairman-material-edit-popup">
         <view class="price-approval-popup-head">
           <view>
