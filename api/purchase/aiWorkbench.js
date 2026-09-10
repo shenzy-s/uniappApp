@@ -555,13 +555,27 @@ export const purchaseAiWorkbenchApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/purchase-orders${buildQuery(params)}`,
-        activeRoleKey: 'purchase_user',
+        activeRoleKey: options.activeRoleKey,
         timeout: options.timeout || TIMEOUT
       })
       return success(normalizeList(data))
     } catch (error) {
       const statusCode = Number(error?.statusCode) || 500
       return failure(error, '采购订单读取失败', { code: statusCode, statusCode, data: [] })
+    }
+  },
+
+  async listPurchaseTodoContext(params = {}, options = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/purchase-todo-context${buildQuery(params)}`,
+        activeRoleKey: options.activeRoleKey,
+        timeout: options.timeout || TIMEOUT
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      const statusCode = Number(error?.statusCode) || 500
+      return failure(error, '采购工作台摘要读取失败', { code: statusCode, statusCode, data: null })
     }
   },
 
@@ -698,11 +712,11 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async getSplitAdjustmentContext(requestId) {
+  async getSplitAdjustmentContext(requestId, options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}`,
-        activeRoleKey: 'purchase_user',
+        activeRoleKey: options.activeRoleKey,
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -711,13 +725,13 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async saveSplitTemporaryGroup(requestId, payload = {}) {
+  async saveSplitTemporaryGroup(requestId, payload = {}, options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups`,
         method: 'PUT',
         data: payload,
-        activeRoleKey: 'purchase_user',
+        activeRoleKey: options.activeRoleKey,
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -726,12 +740,12 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async deleteSplitTemporaryGroup(requestId, clientGroupKey) {
+  async deleteSplitTemporaryGroup(requestId, clientGroupKey, options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups/${encodeURIComponent(clientGroupKey)}`,
         method: 'DELETE',
-        activeRoleKey: 'purchase_user',
+        activeRoleKey: options.activeRoleKey,
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -740,13 +754,13 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async previewSplitAdjustment(payload = {}) {
+  async previewSplitAdjustment(payload = {}, options = {}) {
     try {
       const data = await caigouRequest({
         url: '/api/procurement/split-adjustments/preview',
         method: 'POST',
         data: payload,
-        activeRoleKey: 'purchase_user',
+        activeRoleKey: options.activeRoleKey,
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -755,14 +769,14 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async submitSplitAdjustment(adjustmentId, payload = {}, idempotencyKey = '') {
+  async submitSplitAdjustment(adjustmentId, payload = {}, idempotencyKey = '', options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/${encodeURIComponent(adjustmentId)}/submit`,
         method: 'POST',
         data: payload,
         header: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : null,
-        activeRoleKey: 'purchase_user',
+        activeRoleKey: options.activeRoleKey,
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -771,11 +785,11 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async listSplitAdjustments(requestId) {
+  async listSplitAdjustments(requestId, options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments?requestId=${encodeURIComponent(requestId)}`,
-        activeRoleKey: 'purchase_user',
+        activeRoleKey: options.activeRoleKey,
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -873,12 +887,38 @@ export const purchaseAiWorkbenchApi = {
   async getPurchaseOrder(purchaseOrderId, options = {}) {
     try {
       const query = buildQuery({
-        includeAuthoritative: options.includeAuthoritative
+        includeAuthoritative: options.includeAuthoritative,
+        view: options.view
       })
       const data = await caigouRequest({
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}${query}`,
-        activeRoleKey: 'purchase_user',
-        timeout: 120000
+        activeRoleKey: options.activeRoleKey,
+        timeout: options.timeout || 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '采购订单详情读取失败')
+    }
+  },
+
+  async getPurchaseOrderDetails(purchaseOrderId, options = {}) {
+    return this.getPurchaseOrderTab(purchaseOrderId, 'details', options)
+  },
+
+  async getPurchaseOrderQuotes(purchaseOrderId, options = {}) {
+    return this.getPurchaseOrderTab(purchaseOrderId, 'quotes', options)
+  },
+
+  async getPurchaseOrderFulfillment(purchaseOrderId, options = {}) {
+    return this.getPurchaseOrderTab(purchaseOrderId, 'fulfillment', options)
+  },
+
+  async getPurchaseOrderTab(purchaseOrderId, tab, options = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/${encodeURIComponent(tab)}`,
+        activeRoleKey: options.activeRoleKey,
+        timeout: options.timeout || 120000
       })
       return success(unwrapDataEnvelope(data))
     } catch (error) {

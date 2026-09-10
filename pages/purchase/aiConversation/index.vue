@@ -535,7 +535,11 @@
 
           </template>
 
-          <view v-if="activeTodoTab === 'workbench' && !isOutsourceOnlyBuyer" class="panel compact-panel purchase-workbench-primary">
+          <view v-if="activeTodoTab === 'workbench' && !isOutsourceOnlyBuyer && purchaseWorkbenchSummaryV2Enabled" class="panel compact-panel purchase-workbench-primary">
+            <purchase-todo-summary-panel ref="purchaseTodoSummaryPanel" :role-key="roleKey" :poll-interval="PURCHASE_WORKBENCH_REFRESH_INTERVAL" />
+          </view>
+
+          <view v-if="activeTodoTab === 'workbench' && !isOutsourceOnlyBuyer && !purchaseWorkbenchSummaryV2Enabled" class="panel compact-panel purchase-workbench-primary">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -1930,6 +1934,7 @@ import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-spli
 import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
 import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
 import PurchaseManualDispatchSheet from '../../../components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue'
+import PurchaseTodoSummaryPanel from '../../../components/purchase/workbench/PurchaseTodoSummaryPanel.vue'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
   splitGroupDisplayName as splitGroupDisplayLabel,
@@ -1988,6 +1993,11 @@ import {
 } from '../utils/purchaseQuoteDetailHydration.js'
 
 const roleKey = ref('purchase_user')
+const purchaseTodoSummaryPanel = ref(null)
+const purchaseWorkbenchSummaryV2Flag = uni.getStorageSync('purchaseWorkbenchSummaryV2')
+const purchaseWorkbenchSummaryV2Enabled = ref(
+  ![false, 0, '0', 'false', 'off'].includes(purchaseWorkbenchSummaryV2Flag)
+)
 const drawingPreviewDialog = ref(null)
 const drawingOrderDetailCache = new Map()
 const drawingOrderDetailVersion = ref(0)
@@ -2213,12 +2223,12 @@ const OUTSOURCE_TODO_ACTIONS = {
 }
 const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   pageNum: 1,
-  pageSize: 100,
+  pageSize: 20,
   todoOnly: true
 })
 const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
 const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 30000
-const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 10000
+const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 45000
 const toast = useToast()
 
 const currentMode = ref('todo')
@@ -8932,9 +8942,11 @@ async function loadTodoPage(options = {}) {
   }
   try {
     const [workbenchResult] = await Promise.all([
-      loadPurchaseWorkbenchRows({
-        pageCount: options.preserveExpansion ? purchaseWorkbenchPage.value : 1
-      }),
+      purchaseWorkbenchSummaryV2Enabled.value
+        ? Promise.resolve({ sourceRows: [], page: 1, hasMore: false, rows: [] })
+        : loadPurchaseWorkbenchRows({
+            pageCount: options.preserveExpansion ? purchaseWorkbenchPage.value : 1
+          }),
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
@@ -9679,18 +9691,22 @@ async function refreshPurchaseWorkbench() {
   drawingOrderDetailVersion.value += 1
   try {
     const [workbenchResult] = await Promise.all([
-      loadPurchaseWorkbenchRows({ pageCount: purchaseWorkbenchPage.value }),
+      purchaseWorkbenchSummaryV2Enabled.value
+        ? (purchaseTodoSummaryPanel.value?.refresh?.() || Promise.resolve({ sourceRows: [], page: 1, hasMore: false, rows: [] }))
+        : loadPurchaseWorkbenchRows({ pageCount: purchaseWorkbenchPage.value }),
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    purchaseWorkbenchSourceRows.value = workbenchResult.sourceRows
-    purchaseWorkbenchPage.value = workbenchResult.page
-    purchaseWorkbenchHasMore.value = workbenchResult.hasMore
-    erpTodoRows.value = workbenchResult.rows
-    syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
-    loadExpandedPurchaseQuoteDetails(erpTodoRows.value)
+    if (!purchaseWorkbenchSummaryV2Enabled.value) {
+      purchaseWorkbenchSourceRows.value = workbenchResult.sourceRows
+      purchaseWorkbenchPage.value = workbenchResult.page
+      purchaseWorkbenchHasMore.value = workbenchResult.hasMore
+      erpTodoRows.value = workbenchResult.rows
+      syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
+      loadExpandedPurchaseQuoteDetails(erpTodoRows.value)
+    }
     todoError.value = ''
   } catch (error) {
     if ([401, 403].includes(Number(error?.statusCode))) stopTodoAutoRefresh()
@@ -9715,6 +9731,7 @@ function purchaseWorkbenchPageIsActive() {
 }
 
 function stopTodoAutoRefresh() {
+  purchaseTodoSummaryPanel.value?.stopPolling?.()
   if (workbenchRefreshTimer !== null) {
     clearInterval(workbenchRefreshTimer)
     workbenchRefreshTimer = null
@@ -9723,6 +9740,10 @@ function stopTodoAutoRefresh() {
 
 function startTodoAutoRefresh() {
   stopTodoAutoRefresh()
+  if (purchaseWorkbenchSummaryV2Enabled.value) {
+    purchaseTodoSummaryPanel.value?.startPolling?.()
+    return
+  }
   workbenchRefreshTimer = setInterval(() => {
     if (!purchaseWorkbenchPageIsActive()) {
       stopTodoAutoRefresh()
