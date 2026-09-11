@@ -1919,9 +1919,9 @@
             <view class="cost-sheet-inspection-head">
               <view>
                 <text>项目零件</text>
-                <text>共 {{ activeInspectionItems.length }} 个零件 · 已选 {{ costSheetSelectedPartKeys.length }} 个 · 当前第 {{ costSheetPreviewPage }} 页</text>
+                <text>共 {{ activeInspectionItems.length }} 个零件 · 可选 {{ costSheetSelectableItemCount }} 个 · 已发送 {{ costSheetSubmittedPartKeys.length }} 个 · 已选 {{ costSheetSelectedPartKeys.length }} 个 · 当前第 {{ costSheetPreviewPage }} 页</text>
               </view>
-              <text>每页 {{ COST_SHEET_PREVIEW_PAGE_SIZE }} 个零件</text>
+              <text>每页 {{ COST_SHEET_PREVIEW_PAGE_SIZE }} 个主板/独立板，子板随主板展开</text>
             </view>
             <view class="cost-sheet-inspection-tree">
               <view v-for="group in activeInspectionGroups" :key="group.key" class="cost-sheet-inspection-group">
@@ -1941,7 +1941,7 @@
                       <text>模具号</text>
                       <text>{{ mold.moldNo || '-' }}</text>
                       <view>
-                        <text>{{ mold.items.length }} 个零件</text>
+                        <text>{{ costSheetInspectionItemsIncludingSharedChildren(mold.items).length }} 个零件（含子板）</text>
                         <text>已选 {{ costSheetSelectedCountForItems(mold.items) }}</text>
                       </view>
                     </view>
@@ -1954,18 +1954,20 @@
                           <text>零件名称</text>
                           <text>材料</text>
                           <text>规格</text>
-                          <text>数量</text>
-                          <text>重量</text>
-                          <text>工艺路线</text>
-                          <text>工序数</text>
-                          <text>核算工时</text>
-                        </view>
-                        <block v-for="item in mold.items" :key="item.key">
-                          <view class="cost-sheet-inspection-row">
+                        <text>数量</text>
+                        <text>重量</text>
+                        <text>工艺路线</text>
+                        <text>工序数</text>
+                        <text>工时</text>
+                        <text>核算总价</text>
+                        <text>拼料子件</text>
+                      </view>
+                      <block v-for="item in mold.items" :key="item.key">
+                        <view class="cost-sheet-inspection-row">
                             <view class="cost-sheet-check-cell" @click="toggleCostSheetPart(item)">
                               <view :class="costSheetPartSelected(item) ? 'cost-sheet-check active' : 'cost-sheet-check'"></view>
                             </view>
-                            <text>{{ item.sequence || '-' }}</text>
+                            <text>{{ item.displaySequence }}</text>
                             <text>{{ item.partNo || '-' }}</text>
                             <text>{{ item.partName || '-' }}</text>
                             <text>{{ item.material || '-' }}</text>
@@ -1974,7 +1976,12 @@
                             <text>{{ item.weight || '-' }}</text>
                             <text>{{ item.processRoute || '-' }}</text>
                             <button @click="toggleCostSheetPartOperations(item)">{{ item.operationCount || '-' }}</button>
-                            <text>{{ item.accountingHours || '0 h' }}</text>
+                            <text>{{ item.accountingHours || '未提供' }}</text>
+                            <text>{{ item.referenceTotalAmount || '-' }}</text>
+                            <button v-if="costSheetInspectionSharedChildCount(item)" @click="toggleCostSheetInspectionSharedBoard(item)">
+                              {{ costSheetInspectionSharedBoardExpanded(item) ? '收起' : '展开' }} {{ costSheetInspectionSharedChildCount(item) }} 个子板
+                            </button>
+                            <text v-else>{{ costSheetInspectionBoardLabel(item) }}</text>
                           </view>
                           <view v-if="expandedCostSheetPartKey === item.key" class="cost-sheet-operation-detail">
                             <view class="cost-sheet-operation-title">{{ item.partNo || item.partName || '零件' }} 工序明细</view>
@@ -1989,11 +1996,50 @@
                             <text>{{ operation.sequence || opIndex + 1 }}</text>
                             <text>{{ operation.name || '-' }}</text>
                             <text>{{ operation.code || '-' }}</text>
-                            <text>{{ operation.hours || '0 h' }}</text>
+                            <text>{{ operation.hours || '未提供' }}</text>
                             <text>{{ operation.referencePrice || '-' }}</text>
                           </view>
                           <view v-if="!item.operations.length" class="cost-sheet-operation-empty">暂无工序明细</view>
-                        </view>
+                          </view>
+                          <template v-if="costSheetInspectionSharedBoardExpanded(item)">
+                            <block v-for="child in costSheetInspectionSharedChildren(item)" :key="child.key">
+                              <view class="cost-sheet-inspection-row shared-child">
+                                <view class="cost-sheet-check-cell" @click="toggleCostSheetPart(child)">
+                                  <view :class="costSheetPartSelected(child) ? 'cost-sheet-check active' : 'cost-sheet-check'"></view>
+                                </view>
+                                <text>{{ child.displaySequence }}</text>
+                                <text>{{ child.partNo || '-' }}</text>
+                                <text>{{ child.partName || '-' }}</text>
+                                <text>{{ child.material || '-' }}</text>
+                                <text>{{ child.specification || '-' }}</text>
+                                <text>{{ child.quantity || '-' }}</text>
+                                <text>{{ child.weight || '-' }}</text>
+                                <text>{{ child.processRoute || '-' }}</text>
+                                <button @click="toggleCostSheetPartOperations(child)">{{ child.operationCount || '-' }}</button>
+                                <text>{{ child.accountingHours || '未提供' }}</text>
+                                <text>{{ child.referenceTotalAmount || '-' }}</text>
+                                <text>子板（随主板）</text>
+                              </view>
+                              <view v-if="expandedCostSheetPartKey === child.key" class="cost-sheet-operation-detail">
+                                <view class="cost-sheet-operation-title">{{ child.partNo || child.partName || '零件' }} 工序明细</view>
+                                <view class="cost-sheet-operation-row head">
+                                  <text>工序序号</text>
+                                  <text>工序中文名称</text>
+                                  <text>英文编码</text>
+                                  <text>核算工时</text>
+                                  <text>参考金额</text>
+                                </view>
+                                <view v-for="(operation, opIndex) in child.operations" :key="`${child.key}-op-${opIndex}`" class="cost-sheet-operation-row">
+                                  <text>{{ operation.sequence || opIndex + 1 }}</text>
+                                  <text>{{ operation.name || '-' }}</text>
+                                  <text>{{ operation.code || '-' }}</text>
+                                  <text>{{ operation.hours || '未提供' }}</text>
+                                  <text>{{ operation.referencePrice || '-' }}</text>
+                                </view>
+                                <view v-if="!child.operations.length" class="cost-sheet-operation-empty">暂无工序明细</view>
+                              </view>
+                            </block>
+                          </template>
                         </block>
                       </view>
                     </scroll-view>
@@ -2035,7 +2081,7 @@
                 <view>{{ costSheetDueTime || '选择时间' }}</view>
               </picker>
             </view>
-            <button :disabled="!activeInspectionPageItems.length" @click="selectCurrentCostSheetPage">选中当前页</button>
+            <button :disabled="!costSheetSelectablePageItems.length" @click="selectCurrentCostSheetPage">选中当前页</button>
             <button class="primary" :disabled="!costSheetSelectedPartKeys.length || costSheetLaunching" @click="launchSelectedCostSheetOutsource">委外</button>
           </view>
         </view>
@@ -3045,6 +3091,7 @@ const costSheetSelectedPartKeys = ref([])
 const collapsedCostSheetProjectKeys = ref([])
 const collapsedCostSheetMoldKeys = ref([])
 const expandedCostSheetPartKey = ref('')
+const expandedCostSheetSharedPartKeys = ref([])
 const costSheetDueDialog = ref(null)
 const costSheetDueDate = ref(todayDateText())
 const costSheetDueTime = ref(currentTimeText())
@@ -3582,13 +3629,22 @@ const canSubmitPreplanDue = computed(() => {
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
 const activePreviewRows = computed(() => normalizeList(activePreviewSheet.value?.rows))
-const activeInspectionItems = computed(() => normalizeList(activeCostSheetPreview.value?.inspectionItems).map(normalizeCostSheetInspectionItem))
-const activeInspectionPageTotal = computed(() => Math.max(Math.ceil(activeInspectionItems.value.length / COST_SHEET_PREVIEW_PAGE_SIZE), 1))
+const activeInspectionItems = computed(() => normalizeCostSheetInspectionItems(activeCostSheetPreview.value?.inspectionItems))
+const activeInspectionTopLevelItems = computed(() => activeInspectionItems.value.filter((item) => !costSheetInspectionIsSharedChild(item)))
+const costSheetSubmittedPartKeys = computed(() => Array.from(new Set([
+  ...normalizeList(activeCostSheetPreview.value?.partOutsourceSubmittedKeys),
+  ...activeInspectionItems.value.filter((item) => item.partOutsourceSubmitted).map((item) => item.key)
+].map((item) => firstText(item).toUpperCase()).filter(Boolean))))
+const costSheetSubmittedPartKeySet = computed(() => new Set(costSheetSubmittedPartKeys.value))
+const costSheetSelectableItemCount = computed(() => activeInspectionItems.value.filter((item) => !costSheetSubmittedPartKeySet.value.has(item.key)).length)
+const activeInspectionPageTotal = computed(() => Math.max(Math.ceil(activeInspectionTopLevelItems.value.length / COST_SHEET_PREVIEW_PAGE_SIZE), 1))
 const activeInspectionPageItems = computed(() => {
   const page = Math.min(Math.max(numberValue(costSheetPreviewPage.value, 1), 1), activeInspectionPageTotal.value)
   const start = (page - 1) * COST_SHEET_PREVIEW_PAGE_SIZE
-  return activeInspectionItems.value.slice(start, start + COST_SHEET_PREVIEW_PAGE_SIZE)
+  return activeInspectionTopLevelItems.value.slice(start, start + COST_SHEET_PREVIEW_PAGE_SIZE)
 })
+const costSheetSelectablePageItems = computed(() => costSheetInspectionItemsIncludingSharedChildren(activeInspectionPageItems.value)
+  .filter((item) => !costSheetSubmittedPartKeySet.value.has(item.key)))
 const activeInspectionGroups = computed(() => {
   const groupMap = new Map()
   activeInspectionPageItems.value.forEach((item) => {
@@ -11197,8 +11253,10 @@ function normalizeCostSheetInspectionItem(item = {}, index = 0) {
   const moldNo = firstText(source.moldNo, source.mold_no, source.mouldNo, source.mould_no, source.moldCode, source.mold_code, mold.moldNo, mold.mold_no, mold.code, mold.name)
   const partNo = firstText(source.partNo, source.part_no, source.partCode, source.part_code, source.itemNo, source.item_no, source.code, part.partNo, part.part_no, part.code)
   const partName = firstText(source.partName, source.part_name, source.itemName, source.item_name, source.name, part.partName, part.part_name, part.name)
-  const sequence = firstText(source.sequence, source.seq, source.rowNo, source.row_no, source.index, index + 1)
-  const key = firstText(source.partOutsourceKey, source.part_outsource_key, source.outsourceKey, source.outsource_key, source.key, source.id, `${projectNo}::${moldNo}::${partNo}::${sequence}`)
+  const sequence = firstText(source.sourceSequence, source.source_sequence, source.sequence, source.seq, source.rowIndex, source.row_index, source.rowNo, source.row_no, source.index, index + 1)
+  // The service accepts this canonical key. Keeping it aligned with Web prevents
+  // a row from appearing selectable but being ignored when the outsource action submits.
+  const key = moldNo && partNo ? `${moldNo}::${partNo}`.toUpperCase() : ''
   const operationCount = numberValue(firstText(source.operationCount, source.operation_count, source.processCount, source.process_count), operations.length)
   return {
     ...source,
@@ -11216,8 +11274,74 @@ function normalizeCostSheetInspectionItem(item = {}, index = 0) {
     processRoute: firstText(source.processRoute, source.process_route, source.route, source.routeText, source.route_text, source.processPath, source.process_path),
     operationCount,
     accountingHours: formatCostSheetHour(firstText(source.accountingHours, source.accounting_hours, source.totalHours, source.total_hours, source.workHours, source.work_hours)),
+    referenceTotalAmount: formatCostSheetMoney(firstText(source.referenceTotalAmount, source.reference_total_amount, source.accountingTotalAmount, source.accounting_total_amount, source.totalAmount, source.total_amount)),
+    isSharedBoard: Boolean(source.isSharedBoard || source.is_shared_board),
+    isSharedBoardChild: Boolean(source.isSharedBoardChild || source.is_shared_board_child),
+    sharedGroupCode: firstText(source.sharedGroupCode, source.shared_group_code, source.sharedParentPartNo, source.shared_parent_part_no, partNo),
+    sharedParentPartNo: firstText(source.sharedParentPartNo, source.shared_parent_part_no),
+    sharedMembers: normalizeList(source.sharedMembers || source.shared_members),
     operations
   }
+}
+function normalizeCostSheetInspectionItems(items = []) {
+  const normalizedByKey = new Map()
+  normalizeList(items).forEach((item, index) => {
+    const normalized = normalizeCostSheetInspectionItem(item, index)
+    if (normalized.key && !normalizedByKey.has(normalized.key)) normalizedByKey.set(normalized.key, normalized)
+  })
+  // Old records contain child boards only under the master board. Add them only
+  // when the API did not already return the dedicated child row.
+  Array.from(normalizedByKey.values()).forEach((parent) => {
+    if (costSheetInspectionIsSharedChild(parent)) return
+    parent.sharedMembers.forEach((member, index) => {
+      const child = normalizeCostSheetInspectionItem({
+        ...member,
+        projectNo: parent.projectNo,
+        moldNo: parent.moldNo,
+        isSharedBoardChild: true,
+        sharedParentPartNo: parent.partNo,
+        sharedGroupCode: parent.sharedGroupCode || parent.partNo
+      }, index)
+      if (child.key && !normalizedByKey.has(child.key)) normalizedByKey.set(child.key, child)
+    })
+  })
+  return Array.from(normalizedByKey.values()).map((item, index) => ({ ...item, displaySequence: index + 1 }))
+}
+function costSheetInspectionIsSharedChild(item = {}) {
+  return Boolean(item.isSharedBoardChild || item.is_shared_board_child)
+}
+function costSheetInspectionSharedGroupKey(item = {}) {
+  if (!item.moldNo) return ''
+  const groupCode = firstText(item.sharedGroupCode, item.shared_group_code, item.sharedParentPartNo, item.shared_parent_part_no)
+  return groupCode ? `${item.moldNo}::${groupCode}`.toUpperCase() : ''
+}
+function costSheetInspectionSharedChildren(item = {}) {
+  const groupKey = costSheetInspectionSharedGroupKey(item)
+  if (!groupKey || costSheetInspectionIsSharedChild(item)) return []
+  return activeInspectionItems.value.filter((candidate) => (
+    costSheetInspectionIsSharedChild(candidate)
+    && costSheetInspectionSharedGroupKey(candidate) === groupKey
+  ))
+}
+function costSheetInspectionItemsIncludingSharedChildren(items = []) {
+  return normalizeList(items).flatMap((item) => [item, ...costSheetInspectionSharedChildren(item)])
+}
+function costSheetInspectionSharedChildCount(item = {}) {
+  return costSheetInspectionSharedChildren(item).length
+}
+function costSheetInspectionBoardLabel(item = {}) {
+  return costSheetInspectionIsSharedChild(item) ? '子板（随主板）' : '否'
+}
+function costSheetInspectionSharedBoardExpanded(item = {}) {
+  return expandedCostSheetSharedPartKeys.value.includes(item.key)
+}
+function toggleCostSheetInspectionSharedBoard(item = {}) {
+  const key = firstText(item.key)
+  if (!key) return
+  const next = new Set(expandedCostSheetSharedPartKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedCostSheetSharedPartKeys.value = Array.from(next)
 }
 function normalizeCostSheetInspectionOperations(source = {}) {
   const explicit = normalizeList(
@@ -11268,6 +11392,7 @@ function openCostSheetPreview(preview = {}) {
   collapsedCostSheetProjectKeys.value = []
   collapsedCostSheetMoldKeys.value = []
   expandedCostSheetPartKey.value = ''
+  expandedCostSheetSharedPartKeys.value = []
   costSheetDueDate.value = costSheetDueDate.value || todayDateText()
   costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
   costSheetPreviewDialog.value?.open?.()
@@ -11276,7 +11401,7 @@ function closeCostSheetPreview() {
   costSheetPreviewDialog.value?.close?.()
 }
 function costSheetPartKey(item = {}) {
-  return firstText(item.outsourceKey, item.partOutsourceKey, item.part_outsource_key, item.key, item.id)
+  return firstText(item.key, item.outsourceKey, item.partOutsourceKey, item.part_outsource_key).toUpperCase()
 }
 function costSheetPartSelected(item = {}) {
   const key = costSheetPartKey(item)
@@ -11284,10 +11409,20 @@ function costSheetPartSelected(item = {}) {
 }
 function toggleCostSheetPart(item = {}) {
   const key = costSheetPartKey(item)
-  if (!key) return
+  if (!key || costSheetSubmittedPartKeySet.value.has(key)) return
   const selected = new Set(costSheetSelectedPartKeys.value)
-  if (selected.has(key)) selected.delete(key)
-  else selected.add(key)
+  const groupKey = costSheetInspectionSharedGroupKey(item)
+  const relatedItems = groupKey
+    ? activeInspectionItems.value.filter((candidate) => costSheetInspectionSharedGroupKey(candidate) === groupKey)
+    : [item]
+  const relatedKeys = relatedItems
+    .map((candidate) => costSheetPartKey(candidate))
+    .filter((candidateKey) => candidateKey && !costSheetSubmittedPartKeySet.value.has(candidateKey))
+  const shouldSelect = !relatedKeys.every((candidateKey) => selected.has(candidateKey))
+  relatedKeys.forEach((candidateKey) => {
+    if (shouldSelect) selected.add(candidateKey)
+    else selected.delete(candidateKey)
+  })
   costSheetSelectedPartKeys.value = Array.from(selected)
 }
 function toggleCostSheetPartOperations(item = {}) {
@@ -11295,7 +11430,7 @@ function toggleCostSheetPartOperations(item = {}) {
   expandedCostSheetPartKey.value = expandedCostSheetPartKey.value === key ? '' : key
 }
 function costSheetSelectedCountForItems(items = []) {
-  return normalizeList(items).filter((item) => costSheetPartSelected(item)).length
+  return costSheetInspectionItemsIncludingSharedChildren(items).filter((item) => costSheetPartSelected(item)).length
 }
 function costSheetInspectionGroupCollapsed(key) {
   return collapsedCostSheetProjectKeys.value.includes(firstText(key))
@@ -11325,12 +11460,13 @@ function changeCostSheetPreviewPage(delta = 0) {
   collapsedCostSheetProjectKeys.value = []
   collapsedCostSheetMoldKeys.value = []
   expandedCostSheetPartKey.value = ''
+  expandedCostSheetSharedPartKeys.value = []
 }
 function selectCurrentCostSheetPage() {
   const selected = new Set(costSheetSelectedPartKeys.value)
-  activeInspectionPageItems.value.forEach((item) => {
+  costSheetSelectablePageItems.value.forEach((item) => {
     const key = costSheetPartKey(item)
-    if (key) selected.add(key)
+    if (key && !costSheetSubmittedPartKeySet.value.has(key)) selected.add(key)
   })
   costSheetSelectedPartKeys.value = Array.from(selected)
 }
@@ -14653,9 +14789,11 @@ onUnload(() => {
 .cost-sheet-inspection-group-head > view,.cost-sheet-inspection-mold-head > view { flex:0 0 auto; display:flex; align-items:center; gap:18rpx; color:#4b6f91; }
 .cost-sheet-inspection-group-head > view text,.cost-sheet-inspection-mold-head > view text { color:#4b6f91; font-size:19rpx; }
 .cost-sheet-inspection-table-scroll { width:100%; background:#fff; }
-.cost-sheet-inspection-table { min-width:1720rpx; }
-.cost-sheet-inspection-row { min-height:64rpx; display:grid; grid-template-columns:78rpx 86rpx 190rpx 220rpx 140rpx 160rpx 110rpx 150rpx 250rpx 120rpx 150rpx; border-top:1rpx solid #e2e8f0; }
+.cost-sheet-inspection-table { min-width:2060rpx; }
+.cost-sheet-inspection-row { min-height:64rpx; display:grid; grid-template-columns:78rpx 86rpx 190rpx 220rpx 140rpx 160rpx 110rpx 150rpx 250rpx 120rpx 150rpx 170rpx 190rpx; border-top:1rpx solid #e2e8f0; }
 .cost-sheet-inspection-row.head { min-height:58rpx; background:#f1f7fd; border-top:0; }
+.cost-sheet-inspection-row.shared-child { background:#f8fbff; }
+.cost-sheet-inspection-row.shared-child > text:nth-child(3) { padding-left:30rpx; color:#31506f; }
 .cost-sheet-inspection-row > text,.cost-sheet-inspection-row > button,.cost-sheet-check-cell { min-width:0; padding:0 14rpx; border-right:1rpx solid #e2e8f0; color:#0f2d52; font-size:20rpx; line-height:64rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
 .cost-sheet-inspection-row.head > text { color:#345371; font-size:19rpx; font-weight:900; line-height:58rpx; }
 .cost-sheet-inspection-row > button { width:auto; height:42rpx; min-height:42rpx; margin:11rpx auto 0; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; line-height:40rpx; font-weight:900; }
@@ -15627,7 +15765,7 @@ button::after { border:0; }
   .cost-sheet-inspection-tree { padding:0 12rpx 12rpx; }
   .cost-sheet-inspection-group-head,.cost-sheet-inspection-mold-head { min-height:60rpx; padding:0 12rpx; gap:8rpx; }
   .cost-sheet-inspection-group-head > view,.cost-sheet-inspection-mold-head > view { display:none; }
-  .cost-sheet-inspection-table { min-width:1600rpx; }
+  .cost-sheet-inspection-table { min-width:1940rpx; }
   .cost-sheet-operation-detail { margin:12rpx; }
   .preview-dialog-foot { align-items:stretch; display:grid; gap:12rpx; padding:12rpx 22rpx calc(16rpx + env(safe-area-inset-bottom)); }
   .preview-dialog-pages,.preview-dialog-actions { width:100%; justify-content:space-between; }
