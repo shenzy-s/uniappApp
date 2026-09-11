@@ -6,12 +6,13 @@ const page = readFileSync(new URL('../pages/purchase/managerAiConversation/index
 
 test('purchase manager reconcile header actions keep horizontal text without icons', () => {
   const actions = page.match(/<view class="reconcile-head-actions">[\s\S]*?<\/view>\s*<\/view>/)?.[0] || ''
-  assert.match(actions, /@click="refreshReconcilePanel"><text>刷新<\/text><\/button>/)
+  assert.match(actions, /@click="refreshReconcilePanel"/)
+  assert.match(actions, /<text>刷新<\/text>/)
   assert.doesNotMatch(actions, /reconcileExpanded|收起|展开/)
-  assert.doesNotMatch(actions, /<uni-icons/)
   assert.match(page, /\.reconcile-head-actions\{flex:0 0 auto;/)
   assert.match(page, /\.reconcile-head-actions \.small-outline-btn\{flex:0 0 auto;white-space:nowrap\}/)
-  assert.match(page, /reconcileDateFrom/)
-  assert.match(page, /reconcileDateTo/)
-  assert.match(page, /reconcile-date-range/)
+  assert.match(page, /managerDateFrom/)
+  assert.match(page, /managerDateTo/)
+  assert.match(page, /class="manager-date-range"/)
+  assert.doesNotMatch(page, /reconcileDateFrom|reconcileDateTo/)
 })

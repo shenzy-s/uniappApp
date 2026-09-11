@@ -25,8 +25,23 @@
             <picker :range="managerQuickLocateOptions" range-key="label" :value="managerQuickLocateIndex" @change="changeManagerQuickLocate">
               <view class="manager-toolbar-picker"><uni-icons type="location" size="15" color="#334155" /><text class="manager-toolbar-picker-label">快速定位：{{ selectedManagerQuickLocate.label }}</text><uni-icons class="manager-toolbar-caret" type="bottom" size="13" color="#64748b" /></view>
             </picker>
-            <picker mode="date" :value="managerDateFrom" @change="changeManagerDateFrom"><view class="manager-toolbar-date"><uni-icons type="calendar" size="15" color="#334155" /><text>{{ managerDateFrom || '开始日期' }}</text></view></picker>
-            <picker mode="date" :value="managerDateTo" @change="changeManagerDateTo"><view class="manager-toolbar-date"><text>{{ managerDateTo || '结束日期' }}</text></view></picker>
+            <view class="manager-date-range">
+              <view class="manager-date-range-icon"><uni-icons type="calendar" size="16" color="#2563eb" /></view>
+              <picker mode="date" :value="managerDateFrom" :end="managerDateTo" @change="changeManagerDateFrom">
+                <view class="manager-date-range-field">
+                  <text class="manager-date-range-label">开始日期</text>
+                  <text :class="['manager-date-range-value', { placeholder: !managerDateFrom }]">{{ managerDateFrom || '不限' }}</text>
+                </view>
+              </picker>
+              <text class="manager-date-range-sep">至</text>
+              <picker mode="date" :value="managerDateTo" :start="managerDateFrom" @change="changeManagerDateTo">
+                <view class="manager-date-range-field">
+                  <text class="manager-date-range-label">结束日期</text>
+                  <text :class="['manager-date-range-value', { placeholder: !managerDateTo }]">{{ managerDateTo || '不限' }}</text>
+                </view>
+              </picker>
+              <button v-if="managerDateFrom || managerDateTo" class="manager-date-range-clear" @click="clearManagerDates"><uni-icons type="clear" size="14" color="#64748b" /></button>
+            </view>
             <button class="manager-toolbar-refresh" :disabled="dashboardRefreshing" @click="refreshTodoPage"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ dashboardRefreshing ? '刷新中' : '刷新数据' }}</text></button>
           </view>
 
@@ -213,65 +228,60 @@
 
           <view id="manager-dashboard-reconcile" class="panel reconcile-launch-panel">
             <view class="panel-head">
-              <view class="panel-heading-copy"><text class="panel-title">发起对账</text><text class="panel-subtitle">选择日期范围和对账范围，查询候选单位后进入明细勾选流水、预览并生成对账单。</text></view>
-              <view class="reconcile-head-actions">
-                <button class="small-outline-btn" :disabled="reconcileLoading" @click="refreshReconcilePanel"><text>刷新</text></button>
-              </view>
-            </view>
-            <template>
-              <view class="reconcile-filter-grid">
-                <picker :range="reconcileStatusOptions" range-key="label" :value="reconcileStatusIndex" @change="changeReconcileStatus"><view class="reconcile-filter"><text>状态查询</text><text>{{ selectedReconcileStatus.label }}</text></view></picker>
-                <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileScopeOptions" range-key="label" :value="reconcileScopeIndex" @change="changeReconcileScope"><view class="reconcile-filter"><text>对账范围</text><text>{{ selectedReconcileScope.label }}</text></view></picker>
-                <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
-                <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileAssemblyOptions" range-key="label" :value="reconcileAssemblyIndex" @change="changeReconcileAssembly"><view class="reconcile-filter"><text>组装单</text><text>{{ selectedReconcileAssembly.label }}</text></view></picker>
-                <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileAssemblyStatusOptions" range-key="label" :value="reconcileAssemblyStatusIndex" @change="changeReconcileAssemblyStatus"><view class="reconcile-filter"><text>组装状态</text><text>{{ selectedReconcileAssemblyStatus.label }}</text></view></picker>
-                <view class="reconcile-date-range">
-                  <picker mode="date" :value="reconcileDateFrom" @change="reconcileDateFrom = $event.detail.value">
-                    <view class="reconcile-filter"><text>起始日期</text><text>{{ reconcileDateFrom || '不限' }}</text></view>
-                  </picker>
-                  <picker mode="date" :value="reconcileDateTo" @change="reconcileDateTo = $event.detail.value">
-                    <view class="reconcile-filter"><text>截止日期</text><text>{{ reconcileDateTo || '不限' }}</text></view>
-                  </picker>
-                  <button v-if="reconcileDateFrom || reconcileDateTo" class="reconcile-date-clear" @click="clearReconcileDates">清除</button>
-                </view>
-                <button class="reconcile-query-btn" :disabled="reconcileLoading || (selectedReconcileStatus.value === 'launchable' && !selectedReconcileMonth.value.value)" @click="queryReconcilePanel"><uni-icons type="search" size="15" color="#fff" /><text>{{ reconcileLoading ? '查询中' : '查询' }}</text></button>
-              </view>
-              <view v-if="selectedReconcileStatus.value === 'launchable' && !selectedReconcileMonth.value.value" class="reconcile-query-hint">请先选择日期范围，系统将按截止日期优先映射账期。</view>
-
-              <view v-if="reconcileError" class="state-card error"><text>{{ reconcileError }}</text><button @click="refreshReconcilePanel">重试</button></view>
-              <view v-if="selectedReconcileStatus.value === 'launchable' && reconcileHasQueried" class="reconcile-candidate-section">
-                <view class="reconcile-candidate-head">
-                  <view><text>候选对账单位</text><text>可进入明细查看可发起项和暂不可发起原因。</text></view>
-                  <text>{{ reconcileCandidateGroups.length }} 个单位 · {{ reconcileEligibleRows.length }} 项可发起</text>
-                </view>
-                <view v-if="reconcileLoading && !reconcileCandidateGroups.length" class="state-card">正在读取可发起对账单位...</view>
-                <view v-else-if="!reconcileCandidateGroups.length" class="state-card empty">{{ reconcileCandidateEmptyText }}</view>
-                <view v-else class="reconcile-candidate-grid">
-                  <button v-for="group in visibleReconcileCandidateGroups" :key="group.partnerId" class="reconcile-candidate-card" @click="openReconcileCandidateGroup(group)">
-                    <view class="reconcile-candidate-name"><text>{{ group.partnerName }}</text><text>{{ group.bizTypeSummary }}</text></view>
-                    <view class="reconcile-candidate-meta"><text>{{ group.eligibleCount }} 项可发起</text><text v-if="group.blockedCount">{{ group.blockedCount }} 项暂不可发起</text></view>
-                    <view class="reconcile-candidate-amount"><text>{{ group.currency }} · {{ group.amountLabel }}</text><text>{{ formatReconcileAmount(group.amount, group.currency) }}</text></view>
-                    <view class="reconcile-candidate-action"><text>{{ group.eligibleCount ? '查看明细并选择' : '查看暂不可发起原因' }}</text><uni-icons type="right" size="15" color="#3f7d6d" /></view>
-                  </button>
-                </view>
-                <view v-if="reconcileCandidatePageCount > 1" class="reconcile-pagination">
-                  <text>第 {{ reconcileCandidatePage }} / {{ reconcileCandidatePageCount }} 页 · 共 {{ reconcileCandidateGroups.length }} 个单位</text>
-                  <view>
-                    <button :disabled="reconcileCandidatePage <= 1" @click="reconcileCandidatePage = Math.max(1, reconcileCandidatePage - 1)">上一页</button>
-                    <button :disabled="reconcileCandidatePage >= reconcileCandidatePageCount" @click="reconcileCandidatePage = Math.min(reconcileCandidatePageCount, reconcileCandidatePage + 1)">下一页</button>
+              <view class="panel-heading-copy">
+                <view class="panel-title-with-icon">
+                  <view class="panel-title-icon reconcile"><uni-icons type="wallet" size="16" color="#2f6f5f" /></view>
+                  <view class="panel-title-copy">
+                    <text class="panel-title">发起对账</text>
+                    <text class="panel-subtitle">按顶部日期范围和对账范围筛选，进入明细勾选流水、预览并生成对账单。</text>
                   </view>
                 </view>
               </view>
+              <view class="reconcile-head-actions">
+                <button class="small-outline-btn" :disabled="reconcileLoading" @click="refreshReconcilePanel"><uni-icons type="refreshempty" size="15" color="#2f6f5f" /><text>刷新</text></button>
+              </view>
+            </view>
+            <view class="reconcile-filter-grid">
+              <picker :range="reconcileStatusOptions" range-key="label" :value="reconcileStatusIndex" @change="changeReconcileStatus"><view class="reconcile-filter"><text>状态查询</text><text>{{ selectedReconcileStatus.label }}</text></view></picker>
+              <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileScopeOptions" range-key="label" :value="reconcileScopeIndex" @change="changeReconcileScope"><view class="reconcile-filter"><text>对账范围</text><text>{{ selectedReconcileScope.label }}</text></view></picker>
+              <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
+              <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileAssemblyOptions" range-key="label" :value="reconcileAssemblyIndex" @change="changeReconcileAssembly"><view class="reconcile-filter"><text>组装单</text><text>{{ selectedReconcileAssembly.label }}</text></view></picker>
+              <picker v-if="selectedReconcileStatus.value === 'launchable'" class="reconcile-assembly-status-picker" :range="reconcileAssemblyStatusOptions" range-key="label" :value="reconcileAssemblyStatusIndex" @change="changeReconcileAssemblyStatus"><view class="reconcile-filter"><text>组装状态</text><text>{{ selectedReconcileAssemblyStatus.label }}</text></view></picker>
+            </view>
 
-              <view v-else-if="selectedReconcileStatus.value !== 'launchable'" class="reconcile-status-results">
-                <view v-if="reconcileLoading" class="state-card">正在读取对账单状态...</view>
-                <view v-else-if="!filteredReconcileStatusRecords.length" class="state-card empty">{{ selectedReconcileStatus.value === 'archived' ? '当前筛选条件下暂无已归档对账单。' : '当前筛选条件下暂无进行中的对账单。' }}</view>
-                <button v-for="item in filteredReconcileStatusRecords" :key="item.key" class="business-card role-task-card" @click="openReconcileStatusRecord(item)">
-                  <view class="card-top"><text class="business-no">{{ item.statementNo || '对账单' }}</text><text class="status-pill ai">{{ item.statusLabel || '处理中' }}</text></view>
-                  <text class="card-summary">{{ item.partnerName || '对账单位' }} · {{ item.occurredAt ? formatDate(item.occurredAt) : '时间未知' }} · {{ item.detailCount }} 条 · {{ formatReconcileAmount(reconcileStatusDisplayAmount(item), 'CNY') }}</text>
+            <view v-if="reconcileError" class="state-card error"><text>{{ reconcileError }}</text><button @click="refreshReconcilePanel">重试</button></view>
+            <view v-if="selectedReconcileStatus.value === 'launchable'" class="reconcile-candidate-section">
+              <view class="reconcile-candidate-head">
+                <view><text>候选对账单位</text><text>可进入明细查看可发起项和暂不可发起原因。</text></view>
+                <text>{{ reconcileCandidateGroups.length }} 个单位 · {{ reconcileEligibleRows.length }} 项可发起</text>
+              </view>
+              <view v-if="reconcileLoading && !reconcileCandidateGroups.length" class="state-card">正在读取可发起对账单位...</view>
+              <view v-else-if="!reconcileCandidateGroups.length" class="state-card empty">{{ reconcileCandidateEmptyText }}</view>
+              <view v-else class="reconcile-candidate-grid">
+                <button v-for="group in visibleReconcileCandidateGroups" :key="group.partnerId" class="reconcile-candidate-card" @click="openReconcileCandidateGroup(group)">
+                  <view class="reconcile-candidate-name"><text>{{ group.partnerName }}</text><text>{{ group.bizTypeSummary }}</text></view>
+                  <view class="reconcile-candidate-meta"><text>{{ group.eligibleCount }} 项可发起</text><text v-if="group.blockedCount">{{ group.blockedCount }} 项暂不可发起</text></view>
+                  <view class="reconcile-candidate-amount"><text>{{ group.currency }} · {{ group.amountLabel }}</text><text>{{ formatReconcileAmount(group.amount, group.currency) }}</text></view>
+                  <view class="reconcile-candidate-action"><text>{{ group.eligibleCount ? '查看明细并选择' : '查看暂不可发起原因' }}</text><uni-icons type="right" size="15" color="#3f7d6d" /></view>
                 </button>
               </view>
-            </template>
+              <view v-if="reconcileCandidatePageCount > 1" class="reconcile-pagination">
+                <text>第 {{ reconcileCandidatePage }} / {{ reconcileCandidatePageCount }} 页 · 共 {{ reconcileCandidateGroups.length }} 个单位</text>
+                <view>
+                  <button :disabled="reconcileCandidatePage <= 1" @click="reconcileCandidatePage = Math.max(1, reconcileCandidatePage - 1)">上一页</button>
+                  <button :disabled="reconcileCandidatePage >= reconcileCandidatePageCount" @click="reconcileCandidatePage = Math.min(reconcileCandidatePageCount, reconcileCandidatePage + 1)">下一页</button>
+                </view>
+              </view>
+            </view>
+
+            <view v-else-if="selectedReconcileStatus.value !== 'launchable'" class="reconcile-status-results">
+              <view v-if="reconcileLoading" class="state-card">正在读取对账单状态...</view>
+              <view v-else-if="!filteredReconcileStatusRecords.length" class="state-card empty">{{ selectedReconcileStatus.value === 'archived' ? '当前筛选条件下暂无已归档对账单。' : '当前筛选条件下暂无进行中的对账单。' }}</view>
+              <button v-for="item in filteredReconcileStatusRecords" :key="item.key" class="business-card role-task-card" @click="openReconcileStatusRecord(item)">
+                <view class="card-top"><text class="business-no">{{ item.statementNo || '对账单' }}</text><text class="status-pill ai">{{ item.statusLabel || '处理中' }}</text></view>
+                <text class="card-summary">{{ item.partnerName || '对账单位' }} · {{ item.occurredAt ? formatDate(item.occurredAt) : '时间未知' }} · {{ item.detailCount }} 条 · {{ formatReconcileAmount(reconcileStatusDisplayAmount(item), 'CNY') }}</text>
+              </button>
+            </view>
           </view>
 
         </view>
@@ -483,7 +493,7 @@
           </view>
           <view class="reconcile-preview-head-actions">
             <button v-if="reconcilePreviewStatementId" :disabled="reconcileDownloadBusy" @click="downloadCurrentReconcilePreview"><uni-icons type="download" size="17" color="#475569" /><text>{{ reconcileDownloadBusy ? '下载中' : '下载 Excel' }}</text></button>
-            <button @click="closeReconcilePreview"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+            <button class="reconcile-preview-close" @click="closeReconcilePreview"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
           </view>
         </view>
         <scroll-view scroll-y class="reconcile-preview-scroll">
@@ -554,10 +564,8 @@
           </view>
         </scroll-view>
         <view v-if="!activeReconcileWorkflowTask" class="reconcile-preview-actions">
-          <template>
-            <button @click="closeReconcilePreview">{{ reconcilePreviewGenerated ? '关闭' : '返回选择' }}</button>
-            <button v-if="!reconcilePreviewGenerated" :disabled="!selectedReconcileRows.length || !!reconcileBusy" @click="generateReconcileSelection">{{ reconcileBusy === 'generate' ? '生成中...' : '确认生成对账单' }}</button>
-          </template>
+          <button @click="closeReconcilePreview">{{ reconcilePreviewGenerated ? '关闭' : '返回选择' }}</button>
+          <button v-if="!reconcilePreviewGenerated" :disabled="!selectedReconcileRows.length || !!reconcileBusy" @click="generateReconcileSelection">{{ reconcileBusy === 'generate' ? '生成中...' : '确认生成对账单' }}</button>
         </view>
         <view v-else class="reconcile-preview-actions reconcile-workflow-preview-actions">
           <button @click="closeReconcilePreview">关闭</button>
@@ -740,6 +748,7 @@ import {
   isReconcileDateInRange,
   paginateReconcileCandidateGroups,
   reconcileCandidatePageCount as getReconcileCandidatePageCount,
+  reconcileMonthDateRange,
   reconcileMonthFromDateRange
 } from '../utils/reconcileLaunch'
 import {
@@ -890,8 +899,7 @@ const reconcileMoldIndex = ref(0)
 const reconcileAssemblyIndex = ref(0)
 const reconcileAssemblyStatusIndex = ref(0)
 const reconcileLoadedMonth = ref('')
-const reconcileDateFrom = ref('')
-const reconcileDateTo = ref('')
+const reconcileOverviewDateRange = ref({ from: '', to: '' })
 const reconcileHasQueried = ref(false)
 const reconcileCandidatePage = ref(1)
 const reconcileBusy = ref('')
@@ -1041,8 +1049,21 @@ const managerSummaryCards = computed(() => [
 ])
 const selectedReconcileStatus = computed(() => reconcileStatusOptions[reconcileStatusIndex.value] || reconcileStatusOptions[0])
 const selectedReconcileMonth = computed(() => {
-  const value = reconcileMonthFromDateRange(reconcileDateFrom.value, reconcileDateTo.value)
+  const value = reconcileMonthFromDateRange(managerDateFrom.value, managerDateTo.value) || reconcileLoadedMonth.value
   return { value, label: value || '请选择日期范围' }
+})
+const managerDateRangeInvalid = computed(() => Boolean(
+  managerDateFrom.value && managerDateTo.value && managerDateFrom.value > managerDateTo.value
+))
+const reconcileUsesBootstrapOverview = computed(() => {
+  const requestedMonth = reconcileMonthFromDateRange(managerDateFrom.value, managerDateTo.value)
+  if (!requestedMonth) return true
+  const range = reconcileOverviewDateRange.value
+  return Boolean(
+    range.from
+    && managerDateFrom.value === range.from
+    && managerDateTo.value === range.to
+  )
 })
 const selectedReconcileScope = computed(() => reconcileScopeOptions[reconcileScopeIndex.value] || reconcileScopeOptions[0])
 const selectedReconcileAssemblyStatus = computed(() => reconcileAssemblyStatusOptions[reconcileAssemblyStatusIndex.value] || reconcileAssemblyStatusOptions[0])
@@ -1100,17 +1121,14 @@ const allReconcileCandidateRowsSelected = computed(() => allReconcileMoldLedgers
   selectedReconcileLedgerMap.value
 ))
 const filteredReconcileStatusRecords = computed(() => reconcileStatusRecordRows.value.filter((item) => (
-  isReconcileDateInRange(item.occurredAt, reconcileDateFrom.value, reconcileDateTo.value)
+  isReconcileDateInRange(item.occurredAt, managerDateFrom.value, managerDateTo.value)
 )))
-watch([reconcileDateFrom, reconcileDateTo], () => {
+watch([managerDateFrom, managerDateTo], () => {
+  if (managerDateRangeInvalid.value) return
   reconcileCandidatePage.value = 1
   resetReconcileSelection()
   reconcileError.value = ''
-  if (selectedReconcileStatus.value.value === 'launchable') {
-    reconcileHasQueried.value = false
-    reconcileCandidates.value = []
-    reconcileLoadedMonth.value = ''
-  }
+  if (selectedReconcileStatus.value.value === 'launchable') queryReconcilePanel()
 })
 watch(
   () => [reconcileCandidateGroups.value.length, selectedReconcileStatus.value.value, reconcileHasQueried.value],
@@ -1807,12 +1825,24 @@ function selectManagerWorkbenchStatus(value) {
   applyManagerWorkbenchFilters()
 }
 function changeManagerDateFrom(event) {
-  managerDateFrom.value = firstText(event?.detail?.value)
-  if (managerDateTo.value && managerDateFrom.value > managerDateTo.value) managerDateTo.value = ''
+  const next = firstText(event?.detail?.value)
+  if (managerDateTo.value && next > managerDateTo.value) {
+    toast.showErrorToast('结束日期不能早于开始日期')
+    return
+  }
+  managerDateFrom.value = next
 }
 function changeManagerDateTo(event) {
-  managerDateTo.value = firstText(event?.detail?.value)
-  if (managerDateFrom.value && managerDateTo.value < managerDateFrom.value) managerDateFrom.value = ''
+  const next = firstText(event?.detail?.value)
+  if (managerDateFrom.value && next < managerDateFrom.value) {
+    toast.showErrorToast('结束日期不能早于开始日期')
+    return
+  }
+  managerDateTo.value = next
+}
+function clearManagerDates() {
+  managerDateFrom.value = ''
+  managerDateTo.value = ''
 }
 function changeManagerQuickLocate(event) {
   managerQuickLocateIndex.value = Number(event.detail.value) || 0
@@ -3335,15 +3365,44 @@ function resetReconcileSelection() {
 }
 
 async function loadReconcileBootstrap(forceRefresh = false) {
-  const month = selectedReconcileMonth.value.value
-  if (!month) {
-    reconcileCandidates.value = []
-    reconcileLoadedMonth.value = ''
-    return false
-  }
+  reconcileError.value = ''
   try {
-    await fetchReconcileCandidates(month)
+    const result = await purchaseManagerAiConversationApi.getReconcileLaunchBootstrap(forceRefresh)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取发起对账数据失败')
+    const payload = record(result.data)
+    const months = normalizeList(result.months || payload.months)
+    const bootstrapMonth = firstText(
+      result.initialMonth,
+      result.initial_month,
+      payload.initialMonth,
+      payload.initial_month,
+      months[0]
+    )
+    const requestedMonth = selectedReconcileMonth.value.value
+    const useBootstrapOverview = !requestedMonth || reconcileUsesBootstrapOverview.value
+    const month = useBootstrapOverview ? bootstrapMonth : requestedMonth
+    if (!month) {
+      reconcileCandidates.value = []
+      reconcileLoadedMonth.value = ''
+      // 账期与候选都为空说明系统当前确实没有可发起项；否则说明响应结构异常，
+      // 必须提示出来，不能静默空着伪装成“无数据”。
+      reconcileError.value = Object.keys(payload).length
+        ? ''
+        : '读取发起对账数据失败：响应缺少账期与候选字段，请刷新后重试。'
+      return false
+    }
+
+    if (useBootstrapOverview) {
+      const range = reconcileMonthDateRange(month)
+      reconcileOverviewDateRange.value = range
+      await nextTick()
+      reconcileCandidates.value = normalizeList(result.candidates || payload.candidates)
+      reconcileLoadedMonth.value = month
+    } else {
+      await fetchReconcileCandidates(month)
+    }
     reconcileCandidatePage.value = 1
+    reconcileHasQueried.value = true
     return true
   } catch (error) {
     reconcileCandidates.value = []
@@ -3385,8 +3444,12 @@ async function fetchReconcileCandidates(month = selectedReconcileMonth.value.val
 
 async function queryReconcileCandidates() {
   if (selectedReconcileStatus.value.value !== 'launchable') return
+  if (managerDateRangeInvalid.value) {
+    reconcileError.value = '结束日期不能早于开始日期'
+    return
+  }
   if (!selectedReconcileMonth.value.value) {
-    reconcileError.value = '请先选择日期范围。'
+    await loadReconcileBootstrap()
     return
   }
   if (selectedReconcileScope.value.value === 'mold_batch' && (!selectedReconcileMold.value.value || !selectedReconcileAssembly.value.value)) {
@@ -3398,7 +3461,11 @@ async function queryReconcileCandidates() {
   reconcileHasQueried.value = true
   reconcileCandidatePage.value = 1
   try {
-    await fetchReconcileCandidates(selectedReconcileMonth.value.value)
+    if (reconcileUsesBootstrapOverview.value) {
+      await loadReconcileBootstrap()
+    } else {
+      await fetchReconcileCandidates(selectedReconcileMonth.value.value)
+    }
     resetReconcileSelection()
   } catch (error) {
     reconcileCandidates.value = []
@@ -3436,12 +3503,11 @@ async function loadReconcileStatusRecords() {
 }
 async function refreshReconcilePanel() {
   if (selectedReconcileStatus.value.value === 'launchable') {
-    if (!reconcileHasQueried.value) return
     reconcileLoading.value = true
     reconcileError.value = ''
     try {
-      await loadReconcileBootstrap(true)
-      resetReconcileSelection()
+      const loaded = await loadReconcileBootstrap(true)
+      if (loaded) resetReconcileSelection()
     } finally {
       reconcileLoading.value = false
     }
@@ -3479,13 +3545,11 @@ async function changeReconcileStatus(event) {
     reconcileHasQueried.value = false
     reconcileCandidates.value = []
     reconcileLoadedMonth.value = ''
-  } else {
-    await loadReconcileStatusRecords()
+    // 切回「可发起」时要重新拉一次候选，否则候选区会一直空着直到用户手动刷新。
+    await refreshReconcilePanel()
+    return
   }
-}
-function clearReconcileDates() {
-  reconcileDateFrom.value = ''
-  reconcileDateTo.value = ''
+  await loadReconcileStatusRecords()
 }
 function changeReconcileScope(event) {
   reconcileScopeIndex.value = Number(event.detail.value)
@@ -4252,9 +4316,9 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .approval-card{grid-template-columns:minmax(0,1fr);justify-content:stretch;align-items:stretch}
 .material-detail-entry{width:100%;margin:18rpx 0 0;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:14rpx;background:#eff6ff;text-align:left;display:flex;align-items:center;gap:14rpx}.material-detail-entry::after{border:0}.material-entry-icon{flex:0 0 58rpx;width:58rpx;height:58rpx;border-radius:14rpx;background:#dbeafe;display:flex;align-items:center;justify-content:center}.material-entry-copy{flex:1;min-width:0;display:grid;gap:5rpx}.material-entry-copy text:first-child{font-size:26rpx;font-weight:900;color:#1e3a8a}.material-entry-copy text:last-child{font-size:21rpx;color:#64748b}.material-detail-popup{height:88vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.material-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.purchase-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;margin-bottom:22rpx;overflow:hidden;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#dbe4ef}.purchase-summary-grid>view{min-width:0;padding:13rpx 14rpx;background:#fff;display:grid;gap:5rpx}.purchase-summary-grid text:first-child{font-size:18rpx;color:#64748b}.purchase-summary-grid text:last-child{font-size:21rpx;font-weight:800;color:#1e293b;line-height:1.4;word-break:break-all}.material-section{display:grid;gap:14rpx}.material-section+.material-section{margin-top:22rpx}.material-section-head{display:flex;align-items:center;justify-content:space-between;padding:0 2rpx}.material-section-head text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.material-section-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.material-row-card{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 5rpx 16rpx rgba(15,23,42,.04)}.material-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx;padding-bottom:14rpx;border-bottom:1rpx solid #eef2f7}.material-row-head>view{min-width:0;display:grid;gap:4rpx}.material-row-name{font-size:26rpx;font-weight:900;color:#0f172a;word-break:break-all}.material-row-code{font-size:21rpx;color:#64748b;word-break:break-all}.material-seq{flex:0 0 auto;min-width:42rpx;padding:5rpx 9rpx;border-radius:9rpx;background:#eff6ff;color:#2563eb;font-size:20rpx;font-weight:800;text-align:center}.material-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14rpx 18rpx;padding-top:14rpx}.material-meta-grid>view{min-width:0;display:grid;gap:4rpx}.material-meta-grid>.material-meta-wide{grid-column:1/-1;padding-top:11rpx;border-top:1rpx solid #f1f5f9}.material-meta-grid text:first-child{font-size:19rpx;color:#94a3b8}.material-meta-grid text:last-child{font-size:22rpx;font-weight:700;color:#334155;line-height:1.5;word-break:break-all;white-space:normal}
 .query-btn{width:86rpx;padding:0;border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.trace-filters{display:grid;gap:10rpx;margin-bottom:18rpx}.filter-row{display:flex;flex-wrap:wrap;gap:10rpx}.filter-chip{width:auto;height:54rpx;min-height:54rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#fff;color:#475569;font-size:22rpx}.filter-chip.active{border-color:#2f6f5f;background:#e8f5ef;color:#24594d}.trace-panel{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 10rpx 26rpx rgba(15,23,42,.04)}.trace-title-row{padding:20rpx 22rpx;display:flex;align-items:center;justify-content:space-between;gap:14rpx}.trace-stats{padding:0 22rpx 18rpx;display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-stats view{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-stats text:first-child{color:#64748b;font-size:21rpx}.trace-stats text:last-child{font-size:26rpx;font-weight:900}.trace-body{display:grid;gap:14rpx;padding:0 22rpx 22rpx}.trace-left{max-height:560rpx;min-height:240rpx}.trace-group{display:grid;gap:8rpx;margin-bottom:10rpx}.trace-group-head,.trace-order{width:100%;margin:0;padding:14rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.trace-group-head text:nth-child(2){flex:1;font-size:27rpx;font-weight:900}.trace-group-head text:last-child,.trace-party-head text:last-child{color:#2563eb;font-size:21rpx;background:#eaf2ff;border-radius:999rpx;padding:4rpx 12rpx}.trace-orders{display:grid;gap:10rpx;padding-left:24rpx}.trace-party{display:grid;gap:8rpx}.trace-party-head{display:flex;justify-content:space-between;align-items:center;color:#334155;font-size:22rpx;font-weight:900}.trace-order{background:#fff;justify-content:space-between}.trace-order.active{border-color:#93c5fd;background:#eff6ff}.trace-order view{min-width:0;display:grid;gap:3rpx}.trace-order view text:first-child{font-size:24rpx;font-weight:900}.trace-order view text:last-child,.trace-order>text{color:#64748b;font-size:20rpx}.trace-detail{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:10rpx}.trace-detail-label{color:#64748b;font-size:21rpx}.trace-detail-title{font-size:30rpx;font-weight:900}.trace-detail-status{color:#64748b;font-size:22rpx}.trace-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-detail-grid view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-detail-grid text:first-child{color:#64748b;font-size:20rpx}.trace-detail-grid text:last-child{font-size:23rpx;font-weight:900}.recent-title{margin-top:8rpx;font-size:24rpx;font-weight:900}.recent-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8rpx;color:#64748b;font-size:20rpx}.new-chat-home{display:grid;gap:18rpx}.quick-action-row{margin-bottom:14rpx}.quick-action-btn{width:auto;height:50rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbeafe;border-radius:999rpx;background:#f8fbff;display:flex;align-items:center;gap:8rpx;color:#2563eb;font-size:22rpx;font-weight:900}.home-input-placeholder{color:#64748b;font-size:28rpx}.round-send-btn{display:flex;align-items:center;justify-content:center}.chat-page{padding-bottom:calc(104rpx + env(safe-area-inset-bottom))}.is-user .message-main{display:flex;flex-direction:column;align-items:flex-end}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.message-widgets{display:grid;gap:12rpx;margin-top:14rpx}.widget-title{display:block;font-size:25rpx;font-weight:900}.widget-subtitle{display:block;color:#64748b;font-size:21rpx}.widget-badges{display:flex;flex-wrap:wrap;gap:8rpx}.widget-badges text{padding:4rpx 10rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:19rpx;font-weight:800}.widget-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx}.widget-stats view{padding:10rpx;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.widget-stats text:first-child{color:#64748b;font-size:19rpx}.widget-stats text:last-child{color:#0f172a;font-size:22rpx;font-weight:900;word-break:break-all}.widget-action-btn{justify-self:start;min-height:52rpx;margin:0;padding:0 18rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx;font-weight:900}.bottom-anchor{height:1rpx}
-.web-todo-panel,.reconcile-launch-panel,.archive-panel{padding:22rpx;border-color:#d6e1ee;border-radius:17rpx;box-shadow:0 5rpx 18rpx rgba(15,23,42,.025)}.panel-heading-copy{min-width:0;display:grid;gap:5rpx}.panel-refresh{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center}.small-outline-btn{width:auto;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;color:#334155;font-size:21rpx;display:flex;align-items:center;justify-content:center;gap:8rpx}.web-empty-state{min-height:92rpx;padding:17rpx 20rpx;border:1rpx dashed #cbd5e1;border-radius:13rpx;background:#f8fafc;display:flex;align-items:center;gap:18rpx}.web-empty-state>view{display:grid;gap:4rpx}.web-empty-state text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.web-empty-state text:last-child{font-size:21rpx;color:#64748b;line-height:1.45}.role-task-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx}.role-task-stats>view{padding:12rpx;border-radius:11rpx;background:#f8fafc;text-align:center;display:grid;gap:4rpx}.role-task-stats text:first-child{font-size:19rpx;color:#64748b}.role-task-stats text:last-child{font-size:26rpx;font-weight:900;color:#1d4ed8}.role-task-card{border-left:5rpx solid #3b82f6}.auto-rule-panel{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.auto-rule-list{display:grid;gap:10rpx}.auto-rule-card{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.auto-rule-card>view{min-width:0;display:grid;gap:3rpx}.auto-rule-card text:first-child{font-size:23rpx;font-weight:900}.auto-rule-card text:last-child{font-size:19rpx;color:#64748b}.auto-rule-card button,.reconcile-option-card button,.reconcile-preview-card button,.archive-card-actions button{width:auto;min-height:52rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx}.reconcile-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.reconcile-filter-grid picker:last-child{grid-column:1/-1}.reconcile-filter{min-height:78rpx;padding:12rpx 15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:grid;gap:4rpx;box-sizing:border-box}.reconcile-filter text:first-child{font-size:19rpx;color:#64748b}.reconcile-filter text:last-child{overflow:hidden;font-size:23rpx;font-weight:800;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-filter-actions{display:flex;align-items:center;justify-content:flex-end;gap:10rpx}.reconcile-filter-actions>text{margin-right:auto;font-size:21rpx;color:#64748b}.reconcile-option-list{display:grid;gap:10rpx}.reconcile-option-card{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-option-card>view{min-width:0;display:grid;gap:5rpx}.reconcile-option-card text:first-child{font-size:23rpx;font-weight:900}.reconcile-option-card text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-card{padding:16rpx;border:1rpx solid #93c5fd;border-radius:13rpx;background:#eff6ff;display:grid;gap:14rpx}.reconcile-preview-card>view:first-child{display:grid;gap:5rpx}.reconcile-preview-card>view:first-child text:first-child{font-size:24rpx;font-weight:900}.reconcile-preview-card>view:first-child text:last-child{font-size:20rpx;color:#475569}.reconcile-preview-card>view:last-child{display:flex;justify-content:flex-end;gap:10rpx}.reconcile-preview-card>view:last-child button:last-child{border-color:#2563eb;background:#2563eb;color:#fff}.archive-search-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10rpx}.archive-search-row>view{min-height:62rpx;padding:0 13rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:flex;align-items:center;gap:8rpx}.archive-search-row input{min-width:0;flex:1;font-size:22rpx}.archive-card{border-left:5rpx solid #3f7d6d}.archive-card-actions{display:flex;justify-content:flex-end;gap:10rpx}.archive-card-actions button:last-child{border-color:#3f7d6d;background:#3f7d6d;color:#fff}
+.web-todo-panel,.reconcile-launch-panel,.archive-panel{padding:22rpx;border-color:#d6e1ee;border-radius:17rpx;box-shadow:0 5rpx 18rpx rgba(15,23,42,.025)}.panel-heading-copy{min-width:0;display:grid;gap:5rpx}.panel-refresh{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center}.small-outline-btn{width:auto;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;color:#334155;font-size:21rpx;display:flex;align-items:center;justify-content:center;gap:8rpx}.web-empty-state{min-height:92rpx;padding:17rpx 20rpx;border:1rpx dashed #cbd5e1;border-radius:13rpx;background:#f8fafc;display:flex;align-items:center;gap:18rpx}.web-empty-state>view{display:grid;gap:4rpx}.web-empty-state text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.web-empty-state text:last-child{font-size:21rpx;color:#64748b;line-height:1.45}.role-task-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx}.role-task-stats>view{padding:12rpx;border-radius:11rpx;background:#f8fafc;text-align:center;display:grid;gap:4rpx}.role-task-stats text:first-child{font-size:19rpx;color:#64748b}.role-task-stats text:last-child{font-size:26rpx;font-weight:900;color:#1d4ed8}.role-task-card{border-left:5rpx solid #3b82f6}.auto-rule-panel{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.auto-rule-list{display:grid;gap:10rpx}.auto-rule-card{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.auto-rule-card>view{min-width:0;display:grid;gap:3rpx}.auto-rule-card text:first-child{font-size:23rpx;font-weight:900}.auto-rule-card text:last-child{font-size:19rpx;color:#64748b}.auto-rule-card button,.reconcile-option-card button,.reconcile-preview-card button,.archive-card-actions button{width:auto;min-height:52rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx}.reconcile-filter-grid{margin-top:16rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.reconcile-filter-grid picker:last-child{grid-column:1/-1}.reconcile-filter{min-height:78rpx;padding:12rpx 15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:grid;gap:4rpx;box-sizing:border-box}.reconcile-filter text:first-child{font-size:18rpx;color:#8494a8}.reconcile-filter text:last-child{overflow:hidden;font-size:23rpx;font-weight:800;color:#0f172a;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}.reconcile-filter-actions{display:flex;align-items:center;justify-content:flex-end;gap:10rpx}.reconcile-filter-actions>text{margin-right:auto;font-size:21rpx;color:#64748b}.reconcile-option-list{display:grid;gap:10rpx}.reconcile-option-card{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-option-card>view{min-width:0;display:grid;gap:5rpx}.reconcile-option-card text:first-child{font-size:23rpx;font-weight:900}.reconcile-option-card text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-card{padding:16rpx;border:1rpx solid #93c5fd;border-radius:13rpx;background:#eff6ff;display:grid;gap:14rpx}.reconcile-preview-card>view:first-child{display:grid;gap:5rpx}.reconcile-preview-card>view:first-child text:first-child{font-size:24rpx;font-weight:900}.reconcile-preview-card>view:first-child text:last-child{font-size:20rpx;color:#475569}.reconcile-preview-card>view:last-child{display:flex;justify-content:flex-end;gap:10rpx}.reconcile-preview-card>view:last-child button:last-child{border-color:#2563eb;background:#2563eb;color:#fff}.archive-search-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10rpx}.archive-search-row>view{min-height:62rpx;padding:0 13rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:flex;align-items:center;gap:8rpx}.archive-search-row input{min-width:0;flex:1;font-size:22rpx}.archive-card{border-left:5rpx solid #3f7d6d}.archive-card-actions{display:flex;justify-content:flex-end;gap:10rpx}.archive-card-actions button:last-child{border-color:#3f7d6d;background:#3f7d6d;color:#fff}
 .approval-supplement{margin:0 20rpx 20rpx;overflow:hidden;border:1rpx solid #c9d9e8;border-radius:8rpx;background:#f8fafc}.approval-supplement-title{min-height:78rpx;padding:14rpx 16rpx;border-bottom:1rpx solid #dbe4ef;background:#eef4f8;display:flex;align-items:center;justify-content:space-between;gap:12rpx;box-sizing:border-box}.approval-supplement-title>view{min-width:0;display:grid;gap:3rpx}.approval-supplement-title>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.approval-supplement-title>view text:last-child{color:#64748b;font-size:19rpx;line-height:1.4}.approval-supplement-title>text{flex:0 0 auto;padding:5rpx 10rpx;border-radius:7rpx;background:#dbeafe;color:#1d4ed8;font-size:19rpx;font-weight:900}.role-task-groups{display:grid;gap:13rpx}.reconcile-workflow-task-list{padding:13rpx;display:grid;gap:13rpx}.reconcile-workflow-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:8rpx;background:#fff;display:grid;gap:13rpx}.reconcile-workflow-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-workflow-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:4rpx}.reconcile-workflow-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.reconcile-workflow-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4;word-break:break-word}.reconcile-workflow-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.reconcile-workflow-preview-btn{width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:8rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.reconcile-workflow-task-summary{font-size:20rpx;color:#64748b;line-height:1.45;overflow-wrap:anywhere}.reconcile-workflow-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-workflow-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#f8fafc;display:grid;gap:3rpx}.reconcile-workflow-meta text:first-child{font-size:18rpx;color:#64748b}.reconcile-workflow-meta text:last-child{font-size:20rpx;font-weight:900;color:#0f172a;line-height:1.4;overflow-wrap:anywhere}.reconcile-workflow-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.reconcile-workflow-actions button{min-width:0;min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:8rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.reconcile-workflow-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.reconcile-workflow-actions button[disabled]{opacity:.45}.reconcile-workflow-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:8rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:first-child{display:grid;gap:5rpx}.reconcile-workflow-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.reconcile-workflow-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.reconcile-workflow-reject-dialog textarea{width:100%;min-height:150rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:8rpx;background:#f8fafc;font-size:22rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:11rpx}.reconcile-workflow-reject-dialog>view:last-child button{min-height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:8rpx;background:#fff;color:#475569;font-size:22rpx;font-weight:900}.reconcile-workflow-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.reconcile-workflow-reject-dialog button[disabled]{opacity:.45}
-.reconcile-head-actions{flex:0 0 auto;display:flex;align-items:center;gap:10rpx}.reconcile-head-actions .small-outline-btn{flex:0 0 auto;white-space:nowrap}.reconcile-launch-panel>.panel-head{align-items:flex-start}.reconcile-filter-grid picker:last-child{grid-column:auto}.reconcile-date-range{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:12rpx;align-items:stretch}.reconcile-date-range picker{min-width:0}.reconcile-date-clear{height:78rpx;min-height:78rpx;margin:0;padding:0 14rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;color:#64748b;font-size:21rpx;white-space:nowrap}.reconcile-date-clear::after{border:0}.reconcile-query-btn{min-height:78rpx;margin:0;padding:0 18rpx;border:0;border-radius:11rpx;background:#3f7d6d;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center;gap:9rpx}.reconcile-query-btn[disabled]{opacity:.55}.reconcile-query-hint{grid-column:1/-1;margin-top:-2rpx;color:#64748b;font-size:20rpx;line-height:1.4}.reconcile-candidate-section{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff}.reconcile-candidate-head{padding:16rpx 17rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-candidate-head>view{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-head>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-candidate-head>view text:last-child{font-size:19rpx;color:#64748b;line-height:1.4}.reconcile-candidate-head>text{flex:0 0 auto;font-size:19rpx;color:#3f7d6d}.reconcile-candidate-section>.state-card{margin:14rpx}.reconcile-candidate-grid{display:grid;gap:12rpx;padding:14rpx}.reconcile-candidate-card{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10rpx 14rpx}.reconcile-candidate-name{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-name text:first-child{overflow:hidden;font-size:25rpx;font-weight:900;text-overflow:ellipsis;white-space:nowrap}.reconcile-candidate-name text:last-child,.reconcile-candidate-meta text{font-size:19rpx;color:#64748b}.reconcile-candidate-meta{display:grid;justify-items:end;gap:3rpx}.reconcile-candidate-meta text:first-child{color:#15803d}.reconcile-candidate-meta text:last-child{color:#b45309}.reconcile-candidate-amount{grid-column:1/-1;padding-top:10rpx;border-top:1rpx solid #edf2f7;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-candidate-amount text:first-child{font-size:19rpx;color:#64748b}.reconcile-candidate-amount text:last-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-candidate-action{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:4rpx;color:#3f7d6d;font-size:21rpx;font-weight:900}.reconcile-pagination{padding:13rpx 14rpx;border-top:1rpx solid #e2e8f0;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10rpx}.reconcile-pagination>text{color:#64748b;font-size:19rpx;line-height:1.4}.reconcile-pagination>view{display:flex;gap:8rpx}.reconcile-pagination button{height:52rpx;min-height:52rpx;margin:0;padding:0 14rpx;border:1rpx solid #cbd5e1;border-radius:9rpx;background:#fff;color:#334155;font-size:20rpx}.reconcile-pagination button::after{border:0}.reconcile-pagination button[disabled]{opacity:.45}.reconcile-status-results{display:grid;gap:12rpx}.reconcile-detail-popup{height:84vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-step-tip{margin-bottom:14rpx;padding:13rpx 15rpx;border-radius:11rpx;background:#eaf2ff;color:#475569;font-size:21rpx}.reconcile-ledger-card{width:100%;margin:0 0 12rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;text-align:left;display:flex;align-items:flex-start;gap:12rpx}.reconcile-ledger-card.selected{border-color:#60a5fa;background:#eff6ff}.reconcile-ledger-card.blocked{opacity:.78;background:#f8fafc}.reconcile-ledger-check{flex:0 0 38rpx;padding-top:2rpx}.reconcile-ledger-main{min-width:0;flex:1;display:grid;gap:7rpx}.reconcile-ledger-main>view{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-ledger-main>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-ledger-main>view text:last-child{flex:0 0 auto;padding:4rpx 9rpx;border-radius:999rpx;font-size:18rpx}.reconcile-ledger-main>view text.eligible{background:#dcfce7;color:#15803d}.reconcile-ledger-main>view text.blocked{background:#fef3c7;color:#b45309}.reconcile-ledger-main>text{font-size:20rpx;color:#64748b;line-height:1.5}.reconcile-ledger-main>.reconcile-block-reason{color:#b45309}.reconcile-detail-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:grid;gap:12rpx}.reconcile-detail-actions>text{font-size:21rpx;color:#64748b}.reconcile-detail-actions>view{display:flex;gap:12rpx}.reconcile-detail-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:24rpx;font-weight:900}.reconcile-detail-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-detail-actions button[disabled]{opacity:.45}
+.reconcile-head-actions{flex:0 0 auto;display:flex;align-items:center;gap:10rpx}.reconcile-head-actions .small-outline-btn{flex:0 0 auto;white-space:nowrap}.reconcile-launch-panel>.panel-head{align-items:flex-start;border-bottom:1rpx solid #eef2f7}.reconcile-filter-grid picker:last-child{grid-column:auto}.reconcile-date-range{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:12rpx;align-items:stretch}.reconcile-date-range picker{min-width:0}.reconcile-date-clear{height:78rpx;min-height:78rpx;margin:0;padding:0 14rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;color:#64748b;font-size:21rpx;white-space:nowrap}.reconcile-date-clear::after{border:0}.reconcile-query-btn{min-height:78rpx;margin:0;padding:0 18rpx;border:0;border-radius:11rpx;background:#36705f;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center;gap:9rpx;box-shadow:0 3rpx 10rpx rgba(63,125,109,.22)}.reconcile-query-btn[disabled]{opacity:.55}.reconcile-query-hint{grid-column:1/-1;margin-top:0;padding:10rpx 14rpx;border-radius:9rpx;background:#f6f9fb;color:#64748b;font-size:19rpx;line-height:1.4}.reconcile-candidate-section{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff}.reconcile-candidate-head{padding:16rpx 17rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-candidate-head>view{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-head>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-candidate-head>view text:last-child{font-size:19rpx;color:#64748b;line-height:1.4}.reconcile-candidate-head>text{flex:0 0 auto;font-size:19rpx;font-weight:800;color:#2f6b5c;font-variant-numeric:tabular-nums}.reconcile-candidate-section>.state-card{margin:14rpx}.reconcile-candidate-section>.state-card.empty{border-style:dashed;border-color:#dfe7f1;background:#fcfdff;color:#7b8798}.reconcile-candidate-grid{display:grid;gap:12rpx;padding:14rpx}.reconcile-candidate-card{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;box-shadow:0 2rpx 7rpx rgba(31,55,83,.045);text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10rpx 14rpx}.reconcile-candidate-name{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-name text:first-child{overflow:hidden;font-size:25rpx;font-weight:900;text-overflow:ellipsis;white-space:nowrap}.reconcile-candidate-name text:last-child,.reconcile-candidate-meta text{font-size:19rpx;color:#64748b}.reconcile-candidate-meta{display:grid;justify-items:end;gap:3rpx}.reconcile-candidate-meta text:first-child{color:#15803d;font-weight:800;font-variant-numeric:tabular-nums}.reconcile-candidate-meta text:last-child{color:#b45309;font-variant-numeric:tabular-nums}.reconcile-candidate-amount{grid-column:1/-1;padding-top:10rpx;border-top:1rpx solid #edf2f7;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-candidate-amount text:first-child{font-size:18rpx;color:#7b8798}.reconcile-candidate-amount text:last-child{font-size:28rpx;font-weight:900;color:#0f172a;font-variant-numeric:tabular-nums}.reconcile-candidate-action{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:4rpx;color:#3f7d6d;font-size:21rpx;font-weight:900}.reconcile-pagination{padding:13rpx 14rpx;border-top:1rpx solid #e2e8f0;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10rpx}.reconcile-pagination>text{color:#64748b;font-size:19rpx;line-height:1.4;font-variant-numeric:tabular-nums}.reconcile-pagination>view{display:flex;gap:8rpx}.reconcile-pagination button{height:52rpx;min-height:52rpx;margin:0;padding:0 14rpx;border:1rpx solid #cbd5e1;border-radius:9rpx;background:#fff;color:#1f2d3d;font-size:20rpx;font-weight:700}.reconcile-pagination button::after{border:0}.reconcile-pagination button[disabled]{opacity:.45}.reconcile-status-results{display:grid;gap:12rpx}.reconcile-detail-popup{height:84vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-step-tip{margin-bottom:14rpx;padding:13rpx 15rpx;border-radius:11rpx;background:#eaf2ff;color:#475569;font-size:21rpx}.reconcile-ledger-card{width:100%;margin:0 0 12rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;text-align:left;display:flex;align-items:flex-start;gap:12rpx}.reconcile-ledger-card.selected{border-color:#60a5fa;background:#eff6ff}.reconcile-ledger-card.blocked{opacity:.78;background:#f8fafc}.reconcile-ledger-check{flex:0 0 38rpx;padding-top:2rpx}.reconcile-ledger-main{min-width:0;flex:1;display:grid;gap:7rpx}.reconcile-ledger-main>view{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-ledger-main>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-ledger-main>view text:last-child{flex:0 0 auto;padding:4rpx 9rpx;border-radius:999rpx;font-size:18rpx}.reconcile-ledger-main>view text.eligible{background:#dcfce7;color:#15803d}.reconcile-ledger-main>view text.blocked{background:#fef3c7;color:#b45309}.reconcile-ledger-main>text{font-size:20rpx;color:#64748b;line-height:1.5}.reconcile-ledger-main>.reconcile-block-reason{color:#b45309}.reconcile-detail-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:grid;gap:12rpx}.reconcile-detail-actions>text{font-size:21rpx;color:#64748b}.reconcile-detail-actions>view{display:flex;gap:12rpx}.reconcile-detail-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:24rpx;font-weight:900}.reconcile-detail-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-detail-actions button[disabled]{opacity:.45}
 .reconcile-mold-group{overflow:hidden;margin-bottom:12rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.reconcile-mold-head{padding:15rpx;display:grid;gap:12rpx}.reconcile-mold-toggle{width:100%;margin:0;padding:0;border:0;background:transparent;text-align:left;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12rpx}.reconcile-mold-copy{min-width:0;display:grid;gap:6rpx}.reconcile-mold-copy>view{display:flex;align-items:center;flex-wrap:wrap;gap:8rpx}.reconcile-mold-copy>view text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.reconcile-mold-copy>view text.reconcile-mold-type{padding:3rpx 9rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:18rpx}.reconcile-mold-copy>text{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-mold-amount{grid-column:2;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-mold-amount text:first-child{font-size:19rpx;color:#64748b}.reconcile-mold-amount text:last-child{font-size:23rpx;font-weight:900;color:#0f172a;text-align:right}.reconcile-mold-select{justify-self:end;width:auto;min-height:54rpx;margin:0;padding:0 15rpx;border:1rpx solid #b8d7cd;border-radius:10rpx;background:#f3faf7;color:#2f6f5f;font-size:21rpx;font-weight:900;display:flex;align-items:center;gap:7rpx;box-sizing:border-box}.reconcile-mold-select-active{background:#e2f2ec}.reconcile-mold-select.disabled{opacity:.45;pointer-events:none}.reconcile-mold-body{padding:14rpx 14rpx 2rpx;border-top:1rpx solid #e2e8f0;background:#f8fafc}.reconcile-mold-body .reconcile-ledger-card{border-radius:11rpx}
 .reconcile-detail-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10rpx;margin-bottom:14rpx}.reconcile-detail-toolbar button{width:auto;min-height:56rpx;margin:0;padding:0 14rpx;border:1rpx solid #d6e1ee;border-radius:10rpx;background:#fff;color:#475569;font-size:20rpx;display:flex;align-items:center;gap:7rpx}.reconcile-detail-toolbar button:last-child{border-color:#b8d7cd;background:#f3faf7;color:#2f6f5f}.reconcile-detail-toolbar button[disabled]{opacity:.45}
 .reconcile-preview-popup{height:90vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.popup-head .reconcile-preview-head-actions{display:flex;align-items:center;gap:8rpx}.reconcile-preview-head-actions button:first-child{width:auto;min-width:58rpx;padding:0 13rpx;gap:7rpx}.reconcile-preview-head-actions button:first-child text{font-size:20rpx;color:#475569}.reconcile-preview-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-preview-result,.reconcile-preview-section{margin-bottom:14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.reconcile-preview-result-head{padding:16rpx 18rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-result-head text:first-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-preview-result-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:800}.reconcile-preview-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e7edf4}.reconcile-preview-summary-grid>view{min-width:0;padding:14rpx 16rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-summary-grid text:first-child{font-size:19rpx;color:#94a3b8}.reconcile-preview-summary-grid text:last-child{font-size:23rpx;font-weight:800;color:#1e293b;word-break:break-all}.reconcile-preview-section{padding:16rpx;display:grid;gap:12rpx}.reconcile-preview-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-section-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-preview-section-head text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-row{padding:14rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-row-head text:first-child{min-width:0;font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-all}.reconcile-preview-row-head text:last-child{flex:0 0 auto;font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-row>text{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-preview-adjustment{padding-top:8rpx;border-top:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-adjustment text:first-child{font-size:19rpx;color:#b45309}.reconcile-preview-adjustment text:last-child{font-size:20rpx;font-weight:800;color:#b45309;text-align:right}.reconcile-preview-chain-entry{justify-self:end;width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:800}.reconcile-preview-unassigned{margin-bottom:14rpx;padding:15rpx;border:1rpx solid #f5c96d;border-radius:12rpx;background:#fffbeb;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5rpx 12rpx}.reconcile-preview-unassigned text:first-child,.reconcile-preview-unassigned text:nth-child(2){font-size:22rpx;font-weight:900;color:#92400e}.reconcile-preview-unassigned text:nth-child(2){text-align:right}.reconcile-preview-unassigned text:last-child{grid-column:1/-1;font-size:19rpx;color:#b45309}.reconcile-preview-step{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-step>view{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-step>view>text:first-child{font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-step>text{font-size:20rpx;color:#64748b}.reconcile-preview-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:12rpx}.reconcile-preview-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:23rpx;font-weight:900}.reconcile-preview-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-preview-actions button[disabled]{opacity:.45}
@@ -4386,9 +4450,78 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .view-title { color: #10243e; font-size: 34rpx; line-height: 1.25; }
 
 .manager-dashboard-toolbar { grid-template-columns: minmax(0, 1fr); gap: 8rpx; }
-.manager-toolbar-picker, .manager-toolbar-date { min-height: 70rpx; padding: 0 16rpx; border-color: #d7e0eb; border-radius: 12rpx; background: #fff; }
-.manager-toolbar-picker-label, .manager-toolbar-date text { font-size: 21rpx; }
+.manager-toolbar-picker { min-height: 70rpx; padding: 0 16rpx; border-color: #d7e0eb; border-radius: 12rpx; background: #fff; }
+.manager-toolbar-picker-label { font-size: 21rpx; }
 .manager-toolbar-refresh { min-height: 68rpx; border: 0; border-radius: 12rpx; background: #e9f2ff; color: #1d4ed8; font-weight: 800; }
+.manager-date-range {
+  grid-column: 1 / -1;
+  min-height: 84rpx;
+  padding: 10rpx 12rpx;
+  border: 1rpx solid #d7e0eb;
+  border-radius: 14rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  box-sizing: border-box;
+  box-shadow: 0 4rpx 12rpx rgba(31, 55, 83, .04);
+}
+.manager-date-range-icon {
+  flex: 0 0 40rpx;
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 10rpx;
+  background: #eef5ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.manager-date-range picker {
+  min-width: 0;
+  flex: 1;
+}
+.manager-date-range-field {
+  min-width: 0;
+  display: grid;
+  gap: 2rpx;
+}
+.manager-date-range-label {
+  color: #94a3b8;
+  font-size: 16rpx;
+  line-height: 1.2;
+}
+.manager-date-range-value {
+  overflow: hidden;
+  color: #10243e;
+  font-size: 22rpx;
+  line-height: 1.25;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.manager-date-range-value.placeholder {
+  color: #94a3b8;
+  font-weight: 600;
+}
+.manager-date-range-sep {
+  flex: 0 0 auto;
+  color: #94a3b8;
+  font-size: 20rpx;
+}
+.manager-date-range-clear {
+  flex: 0 0 40rpx;
+  width: 40rpx;
+  height: 40rpx;
+  min-height: 40rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.manager-date-range-clear::after { border: 0; }
 
 .manager-summary-scroll { overflow: hidden; white-space: normal; }
 .manager-summary-grid { min-width: 0; padding-bottom: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
@@ -4435,6 +4568,209 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 .role-task-stats .role-task-stat { padding: 11rpx 8rpx; border-color: #e0e7f0; border-radius: 11rpx; background: #fbfdff; }
 .approval-history-panel-mobile .panel-head { background: #f8fafc; }
 .approval-history-search { min-height: 60rpx; margin-top: 12rpx; margin-bottom: 10rpx; border-color: #d7e0eb; border-radius: 11rpx; }
+
+.reconcile-launch-panel {
+  overflow: hidden;
+  border-color: #c9ddd6;
+}
+.reconcile-launch-panel .panel-head {
+  align-items: flex-start;
+  background: #f3faf7;
+  border-bottom: 1rpx solid #dceae4;
+}
+.reconcile-launch-panel .panel-title-with-icon {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+}
+.reconcile-launch-panel .panel-title-icon {
+  flex: 0 0 40rpx;
+  width: 40rpx;
+  height: 40rpx;
+  margin-top: 2rpx;
+  border: 1rpx solid #b8d7cd;
+  border-radius: 8rpx;
+  background: #e8f5ef;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.reconcile-launch-panel .panel-title-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4rpx;
+}
+.reconcile-launch-panel .panel-title {
+  color: #1b4d3e;
+}
+.reconcile-launch-panel .panel-subtitle {
+  color: #5f7a72;
+  white-space: normal;
+}
+.reconcile-launch-panel .reconcile-head-actions .small-outline-btn {
+  height: auto;
+  min-height: 54rpx;
+  padding: 0 14rpx;
+  border-color: #b8d7cd;
+  background: #fff;
+  color: #2f6f5f;
+}
+.reconcile-launch-panel .reconcile-head-actions .small-outline-btn::after {
+  border: 0;
+}
+.reconcile-launch-panel .reconcile-filter-grid {
+  margin-top: 0;
+  gap: 10rpx;
+}
+.reconcile-launch-panel .reconcile-filter {
+  min-height: 72rpx;
+  padding: 10rpx 14rpx;
+  border-color: #d5e3dc;
+  border-radius: 12rpx;
+  background: #f8fbfa;
+}
+.reconcile-launch-panel .reconcile-filter text:first-child {
+  font-size: 17rpx;
+  color: #7a8f87;
+}
+.reconcile-launch-panel .reconcile-filter text:last-child {
+  font-size: 22rpx;
+  color: #16332b;
+}
+.reconcile-launch-panel .reconcile-assembly-status-picker {
+  grid-column: 1 / -1;
+}
+.reconcile-launch-panel .reconcile-query-hint {
+  margin: 0 16rpx;
+  padding: 12rpx 14rpx;
+  border: 1rpx solid #dceae4;
+  border-radius: 12rpx;
+  background: #f3faf7;
+  color: #5f7a72;
+  font-size: 20rpx;
+  line-height: 1.45;
+}
+.reconcile-launch-panel .reconcile-candidate-section {
+  overflow: hidden;
+  border: 0;
+  border-radius: 14rpx;
+  background: #f5faf8;
+}
+.reconcile-launch-panel .reconcile-candidate-head {
+  padding: 14rpx 14rpx 8rpx;
+  border-bottom: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.reconcile-launch-panel .reconcile-candidate-head > view text:first-child {
+  font-size: 23rpx;
+  color: #1b4d3e;
+}
+.reconcile-launch-panel .reconcile-candidate-head > text {
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #e5f3ec;
+  color: #176b4d;
+  font-size: 18rpx;
+  line-height: 1.4;
+  white-space: normal;
+}
+.reconcile-launch-panel .reconcile-candidate-grid {
+  padding: 4rpx 12rpx 12rpx;
+  gap: 10rpx;
+}
+.reconcile-launch-panel .reconcile-candidate-card {
+  position: relative;
+  overflow: hidden;
+  padding: 16rpx 16rpx 0 22rpx;
+  border-color: #d5e5df;
+  border-radius: 14rpx;
+  background: #fff;
+  box-shadow: 0 4rpx 12rpx rgba(31, 55, 83, .04);
+}
+.reconcile-launch-panel .reconcile-candidate-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6rpx;
+  background: #2f6f5f;
+}
+.reconcile-launch-panel .reconcile-candidate-card::after {
+  border: 0;
+}
+.reconcile-launch-panel .reconcile-candidate-name text:first-child {
+  font-size: 24rpx;
+  color: #16332b;
+}
+.reconcile-launch-panel .reconcile-candidate-meta text:first-child {
+  padding: 3rpx 8rpx;
+  border-radius: 999rpx;
+  background: #ecf8f1;
+  color: #15803d;
+  font-size: 18rpx;
+}
+.reconcile-launch-panel .reconcile-candidate-meta text:nth-child(2) {
+  padding: 3rpx 8rpx;
+  border-radius: 999rpx;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 18rpx;
+}
+.reconcile-launch-panel .reconcile-candidate-amount {
+  padding-top: 12rpx;
+  border-top-color: #e7f0eb;
+}
+.reconcile-launch-panel .reconcile-candidate-amount text:last-child {
+  font-size: 30rpx;
+  color: #16332b;
+}
+.reconcile-launch-panel .reconcile-candidate-action {
+  margin: 4rpx -16rpx 0 -22rpx;
+  padding: 12rpx 16rpx;
+  background: #f3faf7;
+  color: #2f6f5f;
+}
+.reconcile-launch-panel .reconcile-pagination {
+  margin-top: 0;
+  border-top-color: #dceae4;
+  background: #eef7f3;
+}
+.reconcile-launch-panel .reconcile-pagination button {
+  border-color: #b8d7cd;
+  border-radius: 10rpx;
+  color: #2f6f5f;
+}
+.reconcile-launch-panel .role-task-card {
+  border-left-color: #2f6f5f;
+}
+
+.reconcile-preview-popup .popup-head {
+  align-items: center;
+}
+.reconcile-preview-popup .popup-head > view:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.reconcile-preview-popup .reconcile-preview-head-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8rpx;
+}
+.reconcile-preview-popup .reconcile-preview-head-actions .reconcile-preview-close {
+  flex: 0 0 56rpx;
+  width: 56rpx;
+  min-width: 56rpx;
+  height: 56rpx;
+  margin: 0;
+  padding: 0;
+}
 
 @media screen and (min-width: 560px) {
   .manager-dashboard-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
