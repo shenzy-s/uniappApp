@@ -9,6 +9,11 @@ function firstText(...values) {
   return ''
 }
 
+export const DESIGN_APPROVAL_TYPE_OPTIONS = Object.freeze([
+  { label: '新模', value: 'new_model', description: '新模设计审批' },
+  { label: '改模', value: 'repair_other', description: '设计改模审批' }
+])
+
 export function designApprovalErpOrderType(type) {
   return firstText(type) === 'new_model' ? 'new_model' : 'repair_other'
 }
@@ -28,11 +33,18 @@ export function effectiveDesignImportOrderType(values = {}, selectedApprovalType
   return designApprovalErpOrderType(parsedType || selectedApprovalType)
 }
 
+export function designApprovalSelectionType(values = {}) {
+  const parsedType = parsedDesignImportOrderType(values)
+  const parsedSubType = parsedDesignImportOrderSubType(values)
+  return (parsedType && designApprovalErpOrderType(parsedType) === 'repair_other')
+    || parsedSubType === 'repair_model'
+    || parsedSubType === 'change_model'
+    ? 'repair_other'
+    : 'new_model'
+}
+
 export function designApprovalTypeConflictsWithParsed(values = {}, candidateType = '') {
   const parsedType = parsedDesignImportOrderType(values)
   if (!parsedType) return false
-  if (designApprovalErpOrderType(candidateType) !== designApprovalErpOrderType(parsedType)) return true
-
-  const parsedSubType = parsedDesignImportOrderSubType(values)
-  return Boolean(parsedSubType && parsedSubType !== candidateType)
+  return designApprovalErpOrderType(candidateType) !== designApprovalErpOrderType(parsedType)
 }

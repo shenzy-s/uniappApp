@@ -13,6 +13,11 @@ const authoritySource = read('pages/design/utils/designUploadAuthority.js')
 const authorityModule = await import(`data:text/javascript;base64,${Buffer.from(authoritySource).toString('base64')}`)
 const orderTypeSource = read('pages/design/utils/designImportOrderType.js')
 const orderTypeModule = await import(`data:text/javascript;base64,${Buffer.from(orderTypeSource).toString('base64')}`)
+const approvalPages = [
+  read('pages/design/aiConversation/index.vue'),
+  read('pages/design/managerAiConversation/index.vue'),
+  read('pages/design/moldManagerAiConversation/index.vue'),
+]
 
 test('design upload authority unwraps camelCase and snake_case response contracts', () => {
   assert.deepEqual(
@@ -126,17 +131,34 @@ test('parsed design order types constrain UI choices and remain the effective ER
   const parsedRepair = { design_order_type: 'repair_other' }
   assert.equal(orderTypeModule.effectiveDesignImportOrderType(parsedRepair, 'new_model'), 'repair_other')
   assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedRepair, 'new_model'), true)
-  assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedRepair, 'repair_model'), false)
-  assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedRepair, 'change_model'), false)
+  assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedRepair, 'repair_other'), false)
+  assert.equal(orderTypeModule.designApprovalSelectionType(parsedRepair), 'repair_other')
 
   const parsedNew = { designOrderType: 'new_model' }
-  assert.equal(orderTypeModule.effectiveDesignImportOrderType(parsedNew, 'repair_model'), 'new_model')
-  assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedNew, 'repair_model'), true)
+  assert.equal(orderTypeModule.effectiveDesignImportOrderType(parsedNew, 'repair_other'), 'new_model')
+  assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedNew, 'repair_other'), true)
+  assert.equal(orderTypeModule.designApprovalSelectionType(parsedNew), 'new_model')
 
   const parsedSubtype = { designOrderType: 'repair_other', designOrderSubType: 'repair_model' }
-  assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedSubtype, 'change_model'), true)
-  assert.equal(orderTypeModule.effectiveDesignImportOrderType({}, 'change_model'), 'repair_other')
+  assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed(parsedSubtype, 'repair_other'), false)
+  assert.equal(orderTypeModule.designApprovalSelectionType(parsedSubtype), 'repair_other')
+  assert.equal(orderTypeModule.effectiveDesignImportOrderType({}, 'repair_other'), 'repair_other')
   assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed({}, 'new_model'), false)
+})
+
+test('mobile approval configuration uses the Web two-option type contract', () => {
+  assert.deepEqual(
+    orderTypeModule.DESIGN_APPROVAL_TYPE_OPTIONS.map((item) => [item.value, item.label]),
+    [
+      ['new_model', '新模'],
+      ['repair_other', '改模'],
+    ],
+  )
+  for (const page of approvalPages) {
+    assert.match(page, /const designApprovalTypeOptions = DESIGN_APPROVAL_TYPE_OPTIONS/)
+    assert.match(page, /return designApprovalSelectionType\(values\)/)
+    assert.match(page, /(?:design-import-type-group|approval-type-group)[^}]*repeat\(2,/)
+  }
 })
 
 test('mobile design upload exposes change-submit and preserves parsed order types', () => {

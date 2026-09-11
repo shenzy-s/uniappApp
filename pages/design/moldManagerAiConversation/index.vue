@@ -1457,7 +1457,12 @@ import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, dra
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import { applyDesignUploadAuthority, extractDesignUploadAuthority } from '../utils/designUploadAuthority'
-import { designApprovalTypeConflictsWithParsed, effectiveDesignImportOrderType } from '../utils/designImportOrderType'
+import {
+  DESIGN_APPROVAL_TYPE_OPTIONS,
+  designApprovalSelectionType,
+  designApprovalTypeConflictsWithParsed,
+  effectiveDesignImportOrderType
+} from '../utils/designImportOrderType'
 import {
   DESIGN_UPLOAD_COMPLETION_DISPLAY_MS,
   clearPendingDesignUploadProgress,
@@ -1734,11 +1739,7 @@ const designImportRematching = ref(false)
 const localSessions = ref([])
 const historyLoading = ref(false)
 const LOCAL_SESSIONS_KEY = 'design_manager_ai_conversation_sessions'
-const designApprovalTypeOptions = [
-  { label: '新模', value: 'new_model', description: '新模设计审批' },
-  { label: '返修', value: 'repair_model', description: '修模返修审批' },
-  { label: '改模', value: 'change_model', description: '设计改模审批' }
-]
+const designApprovalTypeOptions = DESIGN_APPROVAL_TYPE_OPTIONS
 const designImportPurchaseReasonOptions = [
   { label: '客户设变', value: 'customer_change' },
   { label: '设计异常', value: 'design_abnormal' },
@@ -6938,7 +6939,6 @@ function resolveDesignApprovalProcessCode(designOrderType) {
   return String(designOrderType || 'new_model') === 'new_model' ? 'design_new_model_approval' : 'design_modify_model_approval'
 }
 function designApprovalErpType(type) { return type === 'new_model' ? 'new_model' : 'repair_other' }
-function designApprovalSubType(type) { return type === 'repair_model' || type === 'change_model' ? type : '' }
 function designApprovalProcessCodeLabel(type) { return designApprovalErpType(type) === 'new_model' ? '新模设计审批' : '修模/改模设计审批' }
 function effectiveDesignImportErpType(interaction, selectedType = activeDesignApprovalType.value) {
   return effectiveDesignImportOrderType(designImportRawValues(interaction), selectedType)
@@ -6948,9 +6948,7 @@ function designImportApprovalTypeDisabled(interaction, type) {
 }
 function initialDesignApprovalType(interaction) {
   const values = designImportRawValues(interaction)
-  const subType = firstText(values.designOrderSubType, values.design_order_sub_type)
-  if (subType === 'repair_model' || subType === 'change_model') return subType
-  return firstText(values.designOrderType, values.design_order_type) === 'repair_other' ? 'repair_model' : 'new_model'
+  return designApprovalSelectionType(values)
 }
 function normalizeDesignImportDate(value) {
   const match = firstText(value).match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/)
@@ -7166,7 +7164,7 @@ function buildDesignImportConfirmPayload(interaction) {
   const designOrderType = parsedDesignOrderType || designApprovalErpType(activeDesignApprovalType.value) || resolveDesignImportOrderType(interaction)
   const designOrderSubType = hasParsedDesignOrderSubType
     ? firstText(values.designOrderSubType, values.design_order_sub_type)
-    : (designApprovalSubType(activeDesignApprovalType.value) || resolveDesignImportOrderSubType(interaction))
+    : resolveDesignImportOrderSubType(interaction)
   const approverOverrides = approvalNodes.value
     .filter(approvalNodeCanSelectUser)
     .map((node) => ({
@@ -8358,7 +8356,7 @@ onUnload(() => {
 .design-import-summary { margin-top:14rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:grid; gap:5rpx; }
 .design-import-summary text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; word-break:break-word; }
 .design-import-summary text:last-child { color:#64748b; font-size:21rpx; line-height:1.4; word-break:break-word; }
-.design-import-type-group { margin-top:14rpx; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10rpx; }
+.design-import-type-group { margin-top:14rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
 .design-import-type { min-height:96rpx; margin:0; padding:12rpx 8rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:5rpx; text-align:center; box-sizing:border-box; }
 .design-import-type text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
 .design-import-type text:last-child { color:#64748b; font-size:19rpx; line-height:1.25; }
