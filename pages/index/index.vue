@@ -151,6 +151,10 @@ import {
   resolveReconcileActorType,
 } from '../../utils/reconcileRole'
 import { resolveUserPermissionKeys, resolveUserRoleKeys } from '../../utils/userRole'
+import {
+  navigateToWithSubpackagePreload,
+  preloadSubpackageForPath,
+} from '../../utils/subpackageNavigation'
 import pagesConfig from '../../pages.json'
 
 function toArray(value) {
@@ -3922,7 +3926,7 @@ export default {
         toast.warning('该菜单暂未适配移动端页面')
         return
       }
-      uni.navigateTo({ url: target })
+      navigateToWithSubpackagePreload(target)
     }
 
     function consumePendingAiLandingTarget() {
@@ -3948,8 +3952,7 @@ export default {
         uni.removeStorageSync(AI_LANDING_STACK_TARGET_KEY)
       } catch (error) {}
       setTimeout(() => {
-        uni.navigateTo({
-          url: target,
+        navigateToWithSubpackagePreload(target, {
           complete: () => {
             pendingAiLandingOpening = false
           },
@@ -4050,6 +4053,7 @@ export default {
       checkAuth()
       loadRouterMenus()
       loadHomeBadgeCounts()
+      preloadSubpackageForPath('/pages/purchase/managerAiConversation/index')
       consumePendingAiLandingTarget()
     })
 

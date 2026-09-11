@@ -827,7 +827,7 @@
               </view>
             </view>
 
-            <view class="warehouse-dialog-section">
+            <view v-if="!isPurchaseSupplierInboundTask(activeWarehouseTask)" class="warehouse-dialog-section">
               <view class="detail-title dialog-detail-title">
                 <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? (isOperationPrepTask(activeWarehouseTask) ? '待备料明细' : '待发货明细') : '入库明细' }}</text>
                 <text>{{ warehouseTaskDetails(activeWarehouseTask).length }} 条</text>
@@ -975,7 +975,7 @@
           <button
             v-if="canSubmitWarehouseTask(activeWarehouseTask)"
             class="primary-action"
-            :disabled="workflowSubmitting || warehouseTaskHasNoAvailableInbound(activeWarehouseTask)"
+            :disabled="workflowSubmitting || warehouseTaskHasNoAvailableInbound(activeWarehouseTask) || (isPurchaseSupplierInboundTask(activeWarehouseTask) && purchaseArrivalInvalidActualWeight(activeWarehouseTask))"
             @click="submitWarehouseTask(activeWarehouseTask)"
           >
             <uni-icons :type="warehouseTaskActionIcon(activeWarehouseTask)" size="15" color="#fff" />
@@ -1319,6 +1319,7 @@ const activeWarehouseTask = ref(null)
 const shipmentLogisticsCompany = ref('')
 const shipmentTrackingNo = ref('')
 const shipmentRemark = ref('')
+const purchaseArrivalActualWeights = ref({})
 const reconcileTaskDetails = ref({})
 const reconcileTaskLoadingState = ref({})
 const reconcileTaskErrors = ref({})
@@ -3450,10 +3451,12 @@ function openWarehouseTaskDetail(task = {}) {
   shipmentLogisticsCompany.value = firstText(payload.logisticsCompany, payload.logistics_company)
   shipmentTrackingNo.value = firstText(payload.trackingNo, payload.tracking_no)
   shipmentRemark.value = firstText(payload.remark, payload.note)
+  initializePurchaseArrivalWeights(task)
   nextTick(() => warehouseTaskPopup.value?.open?.())
 }
 function closeWarehouseTaskDetail() {
   warehouseTaskPopup.value?.close?.()
+  purchaseArrivalActualWeights.value = {}
 }
 function sourceLabel(task = {}, payload = {}) {
   if (isOutsourceMaterialSupplyTask(task)) {
@@ -3587,6 +3590,185 @@ function rawMaterialInboundSummary(task = {}) {
     { label: '实际总重量', value: `${rawInboundWeightText(actualTotal)} KG` }
   ]
 }
+function purchaseArrivalTypeLabel(task = {}) {
+  const payload = taskPayload(task)
+  return firstText(payload.inboundTypeLabel, payload.inbound_type_label, '采购入库')
+}
+function purchaseArrivalInboundType(task = {}) {
+  const payload = taskPayload(task)
+  return firstText(payload.inboundType, payload.inbound_type).toLowerCase()
+}
+function isRawMaterialInboundTask(task = {}) {
+  return purchaseArrivalInboundType(task) === 'raw_material'
+    || purchaseArrivalTypeLabel(task).includes('原材料')
+}
+function purchaseArrivalHeaderSubtitle(task = {}) {
+  const payload = taskPayload(task)
+  const deliveryNo = firstText(payload.deliveryNo, payload.delivery_no, task.source_biz_id)
+  const orderNo = firstText(payload.orderNo, payload.order_no)
+  const supplierName = firstText(payload.supplierName, payload.supplier_name, payload.partnerName, payload.partner_name)
+  return `发货单 ${deliveryNo || '-'} · 采购单 ${orderNo || '-'} · ${supplierName || '-'}`
+}
+function purchaseArrivalDetailKey(row = {}, index = 0) {
+  return firstText(row.deliveryDetailId, row.delivery_detail_id, row.supplierDeliveryDetailId, row.supplier_delivery_detail_id, row.id, index)
+}
+function purchaseArrivalMaterialLabel(row = {}) {
+  const materialNo = firstText(row.materialNo, row.material_no, row.partNo, row.part_no)
+  const materialName = firstText(row.materialName, row.material_name, row.partName, row.part_name)
+  return [materialNo, materialName].filter(Boolean).join(' · ') || '-'
+}
+function purchaseArrivalDetailWeight(row = {}) {
+  return firstNumber(row.weight, row.totalWeight, row.total_weight)
+}
+function purchaseArrivalNumberText(value, digits = 3) {
+  const number = firstNumber(value)
+  return number === null ? '-' : String(Number(number.toFixed(digits)))
+}
+function purchaseArrivalWeightText(value) {
+  return purchaseArrivalNumberText(value, 3)
+}
+function purchaseArrivalQuantityText(row = {}) {
+  const quantity = firstNumber(row.quantity, row.qty, row.pendingQuantity, row.pending_quantity, row.deliveryQuantity, row.delivery_quantity) ?? 0
+  const unit = firstText(row.unit, row.unitName, row.unit_name, '件')
+  return `${purchaseArrivalNumberText(quantity)} ${unit}`
+}
+function purchaseArrivalTolerance(row = {}) {
+  const weight = purchaseArrivalDetailWeight(row)
+  const minusPercent = firstNumber(
+    row.weightToleranceMinusPercent,
+    row.weight_tolerance_minus_percent,
+    row.weightToleranceMinusPercentSnapshot,
+    row.weight_tolerance_minus_percent_snapshot
+  ) ?? 0
+  const plusPercent = firstNumber(
+    row.weightTolerancePlusPercent,
+    row.weight_tolerance_plus_percent,
+    row.weightTolerancePlusPercentSnapshot,
+    row.weight_tolerance_plus_percent_snapshot
+  ) ?? 0
+  return {
+    minusPercent: purchaseArrivalNumberText(minusPercent, 3),
+    plusPercent: purchaseArrivalNumberText(plusPercent, 3),
+    lower: weight === null ? null : Number((weight * (1 - minusPercent / 100)).toFixed(3)),
+    upper: weight === null ? null : Number((weight * (1 + plusPercent / 100)).toFixed(3))
+  }
+}
+function purchaseArrivalToleranceText(row = {}) {
+  const tolerance = purchaseArrivalTolerance(row)
+  return `${purchaseArrivalWeightText(tolerance.lower)} ~ ${purchaseArrivalWeightText(tolerance.upper)} KG`
+}
+function purchaseArrivalActualWeightInput(row = {}, index = 0) {
+  return purchaseArrivalActualWeights.value[purchaseArrivalDetailKey(row, index)] ?? ''
+}
+function updatePurchaseArrivalActualWeight(row = {}, index = 0, event = {}) {
+  purchaseArrivalActualWeights.value = {
+    ...purchaseArrivalActualWeights.value,
+    [purchaseArrivalDetailKey(row, index)]: compactText(event.detail?.value)
+  }
+}
+function purchaseArrivalActualWeightNumber(row = {}, index = 0) {
+  const text = compactText(purchaseArrivalActualWeightInput(row, index))
+  return text ? firstNumber(text) : null
+}
+function purchaseArrivalWeightState(row = {}, index = 0) {
+  const input = compactText(purchaseArrivalActualWeightInput(row, index))
+  if (!input) return { tone: 'weight-default', text: '默认一致' }
+  const actualWeight = firstNumber(input)
+  if (actualWeight === null || actualWeight < 0) return { tone: 'weight-invalid', text: '重量无效' }
+  const expectedWeight = purchaseArrivalDetailWeight(row)
+  if (expectedWeight === null) return { tone: 'weight-normal', text: '已填写' }
+  const tolerance = purchaseArrivalTolerance(row)
+  const difference = Number((actualWeight - expectedWeight).toFixed(3))
+  const mismatch = (tolerance.lower !== null && actualWeight < tolerance.lower)
+    || (tolerance.upper !== null && actualWeight > tolerance.upper)
+  const prefix = difference > 0 ? '+' : ''
+  return {
+    tone: mismatch ? 'weight-mismatch' : 'weight-normal',
+    text: `${mismatch ? '超公差' : '公差内'} ${prefix}${purchaseArrivalWeightText(difference)}`
+  }
+}
+function purchaseArrivalSummaryMeta(task = {}) {
+  const payload = taskPayload(task)
+  const details = warehouseTaskDetails(task)
+  const detailQuantity = details.reduce((sum, row) => sum + (firstNumber(
+    row.quantity,
+    row.qty,
+    row.pendingQuantity,
+    row.pending_quantity,
+    row.deliveryQuantity,
+    row.delivery_quantity
+  ) || 0), 0)
+  const pendingQuantity = firstText(
+    payload.pendingQuantity,
+    payload.pending_quantity,
+    payload.quantity,
+    payload.qty,
+    detailQuantity || ''
+  )
+  const expectedWeight = details.reduce((sum, row) => sum + (purchaseArrivalDetailWeight(row) || 0), 0)
+  const actualWeight = details.reduce((sum, row, index) => {
+    const actual = purchaseArrivalActualWeightNumber(row, index)
+    return sum + (actual === null ? (purchaseArrivalDetailWeight(row) || 0) : actual)
+  }, 0)
+  const entries = [
+    { label: '入库类型', value: purchaseArrivalTypeLabel(task) },
+    { label: '待确认数量', value: `${pendingQuantity || '0'} 件` },
+    { label: '明细', value: `${details.length} 条` },
+    { label: '收货点', value: firstText(payload.receiveSiteName, payload.receive_site_name, payload.receiveSite, payload.receive_site, payload.receiverAddress, payload.receiver_address) },
+    { label: '预计到货', value: formatTime(firstText(payload.expectedArrivalTime, payload.expected_arrival_time)) }
+  ]
+  if (isRawMaterialInboundTask(task)) {
+    entries.push(
+      { label: '理论总重量', value: `${purchaseArrivalWeightText(expectedWeight)} KG` },
+      { label: '实际总重量', value: `${purchaseArrivalWeightText(actualWeight)} KG` }
+    )
+  }
+  return entries.map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function purchaseArrivalNotice(task = {}) {
+  return isRawMaterialInboundTask(task)
+    ? '请按磅单填写实际入库重量；未填写默认与理论总重量一致。超出公差范围时，系统随入库自动上报重量异常并转品质处理。'
+    : '仓库只确认实物入库。提交后物料进入“已入库待检”，系统自动派发品质质检任务；如有异常，由品质在质检环节上报，异常来源记录为仓库。'
+}
+function purchaseArrivalInvalidActualWeight(task = {}) {
+  if (!isRawMaterialInboundTask(task)) return false
+  return warehouseTaskDetails(task).some((row, index) => {
+    const input = compactText(purchaseArrivalActualWeightInput(row, index))
+    if (!input) return false
+    const value = firstNumber(input)
+    return value === null || value < 0
+  })
+}
+function purchaseArrivalSubmittedDetails(task = {}) {
+  const payload = taskPayload(task)
+  const deliveryId = firstText(payload.deliveryId, payload.delivery_id, task.source_biz_id)
+  return warehouseTaskDetails(task).map((row, index) => {
+    const detail = {
+      ...row,
+      supplierDeliveryId: deliveryId,
+      supplierDeliveryDetailId: firstText(row.supplierDeliveryDetailId, row.supplier_delivery_detail_id, row.deliveryDetailId, row.delivery_detail_id, row.id),
+      orderId: firstText(row.orderId, row.order_id, row.purchaseOrderId, row.purchase_order_id, payload.orderId, payload.order_id),
+      orderNo: firstText(row.orderNo, row.order_no, row.purchaseOrderNo, row.purchase_order_no, payload.orderNo, payload.order_no),
+      orderDetailId: firstText(row.orderDetailId, row.order_detail_id, row.purchaseOrderDetailId, row.purchase_order_detail_id),
+      inboundQuantity: detailRemainingInboundValue(row, task)
+    }
+    if (isRawMaterialInboundTask(task)) {
+      detail.actualWeight = purchaseArrivalActualWeightNumber(row, index)
+    }
+    return detail
+  })
+}
+function initializePurchaseArrivalWeights(task = {}) {
+  purchaseArrivalActualWeights.value = Object.fromEntries(
+    warehouseTaskDetails(task).map((row, index) => {
+      const actualWeight = firstNumber(row.actualWeight, row.actual_weight)
+      return [
+        purchaseArrivalDetailKey(row, index),
+        actualWeight === null ? '' : purchaseArrivalWeightText(actualWeight)
+      ]
+    })
+  )
+}
 function detailRemainingInboundValue(row = {}, task = {}) {
   const explicitRemaining = firstNumber(
     row.remainingQuantity,
@@ -3718,11 +3900,13 @@ function warehouseOutsourceGroupHint() {
 function warehouseTaskActionLabel(task = {}) {
   if (warehouseTaskHasNoAvailableInbound(task)) return '不可入库'
   const kind = warehouseTaskActionKind(task)
+  if (isPurchaseSupplierInboundTask(task)) return '确认入库'
   if (kind === 'shipment') return isOperationPrepTask(task) ? '备料完成' : '确认发货并生成发货单'
   if (kind === 'arrival') return '到货确认'
   return '入库确认'
 }
 function warehouseTaskActionHint(task = {}) {
+  if (isPurchaseSupplierInboundTask(task)) return '确认后同步更新 ERP，并自动派发品质质检任务'
   if (isOperationPrepTask(task)) return '备料完成即视为发货/收货交接，并通知加工商取货'
   if (warehouseTaskActionKind(task) === 'shipment') return '同一分组一次确认，提交前由 ERP 校验状态'
   return '确认后将同步更新 ERP 状态'
@@ -3789,8 +3973,11 @@ async function submitWarehouseTask(task) {
   try {
     let res = null
     const kind = warehouseTaskActionKind(task)
-    const inboundWarehouse = needsInboundWarehouseSelection(task) ? selectedTaskWarehouse(task) : ''
-    if (needsInboundWarehouseSelection(task) && !inboundWarehouse) {
+    const purchaseArrivalInbound = isPurchaseSupplierInboundTask(task)
+    const inboundWarehouse = purchaseArrivalInbound
+      ? '物料库'
+      : (needsInboundWarehouseSelection(task) ? selectedTaskWarehouse(task) : '')
+    if (!purchaseArrivalInbound && needsInboundWarehouseSelection(task) && !inboundWarehouse) {
       toast.showErrorToast(warehouseMasterError.value || 'ERP 未配置与入库类型匹配的仓库')
       return
     }
@@ -4710,7 +4897,23 @@ onShow(() => {
 .warehouse-detail-overview text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .warehouse-detail-overview text:first-child { color: #64748b; font-size: 19rpx; }
 .warehouse-detail-overview text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 21rpx; font-weight: 900; }
+.purchase-arrival-summary > view:last-child { border-right: 0; }
 .warehouse-dialog-section { padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; }
+.purchase-arrival-notice { padding: 14rpx 16rpx; border: 1rpx solid #bbf7d0; border-radius: 12rpx; background: #f0fdf4; display: flex; align-items: flex-start; gap: 10rpx; color: #166534; font-size: 21rpx; line-height: 1.5; }
+.purchase-arrival-notice > uni-icons { flex: 0 0 auto; }
+.purchase-arrival-notice > text { flex: 1; min-width: 0; }
+.purchase-arrival-section { display: grid; gap: 10rpx; }
+.purchase-arrival-table { min-width: 860rpx; }
+.purchase-arrival-table .detail-row { grid-template-columns: 70rpx 1.5fr 1fr .9fr .8fr; }
+.purchase-arrival-table.has-weight { min-width: 1560rpx; }
+.purchase-arrival-table.has-weight .detail-row { grid-template-columns: 70rpx 1.35fr .9fr .85fr .75fr .9fr 1fr 1.1fr 1fr; }
+.purchase-arrival-weight-cell,.purchase-arrival-tolerance-cell { min-width: 0; padding: 8rpx 10rpx; border-right: 1rpx solid #e2e8f0; display: grid; align-content: center; gap: 5rpx; box-sizing: border-box; }
+.purchase-arrival-weight-cell input { width: 100%; height: 54rpx; padding: 0 10rpx; border: 1rpx solid #cbd5e1; border-radius: 8rpx; background: #fff; color: #0f172a; font-size: 20rpx; box-sizing: border-box; }
+.purchase-arrival-tolerance-cell text { padding: 0; border: 0; color: #64748b; font-size: 18rpx; line-height: 1.35; white-space: normal; }
+.purchase-arrival-tolerance-cell text:first-child { color: #334155; font-weight: 900; }
+.purchase-arrival-table .weight-normal { color: #047857; font-weight: 900; }
+.purchase-arrival-table .weight-default { color: #64748b; }
+.purchase-arrival-table .weight-mismatch,.purchase-arrival-table .weight-invalid { color: #c2410c; font-weight: 900; }
 .dialog-detail-title { margin-top: 0; }
 .dialog-choice-panel,.dialog-facts { margin-top: 0; background: #fff; }
 .shipment-form-section { display: grid; gap: 14rpx; }

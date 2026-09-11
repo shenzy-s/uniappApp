@@ -87,6 +87,14 @@
     ]
   },
   "uniIdRouter": {},
+  "preloadRule": {
+    "pages/index/index": {
+      "network": "all",
+      "packages": [
+        "pages/purchase"
+      ]
+    }
+  },
   "subPackages": [
     {
       "root": "pages/supplyChain",

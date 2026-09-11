@@ -252,3 +252,26 @@ test('委外详情弹层按 Web 规则区分备料完成与确认发货', () => 
   assert.match(page, /trackingNo: isOperationPrepTask\(task\) \? null/)
   assert.match(page, /remark: shipmentRemark\.value \|\| null/)
 })
+
+test('采购待办的五金入库明细和提交契约与 Web 端一致', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const api = read('api/warehouse/aiConversation.js')
+
+  assert.match(page, /isPurchaseSupplierInboundTask\(activeWarehouseTask\)[\s\S]*purchaseArrivalSummaryMeta\(activeWarehouseTask\)/)
+  assert.match(page, /purchaseArrivalHeaderSubtitle\(activeWarehouseTask\)/)
+  assert.match(page, /purchaseArrivalNotice\(activeWarehouseTask\)/)
+  assert.match(page, /\.purchase-arrival-notice > uni-icons \{ flex: 0 0 auto; \}/)
+  assert.match(page, /\.purchase-arrival-notice > text \{ flex: 1; min-width: 0; \}/)
+  assert.match(page, /purchaseArrivalMaterialLabel\(row\)/)
+  assert.match(page, /purchaseArrivalToleranceText\(row\)/)
+  assert.match(page, /purchaseArrivalInvalidActualWeight\(activeWarehouseTask\)/)
+  assert.match(page, /details: purchaseArrivalSubmittedDetails\(task\)/)
+  assert.match(page, /purchaseArrivalInbound\s*\?\s*'物料库'/)
+  assert.match(page, /warehouse: inboundWarehouse/)
+
+  assert.match(api, /actualWeight: firstValue\(row, 'actualWeight', 'actual_weight'\)/)
+  assert.match(api, /weight: firstValue\(row, 'weight', 'totalWeight', 'total_weight'\)/)
+  assert.match(api, /weightToleranceMinusPercent: firstValue\(row, 'weightToleranceMinusPercent'/)
+  assert.match(api, /weightTolerancePlusPercent: firstValue\(row, 'weightTolerancePlusPercent'/)
+  assert.match(api, /'deliveryDetailId',[\s\S]*'delivery_detail_id'/)
+})
