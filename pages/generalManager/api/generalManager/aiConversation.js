@@ -293,6 +293,20 @@ export const generalManagerAiConversationApi = {
     }
   },
 
+  async getApprovalHistory(options = {}) {
+    const limit = Math.min(Math.max(Number(options.limit || 100) || 100, 1), 200)
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/approval-history/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({ limit })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取董事长已处理记录失败', {
+        data: { roleKey: ROLE_CONTEXT.key, items: [] }
+      })
+    }
+  },
+
   async getReconcileStatement(statementId) {
     try {
       const data = await caigouRequest({

@@ -75,7 +75,7 @@ test('总经理 ERP 审批详情消费通用流程与明细契约', () => {
   assert.match(page, /decision\.endsWith\('\.submitted'\)/)
   assert.match(page, /response\.code !== API_CODE_SUCCESS \|\| !isErpApprovalSubmitted\(response\)/)
   assert.match(page, /data\.assistant_message/)
-  assert.match(page, /Promise\.allSettled\(\[loadPriceApprovalInbox\(\), loadRoleQueueTodo\(\)\]\)/)
+  assert.match(page, /Promise\.allSettled\(\[loadPriceApprovalInbox\(\), loadRoleQueueTodo\(\), loadApprovalHistory\(\)\]\)/)
 })
 
 test('董事长审批明细不提供设计订单物料修改入口', () => {

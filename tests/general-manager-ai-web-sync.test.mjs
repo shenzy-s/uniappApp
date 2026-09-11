@@ -49,16 +49,37 @@ test("general manager mobile uses the shared workbench header instead of the leg
   assert.match(workbenchHeaderSource, /has-supplier-tabs \.role-ai-mode-tab\.active\{background:#dce8f5/, "chairman selected tab should match the supplier active state");
 });
 
-test("general manager mobile renders the workbench summary and processed records from existing queues", () => {
+test("general manager mobile renders the workbench summary and processed records from web approval history", () => {
   assert.match(pageSource, /generalManagerSummaryCards/, "todo page should render the five summary cards");
   assert.match(pageSource, /待处理[\s\S]*?价格审批[\s\S]*?定标审批[\s\S]*?对账确认[\s\S]*?已处理记录/, "summary cards should match the web workbench categories");
   assert.match(pageSource, /<view class="general-manager-summary-scroll">/, "mobile summary cards should not use a horizontal scroll-view");
   assert.match(pageSource, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/, "mobile summary cards should fit inside three columns");
   assert.match(pageSource, /\.general-manager-summary-scroll \{\s*overflow-x: hidden;/, "mobile summary cards should not leak horizontally");
-  assert.match(pageSource, /readonlyRoleTasks/, "processed records should come from the returned readonly queue");
+  assert.match(pageSource, /normalizeApprovalHistory/, "processed records should normalize the approval-history response");
   assert.match(pageSource, /processed-record-panel/, "processed records should have a dedicated workbench panel");
   assert.match(pageSource, /isGeneralManagerAwardApproval/, "award approvals must use explicit award evidence");
   assert.match(pageSource, /class="empty-card"/, "the workbench should retain dashed empty states");
+});
+
+test("general manager mobile loads processed records from the web approval-history endpoint", () => {
+  assert.match(apiSource, /getApprovalHistory\(options\s*=\s*\{\}\)/, "approval history API should accept options");
+  assert.match(apiSource, /limit\s*\|\|\s*100/, "approval history should default to the web limit");
+  assert.match(apiSource, /approval-history\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}\$\{buildQuery\(\{\s*limit\s*\}\)\}/, "approval history should use the role-specific web endpoint");
+  assert.match(pageSource, /loadApprovalHistory/, "todo page should load approval history independently");
+  assert.match(pageSource, /readonlyRoleTasks\.value\s*=\s*normalizeApprovalHistory\(response\.data\)/, "processed records should bind to approval-history data");
+  assert.match(pageSource, /Promise\.allSettled\(\[\s*loadRoleQueueTodo\(\),\s*loadApprovalHistory\(\),/, "todo refresh should load the queue and history separately");
+  assert.doesNotMatch(pageSource, /readonlyRoleTasks\.value\s*=\s*summary\.readonlyTasks/, "processed records must not be inferred from the todo queue");
+});
+
+test("general manager processed records open the same read-only approval detail as web", () => {
+  assert.match(pageSource, /@click="openApprovalHistoryDetail\(item\)"/, "processed rows should open their approval detail");
+  assert.match(pageSource, /function openApprovalHistoryDetail\(item\s*=\s*\{\}\)/, "mobile should translate a history record into an approval detail row");
+  assert.match(pageSource, /historyMode:\s*true/, "history detail should explicitly use history mode");
+  assert.match(pageSource, /readOnly:\s*true/, "history detail should never render approval actions");
+  assert.match(pageSource, /focusSection:\s*'approval_history'/, "history detail should focus the same web section");
+  assert.match(pageSource, /historyAction:\s*firstText\(source\.action,\s*source\.historyAction/, "history detail should preserve the processed action");
+  assert.match(pageSource, /const isReadonlyApprovalDetail/, "history detail should have an explicit read-only presentation");
+  assert.match(pageSource, /function isGeneralManagerPriceApprovalTodo[\s\S]*?historyMode === true[\s\S]*?return false/, "history records must not be routed back to the current price todo API");
 });
 
 test("general manager mobile role queue requests the full web todo list", () => {

@@ -219,7 +219,7 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">已处理记录</text>
-                <text class="panel-subtitle">{{ readonlyRoleTasks.length ? `${readonlyRoleTasks.length} 项已完成任务` : '暂无已处理任务' }}</text>
+                <text class="panel-subtitle">{{ readonlyRoleTasks.length ? `${readonlyRoleTasks.length} 项已处理记录` : '暂无已处理记录' }}</text>
               </view>
               <button class="expand-btn" @click="processedRecordsExpanded = !processedRecordsExpanded">
                 <uni-icons :type="processedRecordsExpanded ? 'top' : 'bottom'" size="14" color="#0f172a" />
@@ -232,9 +232,13 @@
                 <uni-icons type="checkbox" size="18" color="#334155" />
                 <view><text>暂无已处理记录</text><text>完成后的审批与对账任务会显示在这里。</text></view>
               </view>
-              <view v-else v-for="item in readonlyRoleTasks" :key="todoKey(item)" class="processed-record-row">
+              <view v-else v-for="item in readonlyRoleTasks" :key="todoKey(item)" class="processed-record-row" @click="openApprovalHistoryDetail(item)">
                 <view><text>{{ todoTitle(item) }}</text><text>{{ todoSubtitle(item) }}</text></view>
-                <view><text class="processed-status">已处理</text><text>{{ todoDate(item) }}</text></view>
+                <view class="processed-record-side">
+                  <text class="processed-status">{{ approvalStatusText(item.action || item.statusLabel) }}</text>
+                  <text>{{ todoDate(item) }}</text>
+                  <text class="processed-record-open">查看详情</text>
+                </view>
               </view>
             </view>
           </view>
@@ -755,7 +759,7 @@
       <view class="price-approval-detail-popup chairman-approval-popup">
         <view class="price-approval-popup-head chairman-approval-popup-head">
           <view>
-            <text class="chairman-approval-popup-title">{{ isPriceApprovalTodoDetail ? '价格审批详情' : '审批详情' }}</text>
+            <text class="chairman-approval-popup-title">{{ isReadonlyApprovalDetail ? '已处理详情' : isPriceApprovalTodoDetail ? '价格审批详情' : '审批详情' }}</text>
             <text class="chairman-approval-popup-subtitle">{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
           </view>
           <button :disabled="priceApprovalActionLoading" @click="closePriceApprovalPopup">
@@ -1258,6 +1262,16 @@ const isPriceApprovalTodoDetail = computed(() => (
   isGeneralManagerPriceApprovalTodo(selectedPriceApproval.value)
   && Object.keys(record(record(priceApprovalDetail.value).todo)).length > 0
 ))
+const isReadonlyApprovalDetail = computed(() => {
+  const selected = record(selectedPriceApproval.value)
+  const detail = normalizedPriceApprovalDetail.value
+  return selected.readOnly === true
+    || selected.read_only === true
+    || selected.historyMode === true
+    || selected.history_mode === true
+    || detail.readOnly === true
+    || detail.historyMode === true
+})
 const chairmanMaterialItemEditSubtitle = computed(() => {
   const item = activeChairmanMaterialEditItem.value || {}
   return [
@@ -1290,14 +1304,16 @@ const outsourceApprovalPricingReady = computed(() => {
   ].some((value) => value !== undefined && value !== null && value !== ''))
 })
 const canApproveErpApproval = computed(() => (
-  isPriceApprovalTodoDetail.value
+  !isReadonlyApprovalDetail.value
+    && (isPriceApprovalTodoDetail.value
     ? priceApprovalTodoPending.value && normalizedPriceApprovalDetail.value.summary.canApprove !== false
-    : erpApprovalActions.value.includes('approve')
+    : erpApprovalActions.value.includes('approve'))
 ))
 const canRejectErpApproval = computed(() => (
-  isPriceApprovalTodoDetail.value
+  !isReadonlyApprovalDetail.value
+    && (isPriceApprovalTodoDetail.value
     ? priceApprovalTodoPending.value
-    : erpApprovalActions.value.includes('reject')
+    : erpApprovalActions.value.includes('reject'))
 ))
 const canSubmitPriceApproval = computed(() => {
   const detail = normalizedPriceApprovalDetail.value
@@ -2024,6 +2040,13 @@ function isValidPriceApprovalTodoId(value) {
 }
 
 function isGeneralManagerPriceApprovalTodo(row = {}) {
+  if (
+    row.historyMode === true
+    || row.history_mode === true
+    || row.readOnly === true
+    || row.read_only === true
+    || firstText(row.focusSection, row.focus_section).toLowerCase() === 'approval_history'
+  ) return false
   const todoId = priceApprovalTodoId(row)
   return isGeneralManagerPriceApproval(row)
     && (priceApprovalSourceMode(row) === PRICE_APPROVAL_TODO_SOURCE_MODE || isErpPriceApprovalRoleTask(row))
@@ -2114,6 +2137,16 @@ function normalizePriceApprovalDetail(value = {}) {
     selected.requestNo,
     selected.request_no
   )
+  const historyMode = [source, data, selected, authoritativeSelected].some((candidate) => {
+    const value = record(candidate)
+    return value.historyMode === true
+      || value.history_mode === true
+      || String(value.focusSection || value.focus_section || '').toLowerCase() === 'approval_history'
+  })
+  const readOnly = historyMode || [source, data, selected, authoritativeSelected].some((candidate) => {
+    const value = record(candidate)
+    return value.readOnly === true || value.read_only === true
+  })
   return {
     summary: {
       title: firstText(summarySource.title, todo.title, source.title, request.title, selected.title, detailWidget.title, '审批详情'),
@@ -2273,6 +2306,8 @@ function normalizePriceApprovalDetail(value = {}) {
       selected.source_mode,
       PRICE_APPROVAL_TODO_SOURCE_MODE
     ),
+    readOnly,
+    historyMode,
     actions: normalizeApprovalDetailActions({
       source,
       data,
@@ -3200,6 +3235,23 @@ function buildPriceApprovalDetailPayload(row = {}) {
   const todoId = priceApprovalTodoId(row)
   const businessType = approvalBusinessTypeFromRow(row)
   const sourceMode = priceApprovalSourceMode(row)
+  const historyMode = row.historyMode === true
+    || row.history_mode === true
+    || firstText(row.focusSection, row.focus_section).toLowerCase() === 'approval_history'
+  if (historyMode) {
+    return cleanRecord({
+      requestId: approvalRequestId(row),
+      requestNo: firstText(row.businessNo, row.business_no, row.requestNo, row.request_no),
+      instanceId: approvalInstanceId(row),
+      sourceMode: sourceMode || 'workflow',
+      businessType,
+      processCode: approvalProcessCode(row),
+      readOnly: true,
+      historyMode: true,
+      historyAction: firstText(row.historyAction, row.history_action, row.action),
+      focusSection: 'approval_history'
+    })
+  }
   if (
     businessType === 'purchase_price_approval'
     && (sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE || isErpPriceApprovalRoleTask(row))
@@ -3398,12 +3450,6 @@ function isActiveFinanceTask(task = {}) {
   return ACTIVE_TASK_STATUSES.includes(status)
 }
 
-function isReadonlyReconcileReceipt(task = {}) {
-  return String(task?.status || '').trim().toLowerCase() === 'completed'
-    && String(task?.domain || '').trim().toLowerCase() === 'reconcile'
-    && String(task?.task_type || task?.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
-}
-
 function isGeneralManagerReconcileTask(task = {}) {
   return isReconcileRoleTask(task, 'general_manager')
 }
@@ -3447,18 +3493,38 @@ function isGeneralManagerVisibleTask(task = {}) {
 function normalizeRoleQueueSummary(data = {}) {
   const source = data?.data && typeof data.data === 'object' ? data.data : data
   const directActive = normalizeList(source.activeTasks || source.active_tasks)
-  const directReadonly = normalizeList(source.readonlyTasks || source.readonly_tasks)
-  if (directActive.length || directReadonly.length) {
+  if (directActive.length) {
     return {
-      activeTasks: dedupeReconcileRoleTasks(directActive, 'general_manager').filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask),
-      readonlyTasks: directReadonly
+      activeTasks: dedupeReconcileRoleTasks(directActive, 'general_manager').filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask)
     }
   }
   const allTasks = normalizeList(source.items || source.tasks || source)
   return {
-    activeTasks: dedupeReconcileRoleTasks(allTasks, 'general_manager').filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask),
-    readonlyTasks: allTasks.filter(isReadonlyReconcileReceipt)
+    activeTasks: dedupeReconcileRoleTasks(allTasks, 'general_manager').filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask)
   }
+}
+
+function normalizeApprovalHistory(data = {}) {
+  const source = data?.data && typeof data.data === 'object' ? data.data : data
+  return normalizeList(source.items || source.rows || source)
+    .map((item) => {
+      const row = record(item)
+      const businessNo = firstText(row.businessNo, row.business_no)
+      const nodeName = firstText(row.nodeName, row.node_name)
+      const initiatorName = firstText(row.initiatorName, row.initiator_name)
+      const comment = firstText(row.comment)
+      const detail = [
+        nodeName,
+        initiatorName ? `发起人：${initiatorName}` : ''
+      ].filter(Boolean).join(' · ')
+      return {
+        ...row,
+        statementNo: firstText(row.statementNo, row.statement_no, businessNo),
+        statusLabel: approvalStatusText(row.action),
+        subtitle: firstText(comment ? `处理意见：${comment}` : '', detail)
+      }
+    })
+    .filter((item) => firstText(item.id, item.instanceId, item.businessNo, item.title))
 }
 
 function generalManagerReconcilePayload(task = {}) {
@@ -3931,7 +3997,14 @@ async function loadRoleQueueTodo({ syncPriceApprovals = false } = {}) {
   const summary = normalizeRoleQueueSummary(response.data)
   if (syncPriceApprovals) await loadPriceApprovalInbox()
   todoItems.value = summary.activeTasks
-  readonlyRoleTasks.value = summary.readonlyTasks
+}
+
+async function loadApprovalHistory() {
+  const response = await generalManagerAiConversationApi.getApprovalHistory({ limit: 100 })
+  if (response.code !== API_CODE_SUCCESS) {
+    throw new Error(response.message || '读取董事长已处理记录失败')
+  }
+  readonlyRoleTasks.value = normalizeApprovalHistory(response.data)
 }
 
 async function loadTodo() {
@@ -3940,12 +4013,12 @@ async function loadTodo() {
   try {
     const results = await Promise.allSettled([
       loadRoleQueueTodo(),
+      loadApprovalHistory(),
       loadPriceApprovalInbox(),
       loadArchivedStatements()
     ])
     if (results[0].status === 'rejected') {
       todoItems.value = []
-      readonlyRoleTasks.value = []
     }
   } finally {
     todoLoading.value = false
@@ -3997,6 +4070,35 @@ async function openPriceApproval(row = {}) {
   } finally {
     priceApprovalDetailLoading.value = false
   }
+}
+
+function openApprovalHistoryDetail(item = {}) {
+  const source = record(item)
+  const requestId = firstText(
+    source.businessId,
+    source.business_id,
+    source.requestId,
+    source.request_id
+  )
+  if (!isValidPriceApprovalTodoId(requestId)) {
+    toast.showErrorToast('当前记录缺少业务标识，无法查看详情')
+    return
+  }
+  openPriceApproval({
+    ...source,
+    requestId,
+    requestNo: firstText(source.businessNo, source.business_no, source.requestNo, source.request_no),
+    taskId: '',
+    todoId: '',
+    sourceMode: 'workflow',
+    businessType: approvalBusinessTypeFromRow(source),
+    processCode: firstText(source.processCode, source.process_code),
+    readOnly: true,
+    historyMode: true,
+    historyAction: firstText(source.action, source.historyAction, source.history_action),
+    focusSection: 'approval_history',
+    title: firstText(source.title, source.businessNo, source.business_no)
+  })
 }
 
 function resetPriceApprovalDetail() {
@@ -4250,7 +4352,7 @@ async function submitPriceApproval(action) {
       priceApprovalPopup.value?.close()
       resetPriceApprovalDetail()
       toast.showSuccessToast(action === 'approve' ? 'ERP 审批已通过' : 'ERP 审批已驳回')
-      await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo()])
+      await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo(), loadApprovalHistory()])
       return
     }
     const payload = cleanRecord({
@@ -4284,7 +4386,7 @@ async function submitPriceApproval(action) {
     } else {
       toast.showSuccessToast(action === 'approve' ? 'ERP 审批已通过' : 'ERP 审批已驳回')
     }
-    await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo()])
+    await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo(), loadApprovalHistory()])
   } catch (error) {
     toast.showErrorToast(erpApprovalFailureMessage(error, 'ERP 审批提交失败'))
     if (isStalePriceApprovalError(error)) await loadPriceApprovalInbox()
@@ -4907,7 +5009,7 @@ function todoStatus(item = {}) {
 
 function todoDate(item = {}) {
   const statement = statementRecord(item)
-  const text = displayText(item.updatedAt || item.updated_at || item.createdAt || item.created_at || statement.updatedAt || statement.updated_at || statement.createdAt || statement.created_at, '')
+  const text = displayText(item.actionTime || item.action_time || item.updatedAt || item.updated_at || item.createdAt || item.created_at || statement.updatedAt || statement.updated_at || statement.createdAt || statement.created_at, '')
   const normalized = text.replace('T', ' ')
   const full = normalized.match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
   if (full) return `${full[2]}/${full[3]} ${full[4]}:${full[5]}`
@@ -5914,6 +6016,8 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .processed-record-row > view:first-child text:last-child, .processed-record-row > view:last-child text:last-child { overflow: hidden; color: #64748b; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
 .processed-record-row > view:last-child { flex: 0 0 auto; justify-items: end; }
 .processed-status { padding: 3rpx 9rpx; border: 1rpx solid #9ce0bd; border-radius: 999rpx; background: #ecfdf3; color: #25845c; font-size: 18rpx; font-weight: 900; }
+.processed-record-open { color: #2563eb !important; font-size: 19rpx; font-weight: 900; }
+.processed-record-row:active { background: #f8fbff; }
 
 @media (max-width: 767px) {
   .finance-page .body-inner {
