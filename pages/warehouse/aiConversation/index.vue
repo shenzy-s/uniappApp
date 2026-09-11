@@ -1299,6 +1299,7 @@ const localSessions = ref([])
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+let roleQueueRequestSeq = 0
 const completedRoleTaskKeys = ref([])
 const warehouseReconcileOpen = ref(false)
 const warehousePrimaryOpen = ref(false)
@@ -2192,17 +2193,24 @@ async function loadResidentSession() {
   }
 }
 async function loadRoleQueue() {
+  const requestSeq = ++roleQueueRequestSeq
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
     const res = await warehouseAiConversationApi.getRoleQueueSummary(undefined, { itemLimit: 200, forceRefresh: true, syncErpState: true })
+    if (requestSeq !== roleQueueRequestSeq) return false
     if (res.code !== API_CODE_SUCCESS) {
       roleQueueError.value = res.message || '加载仓库待办失败'
-      return
+      return false
     }
     roleQueueSummary.value = res.data || {}
+    return true
+  } catch (error) {
+    if (requestSeq !== roleQueueRequestSeq) return false
+    roleQueueError.value = error?.message || '加载仓库待办失败'
+    return false
   } finally {
-    roleQueueLoading.value = false
+    if (requestSeq === roleQueueRequestSeq) roleQueueLoading.value = false
   }
 }
 function reconcileResponseData(response) {
@@ -4011,11 +4019,15 @@ async function submitWarehouseTask(task) {
     }
     if (!res || res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res?.message || '提交失败')
+      await loadTodoPage()
       return
     }
     dismissCompletedRoleTask(task)
     toast.showSuccessToast(res.data?.message || '已提交 ERP')
     closeWarehouseTaskDetail()
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '仓库待办处理失败')
     await loadTodoPage()
   } finally {
     workflowSubmitting.value = false
