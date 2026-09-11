@@ -4995,12 +4995,7 @@ function approvalMaterialCardIndex(row = {}, rowIndex = 0) {
 }
 function approvalMaterialCardColumns(section = {}) {
   const identityKeys = new Set(['seq', 'materialno', 'material_no', 'code', 'materialcode', 'material_code', 'materialname', 'material_name', 'name', 'partname', 'part_name'])
-  return widgetColumns(section).filter((column) => !identityKeys.has(firstText(column.key, column.prop, column.field).toLowerCase()) && !isApprovalActionColumn(column) && !isApprovalMaterialCardStatusColumn(column) && !isApprovalMaterialCardAuxiliaryColumn(column))
-}
-function isApprovalMaterialCardAuxiliaryColumn(column = {}) {
-  const key = firstText(column.key, column.prop, column.field).toLowerCase()
-  const label = firstText(column.label, column.title, column.name)
-  return ['materialtype', 'material_type', 'materialshape', 'material_shape'].includes(key) || label === '材料类型'
+  return widgetColumns(section).filter((column) => !identityKeys.has(firstText(column.key, column.prop, column.field).toLowerCase()) && !isApprovalActionColumn(column) && !isApprovalMaterialCardStatusColumn(column))
 }
 function isApprovalMaterialCardStatusColumn(column = {}) {
   const key = firstText(column.key, column.prop, column.field).toLowerCase()

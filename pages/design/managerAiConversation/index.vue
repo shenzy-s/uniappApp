@@ -1552,6 +1552,7 @@ import {
   designUploadPreviewBrandOptions,
   designUploadPreviewCalculationProcessValue,
   designUploadPreviewEditorKind,
+  designUploadPreviewHardwareTypeValue,
   designUploadPreviewRowValue,
   designUploadPreviewQuantityErrors,
   designUploadRepriceResult,
@@ -5125,13 +5126,7 @@ function approvalMaterialCardIndex(row = {}, rowIndex = 0) {
 }
 function approvalMaterialCardColumns(section = {}) {
   const identityKeys = new Set(['seq', 'materialno', 'material_no', 'code', 'materialcode', 'material_code', 'materialname', 'material_name', 'name', 'partname', 'part_name'])
-  return widgetColumns(section).filter((column) => !identityKeys.has(firstText(column.key, column.prop, column.field).toLowerCase()) && !isApprovalActionColumn(column) && !isApprovalMaterialCardStatusColumn(column) && !isApprovalMaterialCardAuxiliaryColumn(column))
-}
-function isApprovalMaterialCardAuxiliaryColumn(column = {}) {
-  const key = firstText(column.key, column.prop, column.field).toLowerCase()
-  const label = firstText(column.label, column.title, column.name)
-  return ['materialtype', 'material_type', 'materialshape', 'material_shape'].includes(key)
-    || label === '材料类型'
+  return widgetColumns(section).filter((column) => !identityKeys.has(firstText(column.key, column.prop, column.field).toLowerCase()) && !isApprovalActionColumn(column) && !isApprovalMaterialCardStatusColumn(column))
 }
 function isApprovalMaterialCardStatusColumn(column = {}) {
   const key = firstText(column.key, column.prop, column.field).toLowerCase()
@@ -5916,8 +5911,7 @@ function designImportCellValue(interaction, row, column) {
   if (rowCache?.has(column.key)) return rowCache.get(column.key)
   let value
   if (column.key === 'material_type' && designImportSheetType(interaction) === 'hardware') {
-    const attachedShape = designImportAttachedOrderShape(displayRow)
-    value = attachedShape === '-' ? designImportRowValue(displayRow, 'material_type', 'materialType', 'type') : attachedShape
+    value = designImportHardwareTypeValue(displayRow)
   } else {
     const aliases = {
       qty: ['quantity', 'num'],
@@ -6796,7 +6790,13 @@ function designImportAttachedOrderShape(row = {}) {
   const value = designImportRowValue(row, 'attached_order_material_shape', 'attachedOrderMaterialShape')
   const materialType = firstText(designImportRowValue(row, 'material_type', 'materialType'))
   const remark = firstText(designImportRowValue(row, 'remark', 'note', '备注'))
-  return value || materialType || (remark.includes('附图订购') ? '未识别' : '-')
+  return value || (materialType.includes('附图订购') || remark.includes('附图订购') ? '未识别' : '-')
+}
+function designImportHardwareTypeValue(row = {}) {
+  return designUploadPreviewHardwareTypeValue({
+    ...designImportRawRow(row),
+    ...designImportRowSource(row),
+  })
 }
 function designImportSteelColumnHasValue(rows, column) {
   if (DESIGN_IMPORT_STEEL_ALWAYS_VISIBLE_COLUMNS.has(column.key)) return true

@@ -919,6 +919,29 @@ export function designUploadPreviewCalculationProcessValue(row = {}) {
   return processValues[0] || calculationValueCandidates(row, DESIGN_UPLOAD_PRICE_FORMULA_KEYS)[0] || ''
 }
 
+export function designUploadPreviewHardwareTypeValue(row = {}) {
+  const materialType = text(designUploadPreviewRowValue(row, 'material_type', 'materialType'))
+  if (materialType.includes('附图订购')) {
+    const attachedShape = text(designUploadPreviewRowValue(
+      row,
+      'attached_order_material_shape',
+      'attachedOrderMaterialShape',
+    ))
+    const manuallyEdited = ['1', 'true', 'yes'].includes(text(designUploadPreviewRowValue(
+      row,
+      'attachedOrderShapeManuallyEdited',
+      'attached_order_shape_manually_edited',
+    )).toLowerCase())
+    const calculation = text(designUploadPreviewCalculationProcessValue(row))
+    if (!manuallyEdited && calculation.includes('附图类型未识别')) return '未识别'
+    return attachedShape || '未识别'
+  }
+  return text(designUploadPreviewRowValue(row, 'hardware_type', 'hardwareType'))
+    || text(designUploadPreviewRowValue(row, 'drawing_part_category', 'drawingPartCategory'))
+    || materialType
+    || '-'
+}
+
 function hardwareCalculationText(row = {}) {
   // The ERP calculation process is authoritative.  Older CSV rows can still
   // carry a stale price_formula, so concatenating both sources makes price

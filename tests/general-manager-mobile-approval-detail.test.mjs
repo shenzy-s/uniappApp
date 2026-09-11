@@ -41,6 +41,7 @@ test('总经理 ERP 审批详情消费通用流程与明细契约', () => {
   assert.match(page, /normalizeApprovalDetailActions/)
   assert.match(page, /values\.rejectSupported === true/)
   assert.match(page, /normalizeList\(actionField\?\.options\)/)
+  assert.match(page, /businessType === 'design_order'[\s\S]*?return fields\s*\n\s*}\s*\n\s*return fields\.slice\(0, 8\)/)
   assert.match(page, /label: '审批流程'/)
   assert.match(page, /label: '当前节点'/)
   assert.match(page, /label: '发起人'/)

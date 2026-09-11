@@ -1119,6 +1119,7 @@ import {
   designUploadPreviewBrandOptions,
   designUploadPreviewCalculationProcessValue,
   designUploadPreviewEditorKind,
+  designUploadPreviewHardwareTypeValue,
   designUploadPreviewRowValue,
   designUploadPreviewQuantityErrors,
   designUploadRepriceResult,
@@ -3771,8 +3772,7 @@ function designImportCellValue(interaction, row, column) {
   if (rowCache?.has(column.key)) return rowCache.get(column.key)
   let value
   if (column.key === 'material_type' && designImportSheetType(interaction) === 'hardware') {
-    const attachedShape = designImportAttachedOrderShape(displayRow)
-    value = attachedShape === '-' ? designImportRowValue(displayRow, 'material_type', 'materialType', 'type') : attachedShape
+    value = designImportHardwareTypeValue(displayRow)
   } else {
     const aliases = {
       qty: ['quantity', 'num'],
@@ -4664,6 +4664,12 @@ function designImportAttachedOrderShape(row = {}) {
   const materialType = firstText(designImportRowValue(row, 'material_type', 'materialType'))
   const remark = firstText(designImportRowValue(row, 'remark', 'note', '备注'))
   return materialType.includes('附图订购') || remark.includes('附图订购') ? '未识别' : '-'
+}
+function designImportHardwareTypeValue(row = {}) {
+  return designUploadPreviewHardwareTypeValue({
+    ...designImportRawRow(row),
+    ...designImportRowSource(row),
+  })
 }
 function designImportFixedColumns(interaction) {
   return designImportSheetType(interaction) === 'steel' ? DESIGN_IMPORT_STEEL_COLUMNS : DESIGN_IMPORT_HARDWARE_COLUMNS

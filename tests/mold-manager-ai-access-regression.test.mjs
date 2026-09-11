@@ -8,8 +8,6 @@ const homePage = readFileSync(new URL('../pages/index/index.vue', import.meta.ur
 const userRole = readFileSync(new URL('../utils/userRole.js', import.meta.url), 'utf8')
 const managerApi = readFileSync(new URL('../pages/design/api/design/managerAiConversation.js', import.meta.url), 'utf8')
 const designApproval = readFileSync(new URL('../pages/design/utils/designApproval.js', import.meta.url), 'utf8')
-const moldManagerApi = readFileSync(new URL('../../management-system/ruoyi-fastapi-backend/agent/backend/app/routers/procurement.py', import.meta.url), 'utf8')
-const designOrderController = readFileSync(new URL('../../management-system/ruoyi-fastapi-backend/module_admin/controller/design_order_controller.py', import.meta.url), 'utf8')
 
 test('模具总经理 AI 页面仅按 mold_manager 角色授权', () => {
   assert.match(managerPage, /isMoldManager\s*\? \[\]\s*:\s*\['ai:procurementConversation:designManager'\]/)
@@ -55,14 +53,8 @@ test('普通总经理不会被模具总经理页面角色守卫放行', () => {
   assert.match(homePage, /name: '董事长工作台'[\s\S]*?permissions: \['ai:procurementConversation:generalManager'\][\s\S]*?accessRoles: \['general_manager'\][\s\S]*?exactRoles: \['general_manager'\]/)
 })
 
-test('模具总经理可在审批阶段修改物料明细，且 API 不会被角色门禁拦截', () => {
-  for (const page of [managerPage, entryPage]) {
-    assert.match(page, /\['design_manager', 'mold_manager'\]\.includes\(managerRoleKey\.value\)/)
-  }
-  assert.match(moldManagerApi, /DESIGN_APPROVAL_ROLE_KEYS = \{[\s\S]*"design_manager",[\s\S]*"mold_manager",[\s\S]*"general_manager",/)
-  assert.match(designOrderController, /"mold_manager",/)
-  const updateStart = designOrderController.indexOf('async def update_design_order_item(')
-  const updateEnd = designOrderController.indexOf('\n\n@design_order_controller', updateStart)
-  const updateEndpoint = designOrderController.slice(updateStart, updateEnd)
-  assert.match(updateEndpoint, /_ensure_design_order_approve_auth\(current_user\)/)
+test('模具总经理审批物料保持只读并走独立工作台', () => {
+  assert.match(entryPage, /if \(managerRoleKey\.value === 'mold_manager'\) return false/)
+  assert.match(entryPage, /function openApprovalMaterialItem\(row = \{\}\) \{[\s\S]*?if \(approvalItemEditable\(row\)\)/)
+  assert.match(entryPage, /function approvalMaterialCardColumns\(section = \{\}\)/)
 })

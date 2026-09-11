@@ -2636,6 +2636,10 @@ function approvalDetailFields(section = {}, row = {}) {
       const preferred = fields.filter((field) => preferredKeys.has(field.key))
       if (preferred.length) return preferred
     }
+    if (normalizedPriceApprovalDetail.value.businessType === 'design_order') {
+      // 修改模审批需要完整保留材料类型、供应商和修改原因等只读核对字段。
+      return fields
+    }
     return fields.slice(0, 8)
   }
   return [

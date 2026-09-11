@@ -262,7 +262,7 @@ test('主管审批深链只读、防重、身份和权威刷新契约保持严�
   assert.match(managerPage, /const approvalActionBlocked = computed\(\(\) => Boolean\([\s\S]*?approvalActionLoading\.value/)
   assert.match(managerPage, /const approvalApproveActionBlocked = computed\(\(\) => Boolean\([\s\S]*?approvalBusinessVersionMissing\.value/)
   assert.match(managerPage, /const approvalRejectActionBlocked = computed\(\(\) => approvalActionBlocked\.value/)
-  assert.match(managerPage, /<view v-if="!approvalReadOnly" class="approval-actions">/)
+  assert.match(managerPage, /<view v-if="!approvalReadOnly && !approvalDetailLoading" class="approval-actions">/)
   assert.match(managerPage, /approvalExpectedDateRequired && !approvalReadOnly/)
   assert.match(managerPage, /async function submitApproval\(action\) \{[\s\S]*?if \(approvalReadOnly\.value\)/)
   assert.match(managerPage, /openApprovalDetail\(target, \{[\s\S]*?readOnly: firstText\(options\.mode\)\.toLowerCase\(\) === 'view'/)
