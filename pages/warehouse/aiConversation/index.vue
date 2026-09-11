@@ -774,7 +774,7 @@
               <text class="tag blue">{{ isOperationPrepTask(activeWarehouseTask) ? '备料通知' : warehouseTaskBadge(activeWarehouseTask) }}</text>
             </view>
             <text>{{ warehouseTaskTitle(activeWarehouseTask) }}</text>
-            <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? '委外供料发货' : '仓库待处理' }}</text>
+            <text>{{ warehouseTaskDialogSubtitle(activeWarehouseTask) }}</text>
           </view>
           <button class="dialog-close" @click="closeWarehouseTaskDetail">
             <uni-icons type="closeempty" size="19" color="#64748b" />
@@ -783,8 +783,8 @@
 
         <scroll-view class="warehouse-task-dialog-scroll" scroll-y :show-scrollbar="false">
             <view class="warehouse-task-dialog-content">
-            <view class="warehouse-detail-overview">
-              <view v-for="meta in (isOutsourceMaterialSupplyTask(activeWarehouseTask) ? warehouseOutsourceExpandedMeta(activeWarehouseTask) : (warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? processorInboundPrimaryMeta(activeWarehouseTask) : warehouseTaskExpandedMeta(activeWarehouseTask)))" :key="meta.label">
+            <view :class="['warehouse-detail-overview', { 'raw-inbound-overview': isRawMaterialInboundTask(activeWarehouseTask) }]">
+              <view v-for="meta in (isRawMaterialInboundTask(activeWarehouseTask) ? rawMaterialInboundSummary(activeWarehouseTask) : (isOutsourceMaterialSupplyTask(activeWarehouseTask) ? warehouseOutsourceExpandedMeta(activeWarehouseTask) : (warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? processorInboundPrimaryMeta(activeWarehouseTask) : warehouseTaskExpandedMeta(activeWarehouseTask))))" :key="meta.label">
                 <text>{{ meta.label }}</text>
                 <text>{{ meta.value }}</text>
               </view>
@@ -797,7 +797,7 @@
               </view>
             </view>
 
-            <view v-if="needsInboundWarehouseSelection(activeWarehouseTask)" class="inbound-choice-panel dialog-choice-panel">
+            <view v-if="needsInboundWarehouseSelection(activeWarehouseTask) && !isRawMaterialInboundTask(activeWarehouseTask)" class="inbound-choice-panel dialog-choice-panel">
               <view class="inbound-choice-field">
                 <text>入库目标</text>
                 <picker
@@ -835,8 +835,93 @@
               <view v-if="warehouseTaskHasNoAvailableInbound(activeWarehouseTask)" class="inbound-conflict-note">
                 当前发货单的采购明细已被其他入库单占用，剩余可入库数量为 0。明细仅供核对，不能重复入库。
               </view>
-              <scroll-view class="table-scroll" scroll-x>
-                <view :class="['detail-table', { 'inbound-columns': warehouseTaskUsesInboundColumns(activeWarehouseTask) }]">
+              <view v-if="isRawMaterialInboundTask(activeWarehouseTask)" class="raw-inbound-notice">
+                请按磅秤填写实际入库重量；未填写默认与理论总重量一致。超出公差范围时，系统随入库自动上报重量异常并转品质处理。
+              </view>
+              <view v-if="isRawMaterialInboundTask(activeWarehouseTask)" class="raw-inbound-mobile-list">
+                <view v-if="!warehouseTaskDetails(activeWarehouseTask).length" class="detail-empty">当前待办没有返回明细。</view>
+                <view
+                  v-for="(row, rowIndex) in warehouseTaskDetails(activeWarehouseTask)"
+                  :key="`raw-inbound-mobile-detail-${rowIndex}`"
+                  :class="['raw-inbound-mobile-row', { 'is-weight-mismatch': rawInboundWeightMismatch(activeWarehouseTask, row, rowIndex) }]"
+                >
+                  <view class="raw-inbound-mobile-row-head">
+                    <text>{{ rowIndex + 1 }} · {{ rawInboundMaterialLabel(row) }}</text>
+                    <text>{{ detailQuantity(row) }}{{ firstText(row.unit, row.unitName, row.unit_name, '件') }}</text>
+                  </view>
+                  <view class="raw-inbound-mobile-fields">
+                    <view>
+                      <text>规格</text>
+                      <text>{{ firstText(row.specification, row.spec, '-') }}</text>
+                    </view>
+                    <view>
+                      <text>模具号</text>
+                      <text>{{ firstText(row.moldNo, row.mold_no, '-') }}</text>
+                    </view>
+                    <view>
+                      <text>理论重量</text>
+                      <text>{{ rawInboundWeightText(rawInboundExpectedWeight(row)) }} KG</text>
+                    </view>
+                    <view>
+                      <text>实际入库重量(KG)</text>
+                      <input
+                        :value="rawInboundActualWeightInput(activeWarehouseTask, row, rowIndex)"
+                        type="number"
+                        :placeholder="rawInboundActualWeightPlaceholder(row)"
+                        @input="changeRawInboundActualWeight(activeWarehouseTask, row, rowIndex, $event)"
+                      />
+                    </view>
+                    <view class="full">
+                      <text>公差范围</text>
+                      <text>{{ rawInboundToleranceText(row) }} · {{ rawInboundToleranceRangeText(row) }}</text>
+                    </view>
+                    <view class="full">
+                      <text>重量判断</text>
+                      <text :class="rawInboundWeightStateClass(activeWarehouseTask, row, rowIndex)">{{ rawInboundWeightStateText(activeWarehouseTask, row, rowIndex) }}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+              <scroll-view
+                :class="['table-scroll', { 'raw-inbound-table-scroll': isRawMaterialInboundTask(activeWarehouseTask) }]"
+                scroll-x
+                :show-scrollbar="isRawMaterialInboundTask(activeWarehouseTask)"
+                @touchmove.stop
+              >
+                <view v-if="isRawMaterialInboundTask(activeWarehouseTask)" class="raw-inbound-detail-table">
+                  <view class="raw-inbound-detail-row raw-inbound-detail-head">
+                    <text>序号</text>
+                    <text>物料/零件</text>
+                    <text>规格</text>
+                    <text>模具号</text>
+                    <text>总重量(KG)</text>
+                    <text>实际入库重量(KG)</text>
+                    <text>公差范围</text>
+                    <text>重量判断</text>
+                    <text>本次确认</text>
+                  </view>
+                  <view v-if="!warehouseTaskDetails(activeWarehouseTask).length" class="detail-empty">当前待办没有返回明细。</view>
+                  <view v-for="(row, rowIndex) in warehouseTaskDetails(activeWarehouseTask)" :key="`raw-inbound-detail-${rowIndex}`" :class="['raw-inbound-detail-row', { 'is-weight-mismatch': rawInboundWeightMismatch(activeWarehouseTask, row, rowIndex) }]">
+                    <text>{{ rowIndex + 1 }}</text>
+                    <text>{{ rawInboundMaterialLabel(row) }}</text>
+                    <text>{{ firstText(row.specification, row.spec, '-') }}</text>
+                    <text>{{ firstText(row.moldNo, row.mold_no, '-') }}</text>
+                    <text>{{ rawInboundWeightText(rawInboundExpectedWeight(row)) }}</text>
+                    <input
+                      :value="rawInboundActualWeightInput(activeWarehouseTask, row, rowIndex)"
+                      type="number"
+                      :placeholder="rawInboundActualWeightPlaceholder(row)"
+                      @input="changeRawInboundActualWeight(activeWarehouseTask, row, rowIndex, $event)"
+                    />
+                    <view class="raw-inbound-tolerance">
+                      <text>{{ rawInboundToleranceText(row) }}</text>
+                      <text>{{ rawInboundToleranceRangeText(row) }}</text>
+                    </view>
+                    <text :class="rawInboundWeightStateClass(activeWarehouseTask, row, rowIndex)">{{ rawInboundWeightStateText(activeWarehouseTask, row, rowIndex) }}</text>
+                    <text>{{ detailQuantity(row) }}{{ firstText(row.unit, row.unitName, row.unit_name, '件') }}</text>
+                  </view>
+                </view>
+                <view v-else :class="['detail-table', { 'inbound-columns': warehouseTaskUsesInboundColumns(activeWarehouseTask) }]">
                   <view class="detail-row detail-head">
                     <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? '零件号' : '名称' }}</text>
                     <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? '名称' : '物料编码' }}</text>
@@ -2551,7 +2636,13 @@ function closeSessionDrawer() { sessionDrawer.value?.close?.() }
 function taskKey(task) { return firstText(task?.id, task?.source_biz_id, task?.title, JSON.stringify(task || {}).slice(0, 80)) }
 function taskPayload(task = {}) {
   const payload = getRecord(task?.payload) || {}
-  return Object.keys(getRecord(payload.warehouse) || {}).length ? getRecord(payload.warehouse) : payload
+  const warehousePayload = getRecord(payload.warehouse) || {}
+  if (!Object.keys(warehousePayload).length) return payload
+  // Role-queue records may keep warehouse fields in payload.warehouse while the
+  // delivery header and lines remain at the root. Both are required for the
+  // raw-material inbound dialog, so do not discard either side.
+  const { warehouse, ...rootPayload } = payload
+  return { ...rootPayload, ...warehousePayload }
 }
 function isWarehouseMaterialHandoffTask(task = {}) {
   const type = compactText(task?.task_type || task?.taskType || task?.kind).toLowerCase()
@@ -3146,6 +3237,16 @@ function warehouseTaskTitle(task = {}) {
   }
   return `${warehouseTaskBadge(task)}：${bizNo}`
 }
+function warehouseTaskDialogSubtitle(task = {}) {
+  if (isOutsourceMaterialSupplyTask(task)) return '委外供料发货'
+  if (!isRawMaterialInboundTask(task)) return '仓库待处理'
+  const payload = taskPayload(task)
+  return [
+    `发货单 ${firstText(payload.deliveryNo, payload.delivery_no, task.source_biz_id, '-')}`,
+    `采购单 ${firstText(payload.orderNo, payload.order_no, '-')}`,
+    firstText(payload.supplierName, payload.supplier_name, payload.partnerName, payload.partner_name, '-')
+  ].join(' · ')
+}
 function warehouseTaskMeta(task = {}) {
   const payload = taskPayload(task)
   const rawPayload = getRecord(task?.payload) || {}
@@ -3376,10 +3477,115 @@ function isPurchaseSupplierInboundTask(task = {}) {
   const payload = taskPayload(task)
   const type = compactText(task.task_type || task.taskType || task.type).toLowerCase()
   const sourceType = compactText(payload.sourceType || payload.source_type || payload.sourceBizType || payload.source_biz_type || task.source_biz_type || task.sourceBizType).toLowerCase()
+  const inboundType = compactText(payload.inboundType || payload.inbound_type).toLowerCase()
+  const inboundLabel = compactText(payload.inboundTypeLabel || payload.inbound_type_label)
+  const hasSupplierDelivery = Boolean(firstText(payload.deliveryId, payload.delivery_id, payload.deliveryNo, payload.delivery_no))
   return type === 'warehouse_purchase_inbound_register'
     || type === 'warehouse_purchase_inbound_pending'
     || type.includes('purchase_inbound')
-    || sourceType === 'purchase_supplier_delivery'
+    || ['purchase_supplier_delivery', 'supplier_delivery', 'purchase_delivery'].includes(sourceType)
+    || (hasSupplierDelivery && (['raw_material', 'hardware', 'finished_product'].includes(inboundType) || inboundLabel.includes('入库')))
+}
+function isRawMaterialInboundTask(task = {}) {
+  if (!isPurchaseSupplierInboundTask(task)) return false
+  const payload = taskPayload(task)
+  return compactText(payload.inboundType || payload.inbound_type).toLowerCase() === 'raw_material'
+    || compactText(payload.inboundTypeLabel || payload.inbound_type_label).includes('原材料')
+}
+function rawInboundDetailKey(row = {}, index = 0) {
+  return firstText(row.deliveryDetailId, row.delivery_detail_id, row.supplierDeliveryDetailId, row.supplier_delivery_detail_id, row.id, index)
+}
+function rawInboundExpectedWeight(row = {}) {
+  return firstNumber(row.weight, row.totalWeight, row.total_weight)
+}
+function rawInboundWeightText(value) {
+  if (value === null || value === undefined) return '-'
+  return Number(value.toFixed(3)).toString()
+}
+function rawInboundActualWeightPlaceholder(row = {}) {
+  const expected = rawInboundExpectedWeight(row)
+  return expected === null ? '默认理论重量' : `默认 ${rawInboundWeightText(expected)}`
+}
+function rawInboundActualWeightInput(task = {}, row = {}, index = 0) {
+  const values = taskSelection(task).actualWeightInputs || {}
+  const key = rawInboundDetailKey(row, index)
+  return values[key] ?? firstText(row.actualWeight, row.actual_weight)
+}
+function rawInboundActualWeight(task = {}, row = {}, index = 0) {
+  const input = rawInboundActualWeightInput(task, row, index)
+  return input === '' ? null : firstNumber(input)
+}
+function changeRawInboundActualWeight(task = {}, row = {}, index = 0, event = {}) {
+  const key = rawInboundDetailKey(row, index)
+  const actualWeightInputs = { ...(taskSelection(task).actualWeightInputs || {}) }
+  actualWeightInputs[key] = event.detail?.value ?? ''
+  updateTaskSelection(task, { actualWeightInputs })
+}
+function rawInboundTolerance(row = {}) {
+  const expected = rawInboundExpectedWeight(row)
+  const minusPercent = firstNumber(row.weightToleranceMinusPercent, row.weight_tolerance_minus_percent) ?? 0
+  const plusPercent = firstNumber(row.weightTolerancePlusPercent, row.weight_tolerance_plus_percent) ?? 0
+  return {
+    minusPercent,
+    plusPercent,
+    lower: expected === null ? null : expected * (1 - minusPercent / 100),
+    upper: expected === null ? null : expected * (1 + plusPercent / 100)
+  }
+}
+function rawInboundToleranceText(row = {}) {
+  const tolerance = rawInboundTolerance(row)
+  return `-${rawInboundWeightText(tolerance.minusPercent)}% ～ +${rawInboundWeightText(tolerance.plusPercent)}%`
+}
+function rawInboundToleranceRangeText(row = {}) {
+  const tolerance = rawInboundTolerance(row)
+  return tolerance.lower === null ? '-' : `${rawInboundWeightText(tolerance.lower)} ～ ${rawInboundWeightText(tolerance.upper)} KG`
+}
+function rawInboundWeightMismatch(task = {}, row = {}, index = 0) {
+  const actual = rawInboundActualWeight(task, row, index)
+  const tolerance = rawInboundTolerance(row)
+  return actual !== null && tolerance.lower !== null && (actual < tolerance.lower || actual > tolerance.upper)
+}
+function rawInboundWeightStateText(task = {}, row = {}, index = 0) {
+  const actual = rawInboundActualWeight(task, row, index)
+  if (actual === null) return '默认一致'
+  const expected = rawInboundExpectedWeight(row)
+  const difference = expected === null ? null : actual - expected
+  const differenceText = difference === null ? '' : ` ${difference > 0 ? '+' : ''}${rawInboundWeightText(difference)}`
+  return rawInboundWeightMismatch(task, row, index) ? `超公差${differenceText}` : `公差内${differenceText}`
+}
+function rawInboundWeightStateClass(task = {}, row = {}, index = 0) {
+  if (rawInboundWeightMismatch(task, row, index)) return 'raw-inbound-weight-state mismatch'
+  return rawInboundActualWeight(task, row, index) === null ? 'raw-inbound-weight-state' : 'raw-inbound-weight-state normal'
+}
+function rawInboundMaterialLabel(row = {}) {
+  return displayValue([detailCode(row), detailName(row)].filter((value) => value && value !== '-').join(' · '))
+}
+function rawInboundDetailRowsForSubmit(task = {}) {
+  return warehouseTaskDetails(task).map((row, index) => {
+    const actual = rawInboundActualWeight(task, row, index)
+    return actual === null ? row : { ...row, actualWeight: actual, actual_weight: actual }
+  })
+}
+function rawInboundHasInvalidWeight(task = {}) {
+  return warehouseTaskDetails(task).some((row, index) => {
+    const input = rawInboundActualWeightInput(task, row, index)
+    return input !== '' && (rawInboundActualWeight(task, row, index) === null || rawInboundActualWeight(task, row, index) < 0)
+  })
+}
+function rawMaterialInboundSummary(task = {}) {
+  const payload = taskPayload(task)
+  const details = warehouseTaskDetails(task)
+  const expectedTotal = details.reduce((sum, row) => sum + (rawInboundExpectedWeight(row) ?? 0), 0)
+  const actualTotal = details.reduce((sum, row, index) => sum + (rawInboundActualWeight(task, row, index) ?? rawInboundExpectedWeight(row) ?? 0), 0)
+  return [
+    { label: '入库类型', value: inboundTypeLabel(task, payload) },
+    { label: '待确认数量', value: `${firstText(payload.pendingQuantity, payload.pending_quantity, payload.quantity, '0')} 件` },
+    { label: '明细', value: `${details.length} 条` },
+    { label: '收货点', value: firstText(payload.receiveSiteName, payload.receive_site_name, payload.receiveSite, payload.receive_site, '未提供') },
+    { label: '预计到货', value: formatTime(firstText(payload.expectedArrivalTime, payload.expected_arrival_time, payload.deliveryTime, payload.delivery_time)) },
+    { label: '理论总重量', value: `${rawInboundWeightText(expectedTotal)} KG` },
+    { label: '实际总重量', value: `${rawInboundWeightText(actualTotal)} KG` }
+  ]
 }
 function detailRemainingInboundValue(row = {}, task = {}) {
   const explicitRemaining = firstNumber(
@@ -3442,8 +3648,7 @@ function warehouseTaskActionKind(task = {}) {
   const inboundLabelText = compactText(payload.inboundTypeLabel || payload.inbound_type_label || payload.inboundType || payload.inbound_type)
   if (type.includes('outsource_material_supply') || type.includes('shipment') || sourceType.includes('material_stock') || sourceType.includes('semi_finished_stock')) return 'shipment'
   if (type.includes('processor') || compactText(payload.processorInboundTarget || payload.processor_inbound_target)) return 'processorInbound'
-  if (type === 'warehouse_purchase_inbound_register' || type === 'warehouse_purchase_inbound_pending' || type.includes('purchase_inbound')) return 'supplierInbound'
-  if ((type.includes('supplier') && type.includes('inbound')) || sourceType === 'supplier_delivery') return 'supplierInbound'
+  if (isPurchaseSupplierInboundTask(task)) return 'supplierInbound'
   if (type.includes('arrival') || title.includes('到货')) return 'arrival'
   if (
     type.includes('inbound') ||
@@ -3571,6 +3776,10 @@ async function submitWarehouseTask(task) {
     toast.showErrorToast('该发货单的采购明细已被其他入库单占用，剩余可入库数量为0，不能重复入库，请先核对相关入库单')
     return
   }
+  if (isRawMaterialInboundTask(task) && rawInboundHasInvalidWeight(task)) {
+    toast.showErrorToast('实际入库重量必须是大于等于 0 的数字')
+    return
+  }
   const currentTaskId = taskIdValue(task)
   if (!currentTaskId && warehouseTaskActionKind(task) !== 'shipment') {
     toast.showErrorToast('缺少入库/到货业务ID，无法提交 ERP')
@@ -3597,7 +3806,7 @@ async function submitWarehouseTask(task) {
     else if (kind === 'supplierInbound') res = await warehouseAiConversationApi.confirmSupplierInbound({
       ...taskPayload(task),
       deliveryId: currentTaskId,
-      details: warehouseTaskDetails(task),
+      details: isRawMaterialInboundTask(task) ? rawInboundDetailRowsForSubmit(task) : warehouseTaskDetails(task),
       warehouse: inboundWarehouse
     })
     else if (kind === 'shipment') {
@@ -4354,10 +4563,50 @@ onShow(() => {
 .inbound-choice-value.error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 .detail-title { margin-top: 18rpx; display: flex; align-items: center; justify-content: space-between; color: #0f172a; font-size: 23rpx; font-weight: 900; }
 .table-scroll { display: block; margin-top: 10rpx; width: 100%; max-width: 100%; overflow: hidden; }
+.raw-inbound-table-scroll { display:none; overflow-x: auto !important; overflow-y: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
 .detail-table { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 12rpx; overflow: hidden; background: #fff; box-sizing: border-box; }
 .detail-row { min-height: 58rpx; display: grid; grid-template-columns: 1.25fr 1.2fr .8fr 1fr; border-bottom: 1rpx solid #e2e8f0; }
 .detail-table.inbound-columns { min-width: 760rpx; }
 .detail-table.inbound-columns .detail-row { grid-template-columns: 1.15fr 1.05fr .65fr .85fr 1.3fr; }
+.raw-inbound-notice { padding:12rpx 14rpx; border:1rpx solid #9ee6c4; border-radius:10rpx; background:#effcf5; color:#087443; font-size:20rpx; line-height:1.45; }
+.raw-inbound-detail-table { min-width:1620rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
+.raw-inbound-detail-row { min-height:72rpx; display:grid; grid-template-columns:78rpx 220rpx 220rpx 180rpx 150rpx 210rpx 230rpx 190rpx 130rpx; border-bottom:1rpx solid #e2e8f0; }
+.raw-inbound-detail-row:last-child { border-bottom:0; }
+.raw-inbound-detail-row > text,.raw-inbound-detail-row > input,.raw-inbound-detail-row > view { min-width:0; padding:12rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; word-break:break-word; overflow-wrap:anywhere; box-sizing:border-box; }
+.raw-inbound-detail-row > text:last-child { border-right:0; }
+.raw-inbound-detail-head { min-height:58rpx; background:#f8fafc; }
+.raw-inbound-detail-head > text { color:#64748b; font-weight:900; }
+.raw-inbound-detail-row > input { width:170rpx; height:52rpx; min-height:52rpx; margin:10rpx auto; border:1rpx solid #cbd5e1; border-radius:8rpx; background:#fff; color:#0f172a; line-height:50rpx; text-align:center; }
+.raw-inbound-detail-row.is-weight-mismatch { background:#fff7ed; }
+.raw-inbound-tolerance { display:grid; gap:3rpx; text-align:center; }
+.raw-inbound-tolerance text:first-child { color:#0f172a; font-weight:900; }
+.raw-inbound-tolerance text:last-child { color:#64748b; font-size:18rpx; }
+.raw-inbound-weight-state { color:#64748b !important; font-weight:900; text-align:center; }
+.raw-inbound-weight-state.normal { color:#047857 !important; }
+.raw-inbound-weight-state.mismatch { color:#b45309 !important; }
+.raw-inbound-mobile-list { margin-top:10rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; }
+.raw-inbound-mobile-row { padding:14rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; }
+.raw-inbound-mobile-row:last-child { border-bottom:0; }
+.raw-inbound-mobile-row.is-weight-mismatch { background:#fff7ed; }
+.raw-inbound-mobile-row-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.raw-inbound-mobile-row-head text:first-child { flex:1; min-width:0; color:#0f172a; font-size:22rpx; line-height:1.4; font-weight:900; word-break:break-word; }
+.raw-inbound-mobile-row-head text:last-child { flex:0 0 auto; padding:4rpx 9rpx; border-radius:8rpx; background:#eff6ff; color:#1d4ed8; font-size:18rpx; font-weight:900; }
+.raw-inbound-mobile-fields { margin-top:12rpx; display:flex; flex-wrap:wrap; border-top:1rpx solid #edf2f7; border-left:1rpx solid #edf2f7; }
+.raw-inbound-mobile-fields > view { width:50%; min-width:0; min-height:82rpx; padding:10rpx 12rpx; border-right:1rpx solid #edf2f7; border-bottom:1rpx solid #edf2f7; box-sizing:border-box; }
+.raw-inbound-mobile-fields > view.full { width:100%; min-height:0; }
+.raw-inbound-mobile-fields text { display:block; min-width:0; word-break:break-word; overflow-wrap:anywhere; }
+.raw-inbound-mobile-fields > view > text:first-child { color:#64748b; font-size:18rpx; }
+.raw-inbound-mobile-fields > view > text:last-child { margin-top:4rpx; color:#172033; font-size:20rpx; line-height:1.35; font-weight:900; }
+.raw-inbound-mobile-fields input { width:100%; height:44rpx; min-height:44rpx; margin-top:4rpx; padding:0 8rpx; border:1rpx solid #cbd5e1; border-radius:7rpx; background:#fff; color:#0f172a; font-size:20rpx; line-height:42rpx; box-sizing:border-box; }
+.raw-inbound-mobile-fields .raw-inbound-weight-state { margin-top:4rpx; text-align:left; }
+.warehouse-detail-overview.raw-inbound-overview { padding:0; display:flex; flex-wrap:wrap; }
+.warehouse-detail-overview.raw-inbound-overview > view { flex:0 0 50%; width:50%; box-sizing:border-box; }
+.warehouse-detail-overview.raw-inbound-overview > view:nth-child(odd) { border-right:1rpx solid #eef2f7; }
+.warehouse-detail-overview.raw-inbound-overview > view:nth-last-child(-n+2) { border-bottom:0; }
+@media screen and (min-width: 768px) {
+  .raw-inbound-mobile-list { display:none; }
+  .raw-inbound-table-scroll { display:block; }
+}
 .detail-row:last-child { border-bottom: 0; }
 .detail-row text { min-width: 0; padding: 12rpx 10rpx; border-right: 1rpx solid #e2e8f0; color: #334155; font-size: 20rpx; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
 .detail-row text:last-child { border-right: 0; }
