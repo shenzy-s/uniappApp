@@ -3606,10 +3606,6 @@ function purchaseArrivalInboundType(task = {}) {
   const payload = taskPayload(task)
   return firstText(payload.inboundType, payload.inbound_type).toLowerCase()
 }
-function isRawMaterialInboundTask(task = {}) {
-  return purchaseArrivalInboundType(task) === 'raw_material'
-    || purchaseArrivalTypeLabel(task).includes('原材料')
-}
 function purchaseArrivalHeaderSubtitle(task = {}) {
   const payload = taskPayload(task)
   const deliveryNo = firstText(payload.deliveryNo, payload.delivery_no, task.source_biz_id)
