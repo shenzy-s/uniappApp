@@ -181,12 +181,28 @@ function buildPendingInboundPayload(input = {}, processor = false) {
       const quantity = inboundQuantity(row)
       if (quantity <= 0) return null
       const detail = {
+        materialId: firstValue(row, 'materialId', 'material_id'),
         materialNo: firstValue(row, 'materialNo', 'material_no', 'partNo', 'part_no'),
         materialName: firstValue(row, 'materialName', 'material_name', 'partName', 'part_name'),
+        materialMark: firstValue(row, 'materialMark', 'material_mark'),
+        materialCategory: firstValue(row, 'materialCategory', 'material_category'),
         moldNo: firstValue(row, 'moldNo', 'mold_no'),
         partName: firstValue(row, 'partName', 'part_name'),
         specification: firstValue(row, 'specification', 'spec'),
         unit: firstValue(row, 'unit', 'unitName', 'unit_name') || '件',
+        length: firstValue(row, 'length'),
+        width: firstValue(row, 'width'),
+        height: firstValue(row, 'height'),
+        weight: firstValue(row, 'weight', 'totalWeight', 'total_weight'),
+        actualWeight: firstValue(row, 'actualWeight', 'actual_weight'),
+        weightToleranceMinusPercent: firstValue(row, 'weightToleranceMinusPercent', 'weight_tolerance_minus_percent'),
+        weightTolerancePlusPercent: firstValue(row, 'weightTolerancePlusPercent', 'weight_tolerance_plus_percent'),
+        weightToleranceMinusKg: firstValue(row, 'weightToleranceMinusKg', 'weight_tolerance_minus_kg'),
+        weightTolerancePlusKg: firstValue(row, 'weightTolerancePlusKg', 'weight_tolerance_plus_kg'),
+        unitPrice: firstValue(row, 'unitPrice', 'unit_price'),
+        amount: firstValue(row, 'amount', 'totalAmount', 'total_amount'),
+        batchNo: firstValue(row, 'batchNo', 'batch_no'),
+        remark: firstValue(row, 'remark', 'note'),
         orderDetailId: firstValue(row, 'orderDetailId', 'order_detail_id', 'purchaseOrderDetailId', 'purchase_order_detail_id'),
         inboundQuantity: quantity,
         outsourceOrderId: firstValue(row, 'outsourceOrderId', 'outsource_order_id') || firstValue(input, 'outsourceOrderId', 'outsource_order_id'),
@@ -198,7 +214,14 @@ function buildPendingInboundPayload(input = {}, processor = false) {
         detail.processorDeliveryDetailId = firstValue(row, 'processorDeliveryDetailId', 'processor_delivery_detail_id', 'id')
       } else {
         detail.supplierDeliveryId = deliveryId
-        detail.supplierDeliveryDetailId = firstValue(row, 'supplierDeliveryDetailId', 'supplier_delivery_detail_id', 'id')
+        detail.supplierDeliveryDetailId = firstValue(
+          row,
+          'supplierDeliveryDetailId',
+          'supplier_delivery_detail_id',
+          'deliveryDetailId',
+          'delivery_detail_id',
+          'id'
+        )
       }
       return detail
     })

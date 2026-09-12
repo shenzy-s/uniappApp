@@ -293,6 +293,20 @@ export const generalManagerAiConversationApi = {
     }
   },
 
+  async getApprovalHistory(options = {}) {
+    const limit = Math.min(Math.max(Number(options.limit || 100) || 100, 1), 200)
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/approval-history/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({ limit })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取董事长已处理记录失败', {
+        data: { roleKey: ROLE_CONTEXT.key, items: [] }
+      })
+    }
+  },
+
   async getReconcileStatement(statementId) {
     try {
       const data = await caigouRequest({
@@ -340,6 +354,20 @@ export const generalManagerAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '董事长价格审批详情打开失败', { state: {} })
+    }
+  },
+
+  async updateDesignOrderItem(sessionId, detailId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-order/item/${encodeURIComponent(detailId)}`,
+        method: 'PUT',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '修改设计订单明细失败')
     }
   },
 

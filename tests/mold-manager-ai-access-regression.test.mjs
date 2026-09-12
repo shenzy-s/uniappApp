@@ -38,7 +38,7 @@ test('模具总经理入口不依赖总经理 AI 权限且保留角色隔离', (
 
 test('模具总经理入口写入专用角色上下文并兼容 entrust_mold_manager 别名', () => {
   assert.match(entryPage, /manager_ai_role_resident', 'mold_manager'/)
-  assert.match(entryPage, /roleResident=mold_manager/)
+  assert.match(entryPage, /roleResident: managerRoleKey\.value/)
   assert.match(userRole, /entrust_mold_manager:\s*'mold_manager'/)
 })
 
@@ -51,4 +51,10 @@ test('历史模具董事长流程节点仍可识别为模具总经理', () => {
 test('普通总经理不会被模具总经理页面角色守卫放行', () => {
   assert.match(managerPage, /isMoldManager \? \['mold_manager'\] : \['design_manager'\]/)
   assert.match(homePage, /name: '董事长工作台'[\s\S]*?permissions: \['ai:procurementConversation:generalManager'\][\s\S]*?accessRoles: \['general_manager'\][\s\S]*?exactRoles: \['general_manager'\]/)
+})
+
+test('模具总经理审批物料保持只读并走独立工作台', () => {
+  assert.match(entryPage, /if \(managerRoleKey\.value === 'mold_manager'\) return false/)
+  assert.match(entryPage, /function openApprovalMaterialItem\(row = \{\}\) \{[\s\S]*?if \(approvalItemEditable\(row\)\)/)
+  assert.match(entryPage, /function approvalMaterialCardColumns\(section = \{\}\)/)
 })

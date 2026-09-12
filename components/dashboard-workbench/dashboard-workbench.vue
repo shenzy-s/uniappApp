@@ -350,6 +350,10 @@ import { useToast } from '../../hooks/useToast'
 import { useUserStore } from '../../store/user'
 import { BASE_URL } from '../../constants/app'
 import { resolveUserPermissionKeys, resolveUserRoleKeys } from '../../utils/userRole'
+import {
+  navigateToWithSubpackagePreload,
+  preloadSubpackageForPath,
+} from '../../utils/subpackageNavigation'
 
 const props = defineProps({
   embedded: {
@@ -771,6 +775,7 @@ onShow(() => {
 })
 
 onMounted(() => {
+  preloadSubpackageForPath('/pages/purchase/managerAiConversation/index')
   initializeWorkbench()
 })
 
@@ -1363,8 +1368,7 @@ function openTool(tool) {
 
 function navigate(path) {
   if (!path) return
-  uni.navigateTo({
-    url: path,
+  navigateToWithSubpackagePreload(path, {
     fail: () => uni.switchTab({ url: path }),
   })
 }

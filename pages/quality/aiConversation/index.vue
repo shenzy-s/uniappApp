@@ -37,39 +37,116 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
-                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : `${qualityDispatchRows.length} 条待处理` }}</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchStatusSummary }}</text>
               </view>
               <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
             </view>
-            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
-            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
-              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
-                <view class="quality-dispatch-card-head">
-                  <view>
-                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
-                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
-                  </view>
-                  <text class="quality-dispatch-status">{{ qualityDispatchActionLabel(item) }}</text>
+            <view class="quality-dispatch-filters">
+              <view class="quality-dispatch-filter-grid">
+                <view class="quality-dispatch-filter-field">
+                  <text>上报月份</text>
+                  <picker :range="qualityDispatchMonthOptions" range-key="label" :value="qualityDispatchPickerIndex(qualityDispatchMonthOptions, qualityDispatchFilterMonth)" @change="changeQualityDispatchFilter('month', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchFilterMonth || '全部月份' }}</view>
+                  </picker>
                 </view>
-                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
-                <view class="quality-dispatch-meta">
-                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
-                    <text>{{ meta.label }}</text>
-                    <text>{{ meta.value }}</text>
-                  </view>
+                <view class="quality-dispatch-filter-field">
+                  <text>处理状态</text>
+                  <picker :range="QUALITY_DISPATCH_STATUS_OPTIONS" range-key="label" :value="qualityDispatchPickerIndex(QUALITY_DISPATCH_STATUS_OPTIONS, qualityDispatchFilterStatus)" @change="changeQualityDispatchFilter('processStatus', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchStatusFilterLabel }}</view>
+                  </picker>
                 </view>
-                <view class="quality-dispatch-timeline">
-                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
-                    <text>{{ step.label }}</text>
-                    <text>{{ step.note }}</text>
-                  </view>
+                <view class="quality-dispatch-filter-field">
+                  <text>模具号</text>
+                  <input v-model="qualityDispatchFilterMoldNo" placeholder="输入模具号" />
                 </view>
-                <button class="primary-action" @click="openQualityDispatchTodo(item)">{{ qualityDispatchActionLabel(item) }}</button>
+                <view class="quality-dispatch-filter-field">
+                  <text>责任部门</text>
+                  <picker :range="qualityDispatchDepartmentOptions" range-key="label" :value="qualityDispatchPickerIndex(qualityDispatchDepartmentOptions, qualityDispatchFilterDepartment)" @change="changeQualityDispatchFilter('department', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchFilterDepartment || '全部部门' }}</view>
+                  </picker>
+                </view>
+                <view class="quality-dispatch-filter-field">
+                  <text>当前节点</text>
+                  <picker :range="QUALITY_DISPATCH_STAGE_OPTIONS" range-key="label" :value="qualityDispatchPickerIndex(QUALITY_DISPATCH_STAGE_OPTIONS, qualityDispatchFilterStage)" @change="changeQualityDispatchFilter('stage', $event)">
+                    <view class="quality-dispatch-picker-value">{{ qualityDispatchStageFilterLabel }}</view>
+                  </picker>
+                </view>
+              </view>
+              <view class="quality-dispatch-filter-footer">
+                <text>显示 {{ filteredQualityDispatchRows.length }}/{{ qualityDispatchRows.length }} 条</text>
+                <button class="small-btn" :disabled="!qualityDispatchHasFilters" @click="resetQualityDispatchFilters">重置筛选</button>
               </view>
             </view>
+            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
+            <view v-else-if="filteredQualityDispatchRows.length" class="quality-dispatch-list">
+              <view v-for="item in filteredQualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
+                <view class="quality-dispatch-card-top">
+                  <view class="quality-dispatch-title-row">
+                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                    <text :class="['quality-dispatch-status', qualityDispatchProcessStatus(item)]">{{ qualityDispatchStatusLabel(item) }}</text>
+                  </view>
+                  <text
+                    v-if="!qualityDispatchCanActForViewer(item)"
+                    :class="['quality-dispatch-follow-status', qualityDispatchProcessStatus(item)]"
+                  >{{ qualityDispatchFollowLabel(item) }}</text>
+                </view>
+                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                <view v-if="qualityDispatchItemExpanded(item)" class="quality-dispatch-detail">
+                  <view class="quality-dispatch-meta">
+                    <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
+                      <text>{{ meta.label }}</text>
+                      <text>{{ meta.value }}</text>
+                    </view>
+                  </view>
+                  <view v-if="qualityDispatchAttachments(item).length" class="quality-dispatch-attachments">
+                    <text class="quality-dispatch-attachments-title">图纸（{{ qualityDispatchAttachments(item).length }}）</text>
+                    <view v-for="attachment in qualityDispatchAttachments(item)" :key="qualityDispatchAttachmentKey(attachment)" class="quality-dispatch-attachment">
+                      <text class="quality-dispatch-attachment-name">{{ attachment.name }}</text>
+                      <view class="quality-dispatch-attachment-actions">
+                        <button class="small-btn" @click.stop="previewQualityDispatchAttachment(attachment)">查看</button>
+                        <button class="small-btn" @click.stop="downloadQualityDispatchAttachment(attachment)">下载</button>
+                      </view>
+                    </view>
+                  </view>
+                  <view class="quality-dispatch-timeline">
+                    <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                      <text>{{ step.label }}</text>
+                      <text>{{ step.note }}</text>
+                    </view>
+                  </view>
+                  <view v-if="qualityDispatchWorkflowEvents(item).length" class="quality-dispatch-events">
+                    <text class="quality-dispatch-events-title">完整流程事件</text>
+                    <view v-for="event in qualityDispatchWorkflowEvents(item)" :key="event.key" class="quality-dispatch-event">
+                      <view>
+                        <text>{{ event.stageLabel }} · {{ event.eventName }}</text>
+                        <text v-if="event.operatorName">处理人：{{ event.operatorName }}</text>
+                      </view>
+                      <view>
+                        <text>{{ event.time }}</text>
+                        <text v-if="event.dueTime">截止：{{ event.dueTime }}</text>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+                <view class="quality-dispatch-card-actions">
+                  <button
+                    v-if="qualityDispatchCanActForViewer(item)"
+                    class="quality-dispatch-action"
+                    :disabled="qualityDispatchEnsuring(item)"
+                    @click.stop="openQualityDispatchTodo(item)"
+                  >{{ qualityDispatchEnsuring(item) ? '正在准备...' : qualityDispatchActionText(item) }}</button>
+                  <button class="quality-dispatch-toggle" @click.stop="toggleQualityDispatchItem(item)">
+                    <text>{{ qualityDispatchItemExpanded(item) ? '收起详情' : '展开详情' }}</text>
+                    <uni-icons :type="qualityDispatchItemExpanded(item) ? 'top' : 'bottom'" size="15" color="#64748b" />
+                  </button>
+                </view>
+              </view>
+            </view>
+            <view v-else-if="qualityDispatchHasFilters" class="state-card">当前筛选条件下暂无品质分发记录。</view>
+            <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
             <view v-else class="state-card">暂无品质分发待办</view>
           </view>
 
@@ -652,6 +729,8 @@
       </view>
     </uni-popup>
 
+    <QualityDispatchPopup ref="qualityDispatchPopup" @updated="loadQualityDispatchTodos" />
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -708,8 +787,11 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { qualityAiConversationApi } from '../api/quality/aiConversation'
+import { exceptionApi } from '../api/quality/exception'
+import QualityDispatchPopup from '../components/QualityDispatchPopup.vue'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
@@ -735,6 +817,64 @@ import {
   dedupeReconcileRoleTasks,
   isReconcileRoleTask
 } from '../utils/reconcileRoleTask.js'
+import {
+  QUALITY_DISPATCH_STAGE_OPTIONS,
+  QUALITY_DISPATCH_STATUS_OPTIONS,
+  qualityDispatchActionLabel,
+  qualityDispatchActionMode,
+  qualityDispatchCanAct,
+  qualityDispatchEventDueTime,
+  qualityDispatchEventList,
+  qualityDispatchEventName,
+  qualityDispatchEventOperator,
+  qualityDispatchEventStage,
+  qualityDispatchEventTime,
+  qualityDispatchAttachmentList,
+  qualityDispatchFilterOptions,
+  qualityDispatchMatchesFilters,
+  qualityDispatchProcessStatus,
+  qualityDispatchStatusLabel
+} from '../utils/qualityDispatch'
+
+const QUALITY_DISPATCH_EXCEPTION_TYPE_LABELS = {
+  outsourcing_delay: '委外延期',
+  outsourcing_quality_issue: '委外质量异常',
+  outsourcing_issue: '委外单据异常',
+  outsourcing_material_margin: '材料余量异常',
+  outsourcing_material_tolerance: '材料公差异常',
+  outsourcing_material_quality: '材料材质异常',
+  outsourcing_material_can_use: '材料可用性确认',
+  outsourcing_material_issue: '委外材料异常',
+  post_inbound_return: '入库后退货',
+  material_short: '数量短缺',
+  assembly_issue: '组装异常',
+  mold_repair_modify: '修模改模',
+  machine_fault: '机台故障',
+  quality_issue: '质量异常',
+  design_wrong_material: '买错料',
+  design_excess_quantity: '多买料',
+  design_specification_error: '规格/材质选错',
+  design_duplicate_purchase: '重复申请采购',
+  design_procurement_other: '其他设计采购责任',
+  other_issue: '其他异常'
+}
+const QUALITY_DISPATCH_EXCEPTION_LEVEL_LABELS = {
+  low: '一般',
+  medium: '重要',
+  high: '严重',
+  critical: '紧急',
+  normal: '一般',
+  important: '重要',
+  urgent: '紧急'
+}
+const QUALITY_DISPATCH_SOURCE_MODULE_LABELS = {
+  outsourcing: '委外管理',
+  warehouse: '仓储管理',
+  assembly: '装配管理',
+  quality: '品质管理',
+  mold_repair_modify: '设计修模改模',
+  outsource_quality_test_data: '委外异常测试数据'
+}
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -753,6 +893,14 @@ const roleQueueError = ref('')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
+const expandedQualityDispatchItems = ref({})
+const qualityDispatchFilterMonth = ref('')
+const qualityDispatchFilterStatus = ref('')
+const qualityDispatchFilterMoldNo = ref('')
+const qualityDispatchFilterDepartment = ref('')
+const qualityDispatchFilterStage = ref('')
+const ensuringQualityDispatchKey = ref('')
+const qualityDispatchPopup = ref(null)
 const workflowSubmitting = ref(false)
 const qualityDetailPopup = ref(null)
 const activeQualityDetailTask = ref(null)
@@ -889,6 +1037,39 @@ const reconcileChainFlowLabel = computed(() => (
   reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → ') || '-'
 ))
 const todoLoading = computed(() => roleQueueLoading.value || qualityDispatchLoading.value)
+const qualityDispatchFilterData = computed(() => qualityDispatchFilterOptions(qualityDispatchRows.value))
+const qualityDispatchMonthOptions = computed(() => [
+  { label: '全部月份', value: '' },
+  ...qualityDispatchFilterData.value.months.map((value) => ({ label: value, value }))
+])
+const qualityDispatchDepartmentOptions = computed(() => [
+  { label: '全部部门', value: '' },
+  ...qualityDispatchFilterData.value.departments.map((value) => ({ label: value, value }))
+])
+const filteredQualityDispatchRows = computed(() => qualityDispatchRows.value.filter((item) => qualityDispatchMatchesFilters(item, {
+  month: qualityDispatchFilterMonth.value,
+  processStatus: qualityDispatchFilterStatus.value,
+  moldNo: qualityDispatchFilterMoldNo.value,
+  department: qualityDispatchFilterDepartment.value,
+  stage: qualityDispatchFilterStage.value
+})))
+const qualityDispatchHasFilters = computed(() => Boolean(
+  qualityDispatchFilterMonth.value
+  || qualityDispatchFilterStatus.value
+  || qualityDispatchFilterMoldNo.value.trim()
+  || qualityDispatchFilterDepartment.value
+  || qualityDispatchFilterStage.value
+))
+const qualityDispatchStatusFilterLabel = computed(() => QUALITY_DISPATCH_STATUS_OPTIONS.find((item) => item.value === qualityDispatchFilterStatus.value)?.label || '全部状态')
+const qualityDispatchStageFilterLabel = computed(() => QUALITY_DISPATCH_STAGE_OPTIONS.find((item) => item.value === qualityDispatchFilterStage.value)?.label || '全部节点')
+const qualityDispatchStatusSummary = computed(() => {
+  const rows = qualityDispatchRows.value
+  const pending = rows.filter((item) => qualityDispatchProcessStatus(item) === 'pending_dispatch').length
+  const processing = rows.filter((item) => qualityDispatchProcessStatus(item) === 'processing').length
+  const archived = rows.filter((item) => qualityDispatchProcessStatus(item) === 'archived').length
+  if (!rows.length) return '暂无品质分发待办'
+  return `${pending + processing} 条待处理 · ${archived} 条已归档`
+})
 
 const visibleLocalSessions = computed(() => filterQualityHistorySessions(localSessions.value))
 
@@ -1682,15 +1863,132 @@ function taskKey(task) {
 }
 
 function qualityDispatchKey(item = {}) {
-  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionId, item.exception_id, item.id, JSON.stringify(item).slice(0, 80))
+  return firstText(
+    item.exceptionId,
+    item.exception_id,
+    item.repairOrderId,
+    item.repair_order_id,
+    item.repairNo,
+    item.repair_no,
+    item.requestNo,
+    item.request_no,
+    [
+      firstText(item.moldNo, item.mold_no),
+      firstText(item.partNo, item.part_no, item.partName, item.part_name),
+      firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept),
+      firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)
+    ].filter(Boolean).join('|')
+  )
 }
 
 function qualityDispatchTitle(item = {}) {
   return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
 }
 
+function qualityDispatchMoldPart(item = {}) {
+  return displayValue([firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / '))
+}
+
+function qualityDispatchReporter(item = {}) {
+  return displayValue([firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / '))
+}
+
+function qualityDispatchItemExpanded(item) {
+  return Boolean(expandedQualityDispatchItems.value[qualityDispatchKey(item)])
+}
+
+function toggleQualityDispatchItem(item) {
+  const key = qualityDispatchKey(item)
+  expandedQualityDispatchItems.value = {
+    ...expandedQualityDispatchItems.value,
+    [key]: !expandedQualityDispatchItems.value[key]
+  }
+}
+
 function qualityDispatchStage(item = {}) {
   return firstText(item.stage, item.currentNode, item.current_node, item.status)
+}
+
+function qualityDispatchPickerIndex(options = [], value = '') {
+  const index = options.findIndex((item) => item.value === value)
+  return index >= 0 ? index : 0
+}
+
+function changeQualityDispatchFilter(field, event = {}) {
+  const options = {
+    month: qualityDispatchMonthOptions.value,
+    processStatus: QUALITY_DISPATCH_STATUS_OPTIONS,
+    department: qualityDispatchDepartmentOptions.value,
+    stage: QUALITY_DISPATCH_STAGE_OPTIONS
+  }[field] || []
+  const targets = {
+    month: qualityDispatchFilterMonth,
+    processStatus: qualityDispatchFilterStatus,
+    department: qualityDispatchFilterDepartment,
+    stage: qualityDispatchFilterStage
+  }
+  const index = Number(event.detail?.value)
+  if (targets[field]) targets[field].value = options[index]?.value || ''
+}
+
+function resetQualityDispatchFilters() {
+  qualityDispatchFilterMonth.value = ''
+  qualityDispatchFilterStatus.value = ''
+  qualityDispatchFilterMoldNo.value = ''
+  qualityDispatchFilterDepartment.value = ''
+  qualityDispatchFilterStage.value = ''
+}
+
+function qualityDispatchCurrentUserId() {
+  const user = record(uni.getStorageSync(STORAGE_KEY_USER_INFO))
+  return firstText(user.userId, user.user_id, user.id)
+}
+
+function qualityDispatchCanActForViewer(item) {
+  return qualityDispatchCanAct(item, { viewerRoleKey: 'quality_user', viewerUserId: qualityDispatchCurrentUserId() })
+}
+
+function qualityDispatchActionText(item) {
+  return qualityDispatchActionLabel(item, { viewerRoleKey: 'quality_user', viewerUserId: qualityDispatchCurrentUserId() })
+}
+
+function qualityDispatchFollowLabel(item) {
+  return qualityDispatchProcessStatus(item) === 'archived' ? '已归档' : '跟进中'
+}
+
+function qualityDispatchEnsuring(item) {
+  const key = qualityDispatchKey(item)
+  return Boolean(key && ensuringQualityDispatchKey.value === key)
+}
+
+function qualityDispatchVisibleRows(rows = []) {
+  const byException = new Map()
+  normalizeList(rows).forEach((item, index) => {
+    const key = firstText(
+      item.exceptionId,
+      item.exception_id,
+      item.repairOrderId,
+      item.repair_order_id,
+      item.repairNo,
+      item.repair_no,
+      `quality:${index}`
+    )
+    const existing = byException.get(key)
+    if (!existing) {
+      byException.set(key, item)
+      return
+    }
+    const existingTime = new Date(firstText(existing.updatedAt, existing.updated_at, existing.createdAt, existing.created_at)).getTime()
+    const nextTime = new Date(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at)).getTime()
+    if ((Number.isNaN(nextTime) ? 0 : nextTime) >= (Number.isNaN(existingTime) ? 0 : existingTime)) {
+      byException.set(key, item)
+    }
+  })
+  return Array.from(byException.values()).sort((left, right) => {
+    const leftTime = new Date(firstText(left.updatedAt, left.updated_at, left.createdAt, left.created_at)).getTime()
+    const rightTime = new Date(firstText(right.updatedAt, right.updated_at, right.createdAt, right.created_at)).getTime()
+    return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime)
+  })
 }
 
 function qualityDispatchStageLabel(item = {}) {
@@ -1698,81 +1996,289 @@ function qualityDispatchStageLabel(item = {}) {
   const map = {
     pending_quality_dispatch: '待品质分发',
     pending_solution: '待填解决方法',
+    pending_parallel_processing: '内部与供应商同步处理中',
+    pending_procurement_review: '待采购发起',
+    pending_supplier_collaboration: '待采购发起',
+    pending_supplier_reply: '待供应商回复',
+    pending_buyer_confirmation: '待采购确认',
+    pending_supplier_ack: '待供应商确认',
+    pending_procurement_archive: '待采购归档',
     pending_reporter_confirm: '待上报方确认',
     pending_quality_archive: '待品质归档',
+    archive: '已处理归档',
     closed: '已关闭',
     archived: '已归档'
   }
   return map[stage] || displayValue(stage, '品质处理')
 }
 
-function qualityDispatchActionLabel(item = {}) {
-  const stage = qualityDispatchStage(item)
-  const map = {
-    pending_quality_dispatch: '分发异常',
-    pending_solution: '填写方案',
-    pending_reporter_confirm: '确认方案',
-    pending_quality_archive: '品质归档'
-  }
-  return map[stage] || '分发异常'
+function qualityDispatchMappedLabel(value, map, fallback = '') {
+  const text = firstText(value)
+  if (!text) return ''
+  if (/[\u3400-\u9fff]/.test(text)) return text
+  return map[text] || fallback
 }
 
 function qualityDispatchContent(item = {}) {
-  return displayValue(firstText(
+  const raw = firstText(
     item.abnormalDesc,
     item.abnormal_desc,
     item.abnormalReason,
     item.abnormal_reason,
     item.description,
     item.remark
-  ), '品质分发待处理')
+  ).replace(/\bBRD_MAR_2026_RECONCILE_AGENT_TEST\b\s*[;；:：-]?\s*/gi, '').trim()
+  return displayValue(raw, '品质分发待处理')
+}
+
+function qualityDispatchNested(item, ...keys) {
+  for (const key of keys) {
+    const value = item?.[key]
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  }
+  return {}
+}
+
+function qualityDispatchAssignees(item) {
+  const value = item?.dispatchAssignees ?? item?.dispatch_assignees
+  return Array.isArray(value) ? value : []
+}
+
+function qualityDispatchExecutionModeLabel(item) {
+  const plan = qualityDispatchNested(item, 'dispatchPlan', 'dispatch_plan')
+  const explicit = firstText(item.executionModeLabel, item.execution_mode_label)
+  const mode = firstText(explicit, plan.executionMode, plan.execution_mode, item.executionMode, item.execution_mode)
+  return {
+    internal_only: '仅内部整改',
+    supplier_only: '仅供应商协商',
+    internal_then_supplier: '内部整改后供应商协商',
+    supplier_then_internal: '供应商协商后内部整改',
+    parallel: '内部整改与供应商协商同步进行'
+  }[mode] || mode
+}
+
+function qualityDispatchSolutionProgress(item) {
+  const total = Number(item.solutionTotalCount ?? item.solution_total_count)
+  if (!Number.isFinite(total) || total <= 0) return firstText(item.solutionContent, item.solution_content) ? '已有解决方法' : ''
+  const submitted = Math.max(0, Number(item.solutionSubmittedCount ?? item.solution_submitted_count) || 0)
+  const pendingValue = item.solutionPendingNames ?? item.solution_pending_names
+  const pendingNames = Array.isArray(pendingValue)
+    ? pendingValue.map((value) => firstText(value)).filter(Boolean)
+    : firstText(pendingValue).split(/[、,，/]/).map((value) => value.trim()).filter(Boolean)
+  const allSubmitted = item.solutionAllSubmitted === true
+    || ['true', '1', 'yes'].includes(firstText(item.solutionAllSubmitted, item.solution_all_submitted).toLowerCase())
+  if (allSubmitted || submitted >= total) return `${submitted}/${total} 已全部提交`
+  if (pendingNames.length) return `${submitted}/${total} 已提交，待 ${pendingNames.join('、')}`
+  return `${submitted}/${total} 已提交`
 }
 
 function qualityDispatchMeta(item = {}) {
+  const supplier = qualityDispatchNested(item, 'supplierCollaboration', 'supplier_collaboration')
+  const assignees = qualityDispatchAssignees(item)
+  const relatedDocNo = firstText(item.relatedDocNo, item.related_doc_no, item.relatedOrderNo, item.related_order_no, item.relatedNo, item.related_no)
+  const purchaseOrderNo = firstText(
+    supplier.orderNo,
+    supplier.order_no,
+    supplier.purchaseOrderNo,
+    supplier.purchase_order_no,
+    item.purchaseOrderNo,
+    item.purchase_order_no,
+    item.orderNo,
+    item.order_no
+  )
+  const responsibility = firstText(
+    assignees.map((assignee) => [
+      firstText(assignee.deptLabel, assignee.dept_label, assignee.responsibleDeptName, assignee.responsible_dept_name),
+      firstText(assignee.userName, assignee.user_name, assignee.responsibleUserName, assignee.responsible_user_name)
+    ].filter(Boolean).join(' / ')).filter(Boolean).join('；'),
+    [
+      firstText(item.dispatchDeptLabel, item.dispatch_dept_label, item.dispatchDeptKey, item.dispatch_dept_key, item.responsibleDeptName, item.responsible_dept_name),
+      firstText(item.responsibleUserName, item.responsible_user_name)
+    ].filter(Boolean).join(' / ')
+  )
   const rows = [
-    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
-    { label: '关联单号', value: firstText(item.relatedNo, item.related_no, item.orderNo, item.order_no, item.sourceBizNo, item.source_biz_no) },
-    { label: '异常类型', value: firstText(item.exceptionType, item.exception_type, item.abnormalType, item.abnormal_type) },
-    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) },
     { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
-    { label: '模具/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
-    { label: '严重程度', value: firstText(item.severityLabel, item.severity_label, item.severity) },
-    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) }
+    { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
+    { label: '关联单号', value: relatedDocNo },
+    { label: '供应商', value: firstText(supplier.supplierName, supplier.supplier_name, item.supplierName, item.supplier_name, item.processorName, item.processor_name) },
+    { label: '处理路径', value: qualityDispatchExecutionModeLabel(item) },
+    { label: '采购单', value: purchaseOrderNo && purchaseOrderNo !== relatedDocNo ? purchaseOrderNo : '' },
+    { label: '异常类型', value: qualityDispatchMappedLabel(firstText(item.exceptionType, item.exception_type, item.abnormalType, item.abnormal_type, item.type), QUALITY_DISPATCH_EXCEPTION_TYPE_LABELS, '其他异常') },
+    { label: '异常等级', value: qualityDispatchMappedLabel(firstText(item.exceptionLevel, item.exception_level, item.level), QUALITY_DISPATCH_EXCEPTION_LEVEL_LABELS, '未分级') },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) ? `#${firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no)}` : '' },
+    { label: '严重程度', value: qualityDispatchMappedLabel(firstText(item.severityLabel, item.severity_label, item.severity), QUALITY_DISPATCH_EXCEPTION_LEVEL_LABELS) },
+    { label: '来源模块', value: qualityDispatchMappedLabel(firstText(item.sourceModule, item.source_module), QUALITY_DISPATCH_SOURCE_MODULE_LABELS, firstText(item.sourceType, item.source_type) ? '业务异常' : '') },
+    { label: '责任处理', value: responsibility },
+    { label: '方案进度', value: qualityDispatchSolutionProgress(item) },
+    { label: '当前节点截止', value: firstText(item.dueTime, item.due_time, item.planDeadline, item.plan_deadline, item.deadline) },
+    { label: '解决方法', value: qualityDispatchStage(item) === 'pending_quality_dispatch' ? '' : firstText(item.solutionContent, item.solution_content) }
   ]
   return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
 
+function qualityDispatchDetailMeta(item) {
+  return qualityDispatchMeta(item)
+}
+
 function qualityDispatchTimeline(item = {}) {
   const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
-  const steps = [
-    { key: 'pending_quality_dispatch', label: '待品质分发' },
-    { key: 'pending_solution', label: '待填解决方法' },
-    { key: 'pending_reporter_confirm', label: '待上报方确认' },
-    { key: 'pending_quality_archive', label: '待品质归档' }
-  ]
-  const stageIndex = steps.findIndex((step) => step.key === stage)
+  const supplierFlow = ['supplier_collaboration', 'combined'].includes(firstText(item.workflowType, item.workflow_type))
+  const steps = supplierFlow
+    ? [
+        { key: 'quality', label: '品质分发' },
+        { key: 'procurement', label: '采购处理' },
+        { key: 'supplier', label: '供应商处理' },
+        { key: 'archive', label: '归档' }
+      ]
+    : [
+        { key: 'pending_quality_dispatch', label: '待品质分发' },
+        { key: 'pending_solution', label: '待填解决方法' },
+        { key: 'pending_reporter_confirm', label: '待上报方确认' },
+        { key: 'pending_quality_archive', label: '待品质归档' },
+        { key: 'archive', label: '已处理归档' }
+      ]
+  const timelineStage = supplierFlow
+    ? stage === 'pending_quality_dispatch' ? 'quality' : ['pending_supplier_reply', 'pending_supplier_ack'].includes(stage) ? 'supplier' : ['pending_reporter_confirm', 'pending_quality_archive', 'pending_procurement_archive', 'archive', 'closed', 'archived'].includes(stage) ? 'archive' : 'procurement'
+    : stage === 'pending_parallel_processing' ? 'pending_solution' : stage === 'closed' || stage === 'archived' ? 'archive' : stage
+  const stageIndex = steps.findIndex((step) => step.key === timelineStage)
   const activeIndex = stageIndex >= 0 ? stageIndex : 0
   const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+  const dueTime = firstText(item.dueTime, item.due_time, item.planDeadline, item.plan_deadline, item.deadline)
   return steps.map((step, index) => ({
     ...step,
     className: index < activeIndex ? 'done' : index === activeIndex ? 'active' : '',
-    note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
+    note: index === activeIndex && timeText ? `到达 ${timeText}${dueTime ? ` · 截止 ${formatTime(dueTime)}` : ''}` : ''
   }))
 }
 
-function openQualityDispatchTodo(item) {
-  closeSessionDrawer()
-  const repairId = firstText(item.repairOrderId, item.repair_order_id, item.id)
-  if (!repairId) {
-    toast.showErrorToast('品质分发待办缺少整修单 ID，无法进入处理页面')
+function qualityDispatchAttachments(item = {}) {
+  const sources = [item.attachments, item.evidenceFiles, item.evidence_files]
+  qualityDispatchAssignees(item).forEach((assignee) => sources.push(assignee.solutionAttachments, assignee.solution_attachments))
+  const seen = new Set()
+  return sources.flatMap((source) => qualityDispatchAttachmentList(source)).filter((attachment) => {
+    if (seen.has(attachment.url)) return false
+    seen.add(attachment.url)
+    return true
+  })
+}
+
+function qualityDispatchAttachmentKey(attachment = {}) {
+  return `${firstText(attachment.url)}:${firstText(attachment.name)}`
+}
+
+function qualityDispatchWorkflowEvents(item = {}) {
+  const rows = qualityDispatchEventList(item)
+  const currentDueTime = firstText(item.dueTime, item.due_time, item.planDeadline, item.plan_deadline, item.deadline)
+  const stageLabels = { quality: '品质分发', procurement: '采购处理', supplier: '供应商处理', archive: '归档' }
+  return rows.map((event, index) => {
+    const stageKey = qualityDispatchEventStage(event)
+    const eventTime = qualityDispatchEventTime(event)
+    const dueTime = qualityDispatchEventDueTime(event) || currentDueTime
+    return {
+      key: `${stageKey}-${eventTime}-${index}`,
+      stageKey,
+      stageLabel: stageLabels[stageKey] || stageKey || '流程',
+      eventName: qualityDispatchEventName(event) || '节点更新',
+      operatorName: qualityDispatchEventOperator(event),
+      time: formatTime(eventTime),
+      dueTime: dueTime ? formatTime(dueTime) : ''
+    }
+  }).filter((event) => event.time)
+}
+
+function qualityDispatchAttachmentUrl(attachment = {}) {
+  return firstText(attachment.url, attachment.fileUrl, attachment.file_url, attachment.path, attachment.filePath, attachment.file_path)
+}
+
+function isQualityDispatchImageAttachment(attachment = {}) {
+  return /\.(png|jpe?g|gif|bmp|webp)(\?|$)/i.test(qualityDispatchAttachmentUrl(attachment) + ' ' + firstText(attachment.name))
+}
+
+function previewQualityDispatchAttachment(attachment = {}) {
+  const url = qualityDispatchAttachmentUrl(attachment)
+  if (!url) {
+    toast.showErrorToast('附件地址无效')
     return
   }
-  const query = [
-    `repairId=${encodeURIComponent(repairId)}`,
-    `repairNo=${encodeURIComponent(firstText(item.repairNo, item.repair_no))}`,
-    `exceptionId=${encodeURIComponent(firstText(item.exceptionId, item.exception_id))}`
-  ].join('&')
-  uni.navigateTo({ url: `/pages/exception/quality-repair/index?${query}` })
+  if (isQualityDispatchImageAttachment(attachment) && typeof uni.previewImage === 'function') {
+    uni.previewImage({ current: url, urls: [url] })
+    return
+  }
+  downloadQualityDispatchAttachment(attachment)
+}
+
+function downloadQualityDispatchAttachment(attachment = {}) {
+  const url = qualityDispatchAttachmentUrl(attachment)
+  if (!url) {
+    toast.showErrorToast('附件地址无效')
+    return
+  }
+  uni.downloadFile({
+    url,
+    success: (res) => {
+      if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
+        uni.openDocument({ filePath: res.tempFilePath, showMenu: true })
+        return
+      }
+      toast.showErrorToast('下载附件失败')
+    },
+    fail: () => toast.showErrorToast('下载附件失败')
+  })
+}
+
+async function openQualityDispatchForm({ repairId, repairNo, exceptionId, item = {} }) {
+  await qualityDispatchPopup.value?.open?.({
+    repairId,
+    repairNo,
+    exceptionId,
+    abnormalReason: firstText(item.abnormalReason, item.abnormal_reason, item.abnormalDesc, item.abnormal_desc),
+    reporterDeptName: firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept),
+    reporterUserName: firstText(item.reporterUserName, item.reporter_user_name, item.reporterName),
+    attachments: item.attachments ?? item.evidenceFiles ?? item.evidence_files
+  })
+}
+
+async function openQualityDispatchTodo(item) {
+  closeSessionDrawer()
+  const key = qualityDispatchKey(item)
+  let repairId = firstText(item.repairOrderId, item.repair_order_id)
+  let repairNo = firstText(item.repairNo, item.repair_no)
+  const exceptionId = firstText(item.exceptionId, item.exception_id)
+  if (!repairId && exceptionId) {
+    if (ensuringQualityDispatchKey.value) return
+    ensuringQualityDispatchKey.value = key
+    try {
+      const response = await exceptionApi.ensureQualityDispatch(exceptionId)
+      const result = response?.data || response?.result || response || {}
+      repairId = firstText(result.repairOrderId, result.repair_order_id)
+      repairNo = firstText(result.repairOrderNo, result.repair_order_no, result.repairNo, result.repair_no, repairNo)
+      if (repairId) await loadQualityDispatchTodos()
+    } catch (error) {
+      toast.showErrorToast(error?.message || '创建品质分发单失败')
+      return
+    } finally {
+      ensuringQualityDispatchKey.value = ''
+    }
+  }
+  if (!repairId) {
+    toast.showErrorToast(exceptionId ? '品质分发单创建成功，但未返回有效单据编号' : '品质分发待办缺少整修单 ID，无法进入处理页面')
+    return
+  }
+  const actionMode = qualityDispatchActionMode(item, { viewerRoleKey: 'quality_user', viewerUserId: qualityDispatchCurrentUserId() })
+  if (actionMode === 'dispatch' || qualityDispatchStage(item) === 'pending_quality_dispatch') {
+    await openQualityDispatchForm({ repairId, repairNo, exceptionId, item })
+    return
+  }
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId,
+    repairNo,
+    exceptionId,
+    autoOpen: 1,
+    from: 'quality-workbench'
+  })
+  uni.navigateTo({ url: target.url })
 }
 
 function normalizeMessage(raw = {}) {
@@ -1987,10 +2493,9 @@ async function loadQualityDispatchTodos() {
   qualityDispatchLoading.value = true
   qualityDispatchError.value = ''
   try {
-    const response = await qualityAiConversationApi.listPendingQualityDispatch(50)
+    const response = await qualityAiConversationApi.listPendingQualityDispatch(100, true)
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '品质分发待办读取失败')
-    const payload = response.data || {}
-    qualityDispatchRows.value = normalizeList(payload?.data?.rows || payload?.rows || payload?.data || payload)
+    qualityDispatchRows.value = qualityDispatchVisibleRows(response.data)
   } catch (error) {
     qualityDispatchRows.value = []
     qualityDispatchError.value = error?.message || '品质分发待办读取失败'
@@ -2716,25 +3221,54 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .quality-dispatch-panel { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; overflow: hidden; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); }
 .panel-head { padding: 18rpx 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .panel-head > view { flex: 1; min-width: 0; }
-.quality-dispatch-list { display: grid; gap: 16rpx; padding: 18rpx; background: #f8fafc; }
-.quality-dispatch-card { width: 100%; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-left: 6rpx solid #0f172a; border-radius: 14rpx; background: #fff; text-align: left; box-sizing: border-box; }
-.quality-dispatch-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; min-width: 0; }
-.quality-dispatch-card-head > view { flex: 1; min-width: 0; }
-.quality-dispatch-title { display: block; color: #0f172a; font-size: 28rpx; line-height: 1.35; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-stage,.quality-dispatch-status { display: inline-flex; width: fit-content; max-width: 100%; margin-top: 6rpx; padding: 4rpx 12rpx; border-radius: 999rpx; background: #eef4ff; color: #1d4ed8; font-size: 20rpx; font-weight: 800; }
-.quality-dispatch-status { flex: 0 0 auto; margin-top: 0; background: #0f172a; color: #fff; }
-.quality-dispatch-content { display: block; margin-top: 14rpx; color: #0f172a; font-size: 23rpx; line-height: 1.55; word-break: break-word; }
-.quality-dispatch-meta { margin-top: 16rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
-.quality-dispatch-meta view { min-width: 0; padding: 12rpx; border-radius: 10rpx; background: #f8fafc; }
-.quality-dispatch-meta text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-meta text:first-child { color: #64748b; font-size: 20rpx; }
-.quality-dispatch-meta text:last-child { margin-top: 6rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
-.quality-dispatch-timeline { margin-top: 16rpx; display: grid; grid-template-columns: 1fr; gap: 8rpx; }
-.quality-dispatch-timeline view { min-width: 0; padding: 10rpx 12rpx; border-left: 6rpx solid #e2e8f0; background: #f8fafc; }
-.quality-dispatch-timeline view.done { border-left-color: #16a34a; background: #f0fdf4; }
+.quality-dispatch-panel .state-card { margin: 14rpx; }
+.quality-dispatch-list { padding: 18rpx 22rpx; display: grid; gap: 16rpx; }
+.quality-dispatch-card { width: 100%; margin: 0; padding: 16rpx; border: 1rpx solid #cbd5e1; border-left: 5rpx solid #0f172a; border-radius: 12rpx; background: #fff; overflow: hidden; box-sizing: border-box; display: grid; gap: 12rpx; }
+.quality-dispatch-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.quality-dispatch-title-row { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8rpx; }
+.quality-dispatch-title { flex: 1; min-width: 0; color: #0f172a; font-size: 26rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
+.quality-dispatch-stage,.quality-dispatch-status { width: auto; max-width: 220rpx; padding: 5rpx 12rpx; border-radius: 999rpx; background: #e2e8f0; color: #334155; font-size: 20rpx; line-height: 1.3; font-weight: 900; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-status { flex: 0 0 auto; margin-top: 2rpx; background: #fff3e8; color: #b54708; }
+.quality-dispatch-status.pending_dispatch { background: #eaf2ff; color: #175cd3; }
+.quality-dispatch-status.processing { background: #fff3e8; color: #b54708; }
+.quality-dispatch-status.archived { background: #eaf7ec; color: #247a3d; }
+.quality-dispatch-content { color: #334155; font-size: 22rpx; line-height: 1.5; word-break: break-word; }
+.quality-dispatch-detail { padding: 12rpx 0 2rpx; border-top: 1rpx solid #e2e8f0; display: grid; gap: 14rpx; }
+.quality-dispatch-card-actions { display: flex; align-items: stretch; gap: 10rpx; }
+.quality-dispatch-follow-status { flex: 0 0 auto; margin-top: 2rpx; padding: 5rpx 12rpx; border-radius: 999rpx; background: #eff6ff; color: #1e3a8a; font-size: 20rpx; font-weight: 900; line-height: 1.3; box-sizing: border-box; white-space: nowrap; }
+.quality-dispatch-follow-status.archived { background: #eaf7ec; color: #247a3d; }
+.quality-dispatch-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
+.quality-dispatch-meta view { min-width: 0; padding: 10rpx 12rpx; border-radius: 10rpx; background: #f8fafc; }
+.quality-dispatch-meta text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-meta text:first-child { color: #64748b; font-size: 19rpx; }
+.quality-dispatch-meta text:last-child { margin-top: 3rpx; color: #0f172a; font-size: 21rpx; font-weight: 900; }
+.quality-dispatch-timeline { display: grid; grid-template-columns: 1fr; gap: 8rpx; }
+.quality-dispatch-timeline view { min-width: 0; padding: 8rpx 10rpx; border-left: 4rpx solid #cbd5e1; background: #f8fafc; }
+.quality-dispatch-timeline view.done { border-left-color: #0f172a; }
 .quality-dispatch-timeline view.active { border-left-color: #2563eb; background: #eff6ff; }
-.quality-dispatch-timeline text { display: block; color: #0f172a; font-size: 21rpx; font-weight: 800; }
-.quality-dispatch-timeline text:last-child { margin-top: 2rpx; color: #64748b; font-size: 19rpx; font-weight: 500; }
+.quality-dispatch-timeline text { display: block; color: #64748b; font-size: 19rpx; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-timeline text:first-child { color: #0f172a; font-weight: 900; }
+.quality-dispatch-action { flex: 1; width: auto; height: 62rpx; min-height: 62rpx; margin: 0; padding: 0 16rpx; border: 0; border-radius: 10rpx; background: #2563eb; color: #fff; font-size: 22rpx; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+.quality-dispatch-action[disabled] { opacity: .7; }
+.quality-dispatch-toggle { flex: 1; width: auto; height: 62rpx; min-height: 62rpx; margin: 0; padding: 0 16rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; color: #475569; font-size: 22rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 6rpx; }
+.quality-dispatch-filters { padding: 14rpx 22rpx 0; display: grid; gap: 12rpx; }
+.quality-dispatch-filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
+.quality-dispatch-filter-field { min-width: 0; display: grid; gap: 5rpx; }
+.quality-dispatch-filter-field > text { color: #64748b; font-size: 19rpx; }
+.quality-dispatch-filter-field input,.quality-dispatch-picker-value { width: 100%; min-height: 58rpx; padding: 0 12rpx; border: 1rpx solid #cbd5e1; border-radius: 8rpx; background: #fff; color: #334155; font-size: 21rpx; line-height: 58rpx; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-filter-field input { height: 58rpx; }
+.quality-dispatch-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.quality-dispatch-filter-footer > text { color: #64748b; font-size: 20rpx; }
+.quality-dispatch-attachments,.quality-dispatch-events { padding: 12rpx; border: 1rpx solid #e2e8f0; border-radius: 10rpx; background: #f8fafc; display: grid; gap: 8rpx; }
+.quality-dispatch-attachments-title,.quality-dispatch-events-title { color: #64748b; font-size: 20rpx; font-weight: 900; }
+.quality-dispatch-attachment { min-width: 0; display: flex; align-items: center; gap: 10rpx; }
+.quality-dispatch-attachment-name { flex: 1; min-width: 0; color: #334155; font-size: 21rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-attachment-actions { display: flex; justify-content: flex-end; gap: 8rpx; }
+.quality-dispatch-attachment-actions .small-btn { width: auto; min-width: 76rpx; height: 48rpx; min-height: 48rpx; margin: 0; padding: 0 12rpx; border: 1rpx solid #bfdbfe; border-radius: 8rpx; background: #eff6ff; color: #2563eb; font-size: 20rpx; }
+.quality-dispatch-event { min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 10rpx; }
+.quality-dispatch-event > view { min-width: 0; display: grid; gap: 3rpx; }
+.quality-dispatch-event text { display: block; color: #64748b; font-size: 19rpx; line-height: 1.35; }
+.quality-dispatch-event > view:first-child text:first-child { color: #0f172a; font-size: 20rpx; font-weight: 900; }
 .guide-card { margin-top: 18rpx; padding: 18rpx; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; display: flex; gap: 12rpx; color: #0f172a; font-size: 23rpx; line-height: 1.45; }
 .composer-card { margin-top: 24rpx; padding: 18rpx 22rpx; min-height: 210rpx; border-radius: 28rpx; display: flex; align-items: flex-start; gap: 18rpx; }
 .home-input { flex: 1; width: auto; min-width: 0; min-height: 102rpx; padding-top: 0; color: #334155; font-size: 28rpx; line-height: 1.45; }

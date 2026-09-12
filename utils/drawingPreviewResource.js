@@ -308,6 +308,57 @@ export async function fetchDrawingPreviewResource(url, { label = '图纸加载�
   return requestOnce(resolvedUrl)
 }
 
+// Keep native downloads in the main package so subpackage pages do not import
+// helpers from another page package.
+export function downloadDrawingFile(url, options = {}) {
+  const {
+    header = {},
+    transport = 'auto',
+    ...downloadOptions
+  } = options
+  const resolvedUrl = resolveDrawingFileUrl(url, { transport })
+  if (!resolvedUrl) return Promise.reject(new Error('当前图纸缺少下载地址'))
+
+  const fallbackUrl = transport === 'agent' ? resolveDrawingFileUrl(url, { transport: 'erp' }) : ''
+  const requestUrls = [...new Set([resolvedUrl, fallbackUrl].filter(Boolean))]
+  const requestHeader = { ...drawingAuthHeader(), ...header }
+
+  const downloadAt = (index = 0) => new Promise((resolve, reject) => {
+    const requestUrl = requestUrls[index]
+    const service = inferServiceForUrl(requestUrl, transport === 'agent' ? 'agent' : 'erp')
+    uni.downloadFile({
+      ...downloadOptions,
+      url: requestUrl,
+      header: requestHeader,
+      timeout: downloadOptions.timeout || TIMEOUT,
+      success: (response) => {
+        const statusCode = Number(response.statusCode || 0)
+        if (statusCode >= 200 && statusCode < 300) {
+          markServiceSuccess(service, requestUrl)
+          resolve(response)
+          return
+        }
+        const error = new Error(`图纸下载失败 (${response.statusCode || '-'})`)
+        error.response = response
+        reject(error)
+      },
+      fail: (error) => {
+        const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
+        if (nextBaseUrl) {
+          const failoverUrl = resolveServiceUrl(service, requestUrl)
+          if (!requestUrls.includes(failoverUrl)) requestUrls.push(failoverUrl)
+        }
+        reject(error)
+      },
+    })
+  }).catch((error) => {
+    if (index < requestUrls.length - 1) return downloadAt(index + 1)
+    throw error
+  })
+
+  return downloadAt()
+}
+
 function bufferToUint8Array(buffer) {
   if (!buffer) return new Uint8Array()
   if (buffer instanceof Uint8Array) return buffer

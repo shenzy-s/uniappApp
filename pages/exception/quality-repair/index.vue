@@ -608,6 +608,7 @@ async function openPending(item = {}) {
 
 async function loadDetail(showLoading = true) {
   if (!repairId.value) return
+  const shouldAutoOpen = autoOpen.value
   if (showLoading || !order.value.id) loading.value = true
   loadError.value = ''
   try {
@@ -621,7 +622,7 @@ async function loadDetail(showLoading = true) {
         businessType: REPAIR_ENTRY_TYPE.STANDARD,
         repairId: flow.repairOrder?.repairOrderId || flow.repairOrder?.id || repairId.value,
         repairNo: flow.repairOrder?.repairNo || repairNo.value,
-        autoOpen: autoOpen.value ? 1 : undefined,
+        autoOpen: shouldAutoOpen ? 1 : undefined,
         from: 'quality-repair-guard',
       })
       uni.redirectTo({ url: target.url })
@@ -630,7 +631,6 @@ async function loadDetail(showLoading = true) {
     const contextData = await qualityRepairApi.getContext(repairId.value)
     Object.keys(context).forEach((key) => delete context[key])
     Object.assign(context, contextData)
-    autoOpen.value = false
     exceptionId.value = String(order.value.exceptionId || context.exceptionId || exceptionId.value || '')
     if (exceptionId.value) {
       try {
@@ -642,6 +642,33 @@ async function loadDetail(showLoading = true) {
       }
     }
   } catch (error) { loadError.value = error?.message || '加载品质处理详情失败' } finally { loading.value = false }
+  if (shouldAutoOpen && !loadError.value) {
+    autoOpen.value = false
+    await nextTick()
+    applyAutoOpenAction()
+  }
+}
+
+function applyAutoOpenAction() {
+  if (canAct('quality_dispatch')) {
+    openDispatch()
+    return
+  }
+  if (canAct('quality_archive')) {
+    openClosure('archive')
+    return
+  }
+  if (canAct('quality_direct_close')) {
+    openClosure('close')
+    return
+  }
+  if (canAct('quality_solution')) {
+    openSimpleForm('solution')
+    return
+  }
+  if (canAct('quality_reporter_confirm')) {
+    openConfirm(true)
+  }
 }
 
 function canAct(action) {

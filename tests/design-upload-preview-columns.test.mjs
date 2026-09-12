@@ -152,6 +152,14 @@ test("design AI upload type inference avoids using dimensions as a steel-only ma
   }
 });
 
+test("design AI hardware type columns follow the Web field priority", () => {
+  for (const page of pages) {
+    assert.match(page, /designUploadPreviewHardwareTypeValue/)
+    assert.match(page, /value = designImportHardwareTypeValue\(displayRow\)/)
+    assert.match(page, /function designImportHardwareTypeValue\(row = \{\}\)/)
+  }
+})
+
 test("the order detail table remains separate from the upload preview", () => {
   for (const page of pages) {
     assert.match(page, /<text>序号<\/text>[\s\S]*?<text>闲置匹配<\/text>[\s\S]*?<text>状态<\/text>/);

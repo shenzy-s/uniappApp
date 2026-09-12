@@ -98,7 +98,7 @@
                   <view class="supplier-exception-card-head-main">
                     <text class="supplier-exception-card-title">{{ supplierExceptionTitle(item) }}</text>
                     <view class="supplier-exception-card-head-actions">
-                      <text class="supplier-exception-status-pill">{{ supplierExceptionStatus(item) }}</text>
+                      <text v-for="status in supplierExceptionStatusLabels(item)" :key="status" class="supplier-exception-status-pill">{{ status }}</text>
                       <text class="supplier-exception-expand-pill">{{ supplierExceptionCardExpanded(item) ? '收起' : '展开' }}</text>
                       <uni-icons :type="supplierExceptionCardExpanded(item) ? 'up' : 'down'" size="15" color="#64748b" />
                     </view>
@@ -2898,6 +2898,19 @@ function supplierExceptionTitle(item = {}) {
 function supplierExceptionStatus(item = {}) {
   return supplierExceptionBuyerStatusLabel(item)
 }
+function supplierExceptionStatusLabels(item = {}) {
+  const status = firstText(item.status, item.processStatus, item.process_status).toLowerCase()
+  const decision = firstText(item.handlingDecision, item.buyerConfirmedDecision, item.buyer_confirmed_decision, item.supplierProposedDecision, item.supplier_proposed_decision, item.decision) || 'replacement'
+  const subStatus = firstText(item.subStatus, item.sub_status)
+  const replacementDeliveryNo = firstText(item.replacementDeliveryNo, item.replacement_delivery_no)
+  if (['buyer_confirmed', 'supplier_acknowledged'].includes(status) && decision === 'replacement' && subStatus.includes('仓库已退货')) {
+    return ['仓库已退货', replacementDeliveryNo ? '供应商已补货' : '待供应商补货']
+  }
+  if (['buyer_confirmed', 'supplier_acknowledged'].includes(status) && decision === 'replacement' && subStatus.includes('待仓库确认退货')) {
+    return ['待仓库退货', replacementDeliveryNo ? '供应商已补货' : '待供应商补货']
+  }
+  return [supplierExceptionStatus(item)]
+}
 function supplierExceptionContent(item = {}) {
   return displayValue(firstText(item.reason, item.description, item.remark, item.message, item.content, item.summary), '供应商/加工方异常待处理，请跟进协商和确认。')
 }
@@ -2952,11 +2965,13 @@ function supplierExceptionBuyerStatusLabel(item = {}) {
   if (status === 'waiting_internal_approval') return '审批中'
   if (['supplier_replied', 'buyer_reviewing'].includes(status)) return '待确认'
   if (['buyer_confirmed', 'supplier_acknowledged'].includes(status)) {
+    if (subStatus.includes('待仓库确认退货')) return '待仓库退货'
+    if (subStatus.includes('仓库已退货') && !replacementDeliveryNo) return '待供应商补货'
     if (subStatus.includes('补发') && !replacementDeliveryNo) return '待供应商补货'
     if (replacementDeliveryNo) return '待核对归档'
     return '待采购处理'
   }
-  if (['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)) return '待发起协商'
+  if (['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)) return '待协商'
   const map = {
     negotiating: '协商中',
     confirmation: '待确认',
@@ -3029,7 +3044,9 @@ function supplierExceptionReplacementAwaitingShipment(item = {}) {
   const collaborationMode = firstText(item.collaborationMode, item.collaboration_mode)
   const subStatus = firstText(item.subStatus, item.sub_status)
   const replacementDeliveryNo = firstText(item.replacementDeliveryNo, item.replacement_delivery_no)
-  return decision === 'replacement' && collaborationMode !== 'deduction' && subStatus.includes('补发') && !replacementDeliveryNo
+  return decision === 'replacement' && collaborationMode !== 'deduction' && (
+    subStatus.includes('补发') || subStatus.includes('补货') || subStatus.includes('待仓库确认退货') || subStatus.includes('仓库已退货')
+  ) && !replacementDeliveryNo
 }
 
 function supplierExceptionModeLabel(item = {}) {

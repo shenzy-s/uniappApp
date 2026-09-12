@@ -167,6 +167,16 @@ test('exception association, route, entries and action safety match the plan', (
   assert.match(detailPage, /submitting\.value = true[\s\S]*await action\(\)[\s\S]*await loadDetail\(false\)/)
   assert.match(detailPage, /状态\|节点\|已归档\|已关闭\|重复/)
   assert.match(detailPage, /flow\.availableActions = \[\][\s\S]*flow\.hasAllowedActions = false[\s\S]*uni\.redirectTo/)
+  assert.match(detailPage, /function applyAutoOpenAction\(\)[\s\S]*canAct\('quality_dispatch'\)[\s\S]*openDispatch\(\)/)
+  assert.match(detailPage, /shouldAutoOpen && !loadError\.value[\s\S]*applyAutoOpenAction\(\)/)
+
+  const qualityPage = read('pages/quality/aiConversation/index.vue')
+  const qualityPopup = read('pages/quality/components/QualityDispatchPopup.vue')
+  assert.match(qualityPage, /QualityDispatchPopup/)
+  assert.match(qualityPopup, /qualityRepairApi\.dispatch\(repairOrderId\.value, payload\)/)
+  assert.match(qualityPopup, /确认分发/)
+  assert.match(qualityPopup, /addInternalNode/)
+  assert.match(qualityPopup, /addExternalNode\('supplier'\)/)
   for (const label of ['异常环节', '当前节点', '责任部门', '责任人']) {
     assert.match(detailPage, new RegExp(`<text>${label}<\\/text>`))
   }

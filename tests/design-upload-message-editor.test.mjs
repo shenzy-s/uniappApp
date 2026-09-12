@@ -95,6 +95,62 @@ test('preview editor updates hardware aliases, quantities, and steel weights', a
   assert.equal(editedSteel.weight, 0.0113)
 })
 
+test('hardware type follows Web field priority and attached-order display rules', async () => {
+  const source = editorSource.replace(
+    /^import \{ syncDrawingMatchFlags \} from '\.\/drawingCorrection'\r?\n/m,
+    'const syncDrawingMatchFlags = () => {}\n',
+  )
+  const editor = await import(`data:text/javascript,${encodeURIComponent(source)}`)
+
+  assert.equal(
+    editor.designUploadPreviewHardwareTypeValue({
+      hardware_type: '厂内标准',
+      drawing_part_category: '导向件',
+      material_type: '米思米',
+    }),
+    '厂内标准',
+  )
+  assert.equal(
+    editor.designUploadPreviewHardwareTypeValue({
+      drawing_part_category: '导向件',
+      material_type: '米思米',
+    }),
+    '导向件',
+  )
+  assert.equal(
+    editor.designUploadPreviewHardwareTypeValue({ material_type: '米思米' }),
+    '米思米',
+  )
+  assert.equal(
+    editor.designUploadPreviewHardwareTypeValue({
+      material_type: '附图订购',
+      attached_order_material_shape: '方料',
+    }),
+    '方料',
+  )
+  assert.equal(
+    editor.designUploadPreviewHardwareTypeValue({ material_type: '附图订购' }),
+    '未识别',
+  )
+  assert.equal(
+    editor.designUploadPreviewHardwareTypeValue({
+      material_type: '附图订购',
+      attached_order_material_shape: '方料',
+      calculation_process: '附图类型未识别，需人工确认',
+    }),
+    '未识别',
+  )
+  assert.equal(
+    editor.designUploadPreviewHardwareTypeValue({
+      material_type: '附图订购',
+      attached_order_material_shape: '方料',
+      calculation_process: '附图类型未识别，需人工确认',
+      attachedOrderShapeManuallyEdited: true,
+    }),
+    '方料',
+  )
+})
+
 test('design workbench brand pickers follow Web options and preserve existing values', async () => {
   const source = editorSource.replace(
     /^import \{ syncDrawingMatchFlags \} from '\.\/drawingCorrection'\r?\n/m,

@@ -102,4 +102,28 @@ export const schedulingExceptionApi = {
       '更新异常失败'
     )
   },
+
+  scheduleAdjustments(query = {}) {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/schedule-adjustments/', cleanQuery(query)),
+      '加载排程调整案例失败',
+      { rows: [], count: 0 }
+    )
+  },
+
+  refreshScheduleAdjustment(caseId) {
+    return execute(
+      () => schedulingHttp.post(`/scheduling/api/schedule-adjustments/${encodeURIComponent(caseId)}/refresh/`),
+      '重新仿真排程调整方案失败'
+    )
+  },
+
+  applyScheduleAdjustment(caseId, strategyId) {
+    return execute(
+      () => schedulingHttp.post(`/scheduling/api/schedule-adjustments/${encodeURIComponent(caseId)}/apply/`, {
+        strategy_id: strategyId,
+      }),
+      '确认排程调整方案失败'
+    )
+  },
 }

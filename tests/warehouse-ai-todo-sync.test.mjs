@@ -15,6 +15,36 @@ test("warehouse AI role queue requests the full mobile todo set", () => {
   assert.match(pageSource, /getRoleQueueSummary\(undefined,\s*\{\s*itemLimit:\s*200,\s*forceRefresh:\s*true,\s*syncErpState:\s*true\s*\}\)/, "warehouse todo page should request the latest ERP-backed items");
 });
 
+test("warehouse AI todo queue ignores stale concurrent refresh responses", () => {
+  const loaderSource = pageSource.slice(
+    pageSource.indexOf("async function loadRoleQueue()"),
+    pageSource.indexOf("\nfunction reconcileResponseData"),
+  );
+
+  assert.match(pageSource, /let roleQueueRequestSeq = 0/);
+  assert.match(loaderSource, /const requestSeq = \+\+roleQueueRequestSeq/);
+  assert.match(loaderSource, /if \(requestSeq !== roleQueueRequestSeq\) return false/);
+  assert.match(loaderSource, /if \(requestSeq === roleQueueRequestSeq\) roleQueueLoading\.value = false/);
+});
+
+test("warehouse ERP task actions refresh the queue after conflict or failure", () => {
+  const actionSource = pageSource.slice(
+    pageSource.indexOf("async function submitWarehouseTask(task)"),
+    pageSource.indexOf("\nfunction traceEvents"),
+  );
+
+  assert.match(
+    actionSource,
+    /if \(!res \|\| res\.code !== API_CODE_SUCCESS\) \{[\s\S]*?await loadTodoPage\(\)[\s\S]*?return/,
+    "stale ERP responses should reload the role queue before returning",
+  );
+  assert.match(
+    actionSource,
+    /catch \(error\) \{[\s\S]*?await loadTodoPage\(\)[\s\S]*?\} finally \{/,
+    "unexpected ERP action failures should also reload the role queue",
+  );
+});
+
 test("warehouse AI todo cards show the web task fields", () => {
   for (const label of ["工单", "明细", "数量", "来源", "入库/发货类型", "收货地址", "更新时间"]) {
     assert.match(pageSource, new RegExp(`label:\\s*'${label}'`), `warehouse todo card should display ${label}`);

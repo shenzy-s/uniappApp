@@ -49,6 +49,20 @@ test('page summary uses ERP instance fields even when the inbox has stale values
   assert.equal(presentation.buildApprovalSummary({}).meta[2].value, '-')
 })
 
+test('approval business dates render without raw ISO suffixes', () => {
+  const formatApprovalDate = new Function(
+    'firstText', 'displayValue',
+    [
+      slice('function formatDateTime(', 'function approvalBusinessDateValue('),
+      slice('function approvalBusinessDateValue(', 'function formatDialogDate('),
+      'return approvalBusinessDateValue'
+    ].join('\n')
+  )(firstText, dependencies.displayValue)
+
+  assert.equal(formatApprovalDate('2026-09-10T08:39:31.359248'), '2026-09-10 08:39')
+  assert.equal(formatApprovalDate('2026-09-12T00:00:00', true), '2026-09-12')
+})
+
 test('approval inbox and detail identify hardware and steel material types', () => {
   const materialType = new Function(
     'record', 'payloadOf', 'detailItems', 'approvalPresentationValue', 'firstText',
@@ -160,6 +174,10 @@ test('page timeline retains multiple people, completion time and parallel commen
   assert.equal(rows[1].parallelNodes[0].time, '2026-09-07 10:20:00')
   assert.equal(rows[1].parallelNodes[0].comment, '同意采购')
   assert.equal(presentation.normalizeApprovalRecords(detail).length, 1)
+  const recordsWithSubmit = presentation.normalizeApprovalRecords(detail, { includeSubmit: true })
+  assert.equal(recordsWithSubmit.length, 2)
+  assert.equal(recordsWithSubmit[0].title, '发起')
+  assert.equal(recordsWithSubmit[0].action, '已提交')
 })
 
 test('ERP workflow users retain nicknames, multiple assignees and completed actors', () => {

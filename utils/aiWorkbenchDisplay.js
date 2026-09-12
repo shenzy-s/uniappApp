@@ -35,7 +35,7 @@ const PATH_ROLE_ENTRIES = Object.freeze([
 export const AI_WORKBENCH_TITLES = WORKBENCH_TITLES
 
 export function chairmanDisplayText(value) {
-  return value == null ? '' : String(value).replace(/总经理/g, '董事长')
+  return value == null ? '' : String(value).replace(/模具总经理|总经理/g, (label) => label === '模具总经理' ? label : '董事长')
 }
 
 export function workbenchTitleForRole(roleKey, fallback = '') {

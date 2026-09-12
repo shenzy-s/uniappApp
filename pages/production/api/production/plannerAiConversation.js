@@ -319,10 +319,16 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary() {
+  async getRoleQueueSummary(roleContext = ROLE_CONTEXT, options = {}) {
+    const roleKey = typeof roleContext === 'string' ? roleContext : (roleContext?.key || ROLE_CONTEXT.key)
+    const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 100) || 100, 1), 200)
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(roleKey)}${buildQuery({
+          itemLimit,
+          syncErpState: options.syncErpState === false ? 'false' : 'true',
+          forceRefresh: options.forceRefresh ? 'true' : undefined
+        })}`
       })
       return success(data)
     } catch (error) {

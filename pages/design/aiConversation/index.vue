@@ -1085,7 +1085,12 @@ import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import { applyDesignUploadAuthority, extractDesignUploadAuthority } from '../utils/designUploadAuthority'
-import { designApprovalTypeConflictsWithParsed, effectiveDesignImportOrderType } from '../utils/designImportOrderType'
+import {
+  DESIGN_APPROVAL_TYPE_OPTIONS,
+  designApprovalSelectionType,
+  designApprovalTypeConflictsWithParsed,
+  effectiveDesignImportOrderType
+} from '../utils/designImportOrderType'
 import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../utils/designMaterialSemantics'
 import {
   DESIGN_UPLOAD_COMPLETION_DISPLAY_MS,
@@ -1119,6 +1124,7 @@ import {
   designUploadPreviewBrandOptions,
   designUploadPreviewCalculationProcessValue,
   designUploadPreviewEditorKind,
+  designUploadPreviewHardwareTypeValue,
   designUploadPreviewRowValue,
   designUploadPreviewQuantityErrors,
   designUploadRepriceResult,
@@ -1266,11 +1272,7 @@ const dialogOrderStatusOptions = [
   { label: '拆单分组', value: 'split_group' },
   { label: '已完成', value: 'done' }
 ]
-const designApprovalTypeOptions = [
-  { label: '新模', value: 'new_model', description: '新模设计审批' },
-  { label: '返修', value: 'repair_model', description: '修模返修审批' },
-  { label: '改模', value: 'change_model', description: '设计改模审批' }
-]
+const designApprovalTypeOptions = DESIGN_APPROVAL_TYPE_OPTIONS
 const designImportPurchaseReasonOptions = [
   { label: '客户设变', value: 'customer_change' },
   { label: '设计异常', value: 'design_abnormal' },
@@ -3771,8 +3773,7 @@ function designImportCellValue(interaction, row, column) {
   if (rowCache?.has(column.key)) return rowCache.get(column.key)
   let value
   if (column.key === 'material_type' && designImportSheetType(interaction) === 'hardware') {
-    const attachedShape = designImportAttachedOrderShape(displayRow)
-    value = attachedShape === '-' ? designImportRowValue(displayRow, 'material_type', 'materialType', 'type') : attachedShape
+    value = designImportHardwareTypeValue(displayRow)
   } else {
     const aliases = {
       qty: ['quantity', 'num'],
@@ -4665,6 +4666,12 @@ function designImportAttachedOrderShape(row = {}) {
   const remark = firstText(designImportRowValue(row, 'remark', 'note', '备注'))
   return materialType.includes('附图订购') || remark.includes('附图订购') ? '未识别' : '-'
 }
+function designImportHardwareTypeValue(row = {}) {
+  return designUploadPreviewHardwareTypeValue({
+    ...designImportRawRow(row),
+    ...designImportRowSource(row),
+  })
+}
 function designImportFixedColumns(interaction) {
   return designImportSheetType(interaction) === 'steel' ? DESIGN_IMPORT_STEEL_COLUMNS : DESIGN_IMPORT_HARDWARE_COLUMNS
 }
@@ -5008,7 +5015,6 @@ function resolveDesignApprovalProcessCode(designOrderType) {
     : 'design_modify_model_approval'
 }
 function designApprovalErpType(type) { return type === 'new_model' ? 'new_model' : 'repair_other' }
-function designApprovalSubType(type) { return type === 'repair_model' || type === 'change_model' ? type : '' }
 function designApprovalProcessCodeLabel(type) { return designApprovalErpType(type) === 'new_model' ? '新模设计审批' : '修模/改模设计审批' }
 function effectiveDesignImportErpType(interaction, selectedType = activeDesignApprovalType.value) {
   return effectiveDesignImportOrderType(designImportRawValues(interaction), selectedType)
@@ -5018,9 +5024,7 @@ function designImportApprovalTypeDisabled(interaction, type) {
 }
 function initialDesignApprovalType(interaction) {
   const values = designImportRawValues(interaction)
-  const subType = firstText(values.designOrderSubType, values.design_order_sub_type)
-  if (subType === 'repair_model' || subType === 'change_model') return subType
-  return firstText(values.designOrderType, values.design_order_type) === 'repair_other' ? 'repair_model' : 'new_model'
+  return designApprovalSelectionType(values)
 }
 function normalizeDesignImportDate(value) {
   const match = firstText(value).match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/)
@@ -5238,7 +5242,7 @@ function buildDesignImportConfirmPayload(interaction) {
   const designOrderType = parsedDesignOrderType || designApprovalErpType(activeDesignApprovalType.value) || resolveDesignImportOrderType(interaction)
   const designOrderSubType = hasParsedDesignOrderSubType
     ? firstText(values.designOrderSubType, values.design_order_sub_type)
-    : (designApprovalSubType(activeDesignApprovalType.value) || resolveDesignImportOrderSubType(interaction))
+    : resolveDesignImportOrderSubType(interaction)
   const approverOverrides = approvalNodes.value
     .filter(approvalNodeCanSelectUser)
     .map((node) => ({
@@ -5874,7 +5878,7 @@ onUnload(() => {
 .approval-summary { margin-top:14rpx; padding:14rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:grid; gap:5rpx; }
 .approval-summary text:first-child { color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; word-break:break-word; }
 .approval-summary text:last-child { color:#64748b; font-size:21rpx; line-height:1.35; word-break:break-word; }
-.approval-type-group { margin-top:14rpx; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10rpx; }
+.approval-type-group { margin-top:14rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
 .approval-type { min-width:0; min-height:78rpx; margin:0; padding:10rpx 8rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:4rpx; text-align:left; box-sizing:border-box; }
 .approval-type.active { border-color:#3f7568; background:#edf7f3; }
 .approval-type:disabled { opacity:.45; }

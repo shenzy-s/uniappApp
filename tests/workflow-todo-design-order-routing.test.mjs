@@ -54,7 +54,7 @@ test('a list row without node metadata is promoted to a dedicated route after wo
   assert.match(route.url, /businessId=56/)
 })
 
-test('mold manager route carries the complete approval identity to the existing design page', () => {
+test('mold manager route carries the complete approval identity to the dedicated workbench', () => {
   const route = navigation.resolveDesignOrderApprovalRoute({
     taskId: 61,
     businessId: 71,
@@ -65,7 +65,7 @@ test('mold manager route carries the complete approval identity to the existing 
 
   assert.equal(route.canRoute, true)
   assert.equal(route.roleResident, 'mold_manager')
-  assert.equal(route.path, '/pages/design/managerAiConversation/index')
+  assert.equal(route.path, '/pages/design/moldManagerAiConversation/index')
   const parsed = new URL(`https://mobile.example${route.url}`)
   assert.equal(parsed.searchParams.get('roleResident'), 'mold_manager')
   assert.equal(parsed.searchParams.get('taskId'), '61')

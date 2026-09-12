@@ -32,6 +32,11 @@ test('mobile workbench display titles keep role keys and page paths stable', asy
   assert.equal(display.workbenchTitleForPath('/pages/purchase/aiConversation/index'), '采购人员工作台')
   assert.equal(display.workbenchTitleForPath('/pages/generalManager/aiConversation/index'), '董事长工作台')
   assert.equal(display.chairmanDisplayText('待总经理审批'), '待董事长审批')
+  assert.equal(display.chairmanDisplayText('待董事长审批'), '待董事长审批')
+  assert.equal(display.chairmanDisplayText('模具总经理审批'), '模具总经理审批')
+  assert.equal(display.chairmanDisplayText('模具总经理/总经理审批'), '模具总经理/董事长审批')
+  assert.equal(display.chairmanDisplayText(null), '')
+  assert.equal(display.workbenchTitleForPath('/unknown', '总经理工作台'), '董事长工作台')
 
   const landing = read('utils/aiLandingPage.js')
   assert.match(landing, /general_manager:\s*'\/pages\/generalManager\/aiConversation\/index'/)
