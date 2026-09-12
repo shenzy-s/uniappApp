@@ -84,8 +84,14 @@
             <view v-else-if="filteredQualityDispatchRows.length" class="quality-dispatch-list">
               <view v-for="item in filteredQualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
                 <view class="quality-dispatch-card-top">
-                  <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
-                  <text :class="['quality-dispatch-status', qualityDispatchProcessStatus(item)]">{{ qualityDispatchStatusLabel(item) }}</text>
+                  <view class="quality-dispatch-title-row">
+                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                    <text :class="['quality-dispatch-status', qualityDispatchProcessStatus(item)]">{{ qualityDispatchStatusLabel(item) }}</text>
+                  </view>
+                  <text
+                    v-if="!qualityDispatchCanActForViewer(item)"
+                    :class="['quality-dispatch-follow-status', qualityDispatchProcessStatus(item)]"
+                  >{{ qualityDispatchFollowLabel(item) }}</text>
                 </view>
                 <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
                 <view v-if="qualityDispatchItemExpanded(item)" class="quality-dispatch-detail">
@@ -723,6 +729,8 @@
       </view>
     </uni-popup>
 
+    <QualityDispatchPopup ref="qualityDispatchPopup" @updated="loadQualityDispatchTodos" />
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -782,6 +790,8 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { qualityAiConversationApi } from '../api/quality/aiConversation'
 import { exceptionApi } from '../api/quality/exception'
+import QualityDispatchPopup from '../components/QualityDispatchPopup.vue'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
@@ -811,6 +821,7 @@ import {
   QUALITY_DISPATCH_STAGE_OPTIONS,
   QUALITY_DISPATCH_STATUS_OPTIONS,
   qualityDispatchActionLabel,
+  qualityDispatchActionMode,
   qualityDispatchCanAct,
   qualityDispatchEventDueTime,
   qualityDispatchEventList,
@@ -889,6 +900,7 @@ const qualityDispatchFilterMoldNo = ref('')
 const qualityDispatchFilterDepartment = ref('')
 const qualityDispatchFilterStage = ref('')
 const ensuringQualityDispatchKey = ref('')
+const qualityDispatchPopup = ref(null)
 const workflowSubmitting = ref(false)
 const qualityDetailPopup = ref(null)
 const activeQualityDetailTask = ref(null)
@@ -2215,6 +2227,18 @@ function downloadQualityDispatchAttachment(attachment = {}) {
   })
 }
 
+async function openQualityDispatchForm({ repairId, repairNo, exceptionId, item = {} }) {
+  await qualityDispatchPopup.value?.open?.({
+    repairId,
+    repairNo,
+    exceptionId,
+    abnormalReason: firstText(item.abnormalReason, item.abnormal_reason, item.abnormalDesc, item.abnormal_desc),
+    reporterDeptName: firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept),
+    reporterUserName: firstText(item.reporterUserName, item.reporter_user_name, item.reporterName),
+    attachments: item.attachments ?? item.evidenceFiles ?? item.evidence_files
+  })
+}
+
 async function openQualityDispatchTodo(item) {
   closeSessionDrawer()
   const key = qualityDispatchKey(item)
@@ -2241,12 +2265,20 @@ async function openQualityDispatchTodo(item) {
     toast.showErrorToast(exceptionId ? '品质分发单创建成功，但未返回有效单据编号' : '品质分发待办缺少整修单 ID，无法进入处理页面')
     return
   }
-  const query = [
-    `repairId=${encodeURIComponent(repairId)}`,
-    `repairNo=${encodeURIComponent(repairNo)}`,
-    `exceptionId=${encodeURIComponent(exceptionId)}`
-  ].join('&')
-  uni.navigateTo({ url: `/pages/exception/quality-repair/index?${query}` })
+  const actionMode = qualityDispatchActionMode(item, { viewerRoleKey: 'quality_user', viewerUserId: qualityDispatchCurrentUserId() })
+  if (actionMode === 'dispatch' || qualityDispatchStage(item) === 'pending_quality_dispatch') {
+    await openQualityDispatchForm({ repairId, repairNo, exceptionId, item })
+    return
+  }
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId,
+    repairNo,
+    exceptionId,
+    autoOpen: 1,
+    from: 'quality-workbench'
+  })
+  uni.navigateTo({ url: target.url })
 }
 
 function normalizeMessage(raw = {}) {
@@ -3193,15 +3225,18 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .quality-dispatch-list { padding: 18rpx 22rpx; display: grid; gap: 16rpx; }
 .quality-dispatch-card { width: 100%; margin: 0; padding: 16rpx; border: 1rpx solid #cbd5e1; border-left: 5rpx solid #0f172a; border-radius: 12rpx; background: #fff; overflow: hidden; box-sizing: border-box; display: grid; gap: 12rpx; }
 .quality-dispatch-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.quality-dispatch-title-row { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8rpx; }
 .quality-dispatch-title { flex: 1; min-width: 0; color: #0f172a; font-size: 26rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
 .quality-dispatch-stage,.quality-dispatch-status { width: auto; max-width: 220rpx; padding: 5rpx 12rpx; border-radius: 999rpx; background: #e2e8f0; color: #334155; font-size: 20rpx; line-height: 1.3; font-weight: 900; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-status { flex: 0 0 auto; margin-top: 2rpx; background: #eff6ff; color: #1d4ed8; }
-.quality-dispatch-status.pending_dispatch { background: #fff7ed; color: #c2410c; }
-.quality-dispatch-status.processing { background: #eff6ff; color: #1d4ed8; }
-.quality-dispatch-status.archived { background: #f1f5f9; color: #64748b; }
+.quality-dispatch-status { flex: 0 0 auto; margin-top: 2rpx; background: #fff3e8; color: #b54708; }
+.quality-dispatch-status.pending_dispatch { background: #eaf2ff; color: #175cd3; }
+.quality-dispatch-status.processing { background: #fff3e8; color: #b54708; }
+.quality-dispatch-status.archived { background: #eaf7ec; color: #247a3d; }
 .quality-dispatch-content { color: #334155; font-size: 22rpx; line-height: 1.5; word-break: break-word; }
 .quality-dispatch-detail { padding: 12rpx 0 2rpx; border-top: 1rpx solid #e2e8f0; display: grid; gap: 14rpx; }
 .quality-dispatch-card-actions { display: flex; align-items: stretch; gap: 10rpx; }
+.quality-dispatch-follow-status { flex: 0 0 auto; margin-top: 2rpx; padding: 5rpx 12rpx; border-radius: 999rpx; background: #eff6ff; color: #1e3a8a; font-size: 20rpx; font-weight: 900; line-height: 1.3; box-sizing: border-box; white-space: nowrap; }
+.quality-dispatch-follow-status.archived { background: #eaf7ec; color: #247a3d; }
 .quality-dispatch-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
 .quality-dispatch-meta view { min-width: 0; padding: 10rpx 12rpx; border-radius: 10rpx; background: #f8fafc; }
 .quality-dispatch-meta text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
