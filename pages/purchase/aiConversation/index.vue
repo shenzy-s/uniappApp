@@ -2842,7 +2842,7 @@ function supplierExceptionBuyerStatusLabel(item = {}) {
     if (replacementDeliveryNo) return '待核对归档'
     return '待采购处理'
   }
-  if (['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)) return '待发起协商'
+  if (['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)) return '待协商'
   const map = {
     negotiating: '协商中',
     confirmation: '待确认',
