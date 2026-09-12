@@ -901,6 +901,34 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async getPurchaseDeliveryInstruction(purchaseOrderId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/delivery-instruction`,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '读取发货地址失败')
+    }
+  },
+
+  async savePurchaseDeliveryInstruction(purchaseOrderId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/delivery-instruction`,
+        method: 'PUT',
+        data: payload,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '保存发货地址失败')
+    }
+  },
+
   async getQuoteApprovalPreview(groupId) {
     try {
       const data = await http.get(`/purchase/decision/${encodeURIComponent(groupId)}/quote-approval-preview`, null, {

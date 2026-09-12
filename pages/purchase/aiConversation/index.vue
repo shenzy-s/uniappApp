@@ -659,7 +659,10 @@
                       >
                         <button class="workbench-execution-row" @click="openNormalPurchaseOrder(purchaseOrder, row)">
                           <view class="workbench-level-main">
-                            <text class="workbench-execution-title">{{ workbenchPurchaseOrderLabel(purchaseOrder, purchaseOrderIndex) }}</text>
+                            <view class="workbench-execution-title-line">
+                              <text class="workbench-execution-title">{{ workbenchPurchaseOrderLabel(purchaseOrder, purchaseOrderIndex) }}</text>
+                              <text v-if="isUnmannedPurchaseOrderRow(purchaseOrder)" class="unmanned-badge">无人</text>
+                            </view>
                             <view class="workbench-level-meta">
                               <text>采购类型 {{ workbenchRowType(purchaseOrder) }}</text>
                               <text>交期 {{ workbenchRowDeliveryDate(purchaseOrder) }}</text>
@@ -759,7 +762,10 @@
                         :compare-visible="todoCompareButtonState(row).visible"
                         :compare-enabled="todoCompareButtonState(row).enabled"
                         :compare-label="todoCompareButtonState(row).label"
+                        :reminding-key="normalPurchaseQuoteRemindingKey"
                         @compare="openPriceApprovalPopup(row, $event, row)"
+                        @detail="openNormalPurchaseQuoteSupplier($event, row)"
+                        @remind="remindNormalPurchaseQuote($event, row)"
                         @retry="loadPurchaseQuoteDetail(row, { force: true })"
                       />
                       <view v-else-if="arrayLength(todoDetailGroups(row))" class="purchase-todo-detail-groups">
@@ -1008,13 +1014,77 @@
                  :compare-visible="todoCompareButtonState(activeNormalPurchaseOrderOrder).visible"
                  :compare-label="todoCompareButtonState(activeNormalPurchaseOrderOrder).label"
                  :compare-enabled="todoCompareButtonState(activeNormalPurchaseOrderOrder).enabled"
+                 :reminding-key="normalPurchaseQuoteRemindingKey"
                  @compare="openNormalPurchaseOrderPriceApproval"
-                 @detail="openNormalPurchaseQuoteSupplier"
+                 @detail="openNormalPurchaseQuoteSupplier($event, activeNormalPurchaseOrderOrder)"
+                 @remind="remindNormalPurchaseQuote($event, activeNormalPurchaseOrderOrder)"
                  @retry="retryNormalPurchaseOrder"
                />
              </template>
 
              <template v-else-if="activeNormalPurchaseOrderAction.kind === 'acceptance'">
+               <view v-if="normalPurchaseDeliveryInstructionVisible && normalPurchaseDeliveryInstructionOrderId" class="normal-purchase-delivery-card">
+                 <view class="normal-purchase-delivery-card-copy">
+                   <text class="normal-purchase-delivery-card-title">供应商发货地址</text>
+                   <text v-if="normalPurchaseDeliveryInstructionLoading" class="normal-purchase-delivery-card-summary">正在读取地址状态...</text>
+                   <text v-else-if="normalPurchaseDeliveryInstructionError" class="normal-purchase-delivery-card-summary error">
+                     {{ normalPurchaseDeliveryInstructionError }}
+                   </text>
+                   <text v-else-if="normalPurchaseDeliveryInstructionStatus.addressSource === 'factory_default'" class="normal-purchase-delivery-card-summary">
+                     青岛系统维护地址已自动生效
+                   </text>
+                   <text v-else-if="normalPurchaseDeliveryInstructionStatus.canShip === true" class="normal-purchase-delivery-card-summary">
+                     采购已确认：{{ normalPurchaseDeliveryInstructionStatus.effectiveAddress || '已覆盖' }}
+                   </text>
+                   <text v-else class="normal-purchase-delivery-card-summary">
+                     {{ normalPurchaseDeliveryInstructionStatus.effectiveAddress || '尚未确认发货地址' }}
+                   </text>
+                   <text v-if="!normalPurchaseDeliveryInstructionLoading && !normalPurchaseDeliveryInstructionError" class="normal-purchase-delivery-card-count">
+                     已覆盖 {{ normalPurchaseDeliveryInstructionStatus.coveredQty ?? 0 }}，剩余 {{ normalPurchaseDeliveryInstructionStatus.remainingQty ?? 0 }}
+                   </text>
+                 </view>
+                 <button
+                   class="normal-purchase-delivery-card-button"
+                   :disabled="normalPurchaseDeliveryInstructionLoading || normalPurchaseDeliveryInstructionSaving"
+                   @click="openNormalPurchaseDeliveryAddressDialog"
+                 >
+                   {{ normalPurchaseDeliveryInstructionIsFirstConfirmation ? '确认发货地址' : '修改发货地址' }}
+                 </button>
+               </view>
+               <view v-else-if="normalPurchaseDeliveryInstructionVisible" class="normal-purchase-delivery-card unavailable">
+                 <view class="normal-purchase-delivery-card-copy">
+                   <text class="normal-purchase-delivery-card-title">供应商发货地址</text>
+                   <text class="normal-purchase-delivery-card-summary error">当前采购订单缺少 ERP 订单标识，暂不能确认发货地址。</text>
+                 </view>
+               </view>
+               <view v-if="normalPurchaseDeliveryAddressDialogOpen" class="normal-purchase-delivery-dialog-layer">
+                 <view class="normal-purchase-delivery-dialog-mask" @click="closeNormalPurchaseDeliveryAddressDialog"></view>
+                 <view class="normal-purchase-delivery-dialog">
+                   <view class="normal-purchase-delivery-dialog-head">
+                     <text>{{ normalPurchaseDeliveryInstructionIsFirstConfirmation ? '确认发货地址' : '修改发货地址' }}</text>
+                     <button :disabled="normalPurchaseDeliveryInstructionSaving" @click="closeNormalPurchaseDeliveryAddressDialog">
+                       <uni-icons type="closeempty" size="21" color="#64748b" />
+                     </button>
+                   </view>
+                   <textarea
+                     v-model="normalPurchaseDeliveryAddressDraft"
+                     class="normal-purchase-delivery-dialog-input"
+                     maxlength="500"
+                     auto-height
+                     placeholder="请输入供应商发货地址"
+                   />
+                   <view class="normal-purchase-delivery-dialog-actions">
+                     <button :disabled="normalPurchaseDeliveryInstructionSaving" @click="closeNormalPurchaseDeliveryAddressDialog">取消</button>
+                     <button
+                       class="primary"
+                       :disabled="normalPurchaseDeliveryInstructionSaving"
+                       @click="saveNormalPurchaseDeliveryAddress"
+                     >
+                       {{ normalPurchaseDeliveryInstructionSaving ? '保存中...' : (normalPurchaseDeliveryInstructionIsFirstConfirmation ? '确认' : '保存修改') }}
+                     </button>
+                   </view>
+                 </view>
+               </view>
                <view class="purchase-acceptance-queue">
                  <view class="purchase-acceptance-head">
                    <view class="purchase-acceptance-title">
@@ -1131,11 +1201,7 @@
              :visible="Boolean(activeNormalPurchaseQuoteSupplier)"
              :candidate="activeNormalPurchaseQuoteSupplier || {}"
              :detail-lines="normalPurchaseQuoteSupplierLines"
-             :compare-visible="todoCompareButtonState(activeNormalPurchaseOrderOrder).visible"
-             :compare-label="normalPurchaseQuoteDetailActionLabel(activeNormalPurchaseOrderOrder)"
-             :compare-enabled="todoCompareButtonState(activeNormalPurchaseOrderOrder).enabled && !normalPurchaseQuoteSubmitting"
              @close="closeNormalPurchaseQuoteSupplier"
-             @compare="submitNormalPurchaseQuotes(activeNormalPurchaseQuoteSupplier)"
              @preview-drawing="previewNormalQuoteSupplierDrawing"
              @download-drawing="downloadNormalQuoteSupplierDrawing"
            />
@@ -2269,8 +2335,16 @@ const buyerQuoteTodoPanel = ref(null)
 const purchaseTodoDetailPopup = ref(null)
 const activeNormalPurchaseOrder = ref(null)
 const activeNormalPurchaseQuoteSupplier = ref(null)
+const activeNormalPurchaseQuoteSupplierOwner = ref(null)
 const normalPurchaseQuoteSubmitting = ref(false)
+const normalPurchaseQuoteRemindingKey = ref('')
 const normalPurchaseOrderSheetError = ref('')
+const normalPurchaseDeliveryInstruction = ref(null)
+const normalPurchaseDeliveryInstructionLoading = ref(false)
+const normalPurchaseDeliveryInstructionError = ref('')
+const normalPurchaseDeliveryInstructionSaving = ref(false)
+const normalPurchaseDeliveryAddressDialogOpen = ref(false)
+const normalPurchaseDeliveryAddressDraft = ref('')
 const activeOutsourceQuoteRow = ref(null)
 const normalPurchaseTodoQuery = ref('')
 const normalPurchaseTodoResponsibility = ref('all')
@@ -2503,6 +2577,20 @@ const normalPurchaseOrderSheetTitle = computed(() => workbenchPurchaseOrderLabel
 const normalPurchaseOrderSheetType = computed(() => workbenchRowType(activeNormalPurchaseOrderOrder.value))
 const normalPurchaseOrderSheetDeliveryDate = computed(() => workbenchRowDeliveryDate(activeNormalPurchaseOrderOrder.value))
 const normalPurchaseOrderSheetStatus = computed(() => workbenchStatusFromRow(activeNormalPurchaseOrderOrder.value))
+const normalPurchaseDeliveryInstructionOrderId = computed(() => normalPurchaseDeliveryOrderId(activeNormalPurchaseOrderOrder.value))
+const normalPurchaseDeliveryInstructionVisible = computed(() => {
+  const receiveMode = firstRecordText(workbenchSourceRecords(activeNormalPurchaseOrderOrder.value), [
+    'receiveMode',
+    'receive_mode'
+  ]).toLowerCase()
+  return receiveMode !== 'direct_to_outsource'
+})
+const normalPurchaseDeliveryInstructionStatus = computed(() => record(normalPurchaseDeliveryInstruction.value))
+const normalPurchaseDeliveryInstructionIsFirstConfirmation = computed(() => (
+  normalPurchaseDeliveryInstructionStatus.value.instructionId === undefined ||
+  normalPurchaseDeliveryInstructionStatus.value.instructionId === null ||
+  normalPurchaseDeliveryInstructionStatus.value.instructionId === ''
+))
 const normalPurchaseQuoteSupplierLines = computed(() => normalizeList(activeNormalPurchaseQuoteSupplier.value?.displayLines).map((line) => {
   const drawingDetail = record(line.drawingDetail)
   const drawingInfo = todoDetailDrawingInfo(drawingDetail)
@@ -2564,7 +2652,9 @@ const selectedExceptionType = computed(() => exceptionTypeOptions[exceptionTypeI
 const selectedExceptionLevel = computed(() => exceptionLevelOptions[exceptionLevelIndex.value] || exceptionLevelOptions[0])
 const priceApprovalQuoteCandidates = computed(() => {
   const previewCandidates = quoteCandidatesFromApprovalPreview(priceApprovalPreview.value)
-  return previewCandidates.length ? previewCandidates : purchaseQuoteStatusCandidates(priceApprovalTarget.value)
+  if (previewCandidates.length) return previewCandidates
+  const target = priceApprovalTarget.value
+  return target ? purchaseQuoteStatusCandidates(target) : []
 })
 const priceApprovalQuotedCandidates = computed(() => priceApprovalQuoteCandidates.value.filter((item) => item.hasQuote))
 const priceApprovalSelectedQuote = computed(() => priceApprovalQuoteCandidates.value.find((item) => item.key === priceApprovalSelectedQuoteKey.value) || null)
@@ -3690,6 +3780,33 @@ function todoPurchaseOrderId(todo = {}) {
   )
 }
 
+function normalPurchaseDeliveryOrderId(todo = {}) {
+  const sources = workbenchSourceRecords(todo)
+  const erpValues = sources.flatMap((source) => [
+    source.erpOrderId,
+    source.erp_order_id,
+    source.purchaseOrderErpId,
+    source.purchase_order_erp_id
+  ])
+  const fallbackValues = sources.flatMap((source) => [
+    source.purchaseOrderId,
+    source.purchase_order_id,
+    source.orderId,
+    source.order_id
+  ])
+  for (const value of [...erpValues, ...fallbackValues]) {
+    const text = firstText(value)
+    if (!text) continue
+    if (/^[1-9]\d*$/.test(text)) return text
+    const match = text.match(/(?:erp[-_:]?purchase[-_:]?order|purchase[-_:]?order|erp[-_:]?order|order|erp)[:_-]([1-9]\d*)$/i)
+    if (match) return match[1]
+  }
+  const fallback = firstText(todoPurchaseOrderId(todo))
+  if (/^[1-9]\d*$/.test(fallback)) return fallback
+  const fallbackMatch = fallback.match(/(?:order|group|erp)[:_-]([1-9]\d*)$/i)
+  return fallbackMatch?.[1] || ''
+}
+
 function priceApprovalGroupExecutionKey(todo = {}, owner = {}, preview = {}) {
   const groupId = firstText(
     todoGroupId(todo),
@@ -3817,11 +3934,15 @@ function priceApprovalPurchaseOrderIdForSubmission() {
 }
 
 function todoRequestId(todo = {}) {
-  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  // A computed property can run before the approval target is selected.
+  // `todo = {}` only handles `undefined`; an explicit `null` still needs
+  // normalizing before reading requestId.
+  const source = record(todo)
+  const { payload, order, orderPayload, erpPayload } = todoSource(source)
   return firstText(
-    todo.requestId,
-    todo.request_id,
-    todo.externalRequestId,
+    source.requestId,
+    source.request_id,
+    source.externalRequestId,
     payload.requestId,
     payload.request_id,
     payload.externalRequestId,
@@ -4097,6 +4218,34 @@ function isManualDispatchSourceRow(row = {}) {
     item.supplier_release_status,
   ]).map((value) => firstText(value).toLowerCase())
   return origins.includes('candidate_exhausted_source') || processingStatuses.includes('manual_required')
+}
+
+function isUnmannedPurchaseOrderRow(row = {}) {
+  const records = workbenchSourceRecords(row)
+  const origins = records.flatMap((item) => [
+    item.originType,
+    item.origin_type,
+    item.orderOriginType,
+    item.order_origin_type,
+  ]).map((value) => firstText(value).toLowerCase())
+  if (origins.some((value) => ['candidate_exhausted_source', 'candidate_exhausted_direct'].includes(value))) {
+    return true
+  }
+  const originLabels = records.flatMap((item) => [
+    item.originLabel,
+    item.origin_label,
+  ]).map((value) => firstText(value))
+  if (originLabels.some((value) => value.includes('无人接单') || value.includes('无人截单'))) {
+    return true
+  }
+  return records.some((item) => Boolean(
+    firstText(
+      item.manualDispatchBatchId,
+      item.manual_dispatch_batch_id,
+      item.manualSourceOrderId,
+      item.manual_source_order_id
+    )
+  ))
 }
 
 function manualDispatchDetailCount(row = {}) {
@@ -5193,9 +5342,17 @@ async function openNormalPurchaseOrder(order = {}, request = {}) {
     action
   }
   normalPurchaseOrderSheetError.value = ''
+  normalPurchaseDeliveryInstruction.value = null
+  normalPurchaseDeliveryInstructionLoading.value = false
+  normalPurchaseDeliveryInstructionError.value = ''
+  normalPurchaseDeliveryAddressDialogOpen.value = false
+  normalPurchaseDeliveryAddressDraft.value = ''
 
   if (action.kind === 'quote') {
     void loadPurchaseQuoteDetail(target, { force: false })
+  }
+  if (action.kind === 'acceptance' && normalPurchaseDeliveryInstructionVisible.value) {
+    void loadNormalPurchaseDeliveryInstruction(target)
   }
   if (action.kind === 'fulfillment') {
     void loadAuthoritativeDrawingOrder(target)
@@ -5205,27 +5362,78 @@ async function openNormalPurchaseOrder(order = {}, request = {}) {
 function closeNormalPurchaseOrder() {
   activeNormalPurchaseOrder.value = null
   activeNormalPurchaseQuoteSupplier.value = null
+  activeNormalPurchaseQuoteSupplierOwner.value = null
   normalPurchaseOrderSheetError.value = ''
+  normalPurchaseDeliveryInstruction.value = null
+  normalPurchaseDeliveryInstructionLoading.value = false
+  normalPurchaseDeliveryInstructionError.value = ''
+  normalPurchaseDeliveryAddressDialogOpen.value = false
+  normalPurchaseDeliveryAddressDraft.value = ''
 }
 
-function openNormalPurchaseQuoteSupplier(candidate = {}) {
+function openNormalPurchaseQuoteSupplier(candidate = {}, owner = null) {
   const target = record(candidate)
   if (!Object.keys(target).length) return
   activeNormalPurchaseQuoteSupplier.value = target
+  activeNormalPurchaseQuoteSupplierOwner.value = record(owner)
 }
 
 function closeNormalPurchaseQuoteSupplier() {
   activeNormalPurchaseQuoteSupplier.value = null
+  activeNormalPurchaseQuoteSupplierOwner.value = null
+}
+
+async function remindNormalPurchaseQuote(candidate = {}, owner = null) {
+  const target = record(candidate)
+  if (!Object.keys(target).length || target.hasQuote || !target.supplierId) return
+  const source = record(owner)
+  const groupId = firstText(todoGroupId(source), todoGroupId(target))
+  const payload = buildPurchaseQuoteReminder({
+    groupId,
+    candidates: [target],
+    states: normalizedWorkbenchStateValues(source)
+  })
+  if (!payload) {
+    toast.showErrorToast('当前没有需要提醒报价的供应商，请刷新查看最新状态。')
+    return
+  }
+  normalPurchaseQuoteRemindingKey.value = target.key || target.supplierId
+  try {
+    const res = await purchaseAiWorkbenchApi.remindQuote(payload)
+    const reminderError = quoteReminderResponseError(res)
+    if (reminderError) throw new Error(reminderError)
+    toast.showSuccessToast('已提醒报价')
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '提醒报价失败')
+  } finally {
+    normalPurchaseQuoteRemindingKey.value = ''
+  }
+}
+
+function quoteReminderResponseError(response = {}) {
+  if (response.code !== API_CODE_SUCCESS) {
+    return response.message || '提醒报价失败'
+  }
+  const result = record(response.data)
+  const deliveredCount = Number(result.deliveredCount)
+  if (!Number.isFinite(deliveredCount) || deliveredCount > 0) return ''
+  if (result.skippedReason === 'supplier_resident_not_found') {
+    return '暂未找到该供应商的供应商端常驻会话，提醒未送达，请让供应商登录供应商端后重试。'
+  }
+  return '提醒报价未送达，请刷新后重试。'
 }
 
 function previewNormalQuoteSupplierDrawing(line = {}) {
   if (!record(line.drawingDetail)) return
-  void previewTodoDetailDrawing(line.drawingDetail, activeNormalPurchaseOrderOrder.value)
+  const owner = activeNormalPurchaseQuoteSupplierOwner.value || activeNormalPurchaseOrderOrder.value
+  void previewTodoDetailDrawing(line.drawingDetail, owner)
 }
 
 function downloadNormalQuoteSupplierDrawing(line = {}) {
   if (!record(line.drawingDetail)) return
-  void downloadTodoDetailDrawing(line.drawingDetail, activeNormalPurchaseOrderOrder.value)
+  const owner = activeNormalPurchaseQuoteSupplierOwner.value || activeNormalPurchaseOrderOrder.value
+  void downloadTodoDetailDrawing(line.drawingDetail, owner)
 }
 
 async function retryNormalPurchaseOrder() {
@@ -5234,9 +5442,90 @@ async function retryNormalPurchaseOrder() {
   normalPurchaseOrderSheetError.value = ''
   if (activeNormalPurchaseOrderAction.value.kind === 'quote') {
     await loadPurchaseQuoteDetail(order, { force: true })
+  } else if (activeNormalPurchaseOrderAction.value.kind === 'acceptance' && normalPurchaseDeliveryInstructionVisible.value) {
+    await loadNormalPurchaseDeliveryInstruction(order, { force: true })
   } else if (activeNormalPurchaseOrderAction.value.kind === 'fulfillment') {
     drawingOrderDetailCache.delete(todoPurchaseOrderId(order))
     await loadAuthoritativeDrawingOrder(order)
+  }
+}
+
+async function loadNormalPurchaseDeliveryInstruction(order = {}, options = {}) {
+  const purchaseOrderId = normalPurchaseDeliveryOrderId(order)
+  if (!purchaseOrderId) {
+    normalPurchaseDeliveryInstruction.value = null
+    normalPurchaseDeliveryInstructionError.value = '当前采购订单缺少 ERP 订单标识，暂不能确认发货地址。'
+    return
+  }
+  if (!options.force && normalPurchaseDeliveryInstructionLoading.value) return
+  normalPurchaseDeliveryInstructionLoading.value = true
+  normalPurchaseDeliveryInstructionError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.getPurchaseDeliveryInstruction(purchaseOrderId)
+    if (normalPurchaseDeliveryInstructionOrderId.value !== purchaseOrderId) return
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '读取发货地址失败')
+    const instruction = record(res.data)
+    normalPurchaseDeliveryInstruction.value = instruction
+    normalPurchaseDeliveryAddressDraft.value = firstText(instruction.effectiveAddress, instruction.receiverAddress)
+  } catch (error) {
+    if (normalPurchaseDeliveryInstructionOrderId.value !== purchaseOrderId) return
+    normalPurchaseDeliveryInstruction.value = null
+    normalPurchaseDeliveryInstructionError.value = error?.message || '读取发货地址失败'
+  } finally {
+    if (normalPurchaseDeliveryInstructionOrderId.value === purchaseOrderId) {
+      normalPurchaseDeliveryInstructionLoading.value = false
+    }
+  }
+}
+
+function openNormalPurchaseDeliveryAddressDialog() {
+  if (normalPurchaseDeliveryInstructionSaving.value || normalPurchaseDeliveryInstructionLoading.value) return
+  normalPurchaseDeliveryAddressDraft.value = firstText(
+    normalPurchaseDeliveryInstructionStatus.value.effectiveAddress,
+    normalPurchaseDeliveryInstructionStatus.value.receiverAddress
+  )
+  normalPurchaseDeliveryAddressDialogOpen.value = true
+}
+
+function closeNormalPurchaseDeliveryAddressDialog() {
+  if (normalPurchaseDeliveryInstructionSaving.value) return
+  normalPurchaseDeliveryAddressDialogOpen.value = false
+}
+
+async function saveNormalPurchaseDeliveryAddress() {
+  const purchaseOrderId = normalPurchaseDeliveryInstructionOrderId.value
+  const address = firstText(normalPurchaseDeliveryAddressDraft.value)
+  if (!purchaseOrderId) {
+    toast.showErrorToast('缺少 ERP 订单标识，无法确认发货地址')
+    return
+  }
+  if (!address) {
+    toast.showErrorToast('请输入发货地址')
+    return
+  }
+  if (normalPurchaseDeliveryInstructionSaving.value) return
+  const isFirstConfirmation = normalPurchaseDeliveryInstructionIsFirstConfirmation.value
+  normalPurchaseDeliveryInstructionSaving.value = true
+  normalPurchaseDeliveryInstructionError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.savePurchaseDeliveryInstruction(purchaseOrderId, {
+      address,
+      remark: '采购工作台确认供应商发货地址'
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '保存发货地址失败')
+    normalPurchaseDeliveryInstruction.value = record(res.data)
+    normalPurchaseDeliveryAddressDraft.value = firstText(
+      res.data?.effectiveAddress,
+      res.data?.receiverAddress,
+      address
+    )
+    normalPurchaseDeliveryAddressDialogOpen.value = false
+    toast.showSuccessToast(isFirstConfirmation ? '发货地址已确认' : '发货地址已修改')
+  } catch (error) {
+    normalPurchaseDeliveryInstructionError.value = error?.message || '保存发货地址失败'
+    toast.showErrorToast(normalPurchaseDeliveryInstructionError.value)
+  } finally {
+    normalPurchaseDeliveryInstructionSaving.value = false
   }
 }
 
@@ -8298,7 +8587,10 @@ async function handleTodoAction(todo, action) {
       if (!payload) throw new Error('当前没有需要提醒报价的供应商，请刷新查看最新状态。')
       res = await purchaseAiWorkbenchApi.remindQuote(payload)
     }
-    if (!res || res.code !== API_CODE_SUCCESS) {
+    if (action === 'remind_quote') {
+      const reminderError = quoteReminderResponseError(res)
+      if (reminderError) throw new Error(reminderError)
+    } else if (!res || res.code !== API_CODE_SUCCESS) {
       throw new Error(res?.message || '采购操作失败')
     }
     toast.showSuccessToast(actionSuccessText(action))
@@ -12825,7 +13117,9 @@ onUnload(() => {
 .workbench-execution-list { min-width: 0; padding: 0; display: flex; flex-direction: column; gap: 16rpx; }
 .workbench-execution-card { min-width: 0; padding: 20rpx 16rpx; border: 0; border-radius: 12rpx; background: #f7f9fc; display: flex; flex-direction: column; gap: 16rpx; }
 .workbench-execution-row { width: 100%; min-height: 80rpx; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; display: flex; align-items: flex-start; gap: 12rpx; text-align: left; line-height: 1.5; box-sizing: border-box; }
-.workbench-execution-title { display: block; max-width: 100%; color: #334155; font-size: 28rpx; font-weight: 700; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.workbench-execution-title-line { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx; }
+.workbench-execution-title { flex: 1; min-width: 0; display: block; max-width: 100%; color: #334155; font-size: 28rpx; font-weight: 700; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.unmanned-badge { flex: 0 0 auto; padding: 2rpx 9rpx; border: 1rpx solid #f3c46b; border-radius: 999rpx; background: #fff7df; color: #b45309; font-size: 19rpx; font-weight: 800; line-height: 1.35; }
 .workbench-tree .status-pill { max-width: 100%; box-sizing: border-box; font-size: 24rpx; font-weight: 600; white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.5; }
 .manual-dispatch-banner {
   display: grid;
@@ -12924,6 +13218,145 @@ onUnload(() => {
 .purchase-todo-detail-groups {
   display: grid;
   gap: 12rpx;
+}
+.normal-purchase-delivery-card {
+  margin-bottom: 16rpx;
+  padding: 18rpx 16rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  box-sizing: border-box;
+}
+.normal-purchase-delivery-card.unavailable {
+  align-items: flex-start;
+}
+.normal-purchase-delivery-card-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 6rpx;
+}
+.normal-purchase-delivery-card-title {
+  color: #0f172a;
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.normal-purchase-delivery-card-summary {
+  color: #475569;
+  font-size: 21rpx;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.normal-purchase-delivery-card-summary.error {
+  color: #b91c1c;
+}
+.normal-purchase-delivery-card-count {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.normal-purchase-delivery-card-button {
+  flex: 0 0 auto;
+  min-width: 156rpx;
+  height: 64rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 0;
+  border-radius: 12rpx;
+  background: #285b9f;
+  color: #fff;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.normal-purchase-delivery-card-button[disabled] {
+  opacity: .6;
+}
+.normal-purchase-delivery-dialog-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10040;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28rpx;
+  box-sizing: border-box;
+}
+.normal-purchase-delivery-dialog-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, .5);
+}
+.normal-purchase-delivery-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(680rpx, 100%);
+  padding: 22rpx;
+  border-radius: 18rpx;
+  background: #fff;
+  box-shadow: 0 20rpx 64rpx rgba(15, 23, 42, .25);
+  box-sizing: border-box;
+}
+.normal-purchase-delivery-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  color: #0f172a;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.normal-purchase-delivery-dialog-head button {
+  width: 48rpx;
+  height: 48rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.normal-purchase-delivery-dialog-input {
+  width: 100%;
+  min-height: 160rpx;
+  margin-top: 18rpx;
+  padding: 16rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 23rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.normal-purchase-delivery-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12rpx;
+  margin-top: 18rpx;
+}
+.normal-purchase-delivery-dialog-actions button {
+  min-width: 128rpx;
+  height: 62rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 10rpx;
+  background: #fff;
+  color: #475569;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.normal-purchase-delivery-dialog-actions button.primary {
+  border-color: #285b9f;
+  background: #285b9f;
+  color: #fff;
+}
+.normal-purchase-delivery-dialog-actions button[disabled] {
+  opacity: .6;
 }
 .purchase-acceptance-queue {
   overflow: hidden;
