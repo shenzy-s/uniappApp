@@ -35,7 +35,7 @@
     <view v-if="selectedOrder" class="sheet-layer" @touchmove.stop.prevent>
       <view class="mask" @click="closeOrder"></view>
       <view class="sheet-content">
-        <purchase-todo-detail-sheet :key="selectedOrder.purchaseOrderKey" :order="selectedOrder" :role-key="roleKey" :cache="detailCache" @close="closeOrder" />
+        <purchase-todo-detail-sheet :key="selectedOrder.purchaseOrderKey" :order="selectedOrder" :role-key="roleKey" :cache="detailCache" @close="closeOrder" @claimed="handleOrderClaimed" />
       </view>
     </view>
   </view>
@@ -149,8 +149,16 @@ function toggleDesignOrder({ project, designOrder }) {
   expandedDesignOrderKey.value = expandedDesignOrderKey.value === designOrder.designOrderKey ? '' : designOrder.designOrderKey
   if (expandedDesignOrderKey.value) void loadOrders(project, designOrder)
 }
-function openOrder(order) { selectedOrder.value = order; detailCache.ensure(order.purchaseOrderId) }
+function openOrder(order) {
+  selectedOrder.value = order
+  detailCache.ensure(order.purchaseOrderId || order.requestId || order.requestNo || order.purchaseOrderKey || order.purchaseOrderNo)
+}
 function closeOrder() { selectedOrder.value = null; detailCache.releaseLargeData() }
+async function handleOrderClaimed() {
+  // Keep the popup open so the user can continue viewing the request details,
+  // while refreshing the tree moves the item to its new status.
+  await loadSummary()
+}
 function clearChildren() {
   expandedProjectKey.value = ''
   expandedDesignOrderKey.value = ''

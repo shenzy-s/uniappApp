@@ -23,6 +23,15 @@ function text(value, fallback = '') {
   return normalized || fallback
 }
 
+function boolean(value, fallback = false) {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  const normalized = text(value).toLowerCase()
+  if (['true', '1', 'yes', 'y'].includes(normalized)) return true
+  if (['false', '0', 'no', 'n'].includes(normalized)) return false
+  return fallback
+}
+
 function count(value) {
   const normalized = Number(value)
   return Number.isFinite(normalized) ? Math.max(Math.trunc(normalized), 0) : 0
@@ -106,6 +115,19 @@ export function normalizeDesignOrder(designOrder = {}) {
 
 export function normalizeOrderSummary(order = {}) {
   const source = object(order)
+  const payload = object(source.payload)
+  const statusSources = object(source.statusSources ?? source.status_sources)
+  const buyerTask = object(source.buyerTask ?? source.buyer_task ?? payload.buyerTask ?? payload.buyer_task ?? statusSources.buyerTask ?? statusSources.buyer_task)
+  const first = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '')
+  const statusCode = text(source.workbenchStatusCode ?? source.workbench_status_code)
+  const status = normalizeStatus(source.status || (statusCode
+    ? {
+        code: statusCode,
+        label: text(source.workbenchStatusLabel ?? source.workbench_status_label, statusCode),
+        tone: statusCode === 'pending_split' ? 'pending' : 'muted'
+      }
+    : {}))
+  const claimStatus = text(first(source.claimStatus, source.claim_status, buyerTask.claimStatus, buyerTask.claim_status, payload.claimStatus, payload.claim_status)).toLowerCase()
   return {
     purchaseOrderKey: text(source.purchaseOrderKey),
     purchaseOrderId: text(source.purchaseOrderId),
@@ -115,7 +137,13 @@ export function normalizeOrderSummary(order = {}) {
     materialDetailCount: count(source.materialDetailCount),
     deliveryDate: text(source.deliveryDate),
     amount: source.amount ?? null,
-    status: normalizeStatus(source.status),
+    status,
+    requestId: text(first(source.requestId, source.request_id, buyerTask.requestId, buyerTask.request_id, payload.requestId, payload.request_id)),
+    requestNo: text(first(source.requestNo, source.request_no, buyerTask.requestNo, buyerTask.request_no, payload.requestNo, payload.request_no)),
+    claimStatus,
+    claimVersion: count(first(source.claimVersion, source.claim_version, buyerTask.claimVersion, buyerTask.claim_version, payload.claimVersion, payload.claim_version)),
+    canClaim: boolean(first(source.canClaim, source.can_claim, buyerTask.canClaim, buyerTask.can_claim, payload.canClaim, payload.can_claim)),
+    canProcess: boolean(first(source.canProcess, source.can_process, buyerTask.canProcess, buyerTask.can_process, payload.canProcess, payload.can_process)),
     updatedAt: text(source.updatedAt)
   }
 }

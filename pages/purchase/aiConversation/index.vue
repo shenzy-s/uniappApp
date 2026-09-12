@@ -5047,6 +5047,56 @@ function normalPurchaseOrderStatusKey(row = {}) {
   return kind
 }
 
+// The third-level execution row contains the split details, while the parent
+// request row carries the claim/status context. Keep both pieces when opening
+// the shared split sheet; passing only the parent makes the sheet render 0/0.
+function mergeNormalPurchaseSplitTodo(target = {}, owner = {}) {
+  const primary = record(target)
+  const parent = record(owner)
+  if (!Object.keys(parent).length) return primary
+
+  const merged = { ...parent, ...primary, __owner: parent }
+  const primaryPayload = payloadOf(primary)
+  const parentPayload = payloadOf(parent)
+  const primaryGroups = todoPublishGroups(primary)
+  const parentGroups = todoPublishGroups(parent)
+  const splitDetailSources = [
+    primary.splitDetail,
+    primary.split_detail,
+    primaryPayload.splitDetail,
+    primaryPayload.split_detail,
+    parent.splitDetail,
+    parent.split_detail,
+    parentPayload.splitDetail,
+    parentPayload.split_detail
+  ].map(record).filter(recordHasValues)
+  const derivedSplit = splitDetailSources
+    .map((detail) => splitGroupsFromSplitWorkbenchDetail(detail))
+    .find((result) => result.groups.length || result.pendingDetails.length) || { groups: [], pendingDetails: [] }
+  const groups = primaryGroups.length
+    ? primaryGroups
+    : (workbenchSplitGroupRecords(primary).length
+      ? workbenchSplitGroupRecords(primary)
+      : (derivedSplit.groups.length
+        ? derivedSplit.groups
+        : (parentGroups.length ? parentGroups : workbenchSplitGroupRecords(parent))))
+  const primaryDetails = todoTaskDetails(primary)
+  const parentDetails = todoTaskDetails(parent)
+  const details = primaryDetails.length
+    ? primaryDetails
+    : (parentDetails.length ? parentDetails : derivedSplit.pendingDetails)
+
+  if (groups.length) {
+    merged.splitGroups = groups
+    merged.payload = { ...parentPayload, ...primaryPayload, splitGroups: groups }
+  }
+  if (details.length) {
+    merged.details = details
+    merged.payload = { ...record(merged.payload), details }
+  }
+  return merged
+}
+
 function resolveNormalPurchaseOrderAction(row = {}) {
   const status = workbenchStatusFromRow(row)
   const kind = normalPurchaseOrderStatusKey(row)
@@ -5328,7 +5378,7 @@ async function openNormalPurchaseOrder(order = {}, request = {}) {
     return
   }
   if (action.kind === 'split') {
-    await openPublishInquiryPopup(Object.keys(owner).length ? owner : target)
+    await openPublishInquiryPopup(mergeNormalPurchaseSplitTodo(target, owner))
     return
   }
   if (action.kind === 'priceApproval') {
@@ -8878,6 +8928,10 @@ async function openPublishInquiryPopup(todo) {
   splitAdjustmentId.value = ''
   splitAdjustmentStatus.value = ''
   publishInquiryTarget.value = todo
+  // The legacy three-level tree routes pending requests through this shared
+  // split sheet. Populate the target before opening so the sheet renders the
+  // request details and claim action on its first frame.
+  publishInquiryPopup.value?.open?.()
   const key = todoKey(todo)
   expandedTodoDetails.value = { ...expandedTodoDetails.value, [key]: false }
   const directGroups = todoPublishGroups(todo)
@@ -8885,7 +8939,10 @@ async function openPublishInquiryPopup(todo) {
   publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
   resetExpandedPublishGroups()
   const canProcess = todoClaimStatus(todo) === 'not_required' || todoCanProcess(todo)
-  const shouldLoadRemoteSplitDetail = canProcess && Boolean(publishSplitDetailLookupValue(todo))
+  // Web loads the read-only split detail for pending claims as well. The
+  // mobile list is only a summary, so skipping this request leaves pending
+  // tasks with 0 details and 0 groups even though ERP has both.
+  const shouldLoadRemoteSplitDetail = Boolean(publishSplitDetailLookupValue(todo))
   publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail
   try {
     if (canProcess) await loadReceiveSites()

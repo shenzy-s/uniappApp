@@ -227,7 +227,7 @@ function splitWorkbenchNumericRequestId(value) {
   if (typeof value !== 'string' && typeof value !== 'number') return null
   const text = String(value).trim()
   if (/^\d+$/.test(text)) return text
-  const match = text.match(/(?:erp:request:|request[:#-]?)(\d+)$/i)
+  const match = text.match(/(?:erp:(?:request|split):|(?:request|split)[:#-]?)(\d+)$/i)
   return match?.[1] || null
 }
 
@@ -696,6 +696,15 @@ export const purchaseAiWorkbenchApi = {
 
   async claimPurchaseRequest(requestId, expectedVersion = 0) {
     try {
+      // The summary endpoint may identify a pending request by request number
+      // (or a prefixed key) instead of the numeric ERP id. Resolve it through
+      // the same split-list lookup used by the detail endpoint before claiming.
+      const rawRequestId = String(requestId ?? '').trim()
+      const needsLookup = !/^\d+$/.test(rawRequestId) && /^(?:PR\d|erp:(?:request|split):|(?:request|split)[:#-]?)/i.test(rawRequestId)
+      requestId = needsLookup
+        ? await resolvePurchaseWorkbenchSplitRequestId(rawRequestId)
+        : rawRequestId
+      if (!requestId) throw new Error('缺少采购申请号，无法领取采购申请')
       const response = await http.post(`/purchase/workbench/requests/${encodeURIComponent(requestId)}/claim`, {
         expectedVersion: Number(expectedVersion) || 0
       }, {
