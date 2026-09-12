@@ -38,9 +38,17 @@ test('采购异常确认按钮按 Web 端处理结果动态显示', () => {
 
 test('换货补发尚未发货时与 Web 一致关闭归档入口', () => {
   assert.match(page, /function supplierExceptionReplacementAwaitingShipment\(item = \{\}\)/)
-  assert.match(page, /decision === 'replacement' && collaborationMode !== 'deduction' && subStatus\.includes\('补发'\) && !replacementDeliveryNo/)
+  assert.match(page, /decision === 'replacement' && collaborationMode !== 'deduction' && \([\s\S]*?subStatus\.includes\('仓库已退货'\)[\s\S]*?\) && !replacementDeliveryNo/)
   assert.match(page, /supplierExceptionActionKind\(supplierExceptionDetail\) === 'archive' && !supplierExceptionReplacementAwaitingShipment\(supplierExceptionDetail\)/)
   assert.match(page, /已确认补发，等待供应商发货；供应商发货并完成复检后，再进行归档。/)
+})
+
+test('换货流程同步 Web 的仓库退货与供应商补货双状态', () => {
+  assert.match(page, /v-for="status in supplierExceptionStatusLabels\(item\)"/)
+  assert.match(page, /function supplierExceptionStatusLabels\(item = \{\}\)/)
+  assert.match(page, /return \['仓库已退货', replacementDeliveryNo \? '供应商已补货' : '待供应商补货'\]/)
+  assert.match(page, /return \['待仓库退货', replacementDeliveryNo \? '供应商已补货' : '待供应商补货'\]/)
+  assert.match(page, /if \(subStatus\.includes\('仓库已退货'\) && !replacementDeliveryNo\) return '待供应商补货'/)
 })
 
 test('执行阶段展示确认交期、已审批结果和供应商说明', () => {
