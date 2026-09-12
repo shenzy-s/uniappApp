@@ -56,60 +56,11 @@
             </view>
             <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
             <view v-else-if="roleQueueLoading && !todoDisplayItems.length" class="state-card">正在读取待办...</view>
-            <view v-else-if="qualityDispatchTodoItems.length" class="quality-todo-list">
-              <view v-for="item in qualityDispatchTodoItems" :key="qualityTodoKey(item)" class="quality-todo-card">
-                <view class="quality-todo-top">
-                  <view class="quality-todo-title-wrap">
-                    <view class="quality-todo-title-row">
-                      <text class="quality-todo-no">{{ qualityTodoNo(item) }}</text>
-                      <text class="quality-stage-pill">{{ qualityTodoStageLabel(item) }}</text>
-                    </view>
-                    <text class="quality-todo-desc">{{ qualityTodoContent(item) }}</text>
-                    <view v-if="qualityTodoDetailLines(item).length" class="quality-todo-detail-lines">
-                      <text v-for="line in qualityTodoDetailLines(item)" :key="line">{{ line }}</text>
-                    </view>
-                  </view>
-                  <text class="quality-follow-pill">跟进中</text>
-                </view>
-
-                <view class="quality-meta-grid">
-                  <view v-for="meta in qualityTodoMeta(item)" :key="meta.label" class="quality-meta-cell">
-                    <text>{{ meta.label }}</text>
-                    <text>{{ meta.value }}</text>
-                  </view>
-                </view>
-
-                <view v-if="qualityTodoVisibleAttachments(item).length" class="quality-attachment-row">
-                  <text>附件（{{ qualityTodoVisibleAttachments(item).length }}）</text>
-                  <view>
-                    <text v-for="attachment in qualityTodoVisibleAttachments(item)" :key="attachment.key" class="quality-attachment-chip">
-                      {{ attachment.name }}
-                    </text>
-                  </view>
-                </view>
-
-                <scroll-view class="quality-stage-scroll" scroll-x :show-scrollbar="false">
-                  <view class="quality-stage-line">
-                    <view
-                      v-for="(step, index) in qualityTodoSteps(item)"
-                      :key="step.key"
-                      :class="['quality-stage-step', index < qualityTodoStageIndex(item) ? 'done' : '', index === qualityTodoStageIndex(item) ? 'current' : '']"
-                    >
-                      <view class="quality-stage-bar"></view>
-                      <text>{{ step.label }}</text>
-                      <text v-if="index === qualityTodoStageIndex(item)" class="quality-stage-time">
-                        到达 {{ formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at)) }}
-                      </text>
-                    </view>
-                  </view>
-                </scroll-view>
-              </view>
-            </view>
             <view v-else-if="!todoDisplayItems.length" class="agent-empty-card">
               <uni-icons type="list" size="19" color="#64748b" />
               <view>
-                <text>暂无品质分发待办</text>
-                <text>当前没有需要处理的品质分发任务。</text>
+                <text>暂无生产计划待办</text>
+                <text>当前没有需要处理的排产任务。</text>
               </view>
             </view>
 
@@ -118,13 +69,20 @@
                 <view class="task-card-head">
                   <view>
                     <view class="tag-row">
-                      <text class="tag warning">{{ taskStageText(task) }}</text>
-                      <text class="tag blue">排产任务</text>
+                      <text :class="['tag', productionTaskRiskClass(task)]">{{ taskStageText(task) }}</text>
+                      <text v-if="productionTaskRiskLabel(task)" class="tag danger">{{ productionTaskRiskLabel(task) }}</text>
+                      <text class="tag blue">{{ productionTaskResourceLabel(task) }}</text>
                     </view>
-                    <text class="task-kind">{{ firstText(task.typeName, task.type_name, task.kind, '排产任务') }}</text>
+                    <text class="task-kind">{{ productionTaskKind(task) }}</text>
                     <text class="task-title">{{ taskTitle(task) }}</text>
                   </view>
-                  <text class="task-time">{{ formatTime(firstText(task.updatedAt, task.updated_at, task.createdAt, task.created_at)) }}</text>
+                  <view class="task-card-actions">
+                    <text class="task-time">{{ formatTime(firstText(task.updatedAt, task.updated_at, task.createdAt, task.created_at)) }}</text>
+                    <button v-if="productionTaskAction(task)" class="task-card-action" @click="openProductionTaskAction(task)">
+                      <uni-icons type="gear" size="15" color="#ffffff" />
+                      <text>{{ productionTaskAction(task).label }}</text>
+                    </button>
+                  </view>
                 </view>
                 <view class="task-meta">
                   <view v-for="meta in taskMeta(task)" :key="meta.label">
@@ -133,7 +91,13 @@
                   </view>
                 </view>
                 <view class="task-note">
-                  <text>{{ firstText(task.summary, task.description, task.note, '等待排产人员处理。') }}</text>
+                  <text v-for="note in productionTaskNotes(task)" :key="note">{{ note }}</text>
+                </view>
+                <view v-if="productionTaskMetrics(task).length" class="task-impact-grid">
+                  <view v-for="metric in productionTaskMetrics(task)" :key="metric.label">
+                    <text>{{ metric.label }}</text>
+                    <text>{{ metric.value }}</text>
+                  </view>
                 </view>
               </view>
             </view>
@@ -2887,6 +2851,74 @@
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="scheduleAdjustmentDialog" type="bottom" background-color="transparent">
+      <view class="schedule-adjustment-dialog">
+        <view class="schedule-adjustment-head">
+          <view>
+            <text class="schedule-adjustment-kicker">排产设备调整</text>
+            <text class="schedule-adjustment-title">确认调整方案</text>
+          </view>
+          <button class="schedule-adjustment-close" @click="closeScheduleAdjustmentDialog">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="schedule-adjustment-body" scroll-y>
+          <view v-if="scheduleAdjustmentLoading" class="schedule-adjustment-state">正在加载调整方案...</view>
+          <view v-else-if="scheduleAdjustmentError" class="schedule-adjustment-state error">{{ scheduleAdjustmentError }}</view>
+          <template v-else-if="scheduleAdjustmentCase">
+            <view class="schedule-adjustment-summary">
+              <view><text>设备</text><text>{{ displayValue(scheduleAdjustmentCase.resourceId, '待匹配') }}</text></view>
+              <view><text>状态</text><text>{{ scheduleAdjustmentStatusLabel(scheduleAdjustmentCase.taskStatus) }}</text></view>
+              <view><text>影响工序</text><text>{{ Number(scheduleAdjustmentCase.affectedOperationCount || 0) }} 道</text></view>
+              <view><text>预计延期</text><text>{{ Number(scheduleAdjustmentCase.delayedCount || 0) }} 道</text></view>
+            </view>
+            <view class="schedule-adjustment-cause">
+              <text>触发原因</text>
+              <text>{{ displayValue(scheduleAdjustmentCase.causeMessage, '排程条件发生变化，需要重新确认。') }}</text>
+            </view>
+            <view v-if="scheduleAdjustmentCase.staleReason" class="schedule-adjustment-warning">
+              {{ scheduleAdjustmentCase.staleReason }}
+            </view>
+            <view class="schedule-adjustment-section-title">选择执行方案</view>
+            <view class="schedule-strategy-list">
+              <button
+                v-for="strategy in scheduleAdjustmentStrategies"
+                :key="strategy.id"
+                :class="['schedule-strategy', { selected: selectedScheduleAdjustmentStrategyId === scheduleStrategyId(strategy), disabled: !scheduleStrategyFeasible(strategy) }]"
+                :disabled="!scheduleStrategyFeasible(strategy) || scheduleAdjustmentSubmitting"
+                @click="selectedScheduleAdjustmentStrategyId = scheduleStrategyId(strategy)"
+              >
+                <view class="schedule-strategy-title-row">
+                  <text>{{ strategy.title }}</text>
+                  <text v-if="scheduleStrategyId(strategy) === scheduleAdjustmentCase.recommendedStrategyId" class="schedule-strategy-recommended">推荐</text>
+                  <text v-else-if="!scheduleStrategyFeasible(strategy)" class="schedule-strategy-unavailable">不可执行</text>
+                </view>
+                <text class="schedule-strategy-reason">{{ displayValue(strategy.reason, '已生成仿真方案') }}</text>
+                <text class="schedule-strategy-metrics">{{ scheduleStrategyMetrics(strategy) }}</text>
+              </button>
+            </view>
+            <view v-if="selectedScheduleAdjustmentStrategy && scheduleStrategyRequiresExternalAction(selectedScheduleAdjustmentStrategy)" class="schedule-adjustment-warning">
+              该方案需要先在人员设备排班配置中确认人员和班次。
+            </view>
+          </template>
+        </scroll-view>
+        <view class="schedule-adjustment-foot">
+          <button class="schedule-adjustment-cancel" :disabled="scheduleAdjustmentSubmitting" @click="closeScheduleAdjustmentDialog">取消</button>
+          <button
+            v-if="scheduleAdjustmentCanRefresh"
+            class="schedule-adjustment-refresh"
+            :disabled="scheduleAdjustmentSubmitting"
+            @click="refreshScheduleAdjustmentCase"
+          >重新仿真</button>
+          <button
+            class="schedule-adjustment-submit"
+            :disabled="!canApplyScheduleAdjustment || scheduleAdjustmentSubmitting"
+            @click="confirmScheduleAdjustment"
+          >{{ scheduleAdjustmentSubmitting ? '确认中...' : '确认并更新排程' }}</button>
+        </view>
+      </view>
+    </uni-popup>
   </view>
 </template>
 
@@ -2903,6 +2935,7 @@ import { routeAdjustmentApi } from '../api/scheduling/routeAdjustment'
 import { capacityReserveApi } from '../api/scheduling/capacityReserve'
 import { urgentOrderApi } from '../api/scheduling/urgentOrder'
 import { schedulingPreplanApi } from '../api/scheduling/preplan'
+import { schedulingExceptionApi } from '../api/scheduling/exceptions'
 import { exceptionApi } from '../api/quality/exception'
 import { equipmentApi } from '../api/system/equipment'
 import { authGuard } from '../router/guard'
@@ -3165,6 +3198,12 @@ const preplanScheduleTriggerDraftTime = ref('')
 const openedSkippedGroups = ref([])
 const expandedPreplanReceiptKeys = ref([])
 const awardDialog = ref(null)
+const scheduleAdjustmentDialog = ref(null)
+const scheduleAdjustmentCase = ref(null)
+const scheduleAdjustmentLoading = ref(false)
+const scheduleAdjustmentSubmitting = ref(false)
+const scheduleAdjustmentError = ref('')
+const selectedScheduleAdjustmentStrategyId = ref('')
 const activeAwardAction = ref({})
 const awardSubmitting = ref(false)
 const awardForm = ref({ note: '' })
@@ -3330,11 +3369,15 @@ const canSend = computed(() => {
 const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value || composerInputFocused.value)
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.queue || roleQueueSummary.value))
 const qualityDispatchTodoItems = computed(() => normalizeList(qualityDispatchTodos.value))
-const todoDisplayItems = computed(() => qualityDispatchTodoItems.value)
-const todoPanelTitle = computed(() => '品质分发待办')
-const todoPanelSubtitle = computed(() => {
-  if (qualityDispatchTodoItems.value.length) return `${qualityDispatchTodoItems.value.length} 条待处理 · 含时间节点`
-  return '0 条待处理 · 含时间节点'
+const todoDisplayItems = computed(() => roleQueueItems.value)
+const todoPanelTitle = computed(() => '生产计划待处理')
+const todoPanelSubtitle = computed(() => `${todoDisplayItems.value.length} 项需要处理`)
+const scheduleAdjustmentStrategies = computed(() => normalizeList(scheduleAdjustmentCase.value?.strategies))
+const selectedScheduleAdjustmentStrategy = computed(() => scheduleAdjustmentStrategies.value.find((item) => scheduleStrategyId(item) === selectedScheduleAdjustmentStrategyId.value) || null)
+const scheduleAdjustmentCanRefresh = computed(() => ['pending', 'stale', 'failed'].includes(String(scheduleAdjustmentCase.value?.taskStatus || '').toLowerCase()))
+const canApplyScheduleAdjustment = computed(() => {
+  const selected = selectedScheduleAdjustmentStrategy.value
+  return Boolean(scheduleAdjustmentCase.value?.caseId && scheduleStrategyId(selected) && scheduleStrategyFeasible(selected) && !scheduleStrategyRequiresExternalAction(selected) && scheduleAdjustmentCanRefresh.value)
 })
 const groupedLocalSessions = computed(() => {
   const groups = []
@@ -9533,20 +9576,13 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const [summaryRes, taskRes, qualityRes] = await Promise.all([
-      productionPlannerAiConversationApi.getRoleQueueSummary(),
-      productionPlannerAiConversationApi.listAgentTasks({ roleContextKey: 'production_planner', role_context_key: 'production_planner' }),
-      productionPlannerAiConversationApi.listPendingQualityDispatch(50)
-    ])
-    const qualityRows = qualityRes.code === API_CODE_SUCCESS ? normalizeList(qualityRes.data) : []
-    qualityDispatchTodos.value = await hydrateQualityTodoAttachments(qualityRows)
-    if (summaryRes.code === API_CODE_SUCCESS && normalizeList(summaryRes.data).length) {
-      roleQueueSummary.value = summaryRes.data
-    } else if (taskRes.code === API_CODE_SUCCESS) {
-      roleQueueSummary.value = taskRes.data
-    } else {
-      roleQueueSummary.value = []
+    const res = await productionPlannerAiConversationApi.getRoleQueueSummary(undefined, { itemLimit: 100, forceRefresh: true, syncErpState: true })
+    if (res.code !== API_CODE_SUCCESS) {
+      roleQueueError.value = res.message || '加载生产计划待办失败'
+      return
     }
+    qualityDispatchTodos.value = []
+    roleQueueSummary.value = res.data || {}
   } catch (error) {
     roleQueueError.value = error?.message || '排产待办读取失败'
   } finally {
@@ -10173,17 +10209,278 @@ function qualityLooksLikeDrawingChange(item = {}) {
 function taskKey(task) {
   return firstText(task.id, task.taskId, task.task_id, task.businessId, task.business_id, JSON.stringify(task))
 }
+function productionTaskPayload(task = {}) {
+  return record(task.payload) || {}
+}
+function isProductionScheduleAdjustmentTask(task = {}) {
+  const payload = productionTaskPayload(task)
+  const type = firstText(task.taskType, task.task_type, task.type, task.kind, payload.todoType, payload.todo_type, payload.businessType, payload.business_type).toLowerCase()
+  return /schedule_adjustment|scheduling_adjustment|设备调整|排程调整/.test(type)
+}
+function productionTaskKind(task = {}) {
+  const payload = productionTaskPayload(task)
+  if (isProductionScheduleAdjustmentTask(task)) return '排产设备调整'
+  return firstText(task.typeName, task.type_name, task.kind, payload.businessType, payload.business_type, '排产任务')
+}
+function productionTaskRiskClass(task = {}) {
+  const payload = productionTaskPayload(task)
+  return firstText(payload.riskLevel, payload.risk_level).toLowerCase() === 'high' ? 'danger' : 'warning'
+}
+function productionTaskRiskLabel(task = {}) {
+  const payload = productionTaskPayload(task)
+  return firstText(payload.riskLevel, payload.risk_level).toLowerCase() === 'high' ? '高风险' : ''
+}
+function productionTaskResourceLabel(task = {}) {
+  const payload = productionTaskPayload(task)
+  return firstText(payload.resourceId, payload.resource_id, '多设备')
+}
+function productionTaskAction(task = {}) {
+  const payload = productionTaskPayload(task)
+  const action = normalizeList(payload.uiActions || payload.ui_actions)[0]
+  const isAdjustment = isProductionScheduleAdjustmentTask(task)
+  const caseId = firstText(
+    payload.caseId,
+    payload.case_id,
+    payload.adjustmentCaseId,
+    payload.adjustment_case_id,
+    task.caseId,
+    task.case_id,
+    task.sourceBizId,
+    task.source_biz_id
+  )
+  if (!action) {
+    return isAdjustment && caseId
+      ? {
+          id: `schedule-adjustment-${caseId}`,
+          label: '处理设备调整',
+          title: '查看并确认调整方案',
+          actionType: 'erp.page.open',
+          routePath: '/scheduling/planning/exception',
+          routeQuery: { adjustmentCase: caseId }
+        }
+      : null
+  }
+  const label = firstText(action.label, action.title, action.name)
+  if (!label && !isAdjustment) return null
+  return {
+    ...action,
+    routeQuery: isAdjustment ? { ...actionQuery(action), adjustmentCase: firstText(actionQuery(action).adjustmentCase, caseId) } : action.routeQuery,
+    label: isAdjustment ? '处理设备调整' : label
+  }
+}
+function scheduleAdjustmentStatusLabel(status) {
+  return ({ pending: '待确认', stale: '需重新仿真', failed: '执行失败', resolved: '已执行', rolled_back: '已回退' })[String(status || '').toLowerCase()] || '待确认'
+}
+function scheduleStrategyId(strategy = {}) {
+  return firstText(strategy.id, strategy.strategyId, strategy.strategy_id)
+}
+function scheduleStrategyFeasible(strategy = {}) {
+  const value = strategy.feasible ?? strategy.isFeasible ?? strategy.is_feasible
+  return value === undefined || value === null ? true : value === true || value === 1 || String(value).toLowerCase() === 'true'
+}
+function scheduleStrategyRequiresExternalAction(strategy = {}) {
+  const value = strategy.requiresExternalAction ?? strategy.requires_external_action
+  return value === true || value === 1 || String(value).toLowerCase() === 'true'
+}
+function normalizeScheduleAdjustmentCase(value = {}) {
+  const source = record(value) || {}
+  const strategies = normalizeList(source.strategies).map((strategy) => ({
+    ...strategy,
+    id: scheduleStrategyId(strategy),
+    title: firstText(strategy.title, strategy.name, '调整方案'),
+    reason: firstText(strategy.reason, strategy.description),
+    feasible: scheduleStrategyFeasible(strategy),
+    requiresExternalAction: scheduleStrategyRequiresExternalAction(strategy)
+  }))
+  return {
+    ...source,
+    caseId: firstText(source.caseId, source.case_id, source.adjustmentCaseId, source.adjustment_case_id),
+    taskStatus: firstText(source.taskStatus, source.task_status, source.status, 'pending'),
+    resourceId: firstText(source.resourceId, source.resource_id),
+    causeMessage: firstText(source.causeMessage, source.cause_message),
+    recommendedStrategyId: firstText(source.recommendedStrategyId, source.recommended_strategy_id),
+    affectedOperationCount: source.affectedOperationCount ?? source.affected_operation_count ?? 0,
+    affectedOrderCount: source.affectedOrderCount ?? source.affected_order_count ?? 0,
+    delayedCount: source.delayedCount ?? source.delayed_count ?? 0,
+    staleReason: firstText(source.staleReason, source.stale_reason),
+    strategies
+  }
+}
+function firstFeasibleScheduleStrategyId(strategies = []) {
+  const strategy = strategies.find(scheduleStrategyFeasible)
+  return strategy ? scheduleStrategyId(strategy) : ''
+}
+function scheduleStrategyMetrics(strategy = {}) {
+  const values = [`工序 ${Number(strategy.operationCount ?? strategy.operation_count ?? 0)}`]
+  if (strategy.delayedCount ?? strategy.delayed_count) values.push(`延期 ${Number(strategy.delayedCount ?? strategy.delayed_count)}`)
+  if (strategy.personnelGapCount ?? strategy.personnel_gap_count) values.push(`人员缺口 ${Number(strategy.personnelGapCount ?? strategy.personnel_gap_count)}`)
+  if (strategy.missingResourceCount ?? strategy.missing_resource_count) values.push(`无设备 ${Number(strategy.missingResourceCount ?? strategy.missing_resource_count)}`)
+  return values.join(' · ')
+}
+function scheduleAdjustmentCaseId(task = {}) {
+  const payload = productionTaskPayload(task)
+  const action = productionTaskAction(task) || {}
+  const query = actionQuery(action)
+  return firstText(
+    payload.caseId,
+    payload.case_id,
+    payload.adjustmentCaseId,
+    payload.adjustment_case_id,
+    query.adjustmentCase,
+    query.adjustment_case,
+    query.adjustmentCaseId,
+    query.adjustment_case_id,
+    task.caseId,
+    task.case_id,
+    task.sourceBizId,
+    task.source_biz_id
+  )
+}
+async function openScheduleAdjustmentDialog(task = {}) {
+  const caseId = scheduleAdjustmentCaseId(task)
+  if (!caseId) {
+    uni.showToast({ title: '待办缺少调整案例编号', icon: 'none' })
+    return
+  }
+  goPage(routeWithQuery('/pages/scheduling/planning/exception/index', { adjustmentCase: caseId }))
+  return
+  // Kept below for compatibility with older callers; adjustment handling now lives on the exception page.
+  scheduleAdjustmentDialog.value?.open()
+  scheduleAdjustmentLoading.value = true
+  scheduleAdjustmentError.value = ''
+  scheduleAdjustmentCase.value = null
+  selectedScheduleAdjustmentStrategyId.value = ''
+  try {
+    const response = await schedulingExceptionApi.scheduleAdjustments({ include_resolved: true })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载排程调整案例失败')
+    const rows = normalizeList(response.data?.rows || response.data?.items || response.data?.data || response.data)
+    const current = rows.find((item) => firstText(item.caseId, item.case_id, item.adjustmentCaseId, item.adjustment_case_id) === caseId)
+    if (!current) throw new Error('调整案例不存在或已失效，请刷新待办后重试')
+    scheduleAdjustmentCase.value = normalizeScheduleAdjustmentCase(current)
+    selectedScheduleAdjustmentStrategyId.value = firstText(scheduleAdjustmentCase.value.recommendedStrategyId, firstFeasibleScheduleStrategyId(scheduleAdjustmentStrategies.value))
+  } catch (error) {
+    scheduleAdjustmentError.value = error?.message || '加载排程调整案例失败'
+  } finally {
+    scheduleAdjustmentLoading.value = false
+  }
+}
+function closeScheduleAdjustmentDialog() {
+  if (!scheduleAdjustmentSubmitting.value) scheduleAdjustmentDialog.value?.close()
+}
+async function refreshScheduleAdjustmentCase() {
+  const caseId = scheduleAdjustmentCase.value?.caseId
+  if (!caseId || scheduleAdjustmentSubmitting.value) return
+  scheduleAdjustmentSubmitting.value = true
+  try {
+    const response = await schedulingExceptionApi.refreshScheduleAdjustment(caseId)
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '重新仿真失败')
+    scheduleAdjustmentCase.value = normalizeScheduleAdjustmentCase(response.data?.data || response.data || scheduleAdjustmentCase.value)
+    selectedScheduleAdjustmentStrategyId.value = firstText(scheduleAdjustmentCase.value.recommendedStrategyId, firstFeasibleScheduleStrategyId(scheduleAdjustmentStrategies.value))
+    uni.showToast({ title: '已按最新排程重新仿真', icon: 'none' })
+  } catch (error) {
+    scheduleAdjustmentError.value = error?.message || '重新仿真失败'
+  } finally {
+    scheduleAdjustmentSubmitting.value = false
+  }
+}
+function confirmScheduleAdjustment() {
+  const record = scheduleAdjustmentCase.value
+  const strategy = selectedScheduleAdjustmentStrategy.value
+  if (!record || !strategy || !canApplyScheduleAdjustment.value) return
+  uni.showModal({
+    title: '确认更新正式排程',
+    content: `将执行“${strategy.title || '选定方案'}”，并更新受影响工序的设备与时间。确认继续？`,
+    confirmText: '确认执行',
+    success: async (result) => {
+      if (!result.confirm) return
+      scheduleAdjustmentSubmitting.value = true
+      try {
+        const response = await schedulingExceptionApi.applyScheduleAdjustment(record.caseId, strategy.id)
+        if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '确认排程调整失败')
+        scheduleAdjustmentDialog.value?.close()
+        uni.showToast({ title: '调整方案已更新正式排程', icon: 'none' })
+        await loadRoleQueue()
+      } catch (error) {
+        scheduleAdjustmentError.value = error?.message || '确认排程调整失败'
+      } finally {
+        scheduleAdjustmentSubmitting.value = false
+      }
+    }
+  })
+}
+async function openProductionTaskAction(task = {}) {
+  if (isProductionScheduleAdjustmentTask(task)) {
+    await openScheduleAdjustmentDialog(task)
+    return
+  }
+  const action = productionTaskAction(task)
+  if (action) await handleWidgetAction(action)
+}
 function taskTitle(task) {
   return displayValue(firstText(task.title, task.name, task.businessNo, task.business_no, task.workOrder, task.work_order, task.moldNo, task.mold_no), '排产待办')
 }
 function taskStageText(task) {
-  return displayValue(firstText(task.statusLabel, task.status_label, task.stageName, task.stage_name, task.status), '待处理')
+  const stage = firstText(task.statusLabel, task.status_label, task.stageName, task.stage_name, task.status).toLowerCase()
+  return ({ pending: '待处理', todo: '待处理', processing: '处理中', resolved: '已处理', completed: '已处理' })[stage] || displayValue(stage, '待处理')
+}
+function productionTaskRecommendedStrategy(task = {}) {
+  const payload = productionTaskPayload(task)
+  const strategies = normalizeList(payload.strategies)
+  const recommendedId = firstText(payload.recommendedStrategyId, payload.recommended_strategy_id)
+  return strategies.find((item) => scheduleStrategyId(item) === recommendedId) || {}
+}
+function productionTaskCapabilitySummary(task = {}) {
+  const changes = normalizeList(productionTaskRecommendedStrategy(task).capabilityChanges || productionTaskRecommendedStrategy(task).capability_changes)
+  const labels = changes.map((item) => {
+    const target = firstText(item.afterCapability, item.after_capability) === 'repair_modify' ? '修模改模' : '新模'
+    return `${firstText(item.resourceId, item.resource_id, '设备')}→${target}`
+  }).filter(Boolean)
+  return labels.join('、') || '无需变更设备类型'
+}
+function productionTaskCoverageSummary(task = {}) {
+  const changes = normalizeList(productionTaskRecommendedStrategy(task).capabilityChanges || productionTaskRecommendedStrategy(task).capability_changes)
+  const preplans = Array.from(new Set(changes.flatMap((item) => normalizeList(item.affectedPreplans || item.affected_preplans))
+    .map((item) => firstText(item.preplanNo, item.preplan_no, item.orderNo, item.order_no)).filter(Boolean)))
+  if (!preplans.length) return '按当前工单处理'
+  return preplans.length > 3 ? `${preplans.slice(0, 3).join('、')}等${preplans.length}张` : preplans.join('、')
+}
+function productionTaskSharedTimeWindow(task = {}) {
+  const recommended = productionTaskRecommendedStrategy(task)
+  const checked = Boolean(recommended.sharedTimeWindowChecked ?? recommended.shared_time_window_checked)
+  if (!checked) return '待重新校验'
+  return (recommended.sharedTimeWindowFeasible ?? recommended.shared_time_window_feasible) ? '整批校验通过' : '整批校验后仍有缺口'
 }
 function taskMeta(task) {
+  const payload = productionTaskPayload(task)
+  const strategies = normalizeList(payload.strategies)
+  const recommended = productionTaskRecommendedStrategy(task)
   return [
-    { label: '工单', value: displayValue(firstText(task.workOrder, task.work_order, task.orderNo, task.order_no)) },
-    { label: '模号/零件', value: displayValue(firstText(task.moldNo, task.mold_no, task.partName, task.part_name, task.item)) },
-    { label: '工序/设备', value: displayValue(firstText(task.operationName, task.operation_name, task.processName, task.process_name, task.machineName, task.machine_name)) }
+    { label: '触发原因', value: displayValue(firstText(payload.causeMessage, payload.cause_message, task.summary)) },
+    { label: '设备', value: displayValue(firstText(payload.resourceId, payload.resource_id, task.machineName, task.machine_name, '多设备 / 待匹配')) },
+    { label: '方案数', value: `${strategies.length} 个` },
+    { label: '推荐方案', value: displayValue(firstText(recommended.title, recommended.name), '待排产人员选择') },
+    { label: '能力变更', value: productionTaskCapabilitySummary(task) },
+    { label: '可共同覆盖', value: productionTaskCoverageSummary(task) },
+    { label: '共享时间窗', value: productionTaskSharedTimeWindow(task) }
+  ]
+}
+function productionTaskNotes(task = {}) {
+  const payload = productionTaskPayload(task)
+  const cause = firstText(payload.causeMessage, payload.cause_message, task.summary, '设备能力或可用状态已改变，原排程需要重新核对。')
+  if (!isProductionScheduleAdjustmentTask(task)) return [cause]
+  return [
+    `⚠ ${cause}`,
+    `⇄ 优先建议设备能力变更：${productionTaskCapabilitySummary(task)}；确认后重新正排并继续检查人员覆盖。`,
+    '✓ 确认方案后立即执行对应调整；案例状态更新后，本待办自动关闭。'
+  ]
+}
+function productionTaskMetrics(task = {}) {
+  const payload = productionTaskPayload(task)
+  return [
+    { label: '影响工序', value: `${Number(payload.affectedOperationCount ?? payload.affected_operation_count ?? 0) || 0} 道` },
+    { label: '影响工单', value: `${Number(payload.affectedOrderCount ?? payload.affected_order_count ?? 0) || 0} 张` },
+    { label: '预计延期', value: `${Number(payload.delayedCount ?? payload.delayed_count ?? 0) || 0} 道` },
+    { label: '正式工单', value: payload.formalWorkOrderCreated ? '已生成' : '处理后转正式工单' }
   ]
 }
 function orderRowKey(row) {
@@ -14344,6 +14641,7 @@ onUnload(() => {
 .tag-row { display:flex; gap:8rpx; margin-bottom:10rpx; flex-wrap:wrap; }
 .tag { padding:4rpx 12rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
 .tag.warning { border:1rpx solid #fed7aa; color:#c2410c; background:#fff7ed; }
+.tag.danger { border:1rpx solid #fecaca; color:#b91c1c; background:#fef2f2; }
 .tag.blue { border:1rpx solid #bfdbfe; color:#1d4ed8; background:#eff6ff; }
 .task-title { display:block; color:#0f172a; font-size:27rpx; line-height:1.35; font-weight:900; word-break:break-word; }
 .task-kind,.task-time { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; }
@@ -14354,6 +14652,50 @@ onUnload(() => {
 .task-meta text:first-child { color:#64748b; font-size:20rpx; }
 .task-meta text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
 .task-note { margin-top:16rpx; padding:14rpx; border-radius:12rpx; background:#f8fafc; color:#64748b; font-size:22rpx; line-height:1.45; }
+.task-note text { display:block; }
+.task-note text + text { margin-top:8rpx; }
+.task-card-actions { flex:0 0 auto; display:grid; justify-items:end; gap:10rpx; }
+.task-card-action { width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 14rpx; border:0; border-radius:9rpx; background:#3f7568; color:#fff; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:20rpx; font-weight:900; }
+.task-impact-grid { margin-top:14rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8rpx; }
+.task-impact-grid > view { min-width:0; padding:11rpx 12rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#f1f5f9; }
+.task-impact-grid text { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.task-impact-grid text:first-child { color:#64748b; font-size:18rpx; }
+.task-impact-grid text:last-child { margin-top:4rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.schedule-adjustment-dialog { width:min(92vw, 760rpx); max-height:86vh; border-radius:18rpx 18rpx 0 0; background:#fff; overflow:hidden; box-sizing:border-box; }
+.schedule-adjustment-head { padding:22rpx 24rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.schedule-adjustment-head > view { min-width:0; flex:1; }
+.schedule-adjustment-kicker { display:block; color:#3f7568; font-size:21rpx; font-weight:900; }
+.schedule-adjustment-title { display:block; margin-top:5rpx; color:#0f172a; font-size:31rpx; font-weight:900; }
+.schedule-adjustment-close { width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; background:transparent; display:flex; align-items:center; justify-content:center; }
+.schedule-adjustment-body { max-height:calc(86vh - 250rpx); padding:18rpx 22rpx; box-sizing:border-box; }
+.schedule-adjustment-state { padding:34rpx 12rpx; color:#64748b; text-align:center; font-size:23rpx; }
+.schedule-adjustment-state.error { color:#b91c1c; }
+.schedule-adjustment-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; }
+.schedule-adjustment-summary view { min-width:0; padding:14rpx; border-right:1rpx solid #e2e8f0; border-bottom:1rpx solid #e2e8f0; }
+.schedule-adjustment-summary view:nth-child(2n) { border-right:0; }
+.schedule-adjustment-summary view:nth-last-child(-n+2) { border-bottom:0; }
+.schedule-adjustment-summary text,.schedule-adjustment-cause text { display:block; min-width:0; word-break:break-word; }
+.schedule-adjustment-summary text:first-child,.schedule-adjustment-cause text:first-child { color:#64748b; font-size:20rpx; }
+.schedule-adjustment-summary text:last-child,.schedule-adjustment-cause text:last-child { margin-top:5rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.schedule-adjustment-cause { margin-top:14rpx; padding:14rpx; border-radius:10rpx; background:#f8fafc; }
+.schedule-adjustment-warning { margin-top:12rpx; padding:13rpx 14rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; color:#9a3412; font-size:21rpx; line-height:1.45; }
+.schedule-adjustment-section-title { margin-top:18rpx; color:#0f172a; font-size:24rpx; font-weight:900; }
+.schedule-strategy-list { margin-top:10rpx; display:grid; gap:10rpx; }
+.schedule-strategy { width:100%; min-height:0; margin:0; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; text-align:left; box-sizing:border-box; }
+.schedule-strategy.selected { border-color:#3f7568; background:#f0fdf4; box-shadow:0 0 0 2rpx rgba(63,117,104,.12); }
+.schedule-strategy.disabled { background:#f8fafc; opacity:.68; }
+.schedule-strategy-title-row { display:flex; align-items:center; gap:8rpx; }
+.schedule-strategy-title-row > text:first-child { min-width:0; flex:1; font-size:23rpx; font-weight:900; }
+.schedule-strategy-recommended,.schedule-strategy-unavailable { flex:0 0 auto; padding:3rpx 8rpx; border-radius:999rpx; font-size:18rpx; font-weight:900; }
+.schedule-strategy-recommended { color:#166534; background:#dcfce7; }
+.schedule-strategy-unavailable { color:#64748b; background:#e2e8f0; }
+.schedule-strategy-reason,.schedule-strategy-metrics { display:block; margin-top:6rpx; color:#64748b; font-size:20rpx; line-height:1.4; word-break:break-word; }
+.schedule-adjustment-foot { padding:14rpx 22rpx calc(14rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; display:flex; align-items:center; gap:10rpx; background:#fff; }
+.schedule-adjustment-foot button { height:66rpx; min-height:66rpx; margin:0; padding:0 16rpx; border-radius:10rpx; font-size:21rpx; font-weight:900; white-space:nowrap; }
+.schedule-adjustment-cancel { flex:0 0 128rpx; border:1rpx solid #dbe4ef; background:#fff; color:#334155; }
+.schedule-adjustment-refresh { flex:0 0 150rpx; border:1rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; }
+.schedule-adjustment-submit { flex:1; border:0; background:#3f7568; color:#fff; }
+.schedule-adjustment-submit[disabled],.schedule-adjustment-refresh[disabled] { opacity:.5; }
 .order-search { height:68rpx; min-height:68rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
 .order-search input { flex:1; min-width:0; height:64rpx; color:#0f172a; font-size:23rpx; }
 .query-btn { background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8; }

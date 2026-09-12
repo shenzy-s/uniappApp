@@ -85,6 +85,55 @@
       <view class="page-bottom-space"></view>
     </z-paging>
 
+    <uni-popup ref="scheduleAdjustmentPopup" type="bottom" background-color="#ffffff" :is-mask-click="!scheduleAdjustmentSubmitting">
+      <view class="popup-panel schedule-adjustment-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">排程调整方案</text>
+            <text class="popup-subtitle">确认设备调整后更新正式排程</text>
+          </view>
+          <button class="popup-close" :disabled="scheduleAdjustmentSubmitting" @click="closeScheduleAdjustmentPopup">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view v-if="scheduleAdjustmentLoading" class="schedule-adjustment-state">正在加载调整方案...</view>
+        <view v-else-if="scheduleAdjustmentError" class="schedule-adjustment-state error">{{ scheduleAdjustmentError }}</view>
+        <template v-else-if="scheduleAdjustmentCase">
+          <view class="schedule-adjustment-summary">
+            <view><text>触发原因</text><text>{{ displayText(scheduleAdjustmentCase.causeMessage, '排程条件发生变化') }}</text></view>
+            <view><text>状态</text><text>{{ adjustmentStatusLabel(scheduleAdjustmentCase.taskStatus) }}</text></view>
+            <view><text>影响工单</text><text>{{ scheduleAdjustmentCase.affectedOrderCount || 0 }}</text></view>
+            <view><text>影响工序</text><text>{{ scheduleAdjustmentCase.affectedOperationCount || 0 }} 道</text></view>
+            <view><text>交期风险</text><text>{{ scheduleAdjustmentCase.delayedCount || 0 }} 道</text></view>
+            <view><text>设备</text><text>{{ displayText(scheduleAdjustmentCase.resourceId, '多设备 / 待匹配') }}</text></view>
+          </view>
+          <view v-if="scheduleAdjustmentCase.staleReason" class="schedule-adjustment-warning">{{ scheduleAdjustmentCase.staleReason }}</view>
+          <text class="schedule-adjustment-section-title">候选处理方案</text>
+          <view class="schedule-strategy-list">
+            <button
+              v-for="strategy in scheduleAdjustmentStrategies"
+              :key="strategy.id"
+              :class="['schedule-strategy', { selected: selectedScheduleAdjustmentStrategyId === strategy.id, disabled: !strategy.feasible }]"
+              :disabled="!strategy.feasible || scheduleAdjustmentSubmitting"
+              @click="selectedScheduleAdjustmentStrategyId = strategy.id"
+            >
+              <view class="schedule-strategy-title-row">
+                <text>{{ strategy.title }}</text>
+                <text v-if="strategy.id === scheduleAdjustmentCase.recommendedStrategyId" class="schedule-strategy-recommended">推荐</text>
+                <text v-else-if="!strategy.feasible" class="schedule-strategy-unavailable">不可执行</text>
+              </view>
+              <text class="schedule-strategy-reason">{{ displayText(strategy.reason, '已生成仿真方案') }}</text>
+            </button>
+          </view>
+        </template>
+        <view class="schedule-adjustment-foot">
+          <button class="schedule-adjustment-cancel" :disabled="scheduleAdjustmentSubmitting" @click="closeScheduleAdjustmentPopup">关闭</button>
+          <button v-if="scheduleAdjustmentCanRefresh" class="schedule-adjustment-refresh" :disabled="scheduleAdjustmentSubmitting" @click="refreshScheduleAdjustmentCase">重新仿真</button>
+          <button class="schedule-adjustment-submit" :disabled="!canApplyScheduleAdjustment || scheduleAdjustmentSubmitting" @click="confirmScheduleAdjustment">确认并更新排程</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="reportPopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel">
         <view class="popup-head">
@@ -206,7 +255,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { schedulingExceptionApi } from '../../api/scheduling/exceptions'
 import { useToast } from '../../hooks/useToast'
 import { authGuard } from '../../router/guard'
@@ -216,6 +265,7 @@ const OWNER_DEPT = '生产部'
 const paging = ref(null)
 const reportPopup = ref(null)
 const detailPopup = ref(null)
+const scheduleAdjustmentPopup = ref(null)
 const toast = useToast()
 
 const initialized = ref(false)
@@ -231,6 +281,12 @@ const resourceRows = ref([])
 const partLinks = ref([])
 const deviceContext = ref(null)
 const detailRecord = ref({})
+const scheduleAdjustmentCase = ref(null)
+const scheduleAdjustmentLoading = ref(false)
+const scheduleAdjustmentSubmitting = ref(false)
+const scheduleAdjustmentError = ref('')
+const selectedScheduleAdjustmentStrategyId = ref('')
+const pendingAdjustmentCaseId = ref('')
 
 const form = ref(defaultForm())
 
@@ -480,6 +536,107 @@ function openDetail(row) {
 function closeDetail() {
   detailPopup.value?.close?.()
 }
+function adjustmentStatusLabel(status) {
+  return ({ pending: '待确认', stale: '需重新仿真', failed: '执行失败', resolved: '已执行', rolled_back: '已回退' })[String(status || '').toLowerCase()] || '待确认'
+}
+function normalizeAdjustmentStrategy(strategy = {}) {
+  const feasible = strategy.feasible ?? strategy.is_feasible ?? strategy.isFeasible
+  return {
+    ...strategy,
+    id: String(strategy.id ?? strategy.strategy_id ?? strategy.strategyId ?? ''),
+    title: String(strategy.title || strategy.name || '调整方案'),
+    reason: String(strategy.reason || strategy.description || ''),
+    feasible: feasible === undefined || feasible === null || feasible === true || feasible === 1 || String(feasible).toLowerCase() === 'true',
+  }
+}
+function normalizeAdjustmentCase(value = {}) {
+  const source = value && typeof value === 'object' ? value : {}
+  return {
+    ...source,
+    caseId: String(source.caseId ?? source.case_id ?? source.adjustmentCaseId ?? source.adjustment_case_id ?? ''),
+    taskStatus: String(source.taskStatus ?? source.task_status ?? source.status ?? 'pending'),
+    causeMessage: source.causeMessage ?? source.cause_message,
+    resourceId: source.resourceId ?? source.resource_id,
+    affectedOrderCount: source.affectedOrderCount ?? source.affected_order_count ?? 0,
+    affectedOperationCount: source.affectedOperationCount ?? source.affected_operation_count ?? 0,
+    delayedCount: source.delayedCount ?? source.delayed_count ?? 0,
+    recommendedStrategyId: String(source.recommendedStrategyId ?? source.recommended_strategy_id ?? ''),
+    staleReason: source.staleReason ?? source.stale_reason,
+    strategies: (Array.isArray(source.strategies) ? source.strategies : []).map(normalizeAdjustmentStrategy),
+  }
+}
+const scheduleAdjustmentStrategies = computed(() => scheduleAdjustmentCase.value?.strategies || [])
+const scheduleAdjustmentCanRefresh = computed(() => ['pending', 'stale', 'failed'].includes(String(scheduleAdjustmentCase.value?.taskStatus || '').toLowerCase()))
+const selectedScheduleAdjustmentStrategy = computed(() => scheduleAdjustmentStrategies.value.find((item) => item.id === selectedScheduleAdjustmentStrategyId.value) || null)
+const canApplyScheduleAdjustment = computed(() => Boolean(
+  scheduleAdjustmentCase.value?.caseId
+  && selectedScheduleAdjustmentStrategy.value?.id
+  && selectedScheduleAdjustmentStrategy.value?.feasible
+  && !selectedScheduleAdjustmentStrategy.value?.requiresExternalAction
+  && scheduleAdjustmentCanRefresh.value
+))
+async function loadScheduleAdjustmentCase(caseId, openPopup = true) {
+  if (!caseId) return
+  scheduleAdjustmentLoading.value = true
+  scheduleAdjustmentError.value = ''
+  if (openPopup) scheduleAdjustmentPopup.value?.open?.('bottom')
+  try {
+    const response = await schedulingExceptionApi.scheduleAdjustments({ include_resolved: true })
+    const rows = Array.isArray(response.data?.rows) ? response.data.rows : (Array.isArray(response.data) ? response.data : [])
+    const current = rows.find((item) => String(item.caseId ?? item.case_id ?? item.adjustmentCaseId ?? item.adjustment_case_id ?? '') === String(caseId))
+    if (!current) throw new Error('调整案例不存在或已失效，请刷新后重试')
+    scheduleAdjustmentCase.value = normalizeAdjustmentCase(current)
+    selectedScheduleAdjustmentStrategyId.value = scheduleAdjustmentCase.value.recommendedStrategyId || scheduleAdjustmentStrategies.value.find((item) => item.feasible)?.id || ''
+  } catch (error) {
+    scheduleAdjustmentError.value = error?.message || '加载排程调整案例失败'
+  } finally {
+    scheduleAdjustmentLoading.value = false
+  }
+}
+function closeScheduleAdjustmentPopup() {
+  if (!scheduleAdjustmentSubmitting.value) scheduleAdjustmentPopup.value?.close?.()
+}
+async function refreshScheduleAdjustmentCase() {
+  const caseId = scheduleAdjustmentCase.value?.caseId
+  if (!caseId || scheduleAdjustmentSubmitting.value) return
+  scheduleAdjustmentSubmitting.value = true
+  try {
+    const response = await schedulingExceptionApi.refreshScheduleAdjustment(caseId)
+    if (response.code !== 200 || response.data?.success === false) throw new Error(response.msg || '重新仿真失败')
+    scheduleAdjustmentCase.value = normalizeAdjustmentCase(response.data?.data || response.data)
+    selectedScheduleAdjustmentStrategyId.value = scheduleAdjustmentCase.value.recommendedStrategyId || scheduleAdjustmentStrategies.value.find((item) => item.feasible)?.id || ''
+    toast.showSuccessToast('已按当前正式排程重新生成仿真方案')
+  } catch (error) {
+    scheduleAdjustmentError.value = error?.message || '重新仿真失败'
+  } finally {
+    scheduleAdjustmentSubmitting.value = false
+  }
+}
+function confirmScheduleAdjustment() {
+  const record = scheduleAdjustmentCase.value
+  const strategy = selectedScheduleAdjustmentStrategy.value
+  if (!record || !strategy || !canApplyScheduleAdjustment.value) return
+  uni.showModal({
+    title: `确认执行“${strategy.title}”`,
+    content: '确认时系统会校验原排程版本，成功后更新正式排程。',
+    confirmText: '确认执行',
+    success: async (result) => {
+      if (!result.confirm) return
+      scheduleAdjustmentSubmitting.value = true
+      try {
+        const response = await schedulingExceptionApi.applyScheduleAdjustment(record.caseId, strategy.id)
+        if (response.code !== 200 || response.data?.success === false) throw new Error(response.msg || '确认排程调整失败')
+        closeScheduleAdjustmentPopup()
+        toast.showSuccessToast('调整方案已更新正式排程')
+        reloadList()
+      } catch (error) {
+        scheduleAdjustmentError.value = error?.message || '确认排程调整失败'
+      } finally {
+        scheduleAdjustmentSubmitting.value = false
+      }
+    },
+  })
+}
 function createSuccessMessage(payload = {}) {
   const rescheduled = Number(payload.rescheduled_count || 0)
   if (payload.machine_status_changed && rescheduled > 0) return `异常已上报，设备状态已同步，并自动重排 ${rescheduled} 条任务`
@@ -576,10 +733,18 @@ onMounted(async () => {
   if (initialized.value) {
     loadResources()
     reloadList()
+    if (pendingAdjustmentCaseId.value) loadScheduleAdjustmentCase(String(pendingAdjustmentCaseId.value))
   }
 })
 onShow(() => {
   if (initialized.value && !exceptionRows.value.length) reloadList()
+})
+onLoad((options = {}) => {
+  const caseId = options.adjustmentCase || options.adjustment_case || options.adjustmentCaseId || options.adjustment_case_id
+  if (caseId) {
+    pendingAdjustmentCaseId.value = String(caseId)
+    if (initialized.value) loadScheduleAdjustmentCase(pendingAdjustmentCaseId.value)
+  }
 })
 </script>
 
@@ -648,6 +813,32 @@ button::after { border:0; }
 .desc-input { width:100%; min-height:150rpx; padding:18rpx; border-radius:16rpx; border:2rpx solid #dbe5f1; background:#f8fafc; color:#0f172a; font-size:24rpx; line-height:1.5; box-sizing:border-box; }
 .submit-btn { margin-top:24rpx; width:100%; }
 .detail-panel { min-height:55vh; }
+.schedule-adjustment-panel { max-height:88vh; }
+.schedule-adjustment-state { padding:36rpx 12rpx; color:#64748b; text-align:center; font-size:23rpx; }
+.schedule-adjustment-state.error { color:#b91c1c; }
+.schedule-adjustment-summary { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:18rpx; }
+.schedule-adjustment-summary view { min-width:0; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#f8fafc; }
+.schedule-adjustment-summary text { display:block; min-width:0; word-break:break-word; }
+.schedule-adjustment-summary text:first-child { color:#64748b; font-size:19rpx; font-weight:800; }
+.schedule-adjustment-summary text:last-child { margin-top:7rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.schedule-adjustment-warning { margin-top:14rpx; padding:14rpx; border:2rpx solid #fed7aa; border-radius:14rpx; background:#fff7ed; color:#9a3412; font-size:22rpx; line-height:1.45; }
+.schedule-adjustment-section-title { display:block; margin-top:18rpx; color:#0f172a; font-size:25rpx; font-weight:900; }
+.schedule-strategy-list { display:grid; gap:10rpx; margin-top:10rpx; }
+.schedule-strategy { width:100%; min-height:0; margin:0; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; color:#0f172a; text-align:left; box-sizing:border-box; }
+.schedule-strategy.selected { border-color:#2563eb; background:#eff6ff; }
+.schedule-strategy.disabled { opacity:.55; }
+.schedule-strategy-title-row { display:flex; align-items:center; gap:8rpx; }
+.schedule-strategy-title-row > text:first-child { min-width:0; flex:1; font-size:23rpx; font-weight:900; }
+.schedule-strategy-recommended,.schedule-strategy-unavailable { flex:0 0 auto; padding:3rpx 8rpx; border-radius:999rpx; font-size:18rpx; font-weight:900; }
+.schedule-strategy-recommended { color:#166534; background:#dcfce7; }
+.schedule-strategy-unavailable { color:#64748b; background:#e2e8f0; }
+.schedule-strategy-reason { display:block; margin-top:7rpx; color:#64748b; font-size:21rpx; line-height:1.45; word-break:break-word; }
+.schedule-adjustment-foot { display:flex; gap:10rpx; margin-top:20rpx; padding-top:16rpx; border-top:2rpx solid #eef2f7; }
+.schedule-adjustment-foot button { flex:1; height:66rpx; min-height:66rpx; margin:0; border-radius:14rpx; font-size:22rpx; font-weight:900; }
+.schedule-adjustment-cancel { background:#fff; color:#334155; border:2rpx solid #dbe5f1; }
+.schedule-adjustment-refresh { background:#eff6ff; color:#2563eb; border:2rpx solid #bfdbfe; }
+.schedule-adjustment-submit { background:#2563eb; color:#fff; border:0; }
+.schedule-adjustment-submit[disabled],.schedule-adjustment-refresh[disabled] { opacity:.5; }
 .desc-box { margin-top:16rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; }
 .desc-box text:first-child { display:block; color:#64748b; font-size:20rpx; font-weight:900; }
 .desc-box text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:23rpx; line-height:1.5; }
