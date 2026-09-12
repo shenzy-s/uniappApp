@@ -552,6 +552,20 @@ export const purchaseAiWorkbenchApi = {
     return this.listProcurementPurchaseOrders(params, options)
   },
 
+  async listPurchaseTodoContext(params = {}, options = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/purchase-todo-context${buildQuery(params)}`,
+        activeRoleKey: options.activeRoleKey || 'purchase_user',
+        timeout: options.timeout || TIMEOUT
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      const statusCode = Number(error?.statusCode) || 500
+      return failure(error, '读取采购待办上下文失败', { code: statusCode, statusCode, data: null })
+    }
+  },
+
   async listProcurementPurchaseOrders(params = {}, options = {}) {
     try {
       const data = await caigouRequest({

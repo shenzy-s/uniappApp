@@ -606,13 +606,10 @@
                   />
                   <view class="workbench-heading-content">
                     <text class="workbench-group-title">{{ group.label }}</text>
-                    <view class="workbench-heading-meta">
-                      <text class="workbench-group-progress">{{ workbenchGroupProgress(group) }}</text>
-                      <text :class="['status-pill', 'tone-' + workbenchGroupTone(group)]">
-                        {{ workbenchGroupStatus(group) }}
-                      </text>
-                    </view>
                   </view>
+                  <text :class="['status-pill', 'tone-' + workbenchGroupTone(group)]">
+                    {{ workbenchGroupStatus(group) }}
+                  </text>
                 </button>
                 <view v-if="workbenchGroupExpanded(group)" class="workbench-rows">
                   <view
@@ -626,16 +623,16 @@
                         size="15"
                         color="#64748b"
                       />
-                      <view class="workbench-heading-content">
+                      <view class="workbench-level-main">
                         <text class="workbench-row-title">{{ workbenchRowTitle(row) }}</text>
-                        <view class="workbench-heading-meta">
-                          <text class="workbench-row-type">{{ row.workbenchTypeLabel || '采购' }}</text>
-                          <text class="workbench-row-progress">{{ workbenchRowProgress(row) }}</text>
-                          <text :class="['status-pill', 'tone-' + workbenchRowTone(row)]">
-                            {{ workbenchRowStatus(row) }}
-                          </text>
+                        <view class="workbench-level-meta">
+                          <text>采购类型 {{ row.workbenchTypeLabel || workbenchRowType(row) }}</text>
+                          <text>交期 {{ workbenchRowDeliveryDate(row) }}</text>
                         </view>
                       </view>
+                      <text :class="['status-pill', 'tone-' + workbenchRowTone(row)]">
+                        {{ workbenchRowStatus(row) }}
+                      </text>
                     </button>
                     <view v-if="!arrayLength(workbenchPurchaseOrderRows(row)) && isManualDispatchSourceRow(row)" class="manual-dispatch-banner">
                       <uni-icons type="info" size="18" color="#b45309" />
@@ -660,199 +657,22 @@
                         :key="todoKey(purchaseOrder, purchaseOrderIndex)"
                         class="workbench-execution-card"
                       >
-                        <button class="workbench-execution-row" @click="toggleTodoDetails(purchaseOrder)">
-                          <text>{{ workbenchPurchaseOrderLabel(purchaseOrder, purchaseOrderIndex) }}</text>
-                          <text>{{ workbenchExecutionMeta(purchaseOrder) }}</text>
-                          <text>{{ workbenchRowProgress(purchaseOrder) }}</text>
+                        <button class="workbench-execution-row" @click="openNormalPurchaseOrder(purchaseOrder, row)">
+                          <view class="workbench-level-main">
+                            <text class="workbench-execution-title">{{ workbenchPurchaseOrderLabel(purchaseOrder, purchaseOrderIndex) }}</text>
+                            <view class="workbench-level-meta">
+                              <text>采购类型 {{ workbenchRowType(purchaseOrder) }}</text>
+                              <text>交期 {{ workbenchRowDeliveryDate(purchaseOrder) }}</text>
+                            </view>
+                          </view>
                           <text :class="['status-pill', 'tone-' + workbenchRowTone(purchaseOrder)]">
                             {{ workbenchRowStatus(purchaseOrder) }}
                           </text>
                         </button>
-                        <view v-if="isManualDispatchSourceRow(purchaseOrder)" class="manual-dispatch-banner">
-                          <uni-icons type="info" size="18" color="#b45309" />
-                          <view class="manual-dispatch-copy">
-                            <text>当前订单有 {{ manualDispatchDetailCount(purchaseOrder) }} 个零件无人接单，已进入重采直派处置。</text>
-                            <view class="manual-dispatch-tags">
-                              <text>{{ manualDispatchOriginLabel(purchaseOrder) }}</text>
-                              <text v-if="manualDispatchBatchNo(purchaseOrder)">{{ manualDispatchBatchNo(purchaseOrder) }}</text>
-                            </view>
-                          </view>
-                          <button
-                            class="manual-dispatch-button"
-                            :disabled="!manualDispatchOrderId(purchaseOrder)"
-                            @click.stop="openManualDispatch(purchaseOrder)"
-                          >
-                            {{ manualDispatchActionLabel(purchaseOrder) }}
-                          </button>
-                        </view>
-                        <view v-if="arrayLength(todoActions(purchaseOrder))" class="todo-action-row execution-actions">
-                          <button
-                            v-for="action in todoActions(purchaseOrder)"
-                            :key="action.value"
-                            :class="['todo-action-btn', { active: (action.value === 'detail' && todoDetailExpanded(purchaseOrder)) || (action.value === 'split' && todoSplitExpanded(purchaseOrder)) }]"
-                            :disabled="isTodoActionBusy(purchaseOrder, action.value)"
-                            @click.stop="handleTodoAction(purchaseOrder, action.value)"
-                          >
-                            {{ isTodoActionBusy(purchaseOrder, action.value) ? '处理中...' : action.label }}
-                          </button>
-                        </view>
-                        <view v-if="todoDetailExpanded(purchaseOrder)" class="purchase-todo-detail-panel">
-                          <view v-if="isAcceptanceQueueWorkbenchRow(purchaseOrder)" class="purchase-acceptance-queue">
-                            <view class="purchase-acceptance-head">
-                              <view class="purchase-acceptance-title">
-                                <uni-icons type="list" size="17" color="#334155" />
-                                <text>供应商接单队列</text>
-                              </view>
-                              <text>{{ todoAcceptanceQueueProgress(purchaseOrder) }}</text>
-                            </view>
-                        <view v-if="arrayLength(todoAcceptanceQueueCandidates(purchaseOrder))" class="purchase-acceptance-list">
-                              <view
-                                v-for="candidate in todoAcceptanceQueueCandidates(purchaseOrder)"
-                                :key="candidate.key"
-                                class="purchase-acceptance-row"
-                              >
-                                <view class="purchase-acceptance-supplier">
-                                  <text>{{ candidate.supplierName }}</text>
-                                  <text>{{ candidate.supplierMeta }}</text>
-                                </view>
-                                <view class="purchase-acceptance-state">
-                                  <text :class="`acceptance-state-${candidate.statusTone}`">{{ candidate.statusLabel }}</text>
-                                  <text>{{ candidate.timeLabel }}</text>
-                                </view>
-                                <view class="purchase-acceptance-amount">
-                                  <text>{{ candidate.amountLabel }}</text>
-                                  <text>{{ candidate.deliveryLabel }}</text>
-                                </view>
-                              </view>
-                            </view>
-                            <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
-                          </view>
-                          <view v-else-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && arrayLength(workbenchDetailRows(purchaseOrder))" class="purchase-order-fulfillment-table">
-                            <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
-                              <text class="purchase-order-material-column">物料</text>
-                              <text class="purchase-order-quantity-column">总数</text>
-                              <text class="purchase-order-quantity-column">已发</text>
-                              <text class="purchase-order-quantity-column">已入</text>
-                            </view>
-                            <view
-                              v-for="(detail, detailIndex) in workbenchDetailRows(purchaseOrder)"
-                              :key="todoDetailKey(detail, detailIndex)"
-                              class="purchase-order-fulfillment-row"
-                            >
-                              <view class="purchase-order-material-cell">
-                                <text>{{ todoDetailName(detail) }}</text>
-                                <text>{{ todoDetailMaterialMeta(detail) }}</text>
-                                <view v-if="todoDetailDrawingInfo(detail)" class="purchase-order-fulfillment-drawing">
-                                  <text :class="todoDetailDrawingClass(detail)">{{ todoDetailDrawingLabel(detail) }}</text>
-                                  <text v-if="todoDetailDrawingSourceLabel(detail)" class="purchase-order-fulfillment-drawing-source">
-                                    {{ todoDetailDrawingSourceLabel(detail) }}
-                                  </text>
-                                  <button v-if="todoDetailDrawingCanPreview(detail)" @click.stop="previewTodoDetailDrawing(detail, purchaseOrder)">
-                                    <uni-icons type="eye" size="14" color="#2563eb" />
-                                    <text>预览</text>
-                                  </button>
-                                  <button v-if="todoDetailDrawingCanDownload(detail)" @click.stop="downloadTodoDetailDrawing(detail, purchaseOrder)">
-                                    <uni-icons type="download" size="14" color="#2563eb" />
-                                    <text>下载</text>
-                                  </button>
-                                </view>
-                              </view>
-                              <text class="purchase-order-quantity-column">{{ todoDetailTotalQuantity(detail) }}</text>
-                              <text class="purchase-order-quantity-column">{{ todoDetailShippedQuantity(detail) }}</text>
-                              <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
-                            </view>
-                          </view>
-                          <purchase-agent-quote-status
-                            v-else-if="isQuoteWorkbenchRow(purchaseOrder)"
-                            :candidates="purchaseQuoteStatusCandidates(purchaseOrder)"
-                            :loading="purchaseQuoteDetailIsLoading(purchaseOrder)"
-                            :error="purchaseQuoteDetailError(purchaseOrder)"
-                            :detail-count="arrayLength(workbenchDetailRows(purchaseOrder))"
-                            :approval-required="todoNeedsPriceApprovalSubmission(purchaseOrder)"
-                            :compare-visible="todoCompareButtonState(purchaseOrder).visible"
-                            :compare-enabled="todoCompareButtonState(purchaseOrder).enabled"
-                            :compare-label="todoCompareButtonState(purchaseOrder).label"
-                            @compare="openPriceApprovalPopup(purchaseOrder, $event, row)"
-                            @retry="loadPurchaseQuoteDetail(purchaseOrder, { force: true })"
-                          />
-                          <view v-else-if="arrayLength(todoDetailGroups(purchaseOrder))" class="purchase-todo-detail-groups">
-                            <view
-                              v-for="(group, groupIndex) in todoDetailGroups(purchaseOrder)"
-                              :key="todoDetailGroupKey(group, groupIndex)"
-                              class="purchase-todo-detail-group"
-                            >
-                              <button class="purchase-todo-detail-group-head" @click.stop="toggleTodoDetailGroup(purchaseOrder, group, groupIndex)">
-                                <uni-icons class="detail-group-chevron" :type="todoDetailGroupExpanded(purchaseOrder, group, groupIndex) ? 'bottom' : 'right'" size="15" color="#475569" />
-                                <text class="detail-group-name">{{ todoDetailGroupLabel(group, groupIndex) }}</text>
-                                <text
-                                  v-if="publishGroupPriceStatus(group)"
-                                  :class="`detail-group-price-status ${publishGroupPriceStatus(group).key}`"
-                                >
-                                  {{ publishGroupPriceStatus(group).label }}
-                                </text>
-                                <text class="detail-group-count">{{ arrayLength(todoGroupDetails(group)) }} 条明细</text>
-                              </button>
-                              <template v-if="todoDetailGroupExpanded(purchaseOrder, group, groupIndex)">
-                                <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
-                                  <view>
-                                    <text>{{ todoDetailName(detail) }}</text>
-                                    <text>{{ todoDetailMeta(detail) }}</text>
-                                  </view>
-                                  <view>
-                                    <text>{{ todoDetailSplitBasis(detail, group) }}</text>
-                                    <text>{{ todoDetailReceiveSite(detail, group) }}</text>
-                                  </view>
-                                </view>
-                              </template>
-                            </view>
-                          </view>
-                          <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
-                        </view>
-                        <purchase-agent-split-workbench
-                          v-if="todoSplitExpanded(purchaseOrder)"
-                          :can-claim="publishInquiryCanClaim"
-                          :can-process="publishInquiryCanProcess"
-                          :claiming="publishInquiryClaiming"
-                          :detail-count="publishInquiryDetailCount"
-                          :expanded-groups="expandedPublishGroups"
-                          :flow-label="publishInquiryFlowLabel"
-                          :groups="publishInquiryGroups"
-                          :hint="publishInquiryPopupHint"
-                          :is-steel="publishInquiryIsSteel"
-                          :no-split-receive-site-id="steelNoSplitReceiveSiteId"
-                          :quote-ttl-hours="publishInquiryQuoteTtlHours"
-                          :receive-sites="receiveSiteOptions"
-                          :refreshing="publishInquiryRefreshing"
-                          :show-drawing-column="!publishInquiryIsSteel"
-                          :steel-error="steelSplitModePreviewError"
-                          :steel-loading="steelSplitModePreviewLoading"
-                          :steel-mode="steelSplitMode"
-                          :steel-mode-locked="publishInquirySteelModeLocked"
-                          :steel-preview="steelSplitModePreview"
-                          :split-adjustment-id="splitAdjustmentId"
-                          :split-adjustment-status="splitAdjustmentStatus"
-                          :saved-adjustment-ready="savedAdjustmentReady"
-                          :adjustment-blocks-system-confirm="splitAdjustmentBlocksSystemConfirm"
-                          :pending-claim="publishInquiryPendingClaim"
-                          :status-label="publishInquiryStatusLabel"
-                          :submitting="publishInquirySubmitting"
-                          :confirm-label="publishInquiryConfirmLabel"
-                          :title="publishInquiryPopupTitle"
-                          @claim="claimPublishInquiryRequest"
-                          @close="closePublishInquiryPopup"
-                          @download="downloadTodoDetailDrawing"
-                          @maintain="openSplitAdjustment(purchaseOrder)"
-                          @preview="previewTodoDetailDrawing"
-                          @refresh="refreshPublishSplitDetail"
-                          @select-no-split-site="selectSteelNoSplitReceiveSite"
-                          @select-site="handleInlineSelectSite"
-                          @select-steel-mode="selectSteelSplitMode"
-                          @submit="submitPublishInquiry"
-                          @toggle-group="handleInlineToggleGroup"
-                        />
                       </view>
                     </view>
-                    <view v-else-if="arrayLength(todoActions(row))" class="todo-action-row">
+                    <!-- 第二层只负责展开第三层；旧的处理逻辑保留在专用窗口和其他待办入口中。 -->
+                    <view v-else-if="false && arrayLength(todoActions(row))" class="todo-action-row">
                       <button
                         v-for="action in todoActions(row)"
                         :key="action.value"
@@ -863,7 +683,7 @@
                         {{ isTodoActionBusy(row, action.value) ? '处理中...' : action.label }}
                       </button>
                     </view>
-                    <view v-if="todoDetailExpanded(row)" class="purchase-todo-detail-panel">
+                    <view v-if="false && todoDetailExpanded(row)" class="purchase-todo-detail-panel">
                       <view v-if="isAcceptanceQueueWorkbenchRow(row)" class="purchase-acceptance-queue">
                         <view class="purchase-acceptance-head">
                           <view class="purchase-acceptance-title">
@@ -976,7 +796,7 @@
                       <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
                     </view>
                     <purchase-agent-split-workbench
-                      v-if="todoSplitExpanded(row)"
+                      v-if="false && todoSplitExpanded(row)"
                       :can-claim="publishInquiryCanClaim"
                       :can-process="publishInquiryCanProcess"
                       :claiming="publishInquiryClaiming"
@@ -1045,7 +865,7 @@
             @rows-change="handleOutsourcePendingRows"
           />
 
-          <uni-popup ref="purchaseTodoDetailPopup" type="bottom" background-color="transparent">
+           <uni-popup ref="purchaseTodoDetailPopup" type="bottom" background-color="transparent">
             <view v-if="activePurchaseTodoCard" class="purchase-todo-detail-sheet">
               <view class="purchase-todo-detail-head">
                 <view>
@@ -1159,10 +979,168 @@
                   {{ actionBusyKey === purchaseTodoActionBusyKey(action) ? '处理中...' : action.label }}
                 </button>
               </view>
-            </view>
-          </uni-popup>
+             </view>
+           </uni-popup>
 
-          <outsource-award-todo-panel
+           <normal-purchase-order-status-sheet
+             :visible="Boolean(activeNormalPurchaseOrder)"
+             :action-title="activeNormalPurchaseOrderAction.title"
+             :description="activeNormalPurchaseOrderAction.description"
+             :order-title="normalPurchaseOrderSheetTitle"
+             :type-label="normalPurchaseOrderSheetType"
+             :delivery-date="normalPurchaseOrderSheetDeliveryDate"
+             :status-label="normalPurchaseOrderSheetStatus.label"
+             :status-tone="normalPurchaseOrderSheetStatus.tone"
+             @close="closeNormalPurchaseOrder"
+           >
+             <view v-if="normalPurchaseOrderSheetError" class="normal-order-sheet-state error">
+               <text>{{ normalPurchaseOrderSheetError }}</text>
+               <button class="normal-order-sheet-retry" @click="retryNormalPurchaseOrder">重新加载</button>
+             </view>
+
+             <template v-else-if="activeNormalPurchaseOrderAction.kind === 'quote'">
+               <purchase-agent-quote-status
+                 :candidates="purchaseQuoteStatusCandidates(activeNormalPurchaseOrderOrder)"
+                 :loading="purchaseQuoteDetailIsLoading(activeNormalPurchaseOrderOrder)"
+                 :error="purchaseQuoteDetailError(activeNormalPurchaseOrderOrder)"
+                 :detail-count="arrayLength(workbenchDetailRows(activeNormalPurchaseOrderOrder))"
+                 :approval-required="todoNeedsPriceApprovalSubmission(activeNormalPurchaseOrderOrder)"
+                 :compare-visible="todoCompareButtonState(activeNormalPurchaseOrderOrder).visible"
+                 :compare-label="todoCompareButtonState(activeNormalPurchaseOrderOrder).label"
+                 :compare-enabled="todoCompareButtonState(activeNormalPurchaseOrderOrder).enabled"
+                 @compare="openNormalPurchaseOrderPriceApproval"
+                 @detail="openNormalPurchaseQuoteSupplier"
+                 @retry="retryNormalPurchaseOrder"
+               />
+             </template>
+
+             <template v-else-if="activeNormalPurchaseOrderAction.kind === 'acceptance'">
+               <view class="purchase-acceptance-queue">
+                 <view class="purchase-acceptance-head">
+                   <view class="purchase-acceptance-title">
+                     <uni-icons type="list" size="17" color="#334155" />
+                     <text>供应商接单队列</text>
+                   </view>
+                   <text>{{ todoAcceptanceQueueProgress(activeNormalPurchaseOrderOrder) }}</text>
+                 </view>
+                 <view v-if="arrayLength(todoAcceptanceQueueCandidates(activeNormalPurchaseOrderOrder))" class="purchase-acceptance-list">
+                   <view
+                     v-for="candidate in todoAcceptanceQueueCandidates(activeNormalPurchaseOrderOrder)"
+                     :key="candidate.key"
+                     class="purchase-acceptance-row"
+                   >
+                     <view class="purchase-acceptance-supplier">
+                       <text>{{ candidate.supplierName }}</text>
+                       <text>{{ candidate.supplierMeta }}</text>
+                     </view>
+                     <view class="purchase-acceptance-state">
+                       <text :class="`acceptance-state-${candidate.statusTone}`">{{ candidate.statusLabel }}</text>
+                       <text>{{ candidate.timeLabel }}</text>
+                     </view>
+                     <view class="purchase-acceptance-amount">
+                       <text>{{ candidate.amountLabel }}</text>
+                       <text>{{ candidate.deliveryLabel }}</text>
+                     </view>
+                   </view>
+                 </view>
+                 <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
+               </view>
+             </template>
+
+             <template v-else-if="activeNormalPurchaseOrderAction.kind === 'fulfillment'">
+               <view v-if="arrayLength(workbenchDetailRows(activeNormalPurchaseOrderOrder))" class="purchase-order-fulfillment-table">
+                 <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
+                   <text class="purchase-order-material-column">物料</text>
+                   <text class="purchase-order-quantity-column">总数</text>
+                   <text class="purchase-order-quantity-column">已发</text>
+                   <text class="purchase-order-quantity-column">已入</text>
+                 </view>
+                 <view
+                   v-for="(detail, detailIndex) in workbenchDetailRows(activeNormalPurchaseOrderOrder)"
+                   :key="todoDetailKey(detail, detailIndex)"
+                   class="purchase-order-fulfillment-row"
+                 >
+                   <view class="purchase-order-material-cell">
+                     <text>{{ todoDetailName(detail) }}</text>
+                     <text>{{ todoDetailMaterialMeta(detail) }}</text>
+                     <view v-if="todoDetailDrawingInfo(detail)" class="purchase-order-fulfillment-drawing">
+                       <text :class="todoDetailDrawingClass(detail)">{{ todoDetailDrawingLabel(detail) }}</text>
+                       <text v-if="todoDetailDrawingSourceLabel(detail)" class="purchase-order-fulfillment-drawing-source">
+                         {{ todoDetailDrawingSourceLabel(detail) }}
+                       </text>
+                       <button v-if="todoDetailDrawingCanPreview(detail)" @click.stop="previewTodoDetailDrawing(detail, activeNormalPurchaseOrderOrder)">
+                         <uni-icons type="eye" size="14" color="#2563eb" />
+                         <text>预览</text>
+                       </button>
+                       <button v-if="todoDetailDrawingCanDownload(detail)" @click.stop="downloadTodoDetailDrawing(detail, activeNormalPurchaseOrderOrder)">
+                         <uni-icons type="download" size="14" color="#2563eb" />
+                         <text>下载</text>
+                       </button>
+                     </view>
+                   </view>
+                   <text class="purchase-order-quantity-column">{{ todoDetailTotalQuantity(detail) }}</text>
+                   <text class="purchase-order-quantity-column">{{ todoDetailShippedQuantity(detail) }}</text>
+                   <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
+                 </view>
+               </view>
+               <view v-else class="purchase-todo-detail-empty">当前采购订单暂未返回履约明细。</view>
+             </template>
+
+             <template v-else>
+               <view v-if="arrayLength(todoDetailGroups(activeNormalPurchaseOrderOrder))" class="purchase-todo-detail-groups">
+                 <view
+                   v-for="(group, groupIndex) in todoDetailGroups(activeNormalPurchaseOrderOrder)"
+                   :key="todoDetailGroupKey(group, groupIndex)"
+                   class="purchase-todo-detail-group"
+                 >
+                   <button class="purchase-todo-detail-group-head" @click.stop="toggleTodoDetailGroup(activeNormalPurchaseOrderOrder, group, groupIndex)">
+                     <uni-icons class="detail-group-chevron" :type="todoDetailGroupExpanded(activeNormalPurchaseOrderOrder, group, groupIndex) ? 'bottom' : 'right'" size="15" color="#475569" />
+                     <text class="detail-group-name">{{ todoDetailGroupLabel(group, groupIndex) }}</text>
+                     <text
+                       v-if="publishGroupPriceStatus(group)"
+                       :class="`detail-group-price-status ${publishGroupPriceStatus(group).key}`"
+                     >
+                       {{ publishGroupPriceStatus(group).label }}
+                     </text>
+                     <text class="detail-group-count">{{ arrayLength(todoGroupDetails(group)) }} 条明细</text>
+                   </button>
+                   <template v-if="todoDetailGroupExpanded(activeNormalPurchaseOrderOrder, group, groupIndex)">
+                     <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
+                       <view>
+                         <text>{{ todoDetailName(detail) }}</text>
+                         <text>{{ todoDetailMeta(detail) }}</text>
+                       </view>
+                       <view>
+                         <text>{{ todoDetailSplitBasis(detail, group) }}</text>
+                         <text>{{ todoDetailReceiveSite(detail, group) }}</text>
+                       </view>
+                     </view>
+                   </template>
+                 </view>
+               </view>
+               <view v-else class="purchase-todo-detail-empty">当前采购订单暂未返回逐条物料明细。</view>
+             </template>
+
+             <view v-if="activeNormalPurchaseOrderAction.kind === 'fulfillment' && isPurchaseOrderFollowupRow(activeNormalPurchaseOrderOrder)" class="normal-order-sheet-actions">
+               <button class="normal-order-sheet-action" @click="runNormalPurchaseOrderAction('followup')">跟单</button>
+               <button class="normal-order-sheet-action danger" @click="runNormalPurchaseOrderAction('exception')">异常上报</button>
+             </view>
+           </normal-purchase-order-status-sheet>
+
+           <purchase-agent-quote-detail-sheet
+             :visible="Boolean(activeNormalPurchaseQuoteSupplier)"
+             :candidate="activeNormalPurchaseQuoteSupplier || {}"
+             :detail-lines="normalPurchaseQuoteSupplierLines"
+             :compare-visible="todoCompareButtonState(activeNormalPurchaseOrderOrder).visible"
+             :compare-label="normalPurchaseQuoteDetailActionLabel(activeNormalPurchaseOrderOrder)"
+             :compare-enabled="todoCompareButtonState(activeNormalPurchaseOrderOrder).enabled && !normalPurchaseQuoteSubmitting"
+             @close="closeNormalPurchaseQuoteSupplier"
+             @compare="submitNormalPurchaseQuotes(activeNormalPurchaseQuoteSupplier)"
+             @preview-drawing="previewNormalQuoteSupplierDrawing"
+             @download-drawing="downloadNormalQuoteSupplierDrawing"
+           />
+
+           <outsource-award-todo-panel
             v-if="isOutsourceOnlyBuyer && !isZhangYaqianBuyer"
             ref="awardTodoPanel"
             collector
@@ -1667,7 +1645,7 @@
       <view class="form-popup compact-form-popup mobile-price-approval-popup">
         <view class="popup-head">
           <view class="quote-compare-title">
-            <text>多供应商价格对比</text>
+            <text>{{ priceApprovalIsSubmissionMode ? '多供应商价格对比' : '报价审批详情' }}</text>
             <text>{{ priceApprovalDocumentNo }}</text>
           </view>
           <button @click="closePriceApprovalPopup">
@@ -1675,8 +1653,8 @@
           </button>
         </view>
         <view class="approval-target" v-if="priceApprovalTarget">
-          <text>价格比价审批</text>
-          <text>报价价格需要提交审批后才能下单。</text>
+          <text>{{ priceApprovalIsSubmissionMode ? '价格比价审批' : '报价审批已提交' }}</text>
+          <text>{{ priceApprovalIsSubmissionMode ? '报价价格需要提交审批后才能下单。' : '当前报价审批已提交，等待审批结果。' }}</text>
         </view>
         <view v-if="priceApprovalPreviewLoading" class="price-approval-read-state loading">正在读取 ERP 最新报价和明细...</view>
         <view v-else-if="priceApprovalPreviewError" class="price-approval-read-state error">{{ priceApprovalPreviewError }}</view>
@@ -1703,7 +1681,7 @@
             </view>
           </view>
         </view>
-        <label class="form-field price-approval-approver-field">
+        <label v-if="priceApprovalIsSubmissionMode" class="form-field price-approval-approver-field">
           <text>价格审批人 *</text>
           <picker
             :disabled="priceApprovalApproversLoading"
@@ -1755,7 +1733,7 @@
             </view>
           </view>
         </view>
-        <label class="form-field">
+        <label v-if="priceApprovalIsSubmissionMode" class="form-field">
           <text>审批备注</text>
           <textarea
             v-model="priceApprovalReason"
@@ -1764,7 +1742,7 @@
             placeholder="可补充价格审批说明"
           />
         </label>
-        <button class="primary-wide-btn" :disabled="!priceApprovalCanSubmit" @click="submitPriceApprovalConfirm">
+        <button v-if="priceApprovalIsSubmissionMode" class="primary-wide-btn" :disabled="!priceApprovalCanSubmit" @click="submitPriceApprovalConfirm">
           {{ priceApprovalSubmitting ? '提交中...' : '提交价格审批' }}
         </button>
       </view>
@@ -1933,7 +1911,9 @@ import { openAiNotification } from '../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
 import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
 import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
+import PurchaseAgentQuoteDetailSheet from '../../../components/purchase-agent-quote-detail-sheet/purchase-agent-quote-detail-sheet.vue'
 import PurchaseManualDispatchSheet from '../../../components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue'
+import NormalPurchaseOrderStatusSheet from '../../../components/purchase/NormalPurchaseOrderStatusSheet.vue'
 import PurchaseTodoSummaryPanel from '../../../components/purchase/workbench/PurchaseTodoSummaryPanel.vue'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
@@ -1991,13 +1971,17 @@ import {
 import {
   mergePurchaseQuoteDetailSnapshot
 } from '../utils/purchaseQuoteDetailHydration.js'
+import {
+  normalPurchaseOrderActionMeta,
+  normalPurchaseOrderStatusKey as resolveNormalPurchaseOrderStatusKey,
+  resolveNormalPurchaseOrderAction as resolveNormalPurchaseOrderActionByStatus
+} from '../../../utils/purchase/normalPurchaseOrderStatus.js'
 
 const roleKey = ref('purchase_user')
 const purchaseTodoSummaryPanel = ref(null)
-const purchaseWorkbenchSummaryV2Flag = uni.getStorageSync('purchaseWorkbenchSummaryV2')
-const purchaseWorkbenchSummaryV2Enabled = ref(
-  ![false, 0, '0', 'false', 'off'].includes(purchaseWorkbenchSummaryV2Flag)
-)
+// keep purchase workbench in legacy/mobile list mode for now
+// (the current v2 panel path is behind a web-focused implementation and hides the mobile list)
+const purchaseWorkbenchSummaryV2Enabled = ref(false)
 const drawingPreviewDialog = ref(null)
 const drawingOrderDetailCache = new Map()
 const drawingOrderDetailVersion = ref(0)
@@ -2223,7 +2207,7 @@ const OUTSOURCE_TODO_ACTIONS = {
 }
 const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   pageNum: 1,
-  pageSize: 20,
+  pageSize: 100,
   todoOnly: true
 })
 const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
@@ -2283,6 +2267,10 @@ const purchaseWorkbenchLoadingMore = ref(false)
 const awardTodoPanel = ref(null)
 const buyerQuoteTodoPanel = ref(null)
 const purchaseTodoDetailPopup = ref(null)
+const activeNormalPurchaseOrder = ref(null)
+const activeNormalPurchaseQuoteSupplier = ref(null)
+const normalPurchaseQuoteSubmitting = ref(false)
+const normalPurchaseOrderSheetError = ref('')
 const activeOutsourceQuoteRow = ref(null)
 const normalPurchaseTodoQuery = ref('')
 const normalPurchaseTodoResponsibility = ref('all')
@@ -2508,21 +2496,42 @@ const activePurchaseTodoDetailRows = computed(() => purchaseTodoDetailRows(activ
 const activePurchaseTodoOverview = computed(() => purchaseTodoOverviewEntries(activePurchaseTodoCard.value))
 const activePurchaseTodoFlowSteps = computed(() => purchaseTodoFlowSteps(activePurchaseTodoCard.value))
 const activePurchaseTodoActions = computed(() => purchaseTodoDetailActions(activePurchaseTodoCard.value))
+const activeNormalPurchaseOrderOrder = computed(() => record(activeNormalPurchaseOrder.value?.order))
+const activeNormalPurchaseOrderRequest = computed(() => record(activeNormalPurchaseOrder.value?.request))
+const activeNormalPurchaseOrderAction = computed(() => activeNormalPurchaseOrder.value?.action || normalPurchaseOrderActionMeta('readonly'))
+const normalPurchaseOrderSheetTitle = computed(() => workbenchPurchaseOrderLabel(activeNormalPurchaseOrderOrder.value))
+const normalPurchaseOrderSheetType = computed(() => workbenchRowType(activeNormalPurchaseOrderOrder.value))
+const normalPurchaseOrderSheetDeliveryDate = computed(() => workbenchRowDeliveryDate(activeNormalPurchaseOrderOrder.value))
+const normalPurchaseOrderSheetStatus = computed(() => workbenchStatusFromRow(activeNormalPurchaseOrderOrder.value))
+const normalPurchaseQuoteSupplierLines = computed(() => normalizeList(activeNormalPurchaseQuoteSupplier.value?.displayLines).map((line) => {
+  const drawingDetail = record(line.drawingDetail)
+  const drawingInfo = todoDetailDrawingInfo(drawingDetail)
+  return {
+    ...line,
+    drawingDetail,
+    drawingLabel: drawingInfo?.statusLabel || '',
+    canPreview: Boolean(drawingInfo && todoDetailDrawingCanPreview(drawingDetail)),
+    canDownload: Boolean(drawingInfo && todoDetailDrawingCanDownload(drawingDetail))
+  }
+}))
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
 const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const normalWorkbenchMaterialGroupCount = computed(() => normalWorkbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
-const normalWorkbenchRequestCount = computed(() => normalWorkbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
+const normalWorkbenchPurchaseOrderCount = computed(() => normalWorkbenchGroups.value.reduce(
+  (sum, group) => sum + group.rows.reduce((rowSum, row) => rowSum + workbenchPurchaseOrderRows(row).length, 0),
+  0
+))
 const hasWorkbenchMoldNoSearch = computed(() => Boolean(workbenchMoldNoSearch.value))
 const workbenchPanelTitle = computed(() => (
   hasWorkbenchMoldNoSearch.value
-    ? `搜索到 ${normalWorkbenchRequestCount.value} 个普通采购待办`
-    : `当前显示 ${normalWorkbenchRequestCount.value} 个普通采购待办`
+    ? `搜索到 ${normalWorkbenchPurchaseOrderCount.value} 个普通采购待办`
+    : `当前显示 ${normalWorkbenchPurchaseOrderCount.value} 个普通采购待办`
 ))
 const workbenchPanelSubtitle = computed(() => (
   hasWorkbenchMoldNoSearch.value
-    ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${normalWorkbenchRequestCount.value} 个 · ${normalWorkbenchMaterialGroupCount.value} 个物料组`
-    : `共 ${normalWorkbenchRequestCount.value} 个普通采购待办 · 当前 ${normalWorkbenchMaterialGroupCount.value} 个物料组`
+    ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${normalWorkbenchPurchaseOrderCount.value} 个 · ${normalWorkbenchMaterialGroupCount.value} 个物料组`
+    : `共 ${normalWorkbenchPurchaseOrderCount.value} 个普通采购待办 · 当前 ${normalWorkbenchMaterialGroupCount.value} 个物料组`
 ))
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
@@ -2602,6 +2611,11 @@ const priceApprovalCanSubmit = computed(() => Boolean(
   priceApprovalPreviewCanSubmit(priceApprovalPreview.value) &&
   priceApprovalFormLines.value.length
 ))
+const priceApprovalIsSubmissionMode = computed(() => {
+  const target = priceApprovalTarget.value || {}
+  const owner = priceApprovalOwner.value || {}
+  return !todoAwaitingPriceApproval(target) && !todoAwaitingPriceApproval(owner)
+})
 const publishRefreshTaskId = computed(() => todoBuyerTaskId(publishInquiryTarget.value))
 const publishInquiryIsSplitHandling = computed(() => isPendingSplitTodo(publishInquiryTarget.value))
 const publishInquiryPendingClaim = computed(() => todoClaimStatus(publishInquiryTarget.value) === 'pending')
@@ -4346,23 +4360,50 @@ function extractMoldLabel(value) {
   return match ? match[0] : ''
 }
 
+const WORKBENCH_MOLD_KEYS = [
+  'moldNo',
+  'mold_no',
+  'moldCode',
+  'mold_code',
+  'mouldNo',
+  'mould_no',
+  'mouldCode',
+  'mould_code',
+  'projectNo',
+  'project_no',
+  'projectCode',
+  'project_code'
+]
+
+function workbenchIsBatchMoldLabel(value) {
+  return /^M\d{4,}(?:[.-]?P\d+)\b/i.test(firstText(value))
+}
+
+function workbenchMoldBaseLabel(value) {
+  const match = firstText(value).match(/^(M\d{4,})(?:[.-]?P\d+)\b/i)
+  return match ? match[1].toUpperCase() : ''
+}
+
+function workbenchMoldCandidates(row = {}) {
+  const records = [
+    ...workbenchSourceRecords(row),
+    ...workbenchDetailRows(row)
+  ]
+  const values = records.flatMap((item) => {
+    const source = record(item)
+    return WORKBENCH_MOLD_KEYS.map((key) => source[key])
+  })
+  return uniqueTexts(values.map(extractMoldLabel))
+}
+
 function workbenchProjectLabel(row = {}) {
   const records = workbenchSourceRecords(row)
-  const direct = firstRecordText(records, [
-    'moldNo',
-    'mold_no',
-    'moldCode',
-    'mold_code',
-    'mouldNo',
-    'mould_no',
-    'mouldCode',
-    'mould_code',
-    'projectNo',
-    'project_no',
-    'projectCode',
-    'project_code'
-  ])
-  const mold = extractMoldLabel(direct) || extractMoldLabel(workbenchRowTitle(row)) || extractMoldLabel(todoPurchaseOrderNo(row))
+  const candidates = workbenchMoldCandidates(row)
+  const direct = firstRecordText(records, WORKBENCH_MOLD_KEYS)
+  const mold = candidates.find(workbenchIsBatchMoldLabel) ||
+    candidates[0] ||
+    extractMoldLabel(workbenchRowTitle(row)) ||
+    extractMoldLabel(todoPurchaseOrderNo(row))
   if (mold) return mold
   if (direct && !/^(PO|PR|PG)\d+/i.test(direct)) return direct
   return '未识别模具'
@@ -4401,6 +4442,30 @@ function workbenchRowType(row = {}) {
   if (/hardware|standard|五金|标准件|零件/i.test(raw)) return '五金'
   if (/steel|plate|sheet|钢料|板料/i.test(raw)) return '钢料'
   return displayValue(raw || workbenchMaterialLabel(row, workbenchDetailRows(row)), '采购')
+}
+
+function workbenchRowDeliveryDate(row = {}) {
+  const value = firstRecordText(workbenchSourceRecords(row), [
+    'deliveryDate',
+    'delivery_date',
+    'promisedDeliveryDate',
+    'promised_delivery_date',
+    'expectedDate',
+    'expected_date',
+    'expectedDeliveryDate',
+    'expected_delivery_date',
+    'requiredDeliveryDate',
+    'required_delivery_date',
+    'planDeliveryDate',
+    'plan_delivery_date',
+    'requiredShipDate',
+    'required_ship_date',
+    'deadlineDate',
+    'deadline_date'
+  ])
+  if (!value) return '待确认'
+  const formatted = formatQuoteDate(value)
+  return formatted === '-' ? displayValue(value, '待确认') : formatted
 }
 
 function normalizeSteelSplitMode(value) {
@@ -4458,7 +4523,7 @@ function isSteelPurchaseTodo(todo = {}, splitDetail = {}, groups = []) {
 }
 
 function workbenchStateValues(row = {}) {
-  const records = workbenchSourceRecords(row)
+  const records = uniqueRecordRows([record(row), ...workbenchSourceRecords(row)])
   return records.flatMap((item) => [
     item.status,
     item.statusLabel,
@@ -4480,6 +4545,12 @@ function workbenchStateValues(row = {}) {
     item.stage,
     item.stageLabel,
     item.stage_label,
+    item.workbenchStatusCode,
+    item.workbench_status_code,
+    item.workbenchStatusLabel,
+    item.workbench_status_label,
+    item.workbenchStatusGroup,
+    item.workbench_status_group,
     item.groupStatus,
     item.group_status,
     item.splitStatus,
@@ -4581,7 +4652,10 @@ function workbenchStatusFromRow(row = {}) {
   row = record(row)
   if (!Object.keys(row).length) return { label: '暂无状态', tone: 'muted' }
   const executions = workbenchExecutionRows(row)
-  if (executions.length) return aggregateWorkbenchStatus(executions)
+  if (executions.length) {
+    if (todoAwaitingPriceApproval(row)) return { label: '\u5f85\u5ba1\u6279', tone: 'active' }
+    return aggregateWorkbenchStatus(executions)
+  }
   const records = workbenchSourceRecords(row)
   const status = firstRecordText(records, ['status', 'statusLabel', 'status_label'])
   const stage = firstRecordText(records, ['businessStage', 'business_stage', 'stage']).toLowerCase()
@@ -4675,6 +4749,18 @@ function workbenchStatusFromRow(row = {}) {
   ) {
     return { label: '跟单中', tone: 'done' }
   }
+  if ([
+    'pending_order_approval',
+    'request_approval_pending',
+    'purchase_manager_approval_pending',
+    'pending_buyer_approval',
+    'waiting_approval',
+    'waiting_internal_approval',
+    'approval_pending',
+    'pending_approval'
+  ].includes(normalized)) {
+    return { label: '\u5f85\u5ba1\u6279', tone: 'active' }
+  }
   if (
     ['awaiting_supplier_acceptance', 'supplier_acceptance_published', 'accept_pending', 'pending_acceptance', 'pending_supplier_acceptance', 'awaiting_acceptance', 'waiting_supplier_acceptance', 'order_pending_acceptance', '已下单', '待接单', '待供应商接单', '待供应商确认', '待确认接单'].includes(normalized) ||
     (stage === 'purchase' && (hasAssignmentStatus(['published', 'accept_pending', 'awaiting_supplier_acceptance', 'pending_acceptance']) || !['rejected', 'order_rejected', 'supplier_rejected'].includes(normalized)))
@@ -4766,7 +4852,9 @@ function workbenchExecutionRows(row = {}) {
 }
 
 function workbenchPurchaseOrderRows(row = {}) {
-  return workbenchExecutionRows(row)
+  return workbenchExecutionRows(row).sort((left, right) => (
+    workbenchPurchaseOrderLabel(left).localeCompare(workbenchPurchaseOrderLabel(right), 'zh-CN', { numeric: true })
+  ))
 }
 
 function workbenchPurchaseOrderLabel(row = {}, index = 0) {
@@ -4782,6 +4870,51 @@ function workbenchPurchaseOrderLabel(row = {}, index = 0) {
       'purchase_order_no'
     ])
   ), `采购订单 ${index + 1}`)
+}
+
+function normalPurchaseOrderQuoteState(row = {}, status = workbenchStatusFromRow(row)) {
+  if (isQuoteWorkbenchRow(row)) return true
+  const values = normalizedWorkbenchStateValues(row)
+  return [
+    '待询价',
+    '已询价',
+    '待报价',
+    '报价已齐，待确认报价'
+  ].includes(status.label) || values.some((value) => /quote|inquiry|报价|询价/.test(value))
+}
+
+function normalPurchaseOrderStatusKey(row = {}) {
+  const status = workbenchStatusFromRow(row)
+  const approvalPending = todoAwaitingPriceApproval(row)
+  const approvalRequired = todoNeedsPriceApprovalSubmission(row)
+  const kind = resolveNormalPurchaseOrderStatusKey(row, {
+    manual: isManualDispatchSourceRow(row) || status.tone === 'danger',
+    split: isPendingSplitTodo(row) || ['待拆单', '待领单'].includes(status.label),
+    quote: !approvalPending && !approvalRequired && normalPurchaseOrderQuoteState(row, status),
+    priceApproval: approvalRequired || approvalPending || ['待提交价格审批', '待董事长审批', '待审批'].includes(status.label),
+    acceptance: isAcceptanceQueueWorkbenchRow(row),
+    fulfillment: isPurchaseOrderFollowupRow(row)
+  })
+  return kind
+}
+
+function resolveNormalPurchaseOrderAction(row = {}) {
+  const status = workbenchStatusFromRow(row)
+  const kind = normalPurchaseOrderStatusKey(row)
+  return {
+    ...resolveNormalPurchaseOrderActionByStatus(row, {
+      manual: kind === 'manual',
+      split: kind === 'split',
+      quote: kind === 'quote',
+      priceApproval: kind === 'priceApproval',
+      acceptance: kind === 'acceptance',
+      fulfillment: kind === 'fulfillment'
+    }),
+    statusKey: kind,
+    statusLabel: status.label,
+    tone: status.tone,
+    order: row
+  }
 }
 
 function workbenchExecutionDocumentNo(row = {}) {
@@ -4895,6 +5028,233 @@ function toggleWorkbenchRow(row = {}) {
 function openOrToggleWorkbenchRow(row = {}) {
   if (workbenchPurchaseOrderRows(row).length) {
     toggleWorkbenchRow(row)
+  }
+}
+
+function normalPurchaseQuoteDetailActionLabel(todo = {}) {
+  const state = todoCompareButtonState(todo)
+  return todoNeedsPriceApprovalSubmission(todo) ? state.label : '截单比价并下单'
+}
+
+function normalPurchaseQuoteSubmissionPayload(order = {}, candidate = {}) {
+  const target = record(candidate)
+  const lines = normalizeList(target.linePrices || target.line_prices)
+  const fallbackLines = normalizeList(target.lines || target.displayLines)
+  const linePrices = (lines.length ? lines : fallbackLines).map((line) => {
+    const item = record(line)
+    return cleanRecord({
+      ...item,
+      requestDetailId: firstText(item.requestDetailId, item.request_detail_id),
+      unitPrice: firstText(
+        item.unitPrice,
+        item.unit_price,
+        item.quotedUnitPrice,
+        item.quoted_unit_price,
+        item.quotedPrice,
+        item.quoted_price,
+        item.price
+      )
+    })
+  }).filter((line) => line.requestDetailId || line.unitPrice)
+  const groupId = firstText(target.groupId, target.group_id, todoGroupId(order))
+  const supplierId = firstText(target.supplierId, target.supplier_id, target.partnerId, target.partner_id)
+  const totalPrice = firstText(
+    target.finalConfirmedPrice,
+    target.final_confirmed_price,
+    target.totalPrice,
+    target.total_price,
+    target.quoteAmount,
+    target.quote_amount,
+    target.price
+  )
+  return cleanRecord({
+    eventId: firstText(target.dispatchId, target.dispatch_id, target.id),
+    requestKey: firstText(target.requestKey, target.request_key, purchaseQuoteDetailKey(order)),
+    orderId: firstText(target.orderId, target.order_id),
+    orderNo: workbenchExecutionDocumentNo(order),
+    groupId,
+    splitGroupId: groupId,
+    groupNo: firstText(target.groupNo, target.group_no),
+    supplierId,
+    partnerId: supplierId,
+    orderSupplierId: firstText(target.orderSupplierId, target.order_supplier_id),
+    dispatchId: firstText(target.dispatchId, target.dispatch_id, target.erpDispatchId, target.erp_dispatch_id),
+    supplierCode: firstText(target.supplierCode, target.supplier_code, target.partnerCode, target.partner_code),
+    supplierName: firstText(target.supplierName, target.supplier_name, target.partnerName, target.partner_name),
+    finalConfirmedPrice: totalPrice,
+    deliveryDate: firstText(target.deliveryDate, target.delivery_date),
+    pricingMode: firstText(target.pricingMode, target.pricing_mode, 'supplier_quote'),
+    linePrices,
+    selectedQuote: target,
+    quoteCandidates: [target],
+    quoteSelectionMode: 'current_supplier',
+    createOrder: true
+  })
+}
+
+function purchaseQuoteSubmissionKey(todo = {}, candidate = {}) {
+  const rawKey = firstText(todoPurchaseOrderId(todo), purchaseQuoteDetailKey(todo))
+  const target = record(candidate)
+  const rawGroupId = firstText(
+    target.groupId,
+    target.group_id,
+    target.splitGroupId,
+    target.split_group_id,
+    todoGroupId(todo)
+  )
+  const groupId = numericIdFromItemKey(rawGroupId, 'group') || (
+    /^[1-9]\d*$/.test(rawGroupId) ? rawGroupId : ''
+  )
+  return groupId ? `group:${groupId}` : rawKey
+}
+
+async function submitNormalPurchaseQuotes(candidate = null) {
+  if (normalPurchaseQuoteSubmitting.value) return
+  const order = activeNormalPurchaseOrderOrder.value
+  if (!Object.keys(order).length) return
+  const request = activeNormalPurchaseOrderRequest.value
+  const candidates = purchaseQuoteStatusCandidates(order).filter((item) => item?.hasQuote)
+  const target = record(candidate).key
+    ? record(candidate)
+    : candidates[0] || {}
+  const purchaseOrderId = purchaseQuoteSubmissionKey(order, target)
+  if (!purchaseOrderId) {
+    toast.showErrorToast('缺少采购订单标识，无法截单比价并下单')
+    return
+  }
+  if (!Object.keys(target).length) {
+    toast.showErrorToast('当前没有可提交的供应商报价，请刷新后重试')
+    return
+  }
+
+  normalPurchaseQuoteSubmitting.value = true
+  try {
+    const res = await purchaseAiWorkbenchApi.submitQuotes(
+      purchaseOrderId,
+      normalPurchaseQuoteSubmissionPayload(order, target)
+    )
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '截单比价并下单失败')
+    const result = record(res.data)
+    const payload = record(result.payload)
+    const priceApprovalRequired = result.priceApprovalRequired === true ||
+      payload.priceApprovalRequired === true ||
+      firstText(result.status, result.businessStage).toLowerCase() === 'price_approval_required' ||
+      firstText(result.businessStage).toLowerCase() === 'price_approval'
+    if (priceApprovalRequired) {
+      closeNormalPurchaseQuoteSupplier()
+      closeNormalPurchaseOrder()
+      nextTick(() => {
+        void openPriceApprovalPopup(order, target, Object.keys(request).length ? request : order)
+      })
+      return
+    }
+    closeNormalPurchaseQuoteSupplier()
+    closeNormalPurchaseOrder()
+    toast.showSuccessToast('截单比价并下单成功')
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '截单比价并下单失败')
+  } finally {
+    normalPurchaseQuoteSubmitting.value = false
+  }
+}
+
+async function openNormalPurchaseOrder(order = {}, request = {}) {
+  const target = record(order)
+  const owner = record(request)
+  const targetAction = resolveNormalPurchaseOrderAction(target)
+  const ownerAction = resolveNormalPurchaseOrderAction(owner)
+  const action = targetAction.kind === 'quote' && ownerAction.kind === 'priceApproval'
+    ? { ...ownerAction, order: target }
+    : targetAction
+
+  activeNormalPurchaseQuoteSupplier.value = null
+
+  if (action.kind === 'manual' && manualDispatchOrderId(target)) {
+    openManualDispatch(target)
+    return
+  }
+  if (action.kind === 'manual') {
+    await openPurchaseWorkbenchAction(target, 'exception')
+    return
+  }
+  if (action.kind === 'split') {
+    await openPublishInquiryPopup(Object.keys(owner).length ? owner : target)
+    return
+  }
+  if (action.kind === 'priceApproval') {
+    await openPriceApprovalPopup(target, null, Object.keys(owner).length ? owner : target)
+    return
+  }
+
+  activeNormalPurchaseOrder.value = {
+    order: target,
+    request: owner,
+    action
+  }
+  normalPurchaseOrderSheetError.value = ''
+
+  if (action.kind === 'quote') {
+    void loadPurchaseQuoteDetail(target, { force: false })
+  }
+  if (action.kind === 'fulfillment') {
+    void loadAuthoritativeDrawingOrder(target)
+  }
+}
+
+function closeNormalPurchaseOrder() {
+  activeNormalPurchaseOrder.value = null
+  activeNormalPurchaseQuoteSupplier.value = null
+  normalPurchaseOrderSheetError.value = ''
+}
+
+function openNormalPurchaseQuoteSupplier(candidate = {}) {
+  const target = record(candidate)
+  if (!Object.keys(target).length) return
+  activeNormalPurchaseQuoteSupplier.value = target
+}
+
+function closeNormalPurchaseQuoteSupplier() {
+  activeNormalPurchaseQuoteSupplier.value = null
+}
+
+function previewNormalQuoteSupplierDrawing(line = {}) {
+  if (!record(line.drawingDetail)) return
+  void previewTodoDetailDrawing(line.drawingDetail, activeNormalPurchaseOrderOrder.value)
+}
+
+function downloadNormalQuoteSupplierDrawing(line = {}) {
+  if (!record(line.drawingDetail)) return
+  void downloadTodoDetailDrawing(line.drawingDetail, activeNormalPurchaseOrderOrder.value)
+}
+
+async function retryNormalPurchaseOrder() {
+  const order = activeNormalPurchaseOrderOrder.value
+  if (!Object.keys(order).length) return
+  normalPurchaseOrderSheetError.value = ''
+  if (activeNormalPurchaseOrderAction.value.kind === 'quote') {
+    await loadPurchaseQuoteDetail(order, { force: true })
+  } else if (activeNormalPurchaseOrderAction.value.kind === 'fulfillment') {
+    drawingOrderDetailCache.delete(todoPurchaseOrderId(order))
+    await loadAuthoritativeDrawingOrder(order)
+  }
+}
+
+function openNormalPurchaseOrderPriceApproval(candidate = null) {
+  const order = activeNormalPurchaseOrderOrder.value
+  const request = activeNormalPurchaseOrderRequest.value
+  activeNormalPurchaseQuoteSupplier.value = null
+  closeNormalPurchaseOrder()
+  nextTick(() => {
+    void openPriceApprovalPopup(order, candidate, Object.keys(request).length ? request : order)
+  })
+}
+
+async function runNormalPurchaseOrderAction(action = '') {
+  const order = activeNormalPurchaseOrderOrder.value
+  closeNormalPurchaseOrder()
+  if (Object.keys(order).length && action) {
+    await openPurchaseWorkbenchAction(order, action)
   }
 }
 
@@ -5569,12 +5929,40 @@ async function handlePurchaseTodoDetailAction(action = {}) {
 
 function groupPurchaseWorkbenchRows(rows = []) {
   const groups = new Map()
-  rows.forEach((row) => {
-    const label = workbenchProjectLabel(row)
-    const key = label || 'unknown'
+  const labeledRows = rows.map((row) => ({
+    row,
+    label: workbenchProjectLabel(row)
+  }))
+  const batchBases = new Set(
+    labeledRows
+      .map(({ label }) => workbenchMoldBaseLabel(label))
+      .filter(Boolean)
+  )
+  const batchLabelsByBase = new Map()
+  labeledRows.forEach(({ label }) => {
+    if (!workbenchIsBatchMoldLabel(label)) return
+    const base = workbenchMoldBaseLabel(label)
+    if (!base) return
+    const labels = batchLabelsByBase.get(base) || new Set()
+    labels.add(label)
+    batchLabelsByBase.set(base, labels)
+  })
+  labeledRows.forEach(({ row, label }) => {
+    // 批次号作为一级节点时，纯基础模具号只是它的隐含父级，不再单独占一行。
+    let groupLabel = label
+    if (!workbenchIsBatchMoldLabel(label)) {
+      const base = firstText(label).toUpperCase()
+      const batchLabels = batchLabelsByBase.get(base)
+      if (batchLabels?.size === 1) {
+        groupLabel = Array.from(batchLabels)[0]
+      } else if (batchBases.has(base)) {
+        return
+      }
+    }
+    const key = groupLabel || 'unknown'
     const current = groups.get(key) || {
       key,
-      label: label || '未识别模具',
+      label: groupLabel || '未识别模具',
       rows: [],
       groupCount: 0,
       visibleGroupCount: 0,
@@ -5588,12 +5976,9 @@ function groupPurchaseWorkbenchRows(rows = []) {
     current.totalCount += workbenchDetailCount(row)
     groups.set(key, current)
   })
+  // The ERP workbench query already defines the order. Preserve that order so
+  // the mobile tree stays consistent with the Web tree across both clients.
   return Array.from(groups.values())
-    .map((group) => ({
-      ...group,
-      rows: group.rows.sort((left, right) => workbenchRowTitle(left).localeCompare(workbenchRowTitle(right), 'zh-CN'))
-    }))
-    .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
 }
 
 function workbenchGroupStatus(group = {}) {
@@ -6879,7 +7264,7 @@ function loadExpandedPurchaseQuoteDetails(rows = []) {
 }
 
 async function loadPurchaseQuoteDetail(todo = {}, options = {}) {
-  if (!isQuoteWorkbenchRow(todo)) return null
+  if (!isQuoteWorkbenchRow(todo) && normalPurchaseOrderStatusKey(todo) !== 'quote') return null
   const key = purchaseQuoteDetailKey(todo)
   if (!key || /^todo:/i.test(key)) return null
   if (!options.force && purchaseQuoteDetailCache.has(key)) return purchaseQuoteDetailCache.get(key)
@@ -7035,7 +7420,7 @@ function todoInQuoteCompareStage(todo = {}) {
 
 function todoQuoteReadyForConfirmation(todo = {}) {
   const compareState = todoCompareButtonState(todo)
-  return compareState.visible && compareState.enabled && compareState.label === '比价'
+  return compareState.visible && compareState.enabled && !compareState.requiresDetail
 }
 
 function todoCompareButtonState(todo = {}) {
@@ -7066,7 +7451,23 @@ function todoNeedsPriceApprovalSubmission(todo = {}) {
 
 function todoAwaitingPriceApproval(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
-  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批', '待董事长审批'].includes(value))
+  return states.some((value) => [
+    'price_approval_pending',
+    'pending_price_approval',
+    'pending_order_approval',
+    'request_approval_pending',
+    'purchase_manager_approval_pending',
+    'pending_buyer_approval',
+    'waiting_approval',
+    'waiting_internal_approval',
+    'approval_pending',
+    'pending_approval',
+    '\u4ef7\u683c\u5ba1\u6279\u4e2d',
+    '\u4ef7\u683c\u5f85\u5ba1\u6279',
+    '\u5f85\u603b\u7ecf\u7406\u5ba1\u6279',
+    '\u5f85\u8463\u4e8b\u957f\u5ba1\u6279',
+    '\u5f85\u5ba1\u6279'
+  ].includes(value))
 }
 
 function todoActions(todo = {}) {
@@ -7103,7 +7504,7 @@ function todoActions(todo = {}) {
   if (compareState.label === '提交审批') {
     actions.push({ value: 'price_approval', label: '提交审批' })
   } else {
-    actions.push({ value: 'submit_quotes', label: '比价' })
+    actions.push({ value: 'submit_quotes', label: '截单比价并下单' })
   }
   return actions
 }
@@ -7696,7 +8097,8 @@ function quoteDisplayLines(todo = {}, candidate = {}) {
       materialName: displayValue(firstText(item.materialName, item.material_name, detail.materialName, detail.material_name), '未命名物料'),
       specification: displayValue(firstText(item.specification, item.spec, detail.specification, detail.spec, item.materialNo, detail.materialNo), '-'),
       quantity: formatTodoQuantity(firstText(item.quantity, item.qty, detail.quantity, detail.qty, 0)),
-      unitPrice: formatTodoQuantity(firstText(item.unitPrice, item.unit_price, item.quotedUnitPrice, item.quoted_unit_price, item.quotedPrice, item.quoted_price, item.price, 0))
+      unitPrice: formatTodoQuantity(firstText(item.unitPrice, item.unit_price, item.quotedUnitPrice, item.quoted_unit_price, item.quotedPrice, item.quoted_price, item.price, 0)),
+      drawingDetail: { ...detail, ...item }
     }
   })
 }
@@ -7956,8 +8358,9 @@ async function loadPriceApprovalApprovers() {
 }
 
 async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = null) {
-  priceApprovalTarget.value = todo
-  priceApprovalOwner.value = owner || todo
+  const target = { ...record(owner), ...record(todo) }
+  priceApprovalTarget.value = target
+  priceApprovalOwner.value = owner || target
   priceApprovalPreview.value = null
   priceApprovalPreviewLoading.value = true
   priceApprovalPreviewError.value = ''
@@ -7971,8 +8374,8 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
   priceApprovalPopup.value?.open('bottom')
   let previewLoaded = false
   try {
-    const groupId = todoGroupId(todo)
-    let purchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {})
+    const groupId = firstText(todoGroupId(target), todoGroupId(owner || {}))
+    let purchaseOrderId = priceApprovalExecutionItemKey(target, owner || {})
     const [previewRes, orderRes] = await Promise.all([
       groupId
         ? purchaseAiWorkbenchApi.getQuoteApprovalPreview(groupId)
@@ -7989,7 +8392,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
     if (groupId) {
       if (previewRes.code === API_CODE_SUCCESS && previewRes.data) {
         priceApprovalPreview.value = record(previewRes.data)
-        const previewPurchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {}, priceApprovalPreview.value)
+        const previewPurchaseOrderId = priceApprovalExecutionItemKey(target, owner || {}, priceApprovalPreview.value)
         if (!priceApprovalOrder.value && previewPurchaseOrderId) {
           purchaseOrderId = previewPurchaseOrderId
           const previewOrderRes = await purchaseAiWorkbenchApi.getPurchaseOrder(previewPurchaseOrderId)
@@ -8017,12 +8420,12 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
       priceApprovalPreviewError.value = previewRes.message
     }
     if (!previewLoaded) {
-      const candidates = purchaseQuoteStatusCandidates(todo)
+      const candidates = purchaseQuoteStatusCandidates(target)
       const preferred = requestedCandidate || preferredQuoteCandidate(candidates)
       priceApprovalSelectedQuoteKey.value = preferred?.key || ''
-      priceApprovalFormLines.value = buildLowestPriceApprovalFormLines(todo, candidates)
+      priceApprovalFormLines.value = buildLowestPriceApprovalFormLines(target, candidates)
       if (!priceApprovalFormLines.value.length) {
-        priceApprovalFormLines.value = buildPriceApprovalFormLines(todo, preferred || {})
+        priceApprovalFormLines.value = buildPriceApprovalFormLines(target, preferred || {})
       }
       priceApprovalFormLines.value = mergePriceApprovalLinesWithOrder(priceApprovalFormLines.value, priceApprovalOrder.value)
     }
@@ -9464,24 +9867,58 @@ watch(workbenchMoldNoSearchDraft, (value) => {
   }, 300)
 })
 
+async function loadTodoRowsFromTodoContext(params = {}) {
+  const legacyListTodoContext = typeof purchaseAiWorkbenchApi.listPurchaseTodoContext === 'function'
+    ? purchaseAiWorkbenchApi.listPurchaseTodoContext
+    : null
+  const requestOptions = {
+    timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT,
+    activeRoleKey: roleKey.value
+  }
+  if (legacyListTodoContext) {
+    return legacyListTodoContext(
+      params,
+      requestOptions
+    )
+  }
+  return loadTodoRowsFromLegacyApi(
+    params,
+    requestOptions
+  )
+}
+
+function loadTodoRowsFromLegacyApi(params = {}) {
+  return purchaseAiWorkbenchApi.listPurchaseOrders(
+    params,
+    { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT, activeRoleKey: roleKey.value }
+  )
+}
+
+function buildPurchaseWorkbenchTodoContextParams(pageNum = 1) {
+  const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS, pageNum }
+  if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
+  return params
+}
+
+function extractTodoContextRows(data = {}) {
+  return normalizeList(data?.orders || data?.tasks || data?.data || [])
+}
+
 async function loadPurchaseWorkbenchRows(options = {}) {
   const requestedPages = Math.max(1, Number(options.pageCount) || 1)
   const sourceRows = []
   let hasMore = false
   let page = 0
   for (let pageNum = 1; pageNum <= requestedPages; pageNum += 1) {
-    const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS, pageNum }
-    if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
-    const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
-      params,
-      { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
-    )
+    const params = buildPurchaseWorkbenchTodoContextParams(pageNum)
+    let res = await loadTodoRowsFromTodoContext(params)
+    if (res.code !== API_CODE_SUCCESS) res = await loadTodoRowsFromLegacyApi(params)
     if (res.code !== API_CODE_SUCCESS) {
       const error = new Error(res.message || '采购订单读取失败')
       error.statusCode = Number(res.statusCode || res.code) || 500
       throw error
     }
-    const rows = normalizeList(res.data)
+    const rows = extractTodoContextRows(res.data)
     sourceRows.push(...rows)
     page = pageNum
     hasMore = rows.length >= PURCHASE_WORKBENCH_LIST_PARAMS.pageSize
@@ -9529,14 +9966,332 @@ function purchaseWorkbenchSourceRowKey(row = {}, index = 0) {
   ].join(':')
 }
 
+function purchaseWorkbenchTodoExecutionEntityType(row = {}) {
+  const source = record(row)
+  const payload = payloadOf(source)
+  const order = record(payload.order || source.order)
+  for (const value of [
+    source.erpEntityType,
+    source.erp_entity_type,
+    payload.erpEntityType,
+    payload.erp_entity_type,
+    source.entityType,
+    source.entity_type,
+    payload.entityType,
+    payload.entity_type,
+    source.itemType,
+    source.item_type
+  ]) {
+    const normalized = normalizedIdentityText(value)?.toLowerCase()
+    const type = purchaseWorkbenchTodoNormalizedExecutionEntityType(normalized)
+    if (type) return type
+  }
+  for (const value of [
+    order.id,
+    order.requestId,
+    order.request_id,
+    order.groupId,
+    order.group_id,
+    source.id,
+    source.itemKey,
+    source.item_key,
+    source.requestKey,
+    source.request_key,
+    payload.requestId,
+    payload.request_id,
+    payload.itemKey,
+    payload.item_key,
+    order.orderNo,
+    order.order_no,
+    payload.orderNo,
+    payload.order_no
+  ]) {
+    const normalized = normalizedIdentityText(value)?.toLowerCase()
+    const type = purchaseWorkbenchTodoExecutionEntityTypeFromItemKey(normalized)
+    if (type) return type
+  }
+  for (const value of [
+    order.orderNo,
+    order.order_no,
+    payload.orderNo,
+    payload.order_no,
+    source.orderNo,
+    source.order_no,
+    payload.purchaseOrderNo,
+    payload.purchase_order_no,
+    source.purchaseOrderNo,
+    source.purchase_order_no,
+    order.purchaseOrderNo,
+    order.purchase_order_no,
+    source.requestNo,
+    source.request_no,
+    payload.requestNo,
+    payload.request_no,
+    order.requestNo,
+    order.request_no
+  ]) {
+    const type = purchaseWorkbenchTodoExecutionEntityTypeFromDocumentNo(normalizedIdentityText(value))
+    if (type) return type
+  }
+  return null
+}
+
+function purchaseWorkbenchTodoNormalizedExecutionEntityType(value = null) {
+  const normalized = normalizedIdentityText(value)?.toLowerCase()
+  if (!normalized) return null
+  if (normalized === 'purchase_request' || normalized === 'request') return 'purchase_request'
+  if (normalized === 'split_group' || normalized === 'group') return 'split_group'
+  if (normalized === 'purchase_order' || normalized === 'order') return 'purchase_order'
+  return null
+}
+
+function purchaseWorkbenchTodoExecutionEntityTypeFromItemKey(value = null) {
+  const normalized = normalizedIdentityText(value)?.toLowerCase()
+  if (!normalized) return null
+  const match = normalized.match(/^(?:erp:)?(request|group|order):/)
+  return purchaseWorkbenchTodoNormalizedExecutionEntityType(match?.[1])
+}
+
+function purchaseWorkbenchTodoExecutionEntityTypeFromDocumentNo(value = null) {
+  const normalized = normalizedIdentityText(value)?.toUpperCase()
+  if (!normalized) return null
+  if (normalized.startsWith('PR')) return 'purchase_request'
+  if (normalized.startsWith('PG')) return 'split_group'
+  if (normalized.startsWith('PO')) return 'purchase_order'
+  return null
+}
+
+function purchaseWorkbenchTodoExecutionEntityIdentity(entityType, value = null) {
+  const normalized = normalizedIdentityText(value)
+  return entityType && normalized ? `erp:${entityType}:${normalized.toLowerCase()}` : null
+}
+
+function purchaseWorkbenchTodoExecutionDocumentIdentity(value = null, fallbackEntityType = null) {
+  const normalized = normalizedIdentityText(value)?.toUpperCase()
+  if (!normalized) return null
+  const entityType = purchaseWorkbenchTodoExecutionEntityTypeFromDocumentNo(normalized) || fallbackEntityType
+  return entityType ? `document:${entityType}:${normalized}` : null
+}
+
+function purchaseWorkbenchTodoExecutionItemIdentity(value = null, fallbackEntityType = null) {
+  const normalized = normalizedIdentityText(value)
+  if (!normalized) return null
+  if (normalized.toLowerCase() === 'erp:item') return null
+  const itemKeyMatch = normalized.toLowerCase().match(/^(?:erp:)?(request|group|order):(.+)$/)
+  if (itemKeyMatch) {
+    return purchaseWorkbenchTodoExecutionEntityIdentity(
+      purchaseWorkbenchTodoNormalizedExecutionEntityType(itemKeyMatch[1]),
+      itemKeyMatch[2],
+    )
+  }
+  if (normalized.includes(':')) {
+    return `item:${normalized.toLowerCase()}`
+  }
+  return purchaseWorkbenchTodoExecutionEntityIdentity(fallbackEntityType, normalized)
+}
+
+function purchaseWorkbenchTodoCanonicalItemIdentity(row = {}) {
+  const source = record(row)
+  const payload = payloadOf(source)
+  const order = record(payload.order || source.order)
+  const entityType = purchaseWorkbenchTodoExecutionEntityType(row)
+  for (const value of [
+    source.id,
+    source.itemKey,
+    source.item_key,
+    payload.id,
+    payload.itemKey,
+    payload.item_key,
+    order.id,
+    order.itemKey,
+    order.item_key
+  ]) {
+    const identity = purchaseWorkbenchTodoExecutionItemIdentity(value, entityType)
+    if (identity) return identity
+  }
+  const requestKey = firstText(
+    payload.requestKey,
+    payload.request_key,
+    source.requestKey,
+    source.request_key,
+    source.itemKey,
+    source.item_key
+  )
+  const id = firstText(source.id, payload.id, order.id)
+  if (requestKey && (requestKey === id || purchaseWorkbenchTodoExecutionEntityTypeFromItemKey(requestKey))) {
+    return purchaseWorkbenchTodoExecutionItemIdentity(requestKey, entityType)
+  }
+  return null
+}
+
+function purchaseWorkbenchTodoCanonicalIdentityKeys(row = {}) {
+  const source = record(row)
+  const payload = payloadOf(source)
+  const order = record(payload.order || source.order)
+  const entityType = purchaseWorkbenchTodoExecutionEntityType(row)
+  const keys = new Set()
+
+  const documentCandidates = purchaseWorkbenchTodoDocumentNumbers(source, payload, order, entityType)
+  for (const value of documentCandidates) {
+    const identity = purchaseWorkbenchTodoExecutionDocumentIdentity(value, entityType)
+    if (identity) keys.add(identity)
+  }
+
+  const explicitEntityIds = purchaseWorkbenchTodoExplicitEntityIds(source, payload, order, entityType)
+  const entityIds = explicitEntityIds.length > 0
+    ? explicitEntityIds
+    : [
+      order.erpOrderId,
+      payload.erpOrderId,
+      payload.erp_order_id,
+      payload.purchaseOrderErpId,
+      payload.purchase_order_erp_id,
+      order.orderId,
+      order.order_id,
+      source.requestId,
+      source.request_id,
+      payload.requestId,
+      payload.request_id,
+      payload.purchaseRequestId,
+      payload.purchase_request_id,
+      payload.groupId,
+      payload.group_id,
+      payload.splitGroupId,
+      payload.split_group_id
+    ]
+  for (const value of entityIds) {
+    const identity = purchaseWorkbenchTodoExecutionEntityIdentity(entityType, value)
+    if (identity) keys.add(identity)
+  }
+
+  return keys
+}
+
+function purchaseWorkbenchTodoDocumentNumbers(source = {}, payload = {}, order = {}, entityType = null) {
+  if (entityType === 'purchase_request') {
+    return [
+      source.orderNo,
+      source.order_no,
+      payload.orderNo,
+      payload.order_no,
+      payload.requestNo,
+      payload.request_no,
+      order.orderNo,
+      order.order_no,
+      order.requestNo,
+      order.request_no
+    ]
+  }
+  if (entityType === 'split_group') {
+    return [
+      source.orderNo,
+      source.order_no,
+      payload.orderNo,
+      payload.order_no,
+      source.groupNo,
+      source.group_no,
+      payload.groupNo,
+      payload.group_no,
+      payload.splitGroupNo,
+      payload.split_group_no,
+      order.groupNo,
+      order.group_no
+    ]
+  }
+  if (entityType === 'purchase_order') {
+    return [
+      source.orderNo,
+      source.order_no,
+      payload.orderNo,
+      payload.order_no,
+      payload.purchaseOrderNo,
+      payload.purchase_order_no,
+      order.orderNo,
+      order.order_no,
+      order.purchaseOrderNo,
+      order.purchase_order_no
+    ]
+  }
+  return [
+    source.orderNo,
+    source.order_no,
+    payload.orderNo,
+    payload.order_no,
+    order.orderNo,
+    order.order_no
+  ]
+}
+
+function purchaseWorkbenchTodoExplicitEntityIds(source = {}, payload = {}, order = {}, entityType = null) {
+  if (entityType === 'purchase_request') {
+    return compactPurchaseWorkbenchTodoTexts([
+      order.requestId,
+      source.requestId,
+      source.request_id,
+      payload.requestId,
+      payload.request_id,
+      payload.purchaseRequestId,
+      payload.purchase_request_id
+    ])
+  }
+  if (entityType === 'split_group') {
+    return compactPurchaseWorkbenchTodoTexts([
+      payload.groupId,
+      payload.group_id,
+      payload.splitGroupId,
+      payload.split_group_id
+    ])
+  }
+  if (entityType === 'purchase_order') {
+    return compactPurchaseWorkbenchTodoTexts([
+      order.erpOrderId,
+      payload.erpOrderId,
+      payload.erp_order_id,
+      payload.purchaseOrderErpId,
+      payload.purchase_order_erp_id,
+      order.orderId,
+      order.order_id
+    ])
+  }
+  return []
+}
+
+function compactPurchaseWorkbenchTodoTexts(values = []) {
+  return values.filter((value) => normalizedIdentityText(value))
+}
+
+function normalizedIdentityText(value = null) {
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value).trim() || null
+    : null
+}
+
+function purchaseWorkbenchTodoIdentitySetsOverlap(left = new Set(), right = new Set()) {
+  return Array.from(right).some((key) => left.has(key))
+}
+
+function purchaseWorkbenchOrdersReferToSameItem(left = {}, right = {}) {
+  const leftCanonical = purchaseWorkbenchTodoCanonicalItemIdentity(left)
+  const rightCanonical = purchaseWorkbenchTodoCanonicalItemIdentity(right)
+  if (leftCanonical && rightCanonical) {
+    return leftCanonical === rightCanonical
+  }
+  return purchaseWorkbenchTodoIdentitySetsOverlap(
+    purchaseWorkbenchTodoCanonicalIdentityKeys(left),
+    purchaseWorkbenchTodoCanonicalIdentityKeys(right),
+  )
+}
+
 function uniquePurchaseWorkbenchSourceRows(rows = []) {
-  const seen = new Set()
-  return normalizeList(rows).filter((row, index) => {
-    const key = purchaseWorkbenchSourceRowKey(row, index)
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
+  const uniqueRows = []
+  for (const row of normalizeList(rows)) {
+    const current = record(row)
+    if (!current) continue
+    if (!uniqueRows.some((existing) => purchaseWorkbenchOrdersReferToSameItem(existing, current))) {
+      uniqueRows.push(current)
+    }
+  }
+  return uniqueRows
 }
 
 async function loadMorePurchaseWorkbenchRows() {
@@ -9544,11 +10299,13 @@ async function loadMorePurchaseWorkbenchRows() {
   purchaseWorkbenchLoadingMore.value = true
   try {
     const nextPage = purchaseWorkbenchPage.value + 1
-    const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS, pageNum: nextPage }
-    if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
-    const res = await purchaseAiWorkbenchApi.listPurchaseOrders(params, { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT })
+    const params = buildPurchaseWorkbenchTodoContextParams(nextPage)
+    let res = await loadTodoRowsFromTodoContext(params)
+    if (res.code !== API_CODE_SUCCESS) {
+      res = await loadTodoRowsFromLegacyApi(params)
+    }
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
-    const pageRows = normalizeList(res.data)
+    const pageRows = extractTodoContextRows(res.data)
     purchaseWorkbenchSourceRows.value = uniquePurchaseWorkbenchSourceRows([
       ...purchaseWorkbenchSourceRows.value,
       ...pageRows
@@ -10859,6 +11616,53 @@ onUnload(() => {
   padding: 20rpx;
   box-sizing: border-box;
 }
+.normal-order-sheet-state {
+  padding: 24rpx;
+  border: 1rpx dashed #cbd5e1;
+  border-radius: 14rpx;
+  background: #fff;
+  color: #475569;
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+.normal-order-sheet-state.error {
+  border-color: #fecaca;
+  color: #b91c1c;
+  background: #fff7f7;
+}
+.normal-order-sheet-retry {
+  min-width: 148rpx;
+  height: 62rpx;
+  margin: 18rpx 0 0;
+  padding: 0 20rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 12rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 23rpx;
+  font-weight: 800;
+}
+.normal-order-sheet-actions {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 18rpx;
+}
+.normal-order-sheet-action {
+  flex: 1;
+  height: 68rpx;
+  margin: 0;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 12rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.normal-order-sheet-action.danger {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #be123c;
+}
 .view-title {
   display: block;
   margin-bottom: 18rpx;
@@ -12002,9 +12806,13 @@ onUnload(() => {
 .workbench-execution-row::after { border: 0; }
 .workbench-group-head { background: #f5f8fc; }
 .workbench-group-head > uni-icons,
-.workbench-row > uni-icons { flex: none; margin-top: 8rpx; }
+.workbench-row > uni-icons { flex: none; margin-top: 6rpx; }
 .workbench-heading-content { flex: 1; min-width: 0; }
 .workbench-heading-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10rpx 16rpx; margin-top: 10rpx; }
+.workbench-level-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
+.workbench-level-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6rpx 18rpx; color: #64748b; font-size: 22rpx; line-height: 1.35; }
+.workbench-row > .status-pill,
+.workbench-execution-row > .status-pill { flex: 0 0 auto; align-self: center; }
 .workbench-group-title,
 .workbench-row-title { display: block; color: #0f172a; font-size: 32rpx; font-weight: 700; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
 .workbench-row-title { font-size: 30rpx; }
@@ -12016,9 +12824,8 @@ onUnload(() => {
 .workbench-row-type { padding: 2rpx 10rpx; border-radius: 8rpx; background: #f1f5f9; color: #475569; font-size: 24rpx; }
 .workbench-execution-list { min-width: 0; padding: 0; display: flex; flex-direction: column; gap: 16rpx; }
 .workbench-execution-card { min-width: 0; padding: 20rpx 16rpx; border: 0; border-radius: 12rpx; background: #f7f9fc; display: flex; flex-direction: column; gap: 16rpx; }
-.workbench-execution-row { width: 100%; min-height: 80rpx; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; display: flex; flex-direction: column; align-items: flex-start; gap: 10rpx; text-align: left; line-height: 1.5; box-sizing: border-box; }
-.workbench-execution-row > text { max-width: 100%; color: #64748b; font-size: 24rpx; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
-.workbench-execution-row > text:first-child { color: #334155; font-size: 28rpx; font-weight: 700; }
+.workbench-execution-row { width: 100%; min-height: 80rpx; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; display: flex; align-items: flex-start; gap: 12rpx; text-align: left; line-height: 1.5; box-sizing: border-box; }
+.workbench-execution-title { display: block; max-width: 100%; color: #334155; font-size: 28rpx; font-weight: 700; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
 .workbench-tree .status-pill { max-width: 100%; box-sizing: border-box; font-size: 24rpx; font-weight: 600; white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.5; }
 .manual-dispatch-banner {
   display: grid;

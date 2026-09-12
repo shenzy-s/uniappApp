@@ -28,7 +28,7 @@
     </view>
     <view v-if="candidates.length" class="supplier-list">
       <view v-for="candidate in candidates" :key="candidate.key" class="supplier-card">
-        <button class="supplier-row" @click="toggle(candidate)">
+        <view class="supplier-row" @click="toggle(candidate)">
           <uni-icons
             class="supplier-chevron"
             :type="expanded(candidate) ? 'bottom' : 'right'"
@@ -38,22 +38,27 @@
           <view class="supplier-content">
             <view class="supplier-identity">
               <text>{{ candidate.supplierName }}</text>
-              <text>{{ supplierMeta(candidate) }}</text>
             </view>
             <view class="supplier-quote-summary">
-              <text :class="['supplier-status', `state-${candidate.statusTone}`]">{{ purchaseStatusDisplayLabel(candidate.statusLabel) }}</text>
               <view class="supplier-price">
                 <text>总报价</text>
                 <text>{{ candidate.priceLabel }}</text>
               </view>
             </view>
             <view class="supplier-timing">
-              <text>{{ candidate.replyLabel }}</text>
-              <text>报价截止：{{ candidate.deadlineLabel || '-' }}</text>
-              <text>交期：{{ candidate.deliveryDate ? formatDate(candidate.deliveryDate) : '待确认' }}</text>
+              <text v-if="candidate.quotedAt">报价 {{ formatDateTime(candidate.quotedAt) }}</text>
+              <text v-if="candidate.deliveryDate">交期：{{ formatDate(candidate.deliveryDate) }}</text>
             </view>
           </view>
-        </button>
+          <button
+            v-if="candidate.hasQuote"
+            class="supplier-detail-trigger"
+            @click.stop="openDetail(candidate)"
+          >
+            <uni-icons type="eye" size="15" color="#334155" />
+            <text>查看明细</text>
+          </button>
+        </view>
 
         <view v-if="expanded(candidate)" class="supplier-detail">
           <view class="supplier-detail-summary">
@@ -119,7 +124,6 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { purchaseStatusDisplayLabel } from '../../pages/purchase/utils/purchaseTodoDisplay'
 
 const props = defineProps({
   candidates: { type: Array, default: () => [] },
@@ -131,10 +135,10 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' }
 })
-const emit = defineEmits(['compare', 'retry'])
+const emit = defineEmits(['compare', 'detail', 'retry'])
 const expandedRows = ref({})
 const quotedCount = computed(() => props.candidates.filter((candidate) => candidate.hasQuote).length)
-const primaryActionLabel = computed(() => props.compareLabel || (props.approvalRequired ? '提交审批' : '比价'))
+const primaryActionLabel = computed(() => props.compareLabel || (props.approvalRequired ? '提交审批' : '截单比价并下单'))
 const detailActionLabel = computed(() => props.approvalRequired ? '提交价格审批' : '截单比价并下单')
 const preferredCandidate = computed(() => props.candidates
   .filter((candidate) => candidate.hasQuote)
@@ -162,17 +166,16 @@ function openCompare(candidate = {}) {
   emit('compare', candidate)
 }
 
+function openDetail(candidate = {}) {
+  emit('detail', candidate)
+}
+
 function retry() {
   emit('retry')
 }
 
 function arrayLength(value) {
   return Array.isArray(value) ? value.length : 0
-}
-
-function supplierMeta(candidate = {}) {
-  const code = candidate.supplierCode || candidate.supplierId || '-'
-  return `${code} / 优先级 ${candidate.priorityIndex || '-'}`
 }
 
 function formatDate(value) {
@@ -198,24 +201,20 @@ function formatDateTime(value) {
 .quote-compare-trigger::after { border:0; }
 .supplier-list { display:flex; flex-direction:column; }
 .supplier-card + .supplier-card { border-top:1rpx solid #e2e8f0; }
-.supplier-row { width:100%; margin:0; padding:20rpx 16rpx; border:0; border-radius:0; background:#fff; display:flex; align-items:flex-start; gap:12rpx; text-align:left; line-height:1.5; box-sizing:border-box; }
-.supplier-row::after { border:0; }
-.supplier-chevron { flex:none; margin-top:6rpx; }
+.supplier-row { width:100%; margin:0; padding:13rpx 12rpx; border:0; border-radius:0; background:#fff; display:flex; align-items:flex-start; gap:8rpx; text-align:left; line-height:1.35; box-sizing:border-box; }
+.supplier-chevron { flex:none; margin-top:3rpx; }
 .supplier-content { flex:1; min-width:0; }
 .supplier-identity text { display:block; white-space:normal; overflow-wrap:anywhere; word-break:break-all; }
-.supplier-identity text:first-child { color:#0f172a; font-size:28rpx; font-weight:700; }
-.supplier-identity text:last-child { margin-top:6rpx; color:#64748b; font-size:24rpx; }
-.supplier-quote-summary { display:flex; align-items:flex-start; flex-wrap:wrap; gap:12rpx; margin-top:16rpx; }
-.supplier-status { max-width:100%; font-size:24rpx; color:#475569; white-space:normal; overflow-wrap:anywhere; }
-.supplier-status.state-quoted { color:#047857; }
-.supplier-status.state-inquired { color:#0f766e; }
-.supplier-status.state-pending { color:#b45309; }
+.supplier-identity text:first-child { color:#0f172a; font-size:25rpx; font-weight:700; }
+.supplier-quote-summary { display:flex; align-items:flex-start; flex-wrap:wrap; gap:8rpx; margin-top:6rpx; }
 .supplier-price { flex:1 1 180rpx; min-width:0; text-align:right; }
 .supplier-price text { display:block; overflow-wrap:anywhere; word-break:break-all; white-space:normal; }
-.supplier-price text:first-child { color:#64748b; font-size:24rpx; }
-.supplier-price text:last-child { color:#0f172a; font-size:28rpx; font-weight:700; }
-.supplier-timing { margin-top:12rpx; display:flex; flex-direction:column; gap:6rpx; color:#64748b; font-size:24rpx; }
+.supplier-price text:first-child { color:#64748b; font-size:21rpx; line-height:1.25; }
+.supplier-price text:last-child { color:#0f172a; font-size:25rpx; line-height:1.25; font-weight:700; }
+.supplier-timing { margin-top:6rpx; display:flex; flex-direction:column; gap:2rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
 .supplier-timing text { white-space:normal; overflow-wrap:anywhere; }
+.supplier-detail-trigger { flex:none; min-width:120rpx; min-height:58rpx; margin:0; padding:0 10rpx; border:1rpx solid #cbd5e1; border-radius:9rpx; background:#fff; color:#334155; display:flex; align-items:center; justify-content:center; gap:4rpx; font-size:21rpx; line-height:1.2; }
+.supplier-detail-trigger::after { border:0; }
 .supplier-detail { border-top:1rpx solid #e2e8f0; background:#f8fafc; }
 .supplier-detail-summary { padding:14rpx; display:flex; flex-wrap:wrap; gap:10rpx; }
 .supplier-detail-summary > view { flex:1 1 200rpx; min-width:0; box-sizing:border-box; padding:10rpx 12rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#fff; display:flex; flex-direction:column; gap:4rpx; }
