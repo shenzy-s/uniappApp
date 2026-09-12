@@ -73,17 +73,26 @@
                 <uni-icons :type="warehousePrimaryOpen ? 'up' : 'down'" size="16" color="#1d4ed8" />
               </view>
               <view v-if="warehousePrimaryOpen && warehouseOperationalTasks.length" class="compact-task-list">
-                <button v-for="task in warehouseOperationalTasks" :key="taskKey(task)" class="compact-task-card" @click="openWarehouseTaskDetail(task)">
+                <button v-for="task in warehouseOperationalTasks" :key="taskKey(task)" class="compact-task-card" @click="openWarehouseTask(task)">
                   <view class="compact-task-head">
                     <view class="tag-row">
                       <text :class="['tag', warehouseTaskStatusTone(task)]">{{ warehouseTaskStatusLabel(task) }}</text>
-                      <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
+                      <text :class="['tag', isWarehouseSupplierReturnTask(task) ? 'warn' : 'blue']">{{ warehouseTaskBadge(task) }}</text>
                     </view>
                     <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
                   </view>
                   <text class="compact-task-eyebrow">{{ warehouseTaskActionKind(task) === 'processorInbound' ? '加工商成品' : '仓库待处理' }}</text>
                   <text class="compact-task-title">{{ warehouseTaskTitle(task) }}</text>
-                  <template v-if="warehouseTaskActionKind(task) === 'processorInbound'">
+                  <template v-if="isWarehouseSupplierReturnTask(task)">
+                    <text class="compact-task-summary">{{ warehouseSupplierReturnSummary(task) }}</text>
+                    <view class="compact-task-meta inbound-meta inbound-detail-meta">
+                      <view v-for="meta in warehouseSupplierReturnMeta(task)" :key="meta.label">
+                        <text>{{ meta.label }}</text>
+                        <text>{{ meta.value }}</text>
+                      </view>
+                    </view>
+                  </template>
+                  <template v-else-if="warehouseTaskActionKind(task) === 'processorInbound'">
                     <text class="compact-task-summary">{{ processorInboundSummary(task) }}</text>
                     <view class="compact-task-meta inbound-meta inbound-detail-meta processor-inbound-primary-meta">
                       <view v-for="meta in processorInboundPrimaryMeta(task)" :key="meta.label">
@@ -108,8 +117,8 @@
                     </view>
                   </template>
                   <view class="compact-task-foot">
-                    <text>{{ warehouseTaskDetails(task).length }} 条{{ warehouseTaskActionKind(task) === 'processorInbound' ? '待入库' : '' }}明细</text>
-                    <view><text>明细 / 办理</text><uni-icons type="right" size="15" color="#64748b" /></view>
+                    <text>{{ warehouseTaskDetails(task).length }} 条{{ isWarehouseSupplierReturnTask(task) ? '待退' : (warehouseTaskActionKind(task) === 'processorInbound' ? '待入库' : '') }}明细</text>
+                    <view><text>{{ isWarehouseSupplierReturnTask(task) ? '办理退货' : '明细 / 办理' }}</text><uni-icons type="right" size="15" color="#64748b" /></view>
                   </view>
                 </button>
               </view>
@@ -827,7 +836,7 @@
               </view>
             </view>
 
-            <view v-if="!isPurchaseSupplierInboundTask(activeWarehouseTask)" class="warehouse-dialog-section">
+            <view v-if="!isPurchaseSupplierInboundTask(activeWarehouseTask) || isRawMaterialInboundTask(activeWarehouseTask)" class="warehouse-dialog-section">
               <view class="detail-title dialog-detail-title">
                 <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? (isOperationPrepTask(activeWarehouseTask) ? '待备料明细' : '待发货明细') : '入库明细' }}</text>
                 <text>{{ warehouseTaskDetails(activeWarehouseTask).length }} 条</text>
@@ -980,6 +989,63 @@
           >
             <uni-icons :type="warehouseTaskActionIcon(activeWarehouseTask)" size="15" color="#fff" />
             <text>{{ workflowSubmitting ? '提交中' : warehouseTaskActionLabel(activeWarehouseTask) }}</text>
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="supplierReturnPopup" type="bottom" background-color="#ffffff">
+      <view v-if="activeSupplierReturnTask" class="supplier-return-dialog">
+        <view class="supplier-return-dialog-head">
+          <view>
+            <text>确认供应商实物退货</text>
+            <text>入库单 {{ warehouseSupplierReturnMeta(activeSupplierReturnTask)[0]?.value || '-' }} · 模具 {{ warehouseSupplierReturnMoldNos(activeSupplierReturnTask) || '-' }} · {{ taskPayload(activeSupplierReturnTask).supplierName || taskPayload(activeSupplierReturnTask).supplier_name || '-' }}</text>
+          </view>
+          <button class="dialog-close" :disabled="supplierReturnSubmitting" @click="closeSupplierReturnTask">
+            <uni-icons type="closeempty" size="19" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="supplier-return-dialog-scroll" scroll-y :show-scrollbar="false">
+          <view class="supplier-return-dialog-body">
+            <view class="supplier-return-notice">仅登记仓库本次实际退给供应商的数量；提交后将冲减库存并完成对应退货待办。</view>
+            <view v-if="supplierReturnLoading" class="state-card">正在核对当前可退库存...</view>
+            <view v-else-if="supplierReturnRows.length" class="supplier-return-row-list">
+              <view v-for="(row, index) in supplierReturnRows" :key="row.inboundDetailId" class="supplier-return-row">
+                <view class="supplier-return-row-title">
+                  <text>{{ supplierReturnRowLabel(row) }}</text>
+                  <text>{{ row.unit }}</text>
+                </view>
+                <view class="supplier-return-row-meta">
+                  <view><text>模具号</text><text>{{ row.moldNo || '-' }}</text></view>
+                  <view><text>规格尺寸</text><text>{{ row.specification || '-' }}</text></view>
+                  <view><text>协商确认退货数量</text><text>{{ row.pendingQty }}</text></view>
+                  <view><text>当前可退</text><text>{{ row.maxQty }}</text></view>
+                </view>
+                <view class="supplier-return-qty-field">
+                  <text>本次退货数量</text>
+                  <input :value="row.returnQty" type="number" :disabled="supplierReturnSubmitting || row.maxQty <= 0" @input="changeSupplierReturnQty(index, $event)" />
+                </view>
+              </view>
+            </view>
+            <view v-else-if="!supplierReturnError" class="state-card">当前待办没有可退明细。</view>
+            <view class="supplier-return-form">
+              <view class="form-field">
+                <text>退货原因 <text class="required-mark">*</text></text>
+                <input v-model="supplierReturnReason" class="form-input" :disabled="supplierReturnSubmitting" @input="clearSupplierReturnValidationError" />
+              </view>
+              <view class="form-field">
+                <text>退货备注</text>
+                <textarea v-model="supplierReturnRemark" class="supplier-return-remark" :disabled="supplierReturnSubmitting" placeholder="可填写物流、交接人或其他现场说明" />
+              </view>
+            </view>
+            <view v-if="supplierReturnError" class="supplier-return-error">{{ supplierReturnError }}</view>
+          </view>
+        </scroll-view>
+        <view class="supplier-return-dialog-footer">
+          <button class="secondary-action" :disabled="supplierReturnSubmitting" @click="closeSupplierReturnTask">取消</button>
+          <button class="primary-action" :disabled="!supplierReturnCanSubmit" @click="submitSupplierReturnTask">
+            <uni-icons type="checkbox" size="15" color="#fff" />
+            <text>{{ supplierReturnSubmitting ? '提交中' : '确认实物退货' }}</text>
           </button>
         </view>
       </view>
@@ -1265,6 +1331,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { warehouseAiConversationApi } from '../api/warehouse/aiConversation'
 import { warehouseApi } from '../api/warehouse/warehouse'
+import { materialIOApi } from '../../material-inbound/api/warehouse/materialIO'
 import { purchaseOrderMoldNo } from '../api/purchase/orderCenterAdapter'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
@@ -1317,6 +1384,25 @@ const warehouseHandoffMaterialPopup = ref(null)
 const activeWarehouseHandoffMaterialItems = ref([])
 const warehouseTaskPopup = ref(null)
 const activeWarehouseTask = ref(null)
+const supplierReturnPopup = ref(null)
+const activeSupplierReturnTask = ref(null)
+const supplierReturnRows = ref([])
+const supplierReturnLoading = ref(false)
+const supplierReturnInventoryVerified = ref(false)
+const supplierReturnSubmitting = ref(false)
+const supplierReturnError = ref('')
+const supplierReturnReason = ref('供应商异常协商退货')
+const supplierReturnRemark = ref('')
+const supplierReturnCanSubmit = computed(() => {
+  if (supplierReturnLoading.value || supplierReturnSubmitting.value || !supplierReturnInventoryVerified.value) return false
+  if (!compactText(supplierReturnReason.value)) return false
+  const selectedRows = supplierReturnRows.value
+    .map((row) => ({ ...row, quantity: firstNumber(row.returnQty) }))
+    .filter((row) => row.quantity !== null && row.quantity > 0)
+  return selectedRows.length > 0 && selectedRows.every((row) => (
+    row.quantity <= row.maxQty && (row.unit !== '件' || Number.isInteger(row.quantity))
+  ))
+})
 const shipmentLogisticsCompany = ref('')
 const shipmentTrackingNo = ref('')
 const shipmentRemark = ref('')
@@ -3209,6 +3295,7 @@ function outsourceShipmentRowSource(row = {}, task = {}) {
 }
 function warehouseTaskBadge(task = {}) {
   if (isWarehouseReconcileTask(task)) return '仓库确认'
+  if (isWarehouseSupplierReturnTask(task)) return '待办理退货'
   if (isOutsourceMaterialSupplyTask(task)) return '发货确认'
   if (warehouseTaskActionKind(task) === 'processorInbound') {
     const payload = taskPayload(task)
@@ -3234,6 +3321,9 @@ function warehouseTaskTitle(task = {}) {
       return processorName ? `${base} · ${processorName}` : base
     }
     return `委外原料待发货：${orderNo}${outsourceShipmentSource(task) !== '-' ? `（${outsourceShipmentSource(task)}）` : ''}`
+  }
+  if (isWarehouseSupplierReturnTask(task)) {
+    return firstText(task?.title, `供应商异常待退货：${firstText(payload.inboundNo, payload.inbound_no, payload.inboundId, payload.inbound_id, '-')}`)
   }
   const kind = warehouseTaskActionKind(task)
   const bizNo = kind === 'processorInbound'
@@ -3438,6 +3528,29 @@ function warehouseInboundCardMeta(task = {}) {
     { label: '收货点', value: firstText(payload.receiveSiteName, payload.receive_site_name, payload.receiveSite, payload.receive_site, payload.deliveryAddress, payload.delivery_address, payload.address) }
   ].map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
+function isWarehouseSupplierReturnTask(task = {}) {
+  const payload = taskPayload(task)
+  const type = compactText(task.task_type || task.taskType || task.type || task.kind).toLowerCase()
+  const notificationType = compactText(payload.notificationType || payload.notification_type).toLowerCase()
+  return type === 'warehouse_supplier_return_pending' || notificationType === 'warehouse_supplier_return_pending'
+}
+function warehouseSupplierReturnSummary(task = {}) {
+  const payload = taskPayload(task)
+  return firstText(task.summary, task.subtitle, payload.summary, payload.subtitle, '采购已确认退货方案，请仓库核对实物并登记退货。')
+}
+function warehouseSupplierReturnMoldNos(task = {}) {
+  return [...new Set(warehouseTaskDetails(task).map((row) => firstText(row.moldNo, row.mold_no)).filter(Boolean))].join('、')
+}
+function warehouseSupplierReturnMeta(task = {}) {
+  const payload = taskPayload(task)
+  const pendingQuantity = firstText(payload.pendingQuantity, payload.pending_quantity)
+  return [
+    { label: '入库单', value: firstText(payload.inboundNo, payload.inbound_no, payload.inboundId, payload.inbound_id) },
+    { label: '模具号', value: warehouseSupplierReturnMoldNos(task) },
+    { label: '供应商', value: firstText(payload.supplierName, payload.supplier_name) },
+    { label: '待退数量', value: pendingQuantity ? `${pendingQuantity} 件` : '' }
+  ].map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
 function warehouseTaskStatusLabel(task = {}) {
   const labels = { pending: '待处理', in_progress: '处理中', waiting_external: '外部等待' }
   return labels[compactText(task.status)] || firstText(task.status_label, task.statusLabel, '待处理')
@@ -3453,6 +3566,13 @@ function isOperationPrepTask(task = {}) {
   return outsourceType === 'operation' && sourceType !== 'purchase_direct'
 }
 function toggleWarehousePrimaryGroup() { warehousePrimaryOpen.value = !warehousePrimaryOpen.value }
+function openWarehouseTask(task = {}) {
+  if (isWarehouseSupplierReturnTask(task)) {
+    openSupplierReturnTask(task)
+    return
+  }
+  openWarehouseTaskDetail(task)
+}
 function openWarehouseTaskDetail(task = {}) {
   activeWarehouseTask.value = task
   const payload = outsourceSupplyPayload(task)
@@ -3465,6 +3585,116 @@ function openWarehouseTaskDetail(task = {}) {
 function closeWarehouseTaskDetail() {
   warehouseTaskPopup.value?.close?.()
   purchaseArrivalActualWeights.value = {}
+}
+function supplierReturnInboundId(task = {}) {
+  const payload = taskPayload(task)
+  return firstText(payload.inboundId, payload.inbound_id)
+}
+function supplierReturnRowsFrom(task = {}, summary = {}) {
+  const taskRows = warehouseTaskDetails(task)
+  const summaryRows = getArray(summary.lines || summary.data?.lines)
+  const summaryByDetailId = new Map(summaryRows.map((row) => [String(firstText(row.inboundDetailId, row.inbound_detail_id)), row]))
+  const sourceRows = taskRows.length ? taskRows : summaryRows
+  return sourceRows.map((row) => {
+    const detailId = firstText(row.inboundDetailId, row.inbound_detail_id)
+    const authoritative = summaryByDetailId.get(String(detailId)) || row
+    const pendingQty = firstNumber(row.quantity, row.pendingQty, row.pending_qty, authoritative.quantity, authoritative.pendingQty, authoritative.pending_qty) || 0
+    const returnableQty = firstNumber(authoritative.returnableQty, authoritative.returnable_qty, row.returnableQty, row.returnable_qty) || 0
+    const maxQty = pendingQty > 0 && returnableQty > 0 ? Math.min(pendingQty, returnableQty) : Math.max(pendingQty, returnableQty)
+    return {
+      inboundDetailId: detailId,
+      moldNo: firstText(row.moldNo, row.mold_no, authoritative.moldNo, authoritative.mold_no),
+      materialNo: firstText(row.partNo, row.part_no, row.materialNo, row.material_no, authoritative.partNo, authoritative.part_no, authoritative.materialNo, authoritative.material_no),
+      materialName: firstText(row.materialName, row.material_name, authoritative.materialName, authoritative.material_name),
+      specification: firstText(row.specification, row.spec, authoritative.specification, authoritative.spec),
+      unit: firstText(row.unit, authoritative.unit, '件'),
+      pendingQty,
+      maxQty,
+      returnQty: maxQty > 0 ? String(maxQty) : ''
+    }
+  }).filter((row) => row.inboundDetailId)
+}
+async function openSupplierReturnTask(task = {}) {
+  const inboundId = supplierReturnInboundId(task)
+  if (!inboundId) {
+    toast.showErrorToast('待退货任务缺少有效入库单信息')
+    return
+  }
+  activeSupplierReturnTask.value = task
+  supplierReturnRows.value = supplierReturnRowsFrom(task)
+  supplierReturnReason.value = '供应商异常协商退货'
+  supplierReturnRemark.value = ''
+  supplierReturnError.value = ''
+  supplierReturnInventoryVerified.value = false
+  supplierReturnLoading.value = true
+  supplierReturnPopup.value?.open?.()
+  try {
+    const response = await materialIOApi.getSupplierReturnSummary(inboundId)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '读取可退库存失败')
+    supplierReturnRows.value = supplierReturnRowsFrom(task, response.data || response || {})
+    supplierReturnInventoryVerified.value = true
+    if (!supplierReturnRows.value.some((row) => row.maxQty > 0)) supplierReturnError.value = '当前协商明细已没有可退库存，请刷新待办核对状态。'
+  } catch (error) {
+    supplierReturnError.value = error?.message || '读取可退库存失败'
+  } finally {
+    supplierReturnLoading.value = false
+  }
+}
+function closeSupplierReturnTask(force = false) {
+  if (supplierReturnSubmitting.value && !force) return
+  supplierReturnPopup.value?.close?.()
+  activeSupplierReturnTask.value = null
+  supplierReturnRows.value = []
+  supplierReturnInventoryVerified.value = false
+}
+function supplierReturnRowLabel(row = {}) {
+  return displayValue([row.materialNo, row.materialName].filter(Boolean).join(' · '))
+}
+function changeSupplierReturnQty(index, event = {}) {
+  const value = event.detail?.value ?? event.target?.value ?? ''
+  supplierReturnRows.value = supplierReturnRows.value.map((row, rowIndex) => rowIndex === index ? { ...row, returnQty: value } : row)
+  clearSupplierReturnValidationError()
+}
+function clearSupplierReturnValidationError() {
+  if (supplierReturnInventoryVerified.value) supplierReturnError.value = ''
+}
+async function submitSupplierReturnTask() {
+  const task = activeSupplierReturnTask.value
+  const inboundId = supplierReturnInboundId(task)
+  const reason = compactText(supplierReturnReason.value)
+  if (!task || !inboundId || supplierReturnSubmitting.value) return
+  if (!reason) {
+    supplierReturnError.value = '请填写退货原因。'
+    return
+  }
+  const details = supplierReturnRows.value.map((row) => ({ ...row, quantity: firstNumber(row.returnQty) })).filter((row) => row.quantity && row.quantity > 0)
+  if (!details.length) {
+    supplierReturnError.value = '请至少填写一条本次退货数量。'
+    return
+  }
+  const invalid = details.find((row) => row.quantity > row.maxQty || (row.unit === '件' && !Number.isInteger(row.quantity)))
+  if (invalid) {
+    supplierReturnError.value = `${supplierReturnRowLabel(invalid)} 的退货数量无效。`
+    return
+  }
+  supplierReturnSubmitting.value = true
+  supplierReturnError.value = ''
+  try {
+    const response = await materialIOApi.createSupplierReturn(inboundId, {
+      agentTaskId: task.id,
+      remark: compactText(supplierReturnRemark.value) || null,
+      details: details.map((row) => ({ inboundDetailId: row.inboundDetailId, returnQty: row.quantity, reason, remark: compactText(supplierReturnRemark.value) || null }))
+    })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '确认退货失败')
+    dismissCompletedRoleTask(task)
+    toast.showSuccessToast(response.message || '供应商实物退货已提交')
+    closeSupplierReturnTask(true)
+    await loadTodoPage()
+  } catch (error) {
+    supplierReturnError.value = error?.message || '确认退货失败'
+  } finally {
+    supplierReturnSubmitting.value = false
+  }
 }
 function sourceLabel(task = {}, payload = {}) {
   if (isOutsourceMaterialSupplyTask(task)) {
@@ -3827,6 +4057,7 @@ function warehouseTaskActionKind(task = {}) {
   const type = compactText(task.task_type || task.taskType || task.type).toLowerCase()
   if (isWarehouseMaterialHandoffTask(task)) return ''
   if (type === 'reconcile_statement_warehouse_confirm' || type === 'reconcile_warehouse_todo') return ''
+  if (isWarehouseSupplierReturnTask(task)) return 'supplierReturn'
   const sourceType = compactText(payload.sourceType || payload.source_type || payload.sourceBizType || payload.source_biz_type).toLowerCase()
   const title = compactText(task.title || payload.title || payload.inboundNo || payload.inbound_no || payload.orderNo || payload.order_no)
   const badge = compactText(task.badge || task.badgeLabel || task.task_label || payload.badge || payload.badgeLabel)
@@ -3889,6 +4120,7 @@ function canSubmitWarehouseTask(task = {}) {
   const kind = warehouseTaskActionKind(task)
   const status = compactText(task.status || 'pending')
   if (!kind || !WAREHOUSE_ACTIVE_TASK_STATUSES.includes(status)) return false
+  if (kind === 'supplierReturn') return false
   return kind !== 'shipment' || taskIds(task).length > 0
 }
 function toggleWarehouseOutsourceGroup() { warehouseOutsourceOpen.value = !warehouseOutsourceOpen.value }
@@ -4890,6 +5122,34 @@ onShow(() => {
 .compact-task-foot > text { color: #64748b; font-size: 20rpx; }
 .compact-task-foot > view { display: flex; align-items: center; gap: 3rpx; color: #475569; font-size: 20rpx; font-weight: 900; }
 .warehouse-task-dialog { width: 100vw; height: 90vh; max-height: 90vh; border-radius: 22rpx 22rpx 0 0; background: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }
+.supplier-return-dialog { width: 100vw; height: 84vh; max-height: 84vh; border-radius: 22rpx 22rpx 0 0; background: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }
+.supplier-return-dialog-head { flex: 0 0 auto; min-height: 122rpx; padding: 20rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
+.supplier-return-dialog-head > view { flex: 1; min-width: 0; }
+.supplier-return-dialog-head text { display: block; }
+.supplier-return-dialog-head text:first-child { color: #102a43; font-size: 28rpx; font-weight: 900; }
+.supplier-return-dialog-head text:last-child { margin-top: 7rpx; color: #64748b; font-size: 20rpx; line-height: 1.4; word-break: break-all; }
+.supplier-return-dialog-scroll { flex: 1; min-height: 0; }
+.supplier-return-dialog-body { padding: 20rpx; }
+.supplier-return-notice { padding: 16rpx; border: 1rpx solid #b7dfd0; border-radius: 10rpx; background: #f0f9f5; color: #176b52; font-size: 21rpx; line-height: 1.5; }
+.supplier-return-row-list { display: grid; gap: 14rpx; margin-top: 18rpx; }
+.supplier-return-row { padding: 16rpx; border: 1rpx solid #d7e5f5; border-radius: 10rpx; background: #fff; }
+.supplier-return-row-title { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; color: #17233a; font-size: 23rpx; font-weight: 900; }
+.supplier-return-row-title text:last-child { color: #64748b; font-size: 19rpx; font-weight: 700; }
+.supplier-return-row-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14rpx; border: 1rpx solid #e4edf6; border-radius: 8rpx; overflow: hidden; }
+.supplier-return-row-meta > view { min-width: 0; padding: 11rpx; border-right: 1rpx solid #e4edf6; border-bottom: 1rpx solid #e4edf6; box-sizing: border-box; }
+.supplier-return-row-meta > view:nth-child(even) { border-right: 0; }
+.supplier-return-row-meta > view:nth-last-child(-n + 2) { border-bottom: 0; }
+.supplier-return-row-meta text { display: block; word-break: break-all; }
+.supplier-return-row-meta text:first-child { color: #718096; font-size: 18rpx; }
+.supplier-return-row-meta text:last-child { margin-top: 4rpx; color: #17233a; font-size: 21rpx; font-weight: 800; }
+.supplier-return-qty-field { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 14rpx; color: #334155; font-size: 21rpx; font-weight: 800; }
+.supplier-return-qty-field input { width: 180rpx; height: 56rpx; padding: 0 12rpx; border: 1rpx solid #a7cdbf; border-radius: 8rpx; background: #fff; color: #0f172a; text-align: center; font-size: 22rpx; box-sizing: border-box; }
+.supplier-return-form { display: grid; gap: 16rpx; margin-top: 20rpx; }
+.supplier-return-form .form-field { margin: 0; }
+.supplier-return-remark { width: 100%; min-height: 120rpx; padding: 14rpx; border: 1rpx solid #cbd5e1; border-radius: 8rpx; background: #fff; color: #17233a; font-size: 21rpx; line-height: 1.45; box-sizing: border-box; }
+.required-mark { color: #dc2626; }
+.supplier-return-error { margin-top: 16rpx; padding: 14rpx; border-radius: 8rpx; background: #fff1f2; color: #be123c; font-size: 21rpx; line-height: 1.45; }
+.supplier-return-dialog-footer { flex: 0 0 auto; display: flex; justify-content: flex-end; gap: 14rpx; padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #dbe4ef; background: #fff; }
 .warehouse-task-dialog-head { flex: 0 0 auto; min-height: 112rpx; padding: 18rpx 20rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
 .warehouse-task-dialog-head > view { flex: 1; min-width: 0; }
 .warehouse-task-dialog-head .tag-row { margin-bottom: 8rpx; }

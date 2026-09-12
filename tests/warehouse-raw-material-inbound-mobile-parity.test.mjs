@@ -45,6 +45,14 @@ test('原材料入库明细使用移动端分行布局，不依赖九列桌面�
   assert.match(page, /@media screen and \(min-width: 768px\)/)
 })
 
+test('原材料入库不能被采购供应商入库的通用条件隐藏', () => {
+  assert.match(
+    page,
+    /v-if="!isPurchaseSupplierInboundTask\(activeWarehouseTask\) \|\| isRawMaterialInboundTask\(activeWarehouseTask\)" class="warehouse-dialog-section"/
+  )
+  assert.match(page, /v-if="isRawMaterialInboundTask\(activeWarehouseTask\)" class="raw-inbound-mobile-list"/)
+})
+
 test('实际入库重量通过主包和仓库分包 API 一并提交', () => {
   for (const api of [rootApi, packageApi]) {
     assert.match(api, /actualWeight: firstValue\(row, 'actualWeight', 'actual_weight'\)/)
