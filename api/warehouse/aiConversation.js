@@ -176,6 +176,9 @@ function buildPendingInboundPayload(input = {}, processor = false) {
         : 'finished'
     )
     : undefined
+  const processorWarehouse = processor
+    ? (processorTarget === 'semi_finished' ? '半成品仓库' : '成品仓库')
+    : undefined
   const detailList = rows
     .map((row) => {
       const quantity = inboundQuantity(row)
@@ -237,7 +240,9 @@ function buildPendingInboundPayload(input = {}, processor = false) {
     deliveryId,
     deliveryNo,
     totalQuantity: detailList.reduce((sum, row) => sum + Number(row.inboundQuantity || 0), 0),
-    warehouse: firstValue(input, 'warehouse', 'warehouseName', 'warehouse_name') || undefined,
+    warehouse: processor
+      ? processorWarehouse
+      : (firstValue(input, 'warehouse', 'warehouseName', 'warehouse_name') || undefined),
     remark: input.remark || '仓库待办入库登记',
     detailList
   }

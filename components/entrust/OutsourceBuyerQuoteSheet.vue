@@ -2,7 +2,7 @@
   <view class="buyer-sheet">
     <view class="sheet-head">
       <view>
-        <text class="sheet-title">{{ step === 'send' ? '选择加工商发询价' : '填写我方报价与区间' }}</text>
+        <text class="sheet-title">{{ step === 'send' ? '选择加工商发询价' : '填写我方报价与上限' }}</text>
         <text class="sheet-subtitle">{{ viewData.projectNo || `询价单 #${inquiryId}` }} · {{ viewData.projectName || '委外项目' }}</text>
       </view>
       <button class="close-btn" :disabled="submitting" @click="$emit('close')"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
@@ -18,7 +18,7 @@
         <view class="price-summary">
           <view><text>排产核算价合计</text><text>{{ money(viewData.referenceTotalAmount) }}</text></view>
           <view><text>我方报价</text><text>{{ money(viewData.ourQuoteAmount) }}</text></view>
-          <view class="wide"><text>直接接单区间</text><text>{{ money(viewData.autoAcceptMinAmount) }} ~ {{ money(viewData.autoAcceptMaxAmount) }}</text></view>
+          <view class="wide"><text>直接接单上限</text><text>{{ money(viewData.autoAcceptMaxAmount) }}</text></view>
         </view>
 
         <view class="section-head"><text>零件核算明细</text><text>{{ viewData.parts.length }} 项</text></view>
@@ -33,10 +33,9 @@
           <view class="section-head"><text>采购定价</text><text>金额单位：元</text></view>
           <view class="form-card">
             <label><text>我方报价（加工商可见）</text><input :value="form.ourQuoteAmount" type="digit" maxlength="14" placeholder="请输入我方报价" @input="handlePriceInput('ourQuoteAmount', $event)" @blur="normalizePriceField('ourQuoteAmount')" /></label>
-            <label><text>直接接单区间下限（仅我方）</text><input :value="form.autoAcceptMinAmount" type="digit" maxlength="14" placeholder="请输入区间下限" @input="handlePriceInput('autoAcceptMinAmount', $event)" @blur="normalizePriceField('autoAcceptMinAmount')" /></label>
             <label><text>直接接单区间上限（仅我方）</text><input :value="form.autoAcceptMaxAmount" type="digit" maxlength="14" placeholder="请输入区间上限" @input="handlePriceInput('autoAcceptMaxAmount', $event)" @blur="normalizePriceField('autoAcceptMaxAmount')" /></label>
           </view>
-          <view class="notice">加工商只能看到我方报价。加工商报价合计在区间内时由系统直接下单，超区间时回到采购填写成交价。</view>
+          <view class="notice">加工商只能看到我方报价。加工商报价合计不超过上限时由系统直接下单，超过上限时回到采购填写成交价。</view>
         </template>
 
         <template v-else>
@@ -89,7 +88,7 @@ const candidates = ref([])
 const candidateLoading = ref(false)
 const candidateError = ref('')
 const selectedSupplierIds = ref([])
-const form = reactive({ ourQuoteAmount: '0', autoAcceptMinAmount: '0', autoAcceptMaxAmount: '0' })
+const form = reactive({ ourQuoteAmount: '0', autoAcceptMaxAmount: '0' })
 
 function toast(message) { uni.showToast({ title: message, icon: 'none', duration: 2500 }) }
 function money(value) { if (value === null || value === undefined || value === '') return '—'; const number = Number(value); return Number.isFinite(number) ? `¥${number.toFixed(2)}` : '—' }
@@ -101,7 +100,6 @@ function candidateMeta(candidate) {
 }
 function fillForm() {
   form.ourQuoteAmount = buyerQuoteAmountInputText(viewData.value.ourQuoteAmount)
-  form.autoAcceptMinAmount = buyerQuoteAmountInputText(viewData.value.autoAcceptMinAmount)
   form.autoAcceptMaxAmount = buyerQuoteAmountInputText(viewData.value.autoAcceptMaxAmount)
 }
 function normalizePriceField(field) {
@@ -153,7 +151,7 @@ function toggleCandidate(candidate) {
 async function saveQuote() {
   const validated = validateBuyerQuoteValues(form)
   if (!validated.valid) { toast(validated.message); return }
-  if (!viewData.value.quoteEditable) { toast('询价单已发出，不能修改采购报价与区间'); return }
+  if (!viewData.value.quoteEditable) { toast('询价单已发出，不能修改采购报价与上限'); return }
   submitting.value = true
   try {
     const response = await entrustInquiryApi.saveBuyerQuote(viewData.value.inquiryId, validated.values)
@@ -164,7 +162,7 @@ async function saveQuote() {
     fillForm()
     step.value = 'send'
     await loadCandidates()
-    toast('报价与区间已保存，请选择加工商')
+    toast('报价与上限已保存，请选择加工商')
     emit('completed', { action: 'quote_saved', inquiryId: viewData.value.inquiryId })
   } catch (submitError) {
     toast(submitError?.message || '保存失败')

@@ -3,7 +3,7 @@ export const OUTSOURCE_FLOW_PRESENTATION = Object.freeze({
     statusLabel: '待填报价',
     responsibilityLabel: '我处理',
     responsibilityKey: 'mine',
-    nextActionLabel: '填写我方报价与直接接单区间',
+    nextActionLabel: '填写我方报价与直接接单上限',
     primaryAction: 'outsource_buyer_quote',
     tone: 'action',
   },

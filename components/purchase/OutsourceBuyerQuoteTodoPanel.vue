@@ -42,7 +42,7 @@ const state = reactive({
   final_price: { rows: [], loading: false, error: '' },
 })
 const groups = computed(() => [
-  { mode: 'buyer_quote', title: '待填报价与区间', ...state.buyer_quote },
+  { mode: 'buyer_quote', title: '待填报价与上限', ...state.buyer_quote },
   { mode: 'inquiry_send', title: '待选加工商发询价', ...state.inquiry_send },
   { mode: 'final_price', title: '待填成交价', ...state.final_price },
 ])

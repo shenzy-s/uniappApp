@@ -28,7 +28,8 @@ test('零件和模具委外表单与 Web 使用相同采购报价字段', () => 
   const sheet = read('components/entrust/OutsourceBuyerQuoteSheet.vue')
 
   assert.match(sheet, /ourQuoteAmount/)
-  assert.match(sheet, /autoAcceptMinAmount/)
+  assert.doesNotMatch(sheet, /form\.autoAcceptMinAmount/)
+  assert.doesNotMatch(sheet, /直接接单区间下限/)
   assert.match(sheet, /autoAcceptMaxAmount/)
   assert.match(sheet, /selectedSupplierIds/)
   assert.match(sheet, /entrustInquiryApi\.sendInquiry/)

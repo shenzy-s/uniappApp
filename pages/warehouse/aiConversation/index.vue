@@ -838,7 +838,7 @@
 
             <view v-if="!isPurchaseSupplierInboundTask(activeWarehouseTask) || isRawMaterialInboundTask(activeWarehouseTask)" class="warehouse-dialog-section">
               <view class="detail-title dialog-detail-title">
-                <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? (isOperationPrepTask(activeWarehouseTask) ? '待备料明细' : '待发货明细') : '入库明细' }}</text>
+                <text>{{ warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? '待入库明细' : (isOutsourceMaterialSupplyTask(activeWarehouseTask) ? (isOperationPrepTask(activeWarehouseTask) ? '待备料明细' : '待发货明细') : '入库明细') }}</text>
                 <text>{{ warehouseTaskDetails(activeWarehouseTask).length }} 条</text>
               </view>
               <view v-if="warehouseTaskHasNoAvailableInbound(activeWarehouseTask)" class="inbound-conflict-note">
@@ -932,19 +932,19 @@
                 </view>
                 <view v-else :class="['detail-table', { 'inbound-columns': warehouseTaskUsesInboundColumns(activeWarehouseTask) }]">
                   <view class="detail-row detail-head">
-                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? '零件号' : '名称' }}</text>
-                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? '名称' : '物料编码' }}</text>
+                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) || warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? '零件号' : '名称' }}</text>
+                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) || warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? '名称' : '物料编码' }}</text>
                     <text>数量</text>
                     <template v-if="warehouseTaskUsesInboundColumns(activeWarehouseTask)">
                       <text>剩余可入库</text>
                       <text>入库状态</text>
                     </template>
-                    <text v-else>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? '来源' : '仓库' }}</text>
+                    <text v-else>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? '来源' : (warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? '目标仓库' : '仓库') }}</text>
                   </view>
                   <view v-if="!warehouseTaskDetails(activeWarehouseTask).length" class="detail-empty">当前待办没有返回明细。</view>
                   <view v-for="(row, rowIndex) in warehouseTaskDetails(activeWarehouseTask)" :key="`warehouse-dialog-detail-${rowIndex}`" class="detail-row">
-                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? detailCode(row) : detailName(row) }}</text>
-                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) ? detailName(row) : detailCode(row) }}</text>
+                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) || warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? detailCode(row) : detailName(row) }}</text>
+                    <text>{{ isOutsourceMaterialSupplyTask(activeWarehouseTask) || warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? detailName(row) : detailCode(row) }}</text>
                     <text>{{ detailQuantity(row) }}</text>
                     <template v-if="warehouseTaskUsesInboundColumns(activeWarehouseTask)">
                       <text>{{ detailRemainingInboundQuantity(row, activeWarehouseTask) }}</text>
@@ -1745,6 +1745,15 @@ function warehouseOptionsForTask(task = {}) {
   }
   return []
 }
+function processorWarehouseByTarget(target) {
+  const inventoryType = target === 'semi_finished' ? 'semi_finished' : 'finished'
+  const matched = warehouseMasterRows.value.find((row) =>
+    enabledPhysicalWarehouse(row) &&
+    ['part', 'general'].includes(row.businessScope) &&
+    row.defaultInventoryType === inventoryType
+  )
+  return matched?.warehouseName || (inventoryType === 'semi_finished' ? '半成品仓库' : '成品仓库')
+}
 function selectedTaskWarehouse(task = {}) {
   const options = warehouseOptionsForTask(task)
   const selected = taskSelection(task).warehouse
@@ -1752,6 +1761,9 @@ function selectedTaskWarehouse(task = {}) {
   const payload = taskPayload(task)
   const requested = firstText(payload.warehouse, payload.warehouseName, payload.warehouse_name)
   if (requested && options.some((row) => row.warehouseName === requested)) return requested
+  if (warehouseTaskActionKind(task) === 'processorInbound') {
+    return processorWarehouseByTarget(selectedProcessorTarget(task))
+  }
   const preferred = warehouseTaskActionKind(task) === 'supplierInbound'
     ? options.find((row) => row.warehouseName === '物料库')
     : null
@@ -3721,6 +3733,13 @@ function isPurchaseSupplierInboundTask(task = {}) {
   const inboundType = compactText(payload.inboundType || payload.inbound_type).toLowerCase()
   const inboundLabel = compactText(payload.inboundTypeLabel || payload.inbound_type_label)
   const hasSupplierDelivery = Boolean(firstText(payload.deliveryId, payload.delivery_id, payload.deliveryNo, payload.delivery_no))
+  if (
+    type.includes('processor') ||
+    ['processor', 'processor_delivery', 'entrust', 'entrust_processor'].includes(sourceType) ||
+    firstText(payload.processorInboundTarget, payload.processor_inbound_target)
+  ) {
+    return false
+  }
   return type === 'warehouse_purchase_inbound_register'
     || type === 'warehouse_purchase_inbound_pending'
     || type.includes('purchase_inbound')
@@ -4097,9 +4116,10 @@ function processorInboundPrimaryMeta(task = {}) {
 function processorInboundWarehouseName(task = {}) {
   const payload = taskPayload(task)
   const explicit = firstText(payload.warehouseName, payload.warehouse_name, payload.warehouse, payload.targetWarehouse, payload.target_warehouse)
-  if (explicit) return explicit
   const target = selectedProcessorTarget(task)
-  return warehouseMasterRows.value.find((row) => row.defaultInventoryType === target)?.warehouseName || ''
+  const options = warehouseOptionsForTask(task)
+  if (explicit && options.some((row) => row.warehouseName === explicit)) return explicit
+  return processorWarehouseByTarget(target)
 }
 function processorInboundFacts(task = {}) {
   const payload = taskPayload(task)
@@ -4210,9 +4230,11 @@ async function submitWarehouseTask(task) {
     let res = null
     const kind = warehouseTaskActionKind(task)
     const purchaseArrivalInbound = isPurchaseSupplierInboundTask(task)
-    const inboundWarehouse = purchaseArrivalInbound
-      ? '物料库'
-      : (needsInboundWarehouseSelection(task) ? selectedTaskWarehouse(task) : '')
+    const inboundWarehouse = kind === 'processorInbound'
+      ? processorWarehouseByTarget(selectedProcessorTarget(task))
+      : (purchaseArrivalInbound
+        ? '物料库'
+        : (needsInboundWarehouseSelection(task) ? selectedTaskWarehouse(task) : ''))
     if (!purchaseArrivalInbound && needsInboundWarehouseSelection(task) && !inboundWarehouse) {
       toast.showErrorToast(warehouseMasterError.value || 'ERP 未配置与入库类型匹配的仓库')
       return
