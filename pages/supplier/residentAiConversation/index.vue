@@ -670,33 +670,33 @@
                     <uni-icons type="download" size="14" color="#334155" />
                     <text>{{ orderDetailDownloading ? '下载中...' : '下载明细' }}</text>
                   </button>
-                  <button @click="processDetailsExpanded = !processDetailsExpanded">
+                  <button @click.stop="toggleProcessDetails">
                     <uni-icons :type="processDetailsExpanded ? 'top' : 'bottom'" size="14" color="#334155" />
                     <text>{{ processDetailsExpanded ? '收起料单' : '展开料单' }}</text>
                   </button>
                 </view>
               </view>
-              <template v-if="processDetailsExpanded">
-                <view v-if="processTechnicalRequirements.requirements.length || processTechnicalRequirements.toleranceRows.length" class="process-technical-requirements">
-                  <text class="process-technical-title">技术要求</text>
-                  <view v-if="processTechnicalRequirements.requirements.length" class="process-technical-list">
-                    <text v-for="(requirement, index) in processTechnicalRequirements.requirements" :key="`${index}-${requirement}`">{{ index + 1 }}. {{ requirement }}</text>
+              <view v-if="processTechnicalRequirements.requirements.length || processTechnicalRequirements.toleranceRows.length" class="process-technical-requirements">
+                <text class="process-technical-title">技术要求</text>
+                <view v-if="processTechnicalRequirements.requirements.length" class="process-technical-list">
+                  <text v-for="(requirement, index) in processTechnicalRequirements.requirements" :key="`${index}-${requirement}`">{{ index + 1 }}. {{ requirement }}</text>
+                </view>
+                <scroll-view v-if="processTechnicalRequirements.toleranceRows.length" class="process-technical-table-scroll" scroll-x :show-scrollbar="false">
+                  <view class="process-technical-table">
+                    <view class="process-technical-row process-technical-head"><text>序号</text><text>规格</text><text>长度公差</text><text>厚度公差</text><text>对角公差</text></view>
+                    <view v-for="(row, index) in processTechnicalRequirements.toleranceRows" :key="`${firstText(row.seq, row.sequence, index)}-${index}`" class="process-technical-row"><text>{{ firstText(row.seq, row.sequence, index + 1) }}</text><text>{{ firstText(row.spec, row.specification, '-') }}</text><text>{{ firstText(row.length_tol, row.lengthTol, '-') }}</text><text>{{ firstText(row.thick_tol, row.thickTol, '-') }}</text><text>{{ firstText(row.diag_tol, row.diagTol, '-') }}</text></view>
                   </view>
-                  <scroll-view v-if="processTechnicalRequirements.toleranceRows.length" class="process-technical-table-scroll" scroll-x :show-scrollbar="false">
-                    <view class="process-technical-table">
-                      <view class="process-technical-row process-technical-head"><text>序号</text><text>规格</text><text>长度公差</text><text>厚度公差</text><text>对角公差</text></view>
-                      <view v-for="(row, index) in processTechnicalRequirements.toleranceRows" :key="`${firstText(row.seq, row.sequence, index)}-${index}`" class="process-technical-row"><text>{{ firstText(row.seq, row.sequence, index + 1) }}</text><text>{{ firstText(row.spec, row.specification, '-') }}</text><text>{{ firstText(row.length_tol, row.lengthTol, '-') }}</text><text>{{ firstText(row.thick_tol, row.thickTol, '-') }}</text><text>{{ firstText(row.diag_tol, row.diagTol, '-') }}</text></view>
-                    </view>
-                  </scroll-view>
-                  <view v-if="processTechnicalRequirements.toleranceRows.length" class="process-technical-mobile-list">
-                    <view v-for="(row, index) in processTechnicalRequirements.toleranceRows" :key="`mobile-${firstText(row.seq, row.sequence, index)}-${index}`" class="process-technical-mobile-card">
-                      <view class="process-technical-mobile-card-head"><text>公差 {{ firstText(row.seq, row.sequence, index + 1) }}</text><text>{{ firstText(row.spec, row.specification, '-') }}</text></view>
-                      <view><text>长度公差</text><text>{{ firstText(row.length_tol, row.lengthTol, '-') }}</text></view>
-                      <view><text>厚度公差</text><text>{{ firstText(row.thick_tol, row.thickTol, '-') }}</text></view>
-                      <view><text>对角公差</text><text>{{ firstText(row.diag_tol, row.diagTol, '-') }}</text></view>
-                    </view>
+                </scroll-view>
+                <view v-if="processTechnicalRequirements.toleranceRows.length" class="process-technical-mobile-list">
+                  <view v-for="(row, index) in processTechnicalRequirements.toleranceRows" :key="`mobile-${firstText(row.seq, row.sequence, index)}-${index}`" class="process-technical-mobile-card">
+                    <view class="process-technical-mobile-card-head"><text>公差 {{ firstText(row.seq, row.sequence, index + 1) }}</text><text>{{ firstText(row.spec, row.specification, '-') }}</text></view>
+                    <view><text>长度公差</text><text>{{ firstText(row.length_tol, row.lengthTol, '-') }}</text></view>
+                    <view><text>厚度公差</text><text>{{ firstText(row.thick_tol, row.thickTol, '-') }}</text></view>
+                    <view><text>对角公差</text><text>{{ firstText(row.diag_tol, row.diagTol, '-') }}</text></view>
                   </view>
                 </view>
+              </view>
+              <template v-if="processDetailsExpanded">
                 <scroll-view class="process-table-scroll" scroll-x :show-scrollbar="false">
                   <view class="process-table" :style="processTableStyle">
                     <view class="process-table-row process-table-head" :style="processTableRowStyle"><text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>已入库数量</text><text>单位</text><text v-if="processShowQuoteAndOrderPrices">报价</text><text>{{ processShowQuoteAndOrderPrices ? '接单价' : '单价' }}</text><text>数量</text><text>小计</text><text>图纸</text></view>
@@ -2183,9 +2183,33 @@ function syncProcessReceiverAddress() {
 }
 
 function normalizeProcessDetail(item = {}, current = {}) {
-  const remainingQuantity = toNumber(item.remainingQuantity ?? item.remaining_quantity)
-  const quantity = toNumber(item.quantity)
-  const max = remainingQuantity || quantity
+  const rawRemainingQuantity = item.remainingQuantity ?? item.remaining_quantity
+  const hasRemainingQuantity = rawRemainingQuantity !== undefined && rawRemainingQuantity !== null && rawRemainingQuantity !== ''
+  const remainingQuantity = hasRemainingQuantity ? Math.max(toNumber(rawRemainingQuantity), 0) : null
+  const quantity = toNumber(firstText(
+    item.quantity,
+    item.qty,
+    item.orderQuantity,
+    item.order_quantity,
+    item.groupQuantity,
+    item.group_quantity
+  ))
+  const isReplacement = isReplacementProcessDetail(item)
+  const deliveredQuantity = toNumber(firstText(
+    item.deliveredQuantity,
+    item.delivered_quantity,
+    item.receivedQuantity,
+    item.received_quantity,
+    item.inboundQuantity,
+    item.inbound_quantity,
+    '0'
+  ))
+  const sourceRemainingQuantity = Math.max(quantity - deliveredQuantity, 0)
+  const normalizedRemainingQuantity = remainingQuantity === null ? quantity : remainingQuantity
+  const max = isReplacement && sourceRemainingQuantity > 0
+    ? Math.min(normalizedRemainingQuantity, sourceRemainingQuantity)
+    : normalizedRemainingQuantity
+  const selected = isReplacement || Boolean(current.selected)
   return {
     ...item,
     id: item.orderDetailId ?? item.order_detail_id ?? item.id,
@@ -2199,11 +2223,11 @@ function normalizeProcessDetail(item = {}, current = {}) {
     receiveSiteId: item.receiveSiteId ?? item.receive_site_id,
     receiverAddress: item.receiverAddress ?? item.receiver_address,
     quantity,
-    deliveredQuantity: toNumber(item.deliveredQuantity ?? item.delivered_quantity),
+    deliveredQuantity,
     returnedQuantity: toNumber(item.returnedQuantity ?? item.returned_quantity),
-    remainingQuantity,
-    selected: Boolean(current.selected),
-    deliveryQty: Math.min(toNumber(current.deliveryQty), max)
+    remainingQuantity: normalizedRemainingQuantity,
+    selected,
+    deliveryQty: selected ? Math.min(toNumber(current.deliveryQty) || max, max) : 0
   }
 }
 
@@ -2263,13 +2287,19 @@ function replacementProcessFallbackDetails(order = {}) {
     .map((detail) => {
       const detailId = supplierOrderDetailId(detail)
       const matchingRecords = recordsByDetailId.get(detailId) || []
+      const orderedQuantity = toNumber(detailQuantity(detail))
+      const deliveredQuantity = toNumber(detailReceivedQuantity(detail))
+      const sourceRemainingQuantity = Math.max(orderedQuantity - deliveredQuantity, 0)
+      const replacementQuantity = matchingRecords.reduce((sum, record) => sum + toNumber(record.exceptionQty ?? record.exception_qty), 0)
       return {
         ...detail,
         orderId: supplierOrderErpId(order),
         orderNo: orderNo(order),
         orderDetailId: detailId,
         originType: 'quality_replacement',
-        remainingQuantity: matchingRecords.reduce((sum, record) => sum + toNumber(record.exceptionQty ?? record.exception_qty), 0),
+        remainingQuantity: orderedQuantity > 0
+          ? Math.min(replacementQuantity || sourceRemainingQuantity, sourceRemainingQuantity)
+          : replacementQuantity,
         replacementExceptionIds: matchingRecords
           .map((record) => Number(firstText(record.id, record.exceptionId, record.exception_id)))
           .filter((value) => Number.isInteger(value) && value > 0)
@@ -6051,7 +6081,10 @@ async function toggleOrderDetails(order) {
 }
 
 function processDetailMax(item = {}) {
-  return toNumber(item.remainingQuantity) || toNumber(item.quantity)
+  const remaining = item.remainingQuantity
+  return remaining !== undefined && remaining !== null && remaining !== ''
+    ? Math.max(toNumber(remaining), 0)
+    : Math.max(toNumber(item.quantity), 0)
 }
 
 function resetOrderProcess() {
@@ -6103,7 +6136,9 @@ async function loadProcessAvailableDetails() {
       rows = rows.filter(isReplacementProcessDetail)
       if (!rows.length) rows = replacementProcessFallbackDetails(processOrder.value)
     }
-    processAvailableDetails.value = rows.map((item) => normalizeProcessDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id ?? item.id))))
+    processAvailableDetails.value = rows
+      .map((item) => normalizeProcessDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id ?? item.id))))
+      .filter((item) => processDetailMax(item) > 0)
     syncProcessReceiverAddress()
   } catch (error) {
     processAvailableDetails.value = []
@@ -6559,7 +6594,7 @@ async function changeProcessDestination(event) {
 function toggleProcessDetail(item) {
   const max = processDetailMax(item)
   item.selected = !item.selected
-  item.deliveryQty = item.selected ? (toNumber(item.deliveryQty) || max) : 0
+  if (item.selected && toNumber(item.deliveryQty) <= 0) item.deliveryQty = max
 }
 
 function changeProcessDetailQty(item, event) {
@@ -6580,6 +6615,10 @@ function clearProcessDetails() {
     item.selected = false
     item.deliveryQty = 0
   })
+}
+
+function toggleProcessDetails() {
+  processDetailsExpanded.value = !processDetailsExpanded.value
 }
 
 async function submitOrderShipment() {
