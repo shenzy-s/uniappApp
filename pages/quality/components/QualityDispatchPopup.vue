@@ -51,7 +51,7 @@
               <button :disabled="hasExternal('processor')" @click="addExternalNode('processor')">添加加工方</button>
             </view>
           </view>
-          <scroll-view class="preview" scroll-x>
+          <scroll-view class="preview" scroll-x :show-scrollbar="true">
             <view class="preview-inner">
               <text class="preview-fixed">品质分发</text>
               <template v-if="dispatchNodes.length">
@@ -677,13 +677,13 @@ defineExpose({ open, close })
 .node-toolbar-title { display: block; color: #0f172a; font-size: 25rpx; font-weight: 900; }
 .toolbar { display: flex; gap: 10rpx; flex-wrap: wrap; margin-top: 12rpx; }
 .toolbar button { width: auto; margin: 0; padding: 0 16rpx; height: 58rpx; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; color: #2563eb; font-size: 21rpx; }
-.preview { margin-top: 16rpx; white-space: nowrap; }
-.preview-inner { display: inline-flex; align-items: center; gap: 8rpx; padding-bottom: 8rpx; }
-.preview-node { display: inline-flex; align-items: center; gap: 8rpx; }
-.preview-fixed, .preview-placeholder { padding: 10rpx 14rpx; border-radius: 999rpx; background: #f1f5f9; color: #475569; font-size: 20rpx; }
+.preview { width: 100%; margin-top: 16rpx; white-space: nowrap; box-sizing: border-box; }
+.preview-inner { display: inline-flex; align-items: center; gap: 8rpx; width: max-content; min-width: 100%; padding-bottom: 8rpx; }
+.preview-node { display: inline-flex; align-items: center; gap: 8rpx; flex: 0 0 auto; }
+.preview-fixed, .preview-placeholder { flex: 0 0 auto; padding: 10rpx 14rpx; border-radius: 999rpx; background: #f1f5f9; color: #475569; font-size: 20rpx; }
 .preview-placeholder { color: #94a3b8; }
-.preview-arrow { color: #94a3b8; font-size: 20rpx; }
-.preview-step { display: flex; flex-direction: column; align-items: flex-start; width: auto; margin: 0; padding: 10rpx 16rpx; border: 1rpx solid #dbe5f1; border-radius: 14rpx; background: #fff; line-height: 1.3; }
+.preview-arrow { flex: 0 0 auto; color: #94a3b8; font-size: 20rpx; }
+.preview-step { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-start; min-width: 116rpx; width: auto; margin: 0; padding: 10rpx 16rpx; border: 1rpx solid #dbe5f1; border-radius: 14rpx; background: #fff; line-height: 1.3; }
 .preview-step text { color: #0f172a; font-size: 21rpx; font-weight: 800; }
 .preview-note { color: #64748b !important; font-size: 18rpx !important; font-weight: 500 !important; }
 .preview-step.is-active { border-color: #2563eb; background: #eff6ff; }
