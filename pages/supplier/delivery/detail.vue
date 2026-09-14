@@ -419,6 +419,12 @@ function toNumber(value) {
   return Number.isNaN(next) ? 0 : next
 }
 
+function toOptionalInteger(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return undefined
+  const next = Number(value)
+  return Number.isSafeInteger(next) && next > 0 ? next : undefined
+}
+
 function normalizeHistoryDetail(item = {}) {
   const deliveryQty = toNumber(item.deliveryQty ?? item.delivery_qty)
   const receivedQty = toNumber(item.receivedQty ?? item.received_qty)
@@ -491,11 +497,23 @@ function normalizeAvailableDetail(item, current = undefined) {
     sourceDirectDeliveryId: item.sourceDirectDeliveryId ?? item.source_direct_delivery_id,
     receiveMode: item.receiveMode ?? item.receive_mode,
     receiveSiteId: item.receiveSiteId ?? item.receive_site_id,
+    receiveSiteName: item.receiveSiteName ?? item.receive_site_name,
+    receiveSiteType: item.receiveSiteType ?? item.receive_site_type,
+    receiverPartnerId: item.receiverPartnerId ?? item.receiver_partner_id,
+    receiverPartnerName: item.receiverPartnerName ?? item.receiver_partner_name,
+    receiverAddress: item.effectiveAddress ?? item.effective_address ?? item.receiverAddress ?? item.receiver_address,
+    effectiveAddress: item.effectiveAddress ?? item.effective_address,
+    addressSource: item.addressSource ?? item.address_source,
+    canShip: (item.canShip ?? item.can_ship) !== false,
+    deliveryInstructionId: item.deliveryInstructionId ?? item.delivery_instruction_id,
+    materialCategory: item.materialCategory ?? item.material_category,
     quantity,
     deliveredQuantity: toNumber(item.deliveredQuantity ?? item.delivered_quantity),
     returnedQuantity: toNumber(item.returnedQuantity ?? item.returned_quantity),
     remainingQuantity,
-    deliveryQty: Math.min(toNumber(current?.deliveryQty), maxQuantity),
+    deliveryQty: (item.canShip ?? item.can_ship) === false
+      ? 0
+      : Math.min(toNumber(current?.deliveryQty), maxQuantity),
   }
 }
 
@@ -592,7 +610,7 @@ async function loadCreateData() {
 }
 
 async function loadAvailableDestinations() {
-  const response = await supplierApi.listAvailableDeliveryDestinations({ limit: 500 })
+  const response = await supplierApi.listAvailableDeliveryDestinations(buildAvailableDeliveryQuery())
   if (response.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(response.message || '加载送货去向失败')
     return
@@ -607,12 +625,9 @@ async function loadAvailableDetails() {
     return
   }
   const currentMap = new Map(availableDetails.value.map((item) => [String(item.id), item]))
-  const response = await supplierApi.listAvailableDeliveryDetails({
+  const response = await supplierApi.listAvailableDeliveryDetails(buildAvailableDeliveryQuery({
     destinationKey: selectedDestinationKey.value,
-    orderId: sourceOrderId.value,
-    q: sourceOrderNo.value,
-    limit: 500,
-  })
+  }))
   if (response.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(response.message || '加载可发明细失败')
     return
@@ -630,11 +645,11 @@ async function loadAvailableDetails() {
 }
 
 async function loadAvailablePlans() {
-  const response = await supplierApi.listAvailableDeliveryPlans({
-    purchaseOrderId: sourceOrderId.value,
-    purchaseOrderNo: sourceOrderNo.value,
-    pageSize: 500
-  })
+  const query = { pageSize: 500 }
+  const orderId = toOptionalInteger(sourceOrderId.value)
+  if (orderId !== undefined) query.purchaseOrderId = orderId
+  if (sourceOrderNo.value) query.purchaseOrderNo = sourceOrderNo.value
+  const response = await supplierApi.listAvailableDeliveryPlans(query)
   if (response.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(response.message || '加载待发货计划失败')
     return
@@ -649,6 +664,14 @@ async function loadAvailablePlans() {
     })
   }
   availablePlanList.value = rows.map((item) => normalizeAvailablePlan(item))
+}
+
+function buildAvailableDeliveryQuery(extra = {}) {
+  const query = { limit: 500, ...extra }
+  const orderId = toOptionalInteger(sourceOrderId.value)
+  if (orderId !== undefined) query.orderId = orderId
+  if (sourceOrderNo.value) query.q = sourceOrderNo.value
+  return query
 }
 
 function reloadPage() {
@@ -734,21 +757,36 @@ async function submitCreate() {
     return
   }
 
+  const blockedDetail = selectedDetails.find((item) => item.canShip === false || !trimText(item.receiverAddress))
+  if (blockedDetail) {
+    toast.showToast('采购尚未确认发货地址，当前明细暂不能登记发货')
+    return
+  }
+
   const destination = selectedDestination.value
+  const receiveSiteId = toOptionalInteger(destination.receiveSiteId)
+  const receiverPartnerId = toOptionalInteger(destination.receiverPartnerId)
   const payload = {
     receiveMode: destination.receiveMode,
-    receiveSiteId: destination.receiveSiteId,
     receiveSiteName: destination.receiveSiteName,
     receiveSiteType: destination.receiveSiteType,
-    receiverPartnerId: destination.receiverPartnerId,
     receiverPartnerName: destination.receiverPartnerName,
     receiverAddress: destination.receiverAddress,
+    ...(receiveSiteId === undefined ? {} : { receiveSiteId }),
+    ...(receiverPartnerId === undefined ? {} : { receiverPartnerId }),
     detailList: selectedDetails.map((item) => ({
       purchaseOrderId: item.orderId,
       purchaseOrderDetailId: item.id,
       receiveMode: item.receiveMode || destination.receiveMode,
-      receiveSiteId: item.receiveSiteId ?? destination.receiveSiteId,
-      sourceDirectDeliveryId: item.sourceDirectDeliveryId,
+      ...(toOptionalInteger(item.receiveSiteId ?? receiveSiteId) === undefined
+        ? {}
+        : { receiveSiteId: toOptionalInteger(item.receiveSiteId ?? receiveSiteId) }),
+      ...(toOptionalInteger(item.sourceDirectDeliveryId) === undefined
+        ? {}
+        : { sourceDirectDeliveryId: toOptionalInteger(item.sourceDirectDeliveryId) }),
+      ...(toOptionalInteger(item.deliveryInstructionId) === undefined
+        ? {}
+        : { deliveryInstructionId: toOptionalInteger(item.deliveryInstructionId) }),
       deliveryQty: Number(item.deliveryQty.toFixed(3)),
     })),
   }
