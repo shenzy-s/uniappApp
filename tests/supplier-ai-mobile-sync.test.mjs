@@ -35,6 +35,29 @@ test("mobile supplier rejection uses the same ERP reason selector as web", () =>
   assert.match(pageSource, /aiRejectReasonOptionsLoading \|\| Boolean\(aiRejectReasonOptionsError\) \|\| !aiRejectReasonCode/, "submission should stay disabled while ERP options are unavailable");
 });
 
+test("mobile supplier todo keeps active return-replacement shipments aligned with web", () => {
+  assert.match(pageSource, /function supplierOrderActiveReplacementRecords\(order = \{\}\)[\s\S]*?post_inbound_return[\s\S]*?arrival_rejected/, "active supplier return or rejected-delivery records should remain actionable replacement tasks");
+  assert.match(pageSource, /function supplierOrderNeedsTodo\(row = \{\}\)[\s\S]*?supplierOrderActiveReplacementRecords\(row\)\.length/, "a replacement must not be hidden merely because the original PO has shipped");
+  assert.match(pageSource, /taskType: 'supplier_replacement_delivery'[\s\S]*?replacementRecords/, "replacement work should be represented as a shipment task with its source records");
+  assert.match(pageSource, /退货补发单：\$\{returnNos\.join\('、'\)\}/, "replacement todo cards should show the linked return document numbers");
+  assert.match(pageSource, /if \(isSupplierReplacementTask\(task\)\) return '待退货补发'/, "replacement todo cards should use the web status label");
+  assert.match(pageSource, /if \(isSupplierReplacementTask\(task\)\) return `补发登记（\$\{supplierReplacementDetailCount/, "replacement todo cards should expose the web-style replenishment quantity");
+  assert.match(pageSource, /orderProcessReadonly \? '订单预览' : '订单处理'[\s\S]*?process-replacement-banner[\s\S]*?退货补发单/, "replacement registration should remain within the web-style order processing dialog");
+  assert.match(pageSource, /const processDisplayedOrderDetails = computed\(\(\) => \{[\s\S]*?replacementProcessFallbackDetails\(processOrder\.value\)/, "replacement order processing should only display the affected material rows");
+  assert.match(pageSource, /明细数<\/text><text>\{\{ processDisplayedOrderDetails\.length \}\} 条[\s\S]*?v-for="\(detail, index\) in processDisplayedOrderDetails"/, "replacement header and material table should use the same affected-detail count");
+  assert.match(pageSource, /process-section-actions[\s\S]*?报价口径[\s\S]*?下载明细[\s\S]*?收起料单/, "order processing should retain the web price context, detail download, and material collapse controls");
+  assert.match(pageSource, /process-exception-button[\s\S]*?openSupplierOrderExceptionReport\(processOrder\)[\s\S]*?异常上报/, "order processing should expose the web exception-report action");
+  assert.match(pageSource, /已发货记录[\s\S]*?processShipmentHistory[\s\S]*?发货单[\s\S]*?物流单号/, "order processing should show the web shipment-history fields");
+  assert.match(pageSource, /async function loadProcessShipmentRecords\([\s\S]*?supplierApi\.listDeliveries\(\{ purchaseOrderId: erpOrderId/, "shipment history should load the live ERP delivery records for the opened order");
+  assert.match(pageSource, /function technicalRequirementsFromSupplierOrder\(order = \{\}\)[\s\S]*?tolerance_table/, "order processing should parse the web technical-requirement payload");
+  assert.match(pageSource, /process-technical-requirements[\s\S]*?技术要求[\s\S]*?process-technical-table/, "order processing should show the same technical requirements and tolerance table as web");
+  assert.match(pageSource, /process-technical-mobile-list[\s\S]*?长度公差[\s\S]*?厚度公差[\s\S]*?对角公差/, "mobile technical requirements should expose every tolerance field without a clipped wide table");
+  assert.match(pageSource, /@media \(max-width:\s*600px\)\s*\{[\s\S]*?\.process-technical-table-scroll\s*\{\s*display:none;\s*\}[\s\S]*?\.process-technical-mobile-list\s*\{\s*display:grid;/, "mobile should replace the desktop tolerance table with compact tolerance cards");
+  assert.match(pageSource, /function replacementProcessFallbackDetails\(order = \{\}\)[\s\S]*?originType: 'quality_replacement'[\s\S]*?replacementExceptionIds/, "the dialog should recover eligible replacement lines from order details when availability options lack their marker");
+  assert.match(pageSource, /rows = rows\.filter\(isReplacementProcessDetail\)[\s\S]*?if \(!rows\.length\) rows = replacementProcessFallbackDetails\(processOrder\.value\)[\s\S]*?payload\.replacementExceptionIds/, "replacement registration should only select replacement details and submit their exception IDs");
+  assert.match(pageSource, /v-if="isSupplierReplacementTask\(task\)" class="supplier-todo-exception"[\s\S]*?异常上报/, "replacement cards should preserve the web exception-report action");
+});
+
 test("mobile supplier AI history menu syncs web pin archive delete actions", () => {
   assert.match(pageSource, /@click\.stop="openSessionActions\(item\)"/, "session rows should open a web-style action menu instead of only deleting");
   assert.match(pageSource, /itemList:\s*\[pinned \? '取消置顶' : '置顶',\s*'归档',\s*'删除'\]/, "session action menu should expose pin, archive, and delete");
