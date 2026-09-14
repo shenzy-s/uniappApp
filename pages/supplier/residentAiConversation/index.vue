@@ -174,15 +174,21 @@
                       <view class="supplier-todo-card-icon"><uni-icons type="list" size="17" color="#2f6f5f" /></view>
                       <view class="supplier-todo-card-main">
                         <view class="supplier-todo-title">
-                          <text>采购订单号：{{ taskOrderNumber(task) }}</text>
+                          <text>{{ supplierTodoTitle(task) }}</text>
                           <text>{{ taskCompactStatus(task) }}</text>
                         </view>
                         <text class="supplier-todo-meta">{{ supplierTodoMeta(task) }}</text>
                       </view>
-                      <button class="supplier-todo-action" :disabled="busy" @click.stop="openTask(task)">
-                        <uni-icons type="list" size="15" color="#fff" />
-                        <text>{{ supplierTodoActionLabel(task) }}</text>
-                      </button>
+                      <view class="supplier-todo-actions">
+                        <button class="supplier-todo-action" :disabled="busy" @click.stop="openTask(task)">
+                          <uni-icons type="list" size="15" color="#fff" />
+                          <text>{{ supplierTodoActionLabel(task) }}</text>
+                        </button>
+                        <button v-if="isSupplierReplacementTask(task)" class="supplier-todo-exception" :disabled="busy" @click.stop="openSupplierOrderExceptionReport(task)">
+                          <uni-icons type="info" size="15" color="#dc2626" />
+                          <text>异常上报</text>
+                        </button>
+                      </view>
                     </view>
                   </view>
                 </view>
@@ -607,7 +613,7 @@
         <view class="order-process-head">
           <view>
             <text class="order-process-title">{{ orderProcessReadonly ? '订单预览' : '订单处理' }}</text>
-            <text class="order-process-subtitle">{{ orderProcessReadonly ? '查看已发货订单明细。' : '请核对订单明细，并完成当前处理。' }}</text>
+            <text class="order-process-subtitle">{{ orderProcessReadonly ? '查看已发货订单明细。' : '请核对订单明细，并完成当前待办。' }}</text>
           </view>
           <button class="icon-btn process-close" :disabled="orderProcessSubmitting" @click="closeOrderProcess">
             <uni-icons type="closeempty" size="23" color="#334155" />
@@ -620,40 +626,102 @@
             <view class="process-overview">
               <view class="process-overview-head">
                 <view>
-                  <text class="process-kicker">订单履约</text>
+                  <text class="process-kicker">{{ isSupplierReplacementTask(processOrder) ? '退货补发' : '订单履约' }}</text>
                   <text class="process-order-no">采购订单号：{{ orderNo(processOrder) }}</text>
-                  <text class="process-order-hint">{{ orderProcessReadonly ? '订单已发货，可核对订单料单和基础信息。' : '订单已接单，可在下方选择待发物料登记发货。' }}</text>
+                  <text class="process-order-hint">{{ orderProcessReadonly ? '订单已发货，可核对订单料单和基础信息。' : (isSupplierReplacementTask(processOrder) ? '仅显示退货或拒收后仍需补发的物料。' : '订单已接单，可在下方选择待发物料登记发货。') }}</text>
+                  <view class="process-overview-tags">
+                    <text>{{ processReceiveLabel }}</text>
+                    <text>{{ processPriceSourceLabel }}</text>
+                    <text>优先级 {{ processPriorityLabel }}</text>
+                    <text v-if="processAcceptedTime !== '-'">接单时间 {{ processAcceptedTime }}</text>
+                  </view>
                 </view>
                 <view class="process-status">
                   <uni-icons type="checkbox-filled" size="18" color="#2f6f5f" />
                   <view><text>订单状态</text><text>{{ supplierOrderStatusText(processOrder) }}</text></view>
                 </view>
+                <button class="process-exception-button" :disabled="exceptionOpening" @click="openSupplierOrderExceptionReport(processOrder)">
+                  <uni-icons type="info" size="16" color="#dc2626" />
+                  <text>异常上报</text>
+                </button>
               </view>
               <view class="process-meta-grid">
                 <view><text>采购方</text><text>{{ processBuyerName }}</text></view>
                 <view><text>来源申请</text><text>{{ processSourceNo }}</text></view>
                 <view><text>订单交期</text><text>{{ processRequiredDate }}</text></view>
-                <view><text>明细数</text><text>{{ processOrderDetails.length }} 条</text></view>
+                <view><text>明细数</text><text>{{ processDisplayedOrderDetails.length }} 条</text></view>
               </view>
+            </view>
+
+            <view v-if="isSupplierReplacementTask(processOrder)" class="process-replacement-banner">
+              <text class="process-replacement-title">退货补发单</text>
+              <text class="process-replacement-copy">仅显示需要补发的 {{ processReplacementDetailCount }} 条物料；来源退货单 {{ processReplacementReturnNoText }}</text>
+              <text class="process-replacement-note">原采购单其余明细无需重复补发</text>
             </view>
 
             <view class="process-section">
               <view class="process-section-head">
-                <view><text>料单明细</text><text>共 {{ processOrderDetails.length }} 条</text></view>
-              </view>
-              <scroll-view class="process-table-scroll" scroll-x :show-scrollbar="false">
-                <view class="process-table" :style="processTableStyle">
-                  <view class="process-table-row process-table-head" :style="processTableRowStyle"><text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>已入库数量</text><text>单位</text><text v-if="processShowQuoteAndOrderPrices">报价</text><text>{{ processShowQuoteAndOrderPrices ? '接单价' : '单价' }}</text><text>数量</text><text>小计</text><text>图纸</text></view>
-                  <view v-for="(detail, index) in processOrderDetails" :key="detailKey(detail, index)" class="process-table-row" :style="processTableRowStyle">
-                    <text>{{ index + 1 }}</text><text>{{ detailMaterialNo(detail) }}</text><text>{{ detailMaterialName(detail) }}</text><text>{{ detailSpecification(detail) }}</text><text>{{ detailMaterial(detail) }}</text><text>{{ detailReceivedQuantity(detail) }}</text><text>{{ detailUnit(detail) }}</text><text v-if="processShowQuoteAndOrderPrices">{{ detailSupplierQuotedUnitPrice(detail) }}</text><text>{{ detailUnitPrice(detail) }}</text><text>{{ detailQuantity(detail) }}</text><text>{{ detailSubtotal(detail) }}</text><text>{{ detailDrawingStatus(detail) }}</text>
+                <view><text>料单明细</text><text>共 {{ processDisplayedOrderDetails.length }} 条</text></view>
+                <view class="process-section-actions">
+                  <view class="process-price-summary">
+                    <text>报价口径</text><text>{{ processPricingSummary.taxIncluded ? '含税' : '未税' }}</text><text>{{ processPricingSummary.taxIncluded ? `税率 ${processPricingSummary.taxRate}%` : '不含税' }}</text><text>{{ processPricingSummary.currencyLabel }}</text><text>合计 {{ processPricingSummary.totalText }}</text>
                   </view>
+                  <button :disabled="orderDetailDownloading" @click="downloadActiveSupplierOrderDetail(processOrder)">
+                    <uni-icons type="download" size="14" color="#334155" />
+                    <text>{{ orderDetailDownloading ? '下载中...' : '下载明细' }}</text>
+                  </button>
+                  <button @click.stop="toggleProcessDetails">
+                    <uni-icons :type="processDetailsExpanded ? 'top' : 'bottom'" size="14" color="#334155" />
+                    <text>{{ processDetailsExpanded ? '收起料单' : '展开料单' }}</text>
+                  </button>
+                </view>
+              </view>
+              <view v-if="processTechnicalRequirements.requirements.length || processTechnicalRequirements.toleranceRows.length" class="process-technical-requirements">
+                <text class="process-technical-title">技术要求</text>
+                <view v-if="processTechnicalRequirements.requirements.length" class="process-technical-list">
+                  <text v-for="(requirement, index) in processTechnicalRequirements.requirements" :key="`${index}-${requirement}`">{{ index + 1 }}. {{ requirement }}</text>
+                </view>
+                <scroll-view v-if="processTechnicalRequirements.toleranceRows.length" class="process-technical-table-scroll" scroll-x :show-scrollbar="false">
+                  <view class="process-technical-table">
+                    <view class="process-technical-row process-technical-head"><text>序号</text><text>规格</text><text>长度公差</text><text>厚度公差</text><text>对角公差</text></view>
+                    <view v-for="(row, index) in processTechnicalRequirements.toleranceRows" :key="`${firstText(row.seq, row.sequence, index)}-${index}`" class="process-technical-row"><text>{{ firstText(row.seq, row.sequence, index + 1) }}</text><text>{{ firstText(row.spec, row.specification, '-') }}</text><text>{{ firstText(row.length_tol, row.lengthTol, '-') }}</text><text>{{ firstText(row.thick_tol, row.thickTol, '-') }}</text><text>{{ firstText(row.diag_tol, row.diagTol, '-') }}</text></view>
+                  </view>
+                </scroll-view>
+                <view v-if="processTechnicalRequirements.toleranceRows.length" class="process-technical-mobile-list">
+                  <view v-for="(row, index) in processTechnicalRequirements.toleranceRows" :key="`mobile-${firstText(row.seq, row.sequence, index)}-${index}`" class="process-technical-mobile-card">
+                    <view class="process-technical-mobile-card-head"><text>公差 {{ firstText(row.seq, row.sequence, index + 1) }}</text><text>{{ firstText(row.spec, row.specification, '-') }}</text></view>
+                    <view><text>长度公差</text><text>{{ firstText(row.length_tol, row.lengthTol, '-') }}</text></view>
+                    <view><text>厚度公差</text><text>{{ firstText(row.thick_tol, row.thickTol, '-') }}</text></view>
+                    <view><text>对角公差</text><text>{{ firstText(row.diag_tol, row.diagTol, '-') }}</text></view>
+                  </view>
+                </view>
+              </view>
+              <template v-if="processDetailsExpanded">
+                <scroll-view class="process-table-scroll" scroll-x :show-scrollbar="false">
+                  <view class="process-table" :style="processTableStyle">
+                    <view class="process-table-row process-table-head" :style="processTableRowStyle"><text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>已入库数量</text><text>单位</text><text v-if="processShowQuoteAndOrderPrices">报价</text><text>{{ processShowQuoteAndOrderPrices ? '接单价' : '单价' }}</text><text>数量</text><text>小计</text><text>图纸</text></view>
+                    <view v-for="(detail, index) in processDisplayedOrderDetails" :key="detailKey(detail, index)" class="process-table-row" :style="processTableRowStyle">
+                      <text>{{ index + 1 }}</text><text>{{ detailMaterialNo(detail) }}</text><text>{{ detailMaterialName(detail) }}</text><text>{{ detailSpecification(detail) }}</text><text>{{ detailMaterial(detail) }}</text><text>{{ detailReceivedQuantity(detail) }}</text><text>{{ detailUnit(detail) }}</text><text v-if="processShowQuoteAndOrderPrices">{{ detailSupplierQuotedUnitPrice(detail) }}</text><text>{{ detailUnitPrice(detail) }}</text><text>{{ detailQuantity(detail) }}</text><text>{{ detailSubtotal(detail) }}</text><text>{{ detailDrawingStatus(detail) }}</text>
+                    </view>
+                  </view>
+                </scroll-view>
+              </template>
+            </view>
+
+            <view v-if="processShipmentHistory.length || processShipmentLoading" class="process-section process-shipment-history">
+              <view class="process-section-head"><view><text>已发货记录</text><text>{{ processShipmentLoading ? '正在同步发货记录...' : '发货已生成，后续等待仓库到货确认。' }}</text></view></view>
+              <view v-if="processShipmentLoading" class="process-history-loading">正在读取发货记录...</view>
+              <scroll-view v-else class="process-history-scroll" scroll-x :show-scrollbar="false">
+                <view class="process-history-table">
+                  <view class="process-history-row process-history-head"><text>发货单</text><text>明细数</text><text>数量</text><text>预计到货</text><text>物流单号</text><text>备注</text></view>
+                  <view v-for="(record, index) in processShipmentHistory" :key="`${processShipmentNo(record)}-${index}`" class="process-history-row"><text>{{ processShipmentNo(record) }}</text><text>{{ processShipmentDetailCount(record) }}</text><text>{{ processShipmentQuantity(record) }}</text><text>{{ processShipmentExpectedArrival(record) }}</text><text>{{ processShipmentLogisticsNo(record) }}</text><text>{{ processShipmentRemark(record) }}</text></view>
                 </view>
               </scroll-view>
             </view>
 
             <view v-if="!orderProcessReadonly" class="process-section shipment-register">
               <view class="process-section-head shipment-register-head">
-                <view><text>发货登记</text><text>仅显示当前订单尚未发完的物料</text></view>
+                <view><text>{{ isSupplierReplacementTask(processOrder) ? '补发登记' : '发货登记' }}</text><text>{{ isSupplierReplacementTask(processOrder) ? '仅显示退货或拒收后仍需补发的物料' : '仅显示当前订单尚未发完的物料' }}</text></view>
                 <view class="process-selection-actions">
                   <text>已选 {{ processSelectedCount }} 项</text>
                   <button @click="selectAllProcessDetails">全选可发</button>
@@ -680,7 +748,7 @@
               <view class="process-form-item process-remark"><text>发货备注</text><input v-model="processForm.remark" placeholder="填写本次发货说明（可选）" /></view>
 
               <view v-if="processDetailsLoading" class="process-loading compact">正在读取可发物料...</view>
-              <view v-else-if="!processAvailableDetails.length" class="process-empty">当前订单没有可登记发货的物料。</view>
+              <view v-else-if="!processAvailableDetails.length" class="process-empty">{{ isSupplierReplacementTask(processOrder) ? '当前订单没有可登记补发的物料。' : '当前订单没有可登记发货的物料。' }}</view>
               <view v-else class="process-detail-list">
                 <view v-for="item in processAvailableDetails" :key="item.id" :class="item.selected ? 'process-detail-item selected' : 'process-detail-item'" @click="toggleProcessDetail(item)">
                   <view class="process-check"><uni-icons :type="item.selected ? 'checkbox-filled' : 'circle'" size="19" :color="item.selected ? '#2f6f5f' : '#94a3b8'" /></view>
@@ -702,7 +770,7 @@
         <view v-if="!orderProcessReadonly" class="order-process-footer">
           <button :disabled="orderProcessSubmitting || orderProcessLoading" @click="submitOrderShipment">
             <uni-icons type="paperplane" size="17" color="#ffffff" />
-            <text>{{ orderProcessSubmitting ? '正在登记...' : '登记发货' }}</text>
+            <text>{{ orderProcessSubmitting ? '正在登记...' : (isSupplierReplacementTask(processOrder) ? '确认补发' : '登记发货') }}</text>
           </button>
         </view>
       </view>
@@ -1588,6 +1656,9 @@ const deliveryQrImage = ref('')
 const processDetailsLoading = ref(false)
 const processOrder = ref({})
 const processAvailableDetails = ref([])
+const processShipmentRecords = ref([])
+const processShipmentLoading = ref(false)
+const processDetailsExpanded = ref(true)
 const processDestinations = ref([])
 const processSelectedDestinationKey = ref('')
 const processForm = ref({ logisticsNo: '', expectedArrivalTime: '', remark: '', receiverAddress: '' })
@@ -1798,6 +1869,28 @@ const quoteTotalAmount = computed(() => Number(
   quoteLineRows.value.reduce((sum, line) => sum + quoteLineAmount(line), 0).toFixed(2)
 ))
 const processOrderDetails = computed(() => supplierOrderDetails(processOrder.value))
+const processReplacementRecords = computed(() => supplierOrderActiveReplacementRecords(processOrder.value))
+const processReplacementDetailCount = computed(() => supplierReplacementDetailCount(processReplacementRecords.value))
+const processDisplayedOrderDetails = computed(() => {
+  if (!isSupplierReplacementTask(processOrder.value)) return processOrderDetails.value
+  return replacementProcessFallbackDetails(processOrder.value)
+})
+const processTechnicalRequirements = computed(() => technicalRequirementsFromSupplierOrder(processOrder.value))
+const processPricingSummary = computed(() => supplierOrderPricingSummary(processOrder.value, processDisplayedOrderDetails.value))
+const processShipmentHistory = computed(() => {
+  const source = processShipmentRecords.value.length ? processShipmentRecords.value : supplierOrderDeliveryRows(processOrder.value)
+  const seen = new Set()
+  return source.filter((record) => {
+    const key = processShipmentNo(record)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+})
+const processReplacementReturnNoText = computed(() => {
+  const returnNos = supplierReplacementReturnNos(processOrder.value)
+  return returnNos.length ? returnNos.join('、') : '已生成'
+})
 const processShowQuoteAndOrderPrices = computed(() => orderPricingModeIsQuoteAndOrder(processOrder.value))
 const processTableStyle = computed(() => orderDetailTableStyle(processOrder.value))
 const processTableRowStyle = computed(() => orderDetailRowStyle(processOrder.value))
@@ -1832,13 +1925,23 @@ const deliveryPreviewDestination = computed(() => deliveryPreviewDestinationText
 const deliveryPreviewRemark = computed(() => deliveryPreviewValue(deliveryPreviewDetail.value, 'remark', 'deliveryRemark', 'delivery_remark'))
 const deliveryPreviewFooterText = computed(() => deliveryPreviewError.value || `共 ${deliveryPreviewRows.value.length} 条发货明细`)
 const processBuyerName = computed(() => firstText(
-  processOrder.value.buyerName,
-  processOrder.value.buyer_name,
-  processOrder.value.purchaserName,
-  processOrder.value.purchaser_name,
-  processOrder.value.companyName,
-  processOrder.value.company_name,
-  '-'
+  processOrder.value.buyerCompanyName,
+  processOrder.value.buyer_company_name,
+  processOrder.value.purchaseCompanyName,
+  processOrder.value.purchase_company_name,
+  getObject(processOrder.value.payload).buyerCompanyName,
+  getObject(processOrder.value.payload).buyer_company_name,
+  getObject(processOrder.value.payload).purchaseCompanyName,
+  getObject(processOrder.value.payload).purchase_company_name,
+  getObject(processOrder.value.order).buyerCompanyName,
+  getObject(processOrder.value.order).buyer_company_name,
+  getObject(processOrder.value.order).purchaseCompanyName,
+  getObject(processOrder.value.order).purchase_company_name,
+  getObject(getObject(processOrder.value.order).payload).buyerCompanyName,
+  getObject(getObject(processOrder.value.order).payload).buyer_company_name,
+  getObject(getObject(processOrder.value.order).payload).purchaseCompanyName,
+  getObject(getObject(processOrder.value.order).payload).purchase_company_name,
+  '青岛瑞利杰金属有限公司'
 ))
 const processSourceNo = computed(() => firstText(
   processOrder.value.sourceApplicationNo,
@@ -1847,16 +1950,127 @@ const processSourceNo = computed(() => firstText(
   processOrder.value.purchase_request_no,
   processOrder.value.requestNo,
   processOrder.value.request_no,
+  getObject(processOrder.value.payload).sourceApplicationNo,
+  getObject(processOrder.value.payload).source_application_no,
+  getObject(processOrder.value.payload).purchaseRequestNo,
+  getObject(processOrder.value.payload).purchase_request_no,
+  getObject(processOrder.value.payload).requestNo,
+  getObject(processOrder.value.payload).request_no,
+  getObject(processOrder.value.order).requestNo,
+  getObject(processOrder.value.order).request_no,
+  getObject(getObject(processOrder.value.order).payload).requestNo,
+  getObject(getObject(processOrder.value.order).payload).request_no,
   '-'
 ))
-const processRequiredDate = computed(() => formatDateOnly(firstText(
+const processRequiredDate = computed(() => formatDateTimeText(firstText(
   processOrder.value.requiredDeliveryDate,
   processOrder.value.required_delivery_date,
   processOrder.value.expectedDeliveryDate,
   processOrder.value.expected_delivery_date,
+  processOrder.value.supplierPromisedDeliveryDate,
+  processOrder.value.supplier_promised_delivery_date,
+  processOrder.value.promisedDeliveryDate,
+  processOrder.value.promised_delivery_date,
+  processOrder.value.expectedDate,
+  processOrder.value.expected_date,
   processOrder.value.deliveryDate,
-  processOrder.value.delivery_date
+  processOrder.value.delivery_date,
+  getObject(processOrder.value.payload).requiredDeliveryDate,
+  getObject(processOrder.value.payload).required_delivery_date,
+  getObject(processOrder.value.payload).expectedDeliveryDate,
+  getObject(processOrder.value.payload).expected_delivery_date,
+  getObject(processOrder.value.payload).supplierPromisedDeliveryDate,
+  getObject(processOrder.value.payload).supplier_promised_delivery_date,
+  getObject(processOrder.value.payload).promisedDeliveryDate,
+  getObject(processOrder.value.payload).promised_delivery_date,
+  getObject(processOrder.value.payload).expectedDate,
+  getObject(processOrder.value.payload).expected_date,
+  getObject(processOrder.value.payload).deliveryDate,
+  getObject(processOrder.value.payload).delivery_date,
+  getObject(processOrder.value.order).requiredDeliveryDate,
+  getObject(processOrder.value.order).required_delivery_date,
+  getObject(processOrder.value.order).supplierPromisedDeliveryDate,
+  getObject(processOrder.value.order).supplier_promised_delivery_date,
+  getObject(processOrder.value.order).promisedDeliveryDate,
+  getObject(processOrder.value.order).promised_delivery_date,
+  getObject(processOrder.value.order).expectedDate,
+  getObject(processOrder.value.order).expected_date,
+  getObject(getObject(processOrder.value.order).payload).requiredDeliveryDate,
+  getObject(getObject(processOrder.value.order).payload).required_delivery_date,
+  getObject(getObject(processOrder.value.order).payload).supplierPromisedDeliveryDate,
+  getObject(getObject(processOrder.value.order).payload).supplier_promised_delivery_date,
+  getObject(getObject(processOrder.value.order).payload).promisedDeliveryDate,
+  getObject(getObject(processOrder.value.order).payload).promised_delivery_date,
+  getObject(getObject(processOrder.value.order).payload).expectedDate,
+  getObject(getObject(processOrder.value.order).payload).expected_date
 )) || '-')
+const processAcceptedTime = computed(() => formatDateTimeText(firstText(
+  processOrder.value.repliedAt,
+  processOrder.value.replied_at,
+  processOrder.value.submittedAt,
+  processOrder.value.submitted_at,
+  processOrder.value.supplierConfirmTime,
+  processOrder.value.supplier_confirm_time,
+  processOrder.value.acceptedAt,
+  processOrder.value.accepted_at,
+  processOrder.value.supplierConfirmedAt,
+  processOrder.value.supplier_confirmed_at,
+  getObject(processOrder.value.payload).supplierConfirmTime,
+  getObject(processOrder.value.payload).supplier_confirm_time,
+  getObject(processOrder.value.payload).acceptedAt,
+  getObject(processOrder.value.payload).accepted_at,
+  getObject(processOrder.value.payload).supplierConfirmedAt,
+  getObject(processOrder.value.payload).supplier_confirmed_at,
+  getObject(processOrder.value.order).supplierConfirmTime,
+  getObject(processOrder.value.order).supplier_confirm_time,
+  getObject(processOrder.value.order).acceptedAt,
+  getObject(processOrder.value.order).accepted_at,
+  getObject(processOrder.value.order).supplierConfirmedAt,
+  getObject(processOrder.value.order).supplier_confirmed_at,
+  getObject(getObject(processOrder.value.order).payload).supplierConfirmTime,
+  getObject(getObject(processOrder.value.order).payload).supplier_confirm_time,
+  getObject(getObject(processOrder.value.order).payload).acceptedAt,
+  getObject(getObject(processOrder.value.order).payload).accepted_at,
+  getObject(getObject(processOrder.value.order).payload).supplierConfirmedAt,
+  getObject(getObject(processOrder.value.order).payload).supplier_confirmed_at
+)))
+const processReceiveLabel = computed(() => supplierOrderReceiveSite(processOrder.value) || '公司仓库收货')
+const processPriceSourceLabel = computed(() => {
+  const payload = supplierOrderPayload(processOrder.value)
+  const nestedOrder = getObject(processOrder.value.order)
+  const nestedPayload = supplierOrderNestedPayload(processOrder.value)
+  const rawRequiresPrice = [
+    processOrder.value.requiresPrice,
+    processOrder.value.requires_price,
+    payload.requiresPrice,
+    payload.requires_price,
+    nestedOrder.requiresPrice,
+    nestedOrder.requires_price,
+    nestedPayload.requiresPrice,
+    nestedPayload.requires_price
+  ].find((value) => value !== undefined && value !== null && value !== '')
+  const requiresPrice = rawRequiresPrice === true || ['1', 'true', 'yes', '报价'].includes(String(rawRequiresPrice || '').trim().toLowerCase())
+  return requiresPrice ? '需供应商报价' : '系统已带价'
+})
+const processPriorityLabel = computed(() => {
+  const payload = supplierOrderPayload(processOrder.value)
+  const nestedOrder = getObject(processOrder.value.order)
+  const nestedPayload = supplierOrderNestedPayload(processOrder.value)
+  return firstText(
+    payload.supplierPriorityIndex,
+    payload.supplier_priority_index,
+    processOrder.value.priorityIndex,
+    processOrder.value.priority_index,
+    processOrder.value.priority,
+    processOrder.value.priorityLevel,
+    processOrder.value.priority_level,
+    nestedOrder.priorityIndex,
+    nestedOrder.priority_index,
+    nestedPayload.supplierPriorityIndex,
+    nestedPayload.supplier_priority_index,
+    '-'
+  )
+})
 
 function modeClass(mode) {
   return currentMode.value === mode ? 'tab active' : 'tab'
@@ -1969,9 +2183,33 @@ function syncProcessReceiverAddress() {
 }
 
 function normalizeProcessDetail(item = {}, current = {}) {
-  const remainingQuantity = toNumber(item.remainingQuantity ?? item.remaining_quantity)
-  const quantity = toNumber(item.quantity)
-  const max = remainingQuantity || quantity
+  const rawRemainingQuantity = item.remainingQuantity ?? item.remaining_quantity
+  const hasRemainingQuantity = rawRemainingQuantity !== undefined && rawRemainingQuantity !== null && rawRemainingQuantity !== ''
+  const remainingQuantity = hasRemainingQuantity ? Math.max(toNumber(rawRemainingQuantity), 0) : null
+  const quantity = toNumber(firstText(
+    item.quantity,
+    item.qty,
+    item.orderQuantity,
+    item.order_quantity,
+    item.groupQuantity,
+    item.group_quantity
+  ))
+  const isReplacement = isReplacementProcessDetail(item)
+  const deliveredQuantity = toNumber(firstText(
+    item.deliveredQuantity,
+    item.delivered_quantity,
+    item.receivedQuantity,
+    item.received_quantity,
+    item.inboundQuantity,
+    item.inbound_quantity,
+    '0'
+  ))
+  const sourceRemainingQuantity = Math.max(quantity - deliveredQuantity, 0)
+  const normalizedRemainingQuantity = remainingQuantity === null ? quantity : remainingQuantity
+  const max = isReplacement && sourceRemainingQuantity > 0
+    ? Math.min(normalizedRemainingQuantity, sourceRemainingQuantity)
+    : normalizedRemainingQuantity
+  const selected = isReplacement || Boolean(current.selected)
   return {
     ...item,
     id: item.orderDetailId ?? item.order_detail_id ?? item.id,
@@ -1985,12 +2223,88 @@ function normalizeProcessDetail(item = {}, current = {}) {
     receiveSiteId: item.receiveSiteId ?? item.receive_site_id,
     receiverAddress: item.receiverAddress ?? item.receiver_address,
     quantity,
-    deliveredQuantity: toNumber(item.deliveredQuantity ?? item.delivered_quantity),
+    deliveredQuantity,
     returnedQuantity: toNumber(item.returnedQuantity ?? item.returned_quantity),
-    remainingQuantity,
-    selected: Boolean(current.selected),
-    deliveryQty: Math.min(toNumber(current.deliveryQty), max)
+    remainingQuantity: normalizedRemainingQuantity,
+    selected,
+    deliveryQty: selected ? Math.min(toNumber(current.deliveryQty) || max, max) : 0
   }
+}
+
+function processReplacementExceptionIds(item = {}) {
+  return [...new Set(getArray(item.replacementExceptionIds ?? item.replacement_exception_ids)
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value > 0))]
+}
+
+function isReplacementProcessDetail(item = {}) {
+  return firstText(item.originType, item.origin_type).toLowerCase() === 'quality_replacement'
+    || processReplacementExceptionIds(item).length > 0
+}
+
+function supplierOrderDetailId(detail = {}) {
+  return firstText(detail.id, detail.detailId, detail.detail_id, detail.purchaseOrderDetailId, detail.purchase_order_detail_id)
+}
+
+function technicalRequirementsFromSupplierOrder(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedPayload = getObject(getObject(order.order).payload)
+  const source = getObject([
+    order.techRequirements,
+    order.tech_requirements,
+    payload.techRequirements,
+    payload.tech_requirements,
+    nestedPayload.techRequirements,
+    nestedPayload.tech_requirements
+  ].find((value) => value && typeof value === 'object' && !Array.isArray(value)))
+  const requirements = getArray(source.requirements)
+    .map((item) => firstText(item).replace(/^\s*\d+[.、．]\s*/, ''))
+    .filter(Boolean)
+  const toleranceRows = getArray(source.tolerance_table ?? source.toleranceTable)
+    .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+  return { requirements, toleranceRows }
+}
+
+function replacementProcessFallbackDetails(order = {}) {
+  const records = supplierOrderActiveReplacementRecords(order)
+  const recordsByDetailId = new Map()
+  records.forEach((record) => {
+    const detailId = firstText(
+      record.purchaseOrderDetailId,
+      record.purchase_order_detail_id,
+      record.orderDetailId,
+      record.order_detail_id,
+      record.deliveryDetailId,
+      record.delivery_detail_id
+    )
+    if (!detailId) return
+    const current = recordsByDetailId.get(detailId) || []
+    current.push(record)
+    recordsByDetailId.set(detailId, current)
+  })
+  return supplierOrderDetails(order)
+    .filter((detail) => recordsByDetailId.has(supplierOrderDetailId(detail)))
+    .map((detail) => {
+      const detailId = supplierOrderDetailId(detail)
+      const matchingRecords = recordsByDetailId.get(detailId) || []
+      const orderedQuantity = toNumber(detailQuantity(detail))
+      const deliveredQuantity = toNumber(detailReceivedQuantity(detail))
+      const sourceRemainingQuantity = Math.max(orderedQuantity - deliveredQuantity, 0)
+      const replacementQuantity = matchingRecords.reduce((sum, record) => sum + toNumber(record.exceptionQty ?? record.exception_qty), 0)
+      return {
+        ...detail,
+        orderId: supplierOrderErpId(order),
+        orderNo: orderNo(order),
+        orderDetailId: detailId,
+        originType: 'quality_replacement',
+        remainingQuantity: orderedQuantity > 0
+          ? Math.min(replacementQuantity || sourceRemainingQuantity, sourceRemainingQuantity)
+          : replacementQuantity,
+        replacementExceptionIds: matchingRecords
+          .map((record) => Number(firstText(record.id, record.exceptionId, record.exception_id)))
+          .filter((value) => Number.isInteger(value) && value > 0)
+      }
+    })
 }
 
 function success(res) {
@@ -3063,7 +3377,7 @@ function taskRequiresPrice(task) {
 
 function taskRequiresShipment(task) {
   const type = taskTypeRawText(task)
-  return type.includes('delivery') || type.includes('shipment')
+  return type.includes('delivery') || type.includes('shipment') || isSupplierReplacementTask(task)
 }
 
 function taskTypeRawText(task) {
@@ -3476,6 +3790,7 @@ async function submitSupplierQuote() {
 function taskCompactStatus(task) {
   const payload = taskPayload(task)
   const erpItem = taskErpItem(task)
+  if (isSupplierReplacementTask(task)) return '待退货补发'
   const explicitLabel = firstText(
     task.processingStatusLabel,
     task.processing_status_label,
@@ -3844,6 +4159,23 @@ function supplierErpOrderToTask(order = {}) {
   if (isSupplierTodoOrder(order) || taskRequiresPrice(todoTask)) return todoTask
   const targetId = supplierOrderId(order)
   const payload = getObject(todoTask.payload)
+  const replacementRecords = supplierOrderActiveReplacementRecords(order)
+  if (replacementRecords.length) {
+    return {
+      ...todoTask,
+      id: targetId,
+      sourceBizId: targetId,
+      taskType: 'supplier_replacement_delivery',
+      title: `补发：${orderNo(order)}`,
+      payload: {
+        ...payload,
+        hasPendingReplacementShipment: true,
+        replacementRecords,
+        replacementDetailCount: supplierReplacementDetailCount(replacementRecords),
+        requiresPrice: false
+      }
+    }
+  }
   return {
     ...todoTask,
     id: targetId,
@@ -3859,7 +4191,58 @@ function supplierErpOrderToTask(order = {}) {
 
 function supplierOrderNeedsTodo(row = {}) {
   if (isSupplierTodoOrder(row)) return false
+  if (supplierOrderActiveReplacementRecords(row).length) return true
   return supplierOrderShipmentStatus(row) !== 'shipped'
+}
+
+function supplierOrderDocumentChains(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  return [payload.documentChain, nestedPayload.documentChain, order.documentChain]
+    .map(getObject)
+    .filter((chain) => Object.keys(chain).length)
+}
+
+function supplierOrderActiveReplacementRecords(order = {}) {
+  return supplierOrderDocumentChains(order)
+    .flatMap((chain) => getArray(chain.deliveryExceptions))
+    .filter((record) => {
+      const type = firstText(record.exceptionType, record.exception_type, record.type).toLowerCase()
+      const status = firstText(record.status, record.processStatus, record.process_status).toLowerCase()
+      const replacementDeliveryId = firstText(record.replacementDeliveryId, record.replacement_delivery_id)
+      if (replacementDeliveryId) return false
+      if (type === 'post_inbound_return') {
+        return status === 'created' || (status === 'return_pending' && Boolean(record.replacementRequired ?? record.replacement_required))
+      }
+      return type === 'arrival_rejected' && !['replacement_shipped', 'closed'].includes(status)
+    })
+}
+
+function supplierReplacementDetailCount(records = []) {
+  const detailIds = new Set(records
+    .map((record) => firstText(record.purchaseOrderDetailId, record.purchase_order_detail_id, record.orderDetailId, record.order_detail_id, record.deliveryDetailId, record.delivery_detail_id))
+    .filter(Boolean))
+  return detailIds.size || records.length
+}
+
+function supplierReplacementReturnNos(task = {}) {
+  const returnNos = supplierOrderDocumentChains(task).flatMap((chain) => [
+    ...getArray(chain.nodes).filter((node) => firstText(node.type).toLowerCase() === 'supplier_return').map((node) => firstText(node.no)),
+    ...getArray(chain.ledgers).map((ledger) => firstText(ledger.returnNo, ledger.return_no)),
+    ...getArray(chain.deliveryExceptions).map((record) => firstText(record.returnNo, record.return_no))
+  ]).filter(Boolean)
+  return [...new Set(returnNos)]
+}
+
+function isSupplierReplacementTask(task = {}) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const type = taskTypeRawText(task)
+  return type.includes('replacement')
+    || payload.hasPendingReplacementShipment === true
+    || erpItem.hasPendingReplacementShipment === true
+    || supplierOrderActiveReplacementRecords(task).length > 0
 }
 
 function isSupplierTodoOrder(order = {}) {
@@ -4202,9 +4585,26 @@ function supplierOrderGroupTitle(order = {}) {
 
 function supplierOrderReceiveSite(order = {}) {
   const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
   const nestedPayload = supplierOrderNestedPayload(order)
   const erpItem = supplierOrderErpItem(order)
-  return firstText(
+  const mode = firstText(
+    order.receiveMode,
+    order.receive_mode,
+    payload.receiveMode,
+    payload.receive_mode,
+    nestedOrder.receiveMode,
+    nestedOrder.receive_mode,
+    nestedPayload.receiveMode,
+    nestedPayload.receive_mode,
+    erpItem.receiveMode,
+    erpItem.receive_mode
+  ).toLowerCase()
+  if (['direct_to_outsource', 'direct_to_processor', 'outsource_direct', 'processor_direct'].includes(mode)) return '直送加工商'
+  if (['supplier_delivery', 'supplierdelivery'].includes(mode)) return '供应商送货'
+  if (['factory_pickup', 'factorypickup'].includes(mode)) return '工厂自提'
+  if (['company_warehouse', 'companywarehouse'].includes(mode)) return '公司仓库收货'
+  const explicit = firstText(
     order.receiveSiteName,
     order.receive_site_name,
     order.receiveModeLabel,
@@ -4218,9 +4618,10 @@ function supplierOrderReceiveSite(order = {}) {
     erpItem.receiveSiteName,
     erpItem.receive_site_name,
     erpItem.receiveModeLabel,
-    erpItem.receive_mode_label,
-    '公司仓库收货'
+    erpItem.receive_mode_label
   )
+  if (explicit) return explicit
+  return '公司仓库收货'
 }
 
 function supplierOrderPublishedTime(order = {}) {
@@ -4406,8 +4807,22 @@ function detailCount(order) {
 
 function supplierOrderStatusText(order) {
   const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
   const nestedPayload = supplierOrderNestedPayload(order)
   const erpItem = supplierOrderErpItem(order)
+  const confirmStatus = firstText(
+    order.supplierConfirmStatus,
+    order.supplier_confirm_status,
+    payload.supplierConfirmStatus,
+    payload.supplier_confirm_status,
+    nestedOrder.supplierConfirmStatus,
+    nestedOrder.supplier_confirm_status,
+    nestedPayload.supplierConfirmStatus,
+    nestedPayload.supplier_confirm_status
+  ).toLowerCase()
+  if (['1', 'accepted', 'order_accepted', 'supplier_order_accepted'].includes(confirmStatus)) return '已接单'
+  if (['2', 'rejected', 'supplier_rejected', 'order_rejected'].includes(confirmStatus)) return '已拒绝'
+  if (['0', 'pending', 'pending_acceptance', 'awaiting_supplier_acceptance'].includes(confirmStatus)) return '待接单'
   const status = firstText(
     order.statusLabel,
     order.status_label,
@@ -4423,6 +4838,11 @@ function supplierOrderStatusText(order) {
     order.confirm_status
   )
   const map = {
+    '0': '待接单',
+    '1': '已接单',
+    '2': '部分收货',
+    '3': '已完成',
+    '4': '已取消',
     pending: '待处理',
     pending_quote: '待报价',
     quote_pending: '待报价',
@@ -4535,15 +4955,42 @@ function detailMaterialName(detail = {}) {
 }
 
 function detailSpecification(detail = {}) {
-  return firstText(detail.specification, detail.spec, detail.model, detail.modelNo, detail.model_no, '-')
+  return firstText(
+    detail.specification,
+    detail.materialSpecification,
+    detail.material_specification,
+    detail.spec,
+    detail.model,
+    detail.modelNo,
+    detail.model_no,
+    '-'
+  )
 }
 
 function detailMaterial(detail = {}) {
-  return firstText(detail.material, detail.materialGrade, detail.material_grade, detail.grade, '-')
+  return firstText(
+    detail.materialMark,
+    detail.material_mark,
+    detail.material,
+    detail.materialGrade,
+    detail.material_grade,
+    detail.grade,
+    '-'
+  )
 }
 
 function detailQuantity(detail = {}) {
-  return firstText(detail.quantity, detail.orderQuantity, detail.order_quantity, detail.purchaseQuantity, detail.purchase_quantity, '0')
+  return firstText(
+    detail.orderQuantity,
+    detail.order_quantity,
+    detail.quantity,
+    detail.qty,
+    detail.groupQuantity,
+    detail.group_quantity,
+    detail.purchaseQuantity,
+    detail.purchase_quantity,
+    '0'
+  )
 }
 
 function detailReceivedQuantity(detail = {}) {
@@ -4563,7 +5010,18 @@ function detailSupplierQuotedUnitPrice(detail = {}) {
 }
 
 function detailSubtotal(detail = {}) {
-  return supplierOrderMoneyText(detail.amountWithTax ?? detail.amount_with_tax ?? detail.totalAmount ?? detail.total_amount ?? detail.subtotal)
+  return supplierOrderMoneyText(
+    detail.totalPrice ??
+    detail.total_price ??
+    detail.steelBaseAmount ??
+    detail.steel_base_amount ??
+    detail.amount ??
+    detail.amountWithTax ??
+    detail.amount_with_tax ??
+    detail.totalAmount ??
+    detail.total_amount ??
+    detail.subtotal
+  )
 }
 
 function detailDrawingStatus(detail = {}) {
@@ -4610,6 +5068,108 @@ function supplierOrderMoneyText(value) {
   const number = Number(value)
   if (!Number.isFinite(number)) return firstText(value, '-')
   return `CNY ${displayQuantity(number)}`
+}
+
+function supplierOrderPricingSummary(order = {}, details = []) {
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const rawTaxIncluded = [
+    order.taxIncluded,
+    order.tax_included,
+    payload.taxIncluded,
+    payload.tax_included,
+    nestedOrder.taxIncluded,
+    nestedOrder.tax_included,
+    nestedPayload.taxIncluded,
+    nestedPayload.tax_included
+  ].find((value) => value !== undefined && value !== null && value !== '')
+  const taxIncluded = rawTaxIncluded === undefined
+    ? true
+    : !['false', '0', 'no', '否'].includes(String(rawTaxIncluded).trim().toLowerCase())
+  const taxRate = toNumber(firstText(
+    order.taxRate,
+    order.tax_rate,
+    payload.taxRate,
+    payload.tax_rate,
+    nestedOrder.taxRate,
+    nestedOrder.tax_rate,
+    nestedPayload.taxRate,
+    nestedPayload.tax_rate,
+    taxIncluded ? 13 : 0
+  ))
+  const lineTotal = details.reduce((sum, detail) => {
+    const subtotal = Number(
+      detail.totalPrice ??
+      detail.total_price ??
+      detail.steelBaseAmount ??
+      detail.steel_base_amount ??
+      detail.amount ??
+      detail.amountWithTax ??
+      detail.amount_with_tax ??
+      detail.totalAmount ??
+      detail.total_amount ??
+      detail.subtotal
+    )
+    if (Number.isFinite(subtotal)) return sum + subtotal
+    return sum + toNumber(detail.unitPrice ?? detail.unit_price ?? detail.price) * toNumber(
+      detail.orderQuantity ??
+      detail.order_quantity ??
+      detail.quantity ??
+      detail.qty ??
+      detail.groupQuantity ??
+      detail.group_quantity
+    )
+  }, 0)
+  // 管理端料单总额按当前返回的明细求和；订单头 total_amount 可能仍是原单金额，
+  // 在退货补发场景会把无需补发的行重复计入。
+  const explicitTotal = firstText(
+    order.totalAmount,
+    order.total_amount,
+    order.amountWithTax,
+    order.amount_with_tax,
+    payload.totalAmount,
+    payload.total_amount,
+    nestedOrder.totalAmount,
+    nestedOrder.total_amount,
+    nestedPayload.totalAmount,
+    nestedPayload.total_amount
+  )
+  const total = Number(explicitTotal)
+  const amount = lineTotal > 0 ? lineTotal : (Number.isFinite(total) && total > 0 ? total : 0)
+  const currency = firstText(order.currency, payload.currency, nestedOrder.currency, nestedPayload.currency, 'CNY').toUpperCase()
+  const currencyLabel = ['CNY', 'RMB'].includes(currency) ? 'CNY / 人民币' : currency
+  return {
+    taxIncluded,
+    taxRate: displayQuantity(taxRate || 0),
+    currencyLabel,
+    totalText: Number.isFinite(amount) && amount > 0 ? `${currency === 'CNY' || currency === 'RMB' ? '¥' : `${currency} `}${displayQuantity(amount)}` : '-'
+  }
+}
+
+function processShipmentNo(record = {}) {
+  return firstText(record.deliveryNo, record.delivery_no, record.shipmentNo, record.shipment_no, record.id, '-')
+}
+
+function processShipmentDetailCount(record = {}) {
+  return `${deliveryPreviewDetailRows(record).length} 条`
+}
+
+function processShipmentQuantity(record = {}) {
+  const value = firstText(record.deliveryQty, record.delivery_qty, record.quantity, record.totalQuantity, record.total_quantity)
+  return value ? displayQuantity(value) : '0'
+}
+
+function processShipmentExpectedArrival(record = {}) {
+  return deliveryPreviewDateTime(record, 'expectedArrivalTime', 'expected_arrival_time', 'expectedArrivalAt', 'expected_arrival_at')
+}
+
+function processShipmentLogisticsNo(record = {}) {
+  return deliveryPreviewValue(record, 'logisticsNo', 'logistics_no', 'trackingNo', 'tracking_no')
+}
+
+function processShipmentRemark(record = {}) {
+  return deliveryPreviewValue(record, 'remark', 'deliveryRemark', 'delivery_remark')
 }
 
 function normalizeSupplierOrderView(order = {}) {
@@ -5521,12 +6081,18 @@ async function toggleOrderDetails(order) {
 }
 
 function processDetailMax(item = {}) {
-  return toNumber(item.remainingQuantity) || toNumber(item.quantity)
+  const remaining = item.remainingQuantity
+  return remaining !== undefined && remaining !== null && remaining !== ''
+    ? Math.max(toNumber(remaining), 0)
+    : Math.max(toNumber(item.quantity), 0)
 }
 
 function resetOrderProcess() {
   processOrder.value = {}
   processAvailableDetails.value = []
+  processShipmentRecords.value = []
+  processShipmentLoading.value = false
+  processDetailsExpanded.value = true
   processDestinations.value = []
   processSelectedDestinationKey.value = ''
   processForm.value = { logisticsNo: '', expectedArrivalTime: '', remark: '', receiverAddress: '' }
@@ -5566,13 +6132,36 @@ async function loadProcessAvailableDetails() {
       const itemOrderNo = firstText(item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no)
       return itemOrderId === erpOrderId || itemOrderNo === targetOrderNo
     })
-    processAvailableDetails.value = rows.map((item) => normalizeProcessDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id ?? item.id))))
+    if (isSupplierReplacementTask(processOrder.value)) {
+      rows = rows.filter(isReplacementProcessDetail)
+      if (!rows.length) rows = replacementProcessFallbackDetails(processOrder.value)
+    }
+    processAvailableDetails.value = rows
+      .map((item) => normalizeProcessDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id ?? item.id))))
+      .filter((item) => processDetailMax(item) > 0)
     syncProcessReceiverAddress()
   } catch (error) {
     processAvailableDetails.value = []
     uni.showToast({ title: error?.message || '加载可发物料失败', icon: 'none' })
   } finally {
     processDetailsLoading.value = false
+  }
+}
+
+async function loadProcessShipmentRecords(order = processOrder.value) {
+  const erpOrderId = supplierOrderErpId(order)
+  processShipmentRecords.value = supplierOrderDeliveryRows(order)
+  if (!erpOrderId) return
+  processShipmentLoading.value = true
+  try {
+    const response = await supplierApi.listDeliveries({ purchaseOrderId: erpOrderId, pageNum: 1, pageSize: 100 })
+    if (!success(response)) throw new Error(response?.message || '读取发货记录失败')
+    const records = normalizeList(response).map(getObject).filter((item) => Object.keys(item).length)
+    if (records.length) processShipmentRecords.value = records
+  } catch (error) {
+    console.warn('[supplier-ai] load process shipment history ignored:', error?.message || error)
+  } finally {
+    processShipmentLoading.value = false
   }
 }
 
@@ -5976,6 +6565,7 @@ async function openShipmentRegistration(order) {
       : []
     processSelectedDestinationKey.value = processDestinations.value[0]?.key || ''
     syncProcessReceiverAddress()
+    void loadProcessShipmentRecords(processOrder.value)
     if (!success(destinationResponse)) {
       uni.showToast({ title: destinationResponse?.message || '加载收货点失败', icon: 'none' })
     }
@@ -6004,7 +6594,7 @@ async function changeProcessDestination(event) {
 function toggleProcessDetail(item) {
   const max = processDetailMax(item)
   item.selected = !item.selected
-  item.deliveryQty = item.selected ? (toNumber(item.deliveryQty) || max) : 0
+  if (item.selected && toNumber(item.deliveryQty) <= 0) item.deliveryQty = max
 }
 
 function changeProcessDetailQty(item, event) {
@@ -6025,6 +6615,10 @@ function clearProcessDetails() {
     item.selected = false
     item.deliveryQty = 0
   })
+}
+
+function toggleProcessDetails() {
+  processDetailsExpanded.value = !processDetailsExpanded.value
 }
 
 async function submitOrderShipment() {
@@ -6064,6 +6658,26 @@ async function submitOrderShipment() {
   if (trimText(processForm.value.logisticsNo)) payload.logisticsNo = trimText(processForm.value.logisticsNo)
   if (trimText(processForm.value.expectedArrivalTime)) payload.expectedArrivalTime = trimText(processForm.value.expectedArrivalTime)
   if (trimText(processForm.value.remark)) payload.remark = trimText(processForm.value.remark)
+  if (isSupplierReplacementTask(processOrder.value)) {
+    const selectedDetailIds = new Set(selected.map((item) => String(item.id)))
+    const optionExceptionIds = selected.flatMap(processReplacementExceptionIds)
+    const taskExceptionIds = supplierOrderActiveReplacementRecords(processOrder.value)
+      .filter((record) => selectedDetailIds.has(firstText(
+        record.purchaseOrderDetailId,
+        record.purchase_order_detail_id,
+        record.orderDetailId,
+        record.order_detail_id,
+        record.deliveryDetailId,
+        record.delivery_detail_id
+      )))
+      .map((record) => Number(firstText(record.id, record.exceptionId, record.exception_id)))
+      .filter((value) => Number.isInteger(value) && value > 0)
+    payload.replacementExceptionIds = [...new Set([...optionExceptionIds, ...taskExceptionIds])]
+    if (!payload.replacementExceptionIds.length) {
+      uni.showToast({ title: '补发记录未同步，请刷新后重试', icon: 'none' })
+      return
+    }
+  }
 
   orderProcessSubmitting.value = true
   try {
@@ -6630,8 +7244,17 @@ function openTask(task) {
 }
 
 function supplierTodoActionLabel(task) {
+  if (isSupplierReplacementTask(task)) return `补发登记（${supplierReplacementDetailCount(taskPayload(task).replacementRecords || supplierOrderActiveReplacementRecords(task))}项）`
   if (taskRequiresShipment(task)) return '发货登记'
   return taskRequiresPrice(task) ? '提交报价' : '确认接单'
+}
+
+function supplierTodoTitle(task = {}) {
+  if (isSupplierReplacementTask(task)) {
+    const returnNos = supplierReplacementReturnNos(task)
+    return returnNos.length ? `退货补发单：${returnNos.join('、')}` : `退货补发：${taskOrderNumber(task)}`
+  }
+  return `采购订单号：${taskOrderNumber(task)}`
 }
 
 function supplierTodoMeta(task = {}) {
@@ -6643,7 +7266,9 @@ function supplierTodoMeta(task = {}) {
   return [
     publishedAt ? `发布时间 ${formatTime(publishedAt)}` : '',
     receiveModeText,
-    taskMaterialCount(task).replace(' 项', ' 条明细'),
+    isSupplierReplacementTask(task)
+      ? `来源采购单：${taskOrderNumber(task)} · ${supplierReplacementDetailCount(payload.replacementRecords || supplierOrderActiveReplacementRecords(task))} 条物料`
+      : taskMaterialCount(task).replace(' 项', ' 条明细'),
     supplierName
   ].filter(Boolean).join(' · ')
 }
@@ -6798,7 +7423,10 @@ onShow(() => {
 .supplier-todo-title text:first-child { font-size:24rpx; font-weight:900; }
 .supplier-todo-title text:last-child { padding:3rpx 9rpx; border:1rpx solid #b7e4d4; border-radius:999rpx; background:#f0fdf8; color:#2f6f5f; font-size:18rpx; font-weight:900; }
 .supplier-todo-meta { color:#64748b; font-size:19rpx; line-height:1.45; }
-.supplier-todo-action { grid-column:1/-1; justify-self:end; width:auto; height:56rpx; margin:0; padding:0 16rpx; border:0; border-radius:9rpx; background:#3f7d6d; color:#fff; display:flex; align-items:center; gap:7rpx; font-size:21rpx; font-weight:900; }
+.supplier-todo-actions { grid-column:1/-1; display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10rpx; }
+.supplier-todo-action,.supplier-todo-exception { width:auto; height:56rpx; margin:0; padding:0 16rpx; border-radius:9rpx; display:flex; align-items:center; gap:7rpx; font-size:21rpx; font-weight:900; }
+.supplier-todo-action { border:0; background:#3f7d6d; color:#fff; }
+.supplier-todo-exception { border:1rpx solid #fecaca; background:#fff; color:#dc2626; }
 .supplier-supply-todo-group { margin:20rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#fff; overflow:hidden; }
 .supplier-supply-group-head { min-height:82rpx; padding:14rpx 16rpx; background:#eff6ff; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
 .supplier-supply-group-head>view:nth-child(2) { flex:1; min-width:0; display:grid; gap:3rpx; }
@@ -7212,14 +7840,35 @@ onShow(() => {
 .process-loading.compact { margin:18rpx 0 0; padding:28rpx 16rpx; }
 .process-overview,.process-section { margin:22rpx; padding:22rpx; border:1rpx solid #d5e0ec; border-radius:16rpx; background:#fff; box-sizing:border-box; }
 .process-section { margin-top:0; }
+.process-replacement-banner { margin:0 22rpx 22rpx; padding:18rpx 20rpx; border:1rpx solid #e7c89b; border-radius:14rpx; background:#fffaf0; display:grid; gap:6rpx; }
+.process-replacement-title { color:#a16207; font-size:24rpx; font-weight:900; }
+.process-replacement-copy { color:#78716c; font-size:20rpx; line-height:1.45; }
+.process-replacement-note { color:#a16207; font-size:19rpx; font-weight:800; }
+.process-technical-requirements { margin:0 0 18rpx; padding:20rpx; border:1rpx solid #d5e0ec; border-radius:12rpx; background:#f8fafc; display:grid; gap:14rpx; }
+.process-technical-title { color:#0f172a; font-size:25rpx; font-weight:900; }
+.process-technical-list { display:grid; gap:7rpx; }
+.process-technical-list text { color:#334155; font-size:20rpx; line-height:1.5; }
+.process-technical-table-scroll { width:100%; white-space:nowrap; }
+.process-technical-table { min-width:760rpx; overflow:hidden; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; }
+.process-technical-row { min-height:52rpx; display:grid; grid-template-columns:80rpx 180rpx repeat(3,1fr); border-bottom:1rpx solid #e2e8f0; }
+.process-technical-row:last-child { border-bottom:0; }
+.process-technical-row text { min-width:0; padding:12rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:19rpx; box-sizing:border-box; }
+.process-technical-row text:last-child { border-right:0; }
+.process-technical-head { background:#f1f5f9; }
+.process-technical-head text { color:#475569; font-weight:900; }
+.process-technical-mobile-list { display:none; }
 .process-overview-head { display:flex; align-items:flex-start; justify-content:space-between; gap:20rpx; }
 .process-overview-head > view:first-child { flex:1; min-width:0; }
 .process-kicker { display:block; color:#2f6f5f; font-size:21rpx; font-weight:900; }
 .process-order-no { display:block; margin-top:7rpx; color:#0f172a; font-size:34rpx; line-height:1.3; font-weight:900; word-break:break-all; }
 .process-order-hint { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
+.process-overview-tags { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:10rpx; }
+.process-overview-tags text { padding:4rpx 10rpx; border:1rpx solid #b9d4cd; border-radius:999rpx; background:#f4faf8; color:#2f6f5f; font-size:18rpx; line-height:1.3; }
 .process-status { flex:0 0 auto; min-width:160rpx; padding:12rpx 16rpx; border:1rpx solid #9fc5bb; border-radius:999rpx; background:#f0f9f6; display:flex; align-items:center; justify-content:center; gap:9rpx; }
 .process-status text { display:block; color:#64748b; font-size:18rpx; line-height:1.2; }
 .process-status text:last-child { margin-top:2rpx; color:#2f6f5f; font-size:23rpx; font-weight:900; }
+.process-exception-button { flex:0 0 auto; height:60rpx; min-height:60rpx; margin:0; padding:0 16rpx; border:1rpx solid #fecaca; border-radius:999rpx; background:#fff; color:#dc2626; display:flex; align-items:center; justify-content:center; gap:7rpx; font-size:21rpx; font-weight:800; }
+.process-exception-button[disabled] { opacity:.55; }
 .process-meta-grid { margin-top:20rpx; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10rpx; }
 .process-meta-grid > view { min-width:0; padding:15rpx 16rpx; border:1rpx solid #e2e8f0; border-radius:12rpx; background:#f8fafc; }
 .process-meta-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -7229,6 +7878,12 @@ onShow(() => {
 .process-section-head > view:first-child text { display:block; }
 .process-section-head > view:first-child text:first-child { color:#0f172a; font-size:26rpx; font-weight:900; }
 .process-section-head > view:first-child text:last-child { margin-top:3rpx; color:#64748b; font-size:20rpx; }
+.process-section-actions { min-width:0; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8rpx; }
+.process-section-actions > button { flex:0 0 auto; height:54rpx; min-height:54rpx; margin:0; padding:0 13rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; display:flex; align-items:center; justify-content:center; gap:5rpx; font-size:20rpx; }
+.process-section-actions > button[disabled] { opacity:.55; }
+.process-price-summary { min-height:54rpx; padding:0 12rpx; border:1rpx solid #b9d4cd; border-radius:10rpx; background:#f4faf8; display:flex; align-items:center; gap:9rpx; color:#475569; font-size:19rpx; white-space:nowrap; box-sizing:border-box; }
+.process-price-summary text:nth-child(2) { padding:3rpx 8rpx; border:1rpx solid #9fc5bb; border-radius:8rpx; color:#2f6f5f; font-weight:900; }
+.process-price-summary text:last-child { color:#0f172a; font-weight:900; }
 .process-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; box-sizing:border-box; }
 .process-table { min-width:1160rpx; }
 .process-table-row { min-height:60rpx; display:grid; border-bottom:1rpx solid #dbe4ef; }
@@ -7237,6 +7892,16 @@ onShow(() => {
 .process-table-row text:last-child { border-right:0; }
 .process-table-head { background:#eef3f8; }
 .process-table-head text { color:#475569; font-weight:900; }
+.process-shipment-history { padding-bottom:22rpx; }
+.process-history-loading { padding:28rpx 16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#f8fafc; color:#64748b; font-size:21rpx; text-align:center; }
+.process-history-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:10rpx; box-sizing:border-box; }
+.process-history-table { min-width:1040rpx; }
+.process-history-row { min-height:58rpx; display:grid; grid-template-columns:190rpx 110rpx 110rpx 170rpx 180rpx 280rpx; border-bottom:1rpx solid #dbe4ef; }
+.process-history-row:last-child { border-bottom:0; }
+.process-history-row text { min-width:0; padding:12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.process-history-row text:last-child { border-right:0; }
+.process-history-head { background:#eef3f8; }
+.process-history-head text { color:#475569; font-weight:900; }
 .shipment-register { padding-bottom:26rpx; }
 .shipment-register-head { align-items:flex-start; }
 .process-selection-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8rpx; }
@@ -7440,9 +8105,27 @@ onShow(() => {
   .order-process-head { padding:20rpx 22rpx; }
   .process-overview,.process-section { margin:16rpx; padding:18rpx; }
   .process-section { margin-top:0; }
-  .process-overview-head { display:block; }
+  .process-replacement-banner { margin:0 16rpx 16rpx; padding:16rpx; }
+  .process-technical-requirements { margin:0 0 16rpx; padding:16rpx; }
+  .process-technical-table-scroll { display:none; }
+  .process-technical-mobile-list { display:grid; gap:10rpx; }
+  .process-technical-mobile-card { overflow:hidden; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .process-technical-mobile-card > view { min-width:0; min-height:58rpx; padding:10rpx 12rpx; border-right:1rpx solid #e2e8f0; border-bottom:1rpx solid #e2e8f0; box-sizing:border-box; display:grid; gap:4rpx; }
+  .process-technical-mobile-card > view:nth-child(2n) { border-right:0; }
+  .process-technical-mobile-card > view:nth-last-child(-n+2) { border-bottom:0; }
+  .process-technical-mobile-card-head { grid-column:1/-1; min-height:54rpx !important; background:#f1f5f9; border-right:0 !important; display:flex !important; align-items:center; justify-content:space-between; gap:12rpx; }
+  .process-technical-mobile-card-head text:first-child { color:#475569; font-size:19rpx; font-weight:900; }
+  .process-technical-mobile-card-head text:last-child { color:#0f172a; font-size:20rpx; font-weight:900; text-align:right; word-break:break-word; }
+  .process-technical-mobile-card > view:not(.process-technical-mobile-card-head) text:first-child { color:#64748b; font-size:18rpx; }
+  .process-technical-mobile-card > view:not(.process-technical-mobile-card-head) text:last-child { color:#334155; font-size:20rpx; font-weight:800; word-break:break-word; }
+  .process-overview-head { display:flex; flex-wrap:wrap; }
+  .process-overview-head > view:first-child { flex:1 0 100%; }
   .process-status { width:max-content; min-width:0; margin-top:16rpx; border-radius:12rpx; }
+  .process-exception-button { margin-top:16rpx; border-radius:12rpx; }
   .process-meta-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .process-section-head { align-items:flex-start; }
+  .process-section-actions { width:100%; margin-top:12rpx; justify-content:flex-start; }
+  .process-price-summary { width:100%; overflow-x:auto; }
   .shipment-register-head { display:block; }
   .process-selection-actions { margin-top:12rpx; justify-content:flex-start; }
   .process-form-grid,.process-detail-list { grid-template-columns:1fr; }
