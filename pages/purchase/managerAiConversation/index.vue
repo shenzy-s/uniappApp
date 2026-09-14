@@ -55,63 +55,6 @@
             </view>
           </scroll-view>
 
-          <view id="manager-dashboard-workbench" class="panel manager-workbench-panel">
-            <view class="panel-head">
-              <view class="panel-heading-copy">
-                <text class="panel-title">模具采购待办</text>
-                <text class="panel-subtitle">{{ managerWorkbenchSubtitle }}</text>
-              </view>
-              <button class="panel-refresh" :disabled="workbenchLoading" @click="loadPurchaseWorkbenchRows">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-              </button>
-            </view>
-            <view class="manager-workbench-search-row">
-              <view class="manager-workbench-search"><uni-icons type="search" size="16" color="#2563eb" /><input v-model="managerWorkbenchKeyword" class="manager-workbench-search-input" confirm-type="search" placeholder="输入模具号，搜索全部采购待办" @confirm="applyManagerWorkbenchFilters" /><button v-if="managerWorkbenchKeyword" class="manager-workbench-clear" @click="clearManagerWorkbenchKeyword"><uni-icons type="clear" size="15" color="#64748b" /></button></view>
-              <picker :range="managerWorkbenchStatusItems" range-key="label" :value="managerWorkbenchStatusIndex" @change="changeManagerWorkbenchStatus"><view class="manager-workbench-status-picker"><text class="manager-workbench-status-label">任务状态</text><text class="manager-workbench-status-value">{{ selectedManagerWorkbenchStatus.label }}</text><uni-icons class="manager-workbench-status-caret" type="bottom" size="13" color="#64748b" /></view></picker>
-            </view>
-            <scroll-view class="manager-workbench-category-scroll" scroll-x :show-scrollbar="false"><view class="manager-workbench-category-row"><button v-for="item in managerWorkbenchStatusItems" :key="item.value" :class="['manager-workbench-category', { active: selectedManagerWorkbenchStatus.value === item.value }]" @click="selectManagerWorkbenchStatus(item.value)"><text class="manager-workbench-category-label">{{ item.label }}</text><text class="manager-workbench-category-count">{{ item.count }}</text></button></view></scroll-view>
-            <view v-if="workbenchError" class="state-card error"><text>{{ workbenchError }}</text><button @click="loadPurchaseWorkbenchRows">重试</button></view>
-            <view v-else-if="workbenchLoading && !purchaseWorkbenchGroups.length" class="state-card">正在读取采购主管待办...</view>
-            <view v-else-if="!visiblePurchaseWorkbenchGroups.length" class="manager-workbench-empty">
-              <text>当前没有待处理采购待办</text>
-              <text>{{ managerWorkbenchKeyword ? '没有找到匹配的模具号、采购任务或报价。' : '当前还没有可展示的订单、采购任务或报价。' }}</text>
-            </view>
-            <view v-else class="manager-workbench-groups">
-              <view v-for="group in visiblePurchaseWorkbenchGroups" :key="group.key" class="manager-workbench-group">
-                <button class="manager-workbench-group-head" @click="toggleWorkbenchGroup(group)">
-                  <uni-icons :type="workbenchGroupExpanded(group) ? 'bottom' : 'right'" size="16" color="#475569" />
-                  <view class="manager-workbench-group-copy">
-                    <text>{{ group.label }}</text>
-                    <text>{{ workbenchGroupProgress(group) }}</text>
-                  </view>
-                  <text :class="['status-pill', workbenchTone(group.tone)]">{{ group.status }}</text>
-                </button>
-                <view v-if="workbenchGroupExpanded(group)" class="manager-workbench-row-list">
-                  <button v-for="row in group.rows" :key="row.key" class="manager-workbench-row" @click="openWorkbenchOrder(row)">
-                    <view class="manager-workbench-row-copy">
-                      <text>{{ workbenchRequestNo(row) }}</text>
-                      <text>{{ row.workbenchTypeLabel || '采购任务' }} · {{ workbenchRowMeta(row) }}</text>
-                    </view>
-                    <text :class="['status-pill', workbenchTone(row.tone)]">{{ row.status }}</text>
-                  </button>
-                </view>
-              </view>
-            </view>
-          </view>
-
-          <purchase-manager-exception-workbench
-            v-if="managerExceptionLoading || managerExceptionError || managerExceptionRows.length || managerExceptionArchivedRows.length"
-            :items="managerExceptionRows"
-            :archived-items="managerExceptionArchivedRows"
-            :launch-orders="managerExceptionLaunchOrders"
-            :loading="managerExceptionLoading"
-            :error="managerExceptionError"
-            :warning="managerExceptionWarning"
-            :submitting-key="managerExceptionSubmittingKey"
-            @refresh="loadManagerExceptionTodos()"
-            @submit="submitManagerExceptionApproval"
-          />
-
           <view id="manager-dashboard-approval" class="panel web-todo-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">采购主管审批</text><text class="panel-subtitle">{{ purchaseManagerApprovalCount ? `采购主管审批待处理 ${purchaseManagerApprovalCount} / ${purchaseManagerApprovalCount}` : '采购主管审批暂无待处理审批' }}</text></view>
@@ -181,6 +124,63 @@
               <view><text>暂无待办任务</text><text>当前角色没有需要及时处理的审批任务。</text></view>
             </view>
           </view>
+
+          <view id="manager-dashboard-workbench" class="panel manager-workbench-panel">
+            <view class="panel-head">
+              <view class="panel-heading-copy">
+                <text class="panel-title">模具采购待办</text>
+                <text class="panel-subtitle">{{ managerWorkbenchSubtitle }}</text>
+              </view>
+              <button class="panel-refresh" :disabled="workbenchLoading" @click="loadPurchaseWorkbenchRows">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+            <view class="manager-workbench-search-row">
+              <view class="manager-workbench-search"><uni-icons type="search" size="16" color="#2563eb" /><input v-model="managerWorkbenchKeyword" class="manager-workbench-search-input" confirm-type="search" placeholder="输入模具号，搜索全部采购待办" @confirm="applyManagerWorkbenchFilters" /><button v-if="managerWorkbenchKeyword" class="manager-workbench-clear" @click="clearManagerWorkbenchKeyword"><uni-icons type="clear" size="15" color="#64748b" /></button></view>
+              <picker :range="managerWorkbenchStatusItems" range-key="label" :value="managerWorkbenchStatusIndex" @change="changeManagerWorkbenchStatus"><view class="manager-workbench-status-picker"><text class="manager-workbench-status-label">任务状态</text><text class="manager-workbench-status-value">{{ selectedManagerWorkbenchStatus.label }}</text><uni-icons class="manager-workbench-status-caret" type="bottom" size="13" color="#64748b" /></view></picker>
+            </view>
+            <scroll-view class="manager-workbench-category-scroll" scroll-x :show-scrollbar="false"><view class="manager-workbench-category-row"><button v-for="item in managerWorkbenchStatusItems" :key="item.value" :class="['manager-workbench-category', { active: selectedManagerWorkbenchStatus.value === item.value }]" @click="selectManagerWorkbenchStatus(item.value)"><text class="manager-workbench-category-label">{{ item.label }}</text><text class="manager-workbench-category-count">{{ item.count }}</text></button></view></scroll-view>
+            <view v-if="workbenchError" class="state-card error"><text>{{ workbenchError }}</text><button @click="loadPurchaseWorkbenchRows">重试</button></view>
+            <view v-else-if="workbenchLoading && !purchaseWorkbenchGroups.length" class="state-card">正在读取采购主管待办...</view>
+            <view v-else-if="!visiblePurchaseWorkbenchGroups.length" class="manager-workbench-empty">
+              <text>当前没有待处理采购待办</text>
+              <text>{{ managerWorkbenchKeyword ? '没有找到匹配的模具号、采购任务或报价。' : '当前还没有可展示的订单、采购任务或报价。' }}</text>
+            </view>
+            <view v-else class="manager-workbench-groups">
+              <view v-for="group in visiblePurchaseWorkbenchGroups" :key="group.key" class="manager-workbench-group">
+                <button class="manager-workbench-group-head" @click="toggleWorkbenchGroup(group)">
+                  <uni-icons :type="workbenchGroupExpanded(group) ? 'bottom' : 'right'" size="16" color="#475569" />
+                  <view class="manager-workbench-group-copy">
+                    <text>{{ group.label }}</text>
+                    <text>{{ workbenchGroupProgress(group) }}</text>
+                  </view>
+                  <text :class="['status-pill', workbenchTone(group.tone)]">{{ group.status }}</text>
+                </button>
+                <view v-if="workbenchGroupExpanded(group)" class="manager-workbench-row-list">
+                  <button v-for="row in group.rows" :key="row.key" class="manager-workbench-row" @click="openWorkbenchOrder(row)">
+                    <view class="manager-workbench-row-copy">
+                      <text>{{ workbenchRequestNo(row) }}</text>
+                      <text>{{ row.workbenchTypeLabel || '采购任务' }} · {{ workbenchRowMeta(row) }}</text>
+                    </view>
+                    <text :class="['status-pill', workbenchTone(row.tone)]">{{ row.status }}</text>
+                  </button>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <purchase-manager-exception-workbench
+            v-if="managerExceptionLoading || managerExceptionError || managerExceptionRows.length || managerExceptionArchivedRows.length"
+            :items="managerExceptionRows"
+            :archived-items="managerExceptionArchivedRows"
+            :launch-orders="managerExceptionLaunchOrders"
+            :loading="managerExceptionLoading"
+            :error="managerExceptionError"
+            :warning="managerExceptionWarning"
+            :submitting-key="managerExceptionSubmittingKey"
+            @refresh="loadManagerExceptionTodos()"
+            @submit="submitManagerExceptionApproval"
+          />
 
           <view id="manager-dashboard-history" class="panel approval-history-panel-mobile">
             <view class="panel-head">
@@ -1437,10 +1437,79 @@ const approvalActionDisabled = computed(() => (
   !canOpenApproval(selectedApproval.value || {})
 ))
 
+const MOBILE_STATUS_LABELS = Object.freeze({
+  pending_match: '待匹配',
+  pending: '待处理',
+  pending_split: '待拆单',
+  split_pending: '待拆单',
+  pending_receive_site: '待收货点',
+  split_grouped: '待拆单',
+  draft: '草稿',
+  created: '已创建',
+  quote_pending: '待报价',
+  pending_quote: '待报价',
+  quote_collecting: '待报价',
+  published: '待报价',
+  awaiting_quote: '待报价',
+  inquiry_sent: '待报价',
+  requires_quote: '待询价',
+  unpriced: '待询价',
+  pending_order: '待下单',
+  pending_decision: '待决策',
+  decision_pending: '待决策',
+  awaiting_backend_order: '待下单',
+  pending_approval: '待审批',
+  approval_pending: '待审批',
+  price_approval_pending: '价格待审批',
+  accepted: '已接单',
+  order_accepted: '已接单',
+  supplier_order_accepted: '已接单',
+  tracking: '跟单中',
+  followup: '跟单中',
+  shipping: '发货中',
+  delivering: '配送中',
+  arrival_pending: '待到货',
+  partially_received: '部分到货',
+  completed: '已完成',
+  closed: '已关闭',
+  done: '已完成',
+  exception: '异常',
+  blocked: '已阻塞',
+  failed: '失败',
+  rejected: '已驳回',
+  cancelled: '已取消',
+  canceled: '已取消'
+})
+const MOBILE_APPROVAL_STATUS_LABELS = Object.freeze({
+  ...MOBILE_STATUS_LABELS,
+  pending: '待审批',
+  active: '待审批',
+  submitted: '已提交',
+  approved: '已通过',
+  approve: '已通过',
+  completed: '已完成',
+  rejected: '已驳回',
+  reject: '已驳回'
+})
+function statusCodeKey(value) {
+  return firstText(value).toLowerCase().replace(/[\s-]+/g, '_')
+}
+function localizedMobileStatus(value, fallback = '', labels = MOBILE_STATUS_LABELS) {
+  const text = firstText(value)
+  if (!text) return fallback
+  return labels[statusCodeKey(text)] || text
+}
+function firstLocalizedMobileStatus(values = [], fallback = '', labels = MOBILE_STATUS_LABELS) {
+  for (const value of values) {
+    const text = firstText(value)
+    if (text) return localizedMobileStatus(text, fallback, labels)
+  }
+  return fallback
+}
 function approvalKey(row = {}) { return firstText(row.taskId, row.task_id, row.requestId, row.request_id, row.businessKey, row.businessNo, JSON.stringify(row)) }
 function approvalNo(row = {}) { return firstText(row.businessNo, row.business_no, row.requestNo, row.request_no, row.businessKey, row.orderNo, row.order_no, '待审批单据') }
 function approvalTitle(row = {}) { return firstText(row.title, row.summary, row.description, row.businessTypeLabel, '采购审批') }
-function approvalStatus(row = {}) { return firstText(row.statusLabel, row.status_label, row.status, '待审批') }
+function approvalStatus(row = {}) { return firstLocalizedMobileStatus([row.statusLabel, row.status_label, row.status], '待审批', MOBILE_APPROVAL_STATUS_LABELS) }
 function approvalBusinessType(row = {}) {
   return localizedApprovalBusinessType(firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.business_type, row.processName, '采购审批'))
 }
@@ -1475,7 +1544,7 @@ function orderNo(row = {}) {
   ], '未命名单据')
 }
 function orderMoldNo(row = {}) { const payload = orderPayload(row); return firstText(purchaseOrderMoldNo(row), row.projectNo, row.project_no, payload.projectNo, payload.project_no) }
-function orderStatus(row = {}) { const payload = orderPayload(row); return firstText(row.statusLabel, row.status_label, row.currentStatusLabel, row.status, payload.statusLabel, payload.status, '状态未知') }
+function orderStatus(row = {}) { const payload = orderPayload(row); return firstLocalizedMobileStatus([row.statusLabel, row.status_label, row.currentStatusLabel, row.status, payload.statusLabel, payload.status], '状态未知') }
 function orderTitle(row = {}) { return firstText(row.title, row.summary, row.description, orderNo(row)) }
 function orderSupplier(row = {}) { const payload = orderPayload(row); return firstText(row.supplierName, row.supplier_name, payload.supplierName, payload.supplier_name) }
 function orderBusinessType(row = {}) { return firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.business_type, row.orderType) }
@@ -1706,8 +1775,10 @@ function managerWorkbenchStatusFromRow(row = {}) {
   if (managerWorkbenchHasPendingAcceptance(row) || (stage === 'purchase' && !hasState(['accepted', 'order_accepted', 'supplier_order_accepted', 'rejected', 'order_rejected', 'supplier_rejected']))) return { label: '待接单', tone: 'accepting' }
   if (hasState(['accepted', 'order_accepted', 'supplier_order_accepted', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', 'closed', 'completed', 'done']) || managerWorkbenchHasText(row, (value) => /已接单|跟单中|已发货|发货中/.test(value))) return { label: '跟单中', tone: 'done' }
   if (hasState(['pending_order', 'pending_decision', 'decision_pending', 'route_failed', 'route_partially_failed', 'awaiting_backend_order']) || managerWorkbenchHasText(row, (value) => /待下单|未下单|待决策/.test(value))) return { label: '待下单', tone: 'success' }
+  if (hasState(['pending_match'])) return { label: '待匹配', tone: 'pending' }
   if (hasState(['pending_split', 'split_pending', 'pending_receive_site', 'split_grouped', 'pending', 'draft', 'created'])) return { label: '待拆单', tone: 'pending' }
-  return { label: status && status !== '待处理' ? status : '待拆单', tone: 'pending' }
+  const label = localizedMobileStatus(status, '待拆单')
+  return { label: label && label !== '待处理' ? label : '待拆单', tone: 'pending' }
 }
 function aggregateManagerWorkbenchStatus(rows = []) {
   const statuses = rows.map(managerWorkbenchStatusFromRow)
@@ -2240,9 +2311,52 @@ function approvalContextValue(...keys) {
   }
   return undefined
 }
-function summaryDisplay(value, fallback = '-') {
-  if (value === undefined || value === null || String(value).trim() === '') return fallback
-  return String(value)
+const SUMMARY_OBJECT_TEXT_KEYS = [
+  'requestTitle',
+  'request_title',
+  'title',
+  'label',
+  'name',
+  'text',
+  'displayName',
+  'display_name',
+  'summary',
+  'content',
+  'description',
+  'desc',
+  'value',
+  'code',
+  'no'
+]
+const SUMMARY_DATE_KEYS = new Set(['expectedDate'])
+function summaryPlainText(value, depth = 0) {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'object') return String(value).trim()
+  if (Array.isArray(value)) {
+    return value.map((item) => summaryPlainText(item, depth + 1)).filter(Boolean).join('、')
+  }
+  if (depth > 3) return ''
+  for (const key of SUMMARY_OBJECT_TEXT_KEYS) {
+    const text = summaryPlainText(value[key], depth + 1)
+    if (text) return text
+  }
+  return ''
+}
+function summaryDateDisplay(value, fallback = '-') {
+  const text = summaryPlainText(value)
+  if (!text) return fallback
+  const matched = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/)
+  if (!matched) return text.replace('T', '日').replace(/\.\d+(Z|[+-]\d{2}:?\d{2})?$/, '')
+  const [, year, month, day, hour, minute, second] = matched
+  const date = `${year}-${month}-${day}`
+  if (!hour) return date
+  const time = second === undefined ? `${hour}:${minute}` : `${hour}:${minute}:${second}`
+  return `${date}日${time}`
+}
+function summaryDisplay(value, fallback = '-', key = '') {
+  if (SUMMARY_DATE_KEYS.has(key)) return summaryDateDisplay(value, fallback)
+  const text = summaryPlainText(value)
+  return text || fallback
 }
 function purchaseContextSummaryEntries() {
   const rows = approvalMaterialSections.value.flatMap((section) => materialSectionRows(section))
@@ -2254,9 +2368,12 @@ function purchaseContextSummaryEntries() {
   const businessType = summaryDisplay(approvalContextValue('businessType', 'business_type'), '')
   const urgency = summaryDisplay(approvalContextValue('urgencyLevel', 'urgency_level', 'urgentLevel', 'urgent_level'), 'normal').toLowerCase()
   const status = summaryDisplay(approvalContextValue('status', 'taskStatus', 'task_status'), '').toLowerCase()
+  const requestNoValue = approvalContextValue('requestNo', 'request_no', 'businessNo', 'business_no') ?? (selectedApproval.value ? approvalNo(selectedApproval.value) : undefined)
+  const titleRawValue = approvalContextValue('requestTitle', 'request_title', 'title', 'summary')
+  const titleValue = summaryPlainText(titleRawValue) ? titleRawValue : (requestNoValue ?? approvalTitle(selectedApproval.value || {}))
   const entries = [
-    ['requestNo', '申请单号', approvalContextValue('requestNo', 'request_no', 'businessNo', 'business_no') ?? (selectedApproval.value ? approvalNo(selectedApproval.value) : undefined)],
-    ['title', '申请标题', approvalContextValue('requestTitle', 'request_title', 'title', 'summary') ?? approvalTitle(selectedApproval.value || {})],
+    ['requestNo', '申请单号', requestNoValue],
+    ['title', '申请标题', titleValue],
     ['applicant', '申请人', approvalContextValue('applicantName', 'applicant_name', 'submitterName', 'submitter_name', 'createdByName', 'created_by_name')],
     ['department', '申请部门', approvalContextValue('departmentName', 'department_name', 'deptName', 'dept_name', 'department')],
     ['estimatedAmount', '预估金额', approvalContextValue('estimatedAmount', 'estimated_amount', 'estimateAmount', 'estimate_amount', 'totalAmount', 'total_amount')],
@@ -2268,7 +2385,7 @@ function purchaseContextSummaryEntries() {
     ['status', '审批状态', APPROVAL_SUMMARY_STATUS_LABELS[status] || status],
     ['remark', '备注', approvalContextValue('remark', 'comment', 'opinion')]
   ]
-  return entries.map(([key, label, value]) => ({ key, label, value: summaryDisplay(value) }))
+  return entries.map(([key, label, value]) => ({ key, label, value: summaryDisplay(value, '-', key) }))
 }
 function openPurchaseDetails() { approvalMaterialPopup.value?.open('bottom') }
 

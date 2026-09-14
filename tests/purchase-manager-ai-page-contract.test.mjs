@@ -93,7 +93,7 @@ test('采购主管待办使用网页端完整的工作台、审批历史和对�
   assert.match(page, /reconcileError/)
 })
 
-test('采购主管待办按网页端的工作台、审批和已处理记录顺序展示', () => {
+test('采购主管待办按审批、工作台和已处理记录顺序展示', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const workbenchIndex = page.indexOf('<text class="panel-title">模具采购待办</text>')
   const approvalIndex = page.indexOf('<text class="panel-title">采购主管审批</text>')
@@ -102,7 +102,7 @@ test('采购主管待办按网页端的工作台、审批和已处理记录顺�
   const reconcileIndex = page.indexOf('<text class="panel-title">发起对账</text>')
 
   assert.ok(workbenchIndex >= 0)
-  assert.ok(workbenchIndex < approvalIndex && approvalIndex < historyIndex && historyIndex < currentTaskIndex && currentTaskIndex < reconcileIndex)
+  assert.ok(approvalIndex < workbenchIndex && workbenchIndex < historyIndex && historyIndex < currentTaskIndex && currentTaskIndex < reconcileIndex)
   assert.match(page, /class="web-empty-state"/)
   assert.match(page, /采购主管审批/)
   assert.match(page, /审批结果与处理意见/)
@@ -146,7 +146,7 @@ test('采购主管待办按网页端的工作台、审批和已处理记录顺�
   assert.doesNotMatch(page, /<text class="panel-title">AI待办<\/text>/)
   assert.doesNotMatch(page, /class="panel compact-panel"/)
   assert.match(page, /purchaseAiWorkbenchApi/)
-  assert.ok(page.indexOf('<purchase-manager-exception-workbench') < approvalIndex)
+  assert.ok(page.indexOf('<purchase-manager-exception-workbench') > workbenchIndex)
 })
 
 test('采购主管页面实际导入的 API 提供已处理记录方法', () => {
