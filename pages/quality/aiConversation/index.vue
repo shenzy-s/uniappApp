@@ -730,6 +730,7 @@
     </uni-popup>
 
     <QualityDispatchPopup ref="qualityDispatchPopup" @updated="loadQualityDispatchTodos" />
+    <QualityArchivePopup ref="qualityArchivePopup" @updated="loadQualityDispatchTodos" />
 
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
@@ -791,6 +792,7 @@ import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { qualityAiConversationApi } from '../api/quality/aiConversation'
 import { exceptionApi } from '../api/quality/exception'
 import QualityDispatchPopup from '../components/QualityDispatchPopup.vue'
+import QualityArchivePopup from '../components/QualityArchivePopup.vue'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
@@ -901,6 +903,7 @@ const qualityDispatchFilterDepartment = ref('')
 const qualityDispatchFilterStage = ref('')
 const ensuringQualityDispatchKey = ref('')
 const qualityDispatchPopup = ref(null)
+const qualityArchivePopup = ref(null)
 const workflowSubmitting = ref(false)
 const qualityDetailPopup = ref(null)
 const activeQualityDetailTask = ref(null)
@@ -2268,6 +2271,10 @@ async function openQualityDispatchTodo(item) {
   const actionMode = qualityDispatchActionMode(item, { viewerRoleKey: 'quality_user', viewerUserId: qualityDispatchCurrentUserId() })
   if (actionMode === 'dispatch' || qualityDispatchStage(item) === 'pending_quality_dispatch') {
     await openQualityDispatchForm({ repairId, repairNo, exceptionId, item })
+    return
+  }
+  if (actionMode === 'archive') {
+    await qualityArchivePopup.value?.open?.({ repairId, repairNo, exceptionId, item })
     return
   }
   const target = resolveRepairMobilePath({
