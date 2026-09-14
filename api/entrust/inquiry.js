@@ -93,7 +93,6 @@ export const entrustInquiryApi = {
     return executeRequest(
       () => http.post(`/entrust/inquiry/${encodeURIComponent(inquiryId)}/buyer-quote`, {
         ourQuoteAmount: data.ourQuoteAmount,
-        autoAcceptMinAmount: data.autoAcceptMinAmount,
         autoAcceptMaxAmount: data.autoAcceptMaxAmount,
       }),
       '保存采购报价与区间失败',

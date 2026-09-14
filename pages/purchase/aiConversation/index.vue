@@ -5783,7 +5783,6 @@ function purchaseTodoOutsourceMetrics(row = {}, flow = {}, statusCode = '') {
   const deliveryDate = purchaseTodoFlowValue(flow, 'deliveryDate', 'delivery_date')
   const referenceAmount = purchaseTodoFlowValue(flow, 'referenceTotalAmount', 'reference_total_amount')
   const ourQuoteAmount = purchaseTodoFlowValue(flow, 'ourQuoteAmount', 'our_quote_amount')
-  const minAmount = purchaseTodoFlowValue(flow, 'autoAcceptMinAmount', 'auto_accept_min_amount')
   const maxAmount = purchaseTodoFlowValue(flow, 'autoAcceptMaxAmount', 'auto_accept_max_amount')
   const finalAmount = purchaseTodoFlowValue(flow, 'finalDealAmount', 'final_deal_amount')
   const awardedAmount = purchaseTodoFlowValue(flow, 'awardedAmount', 'awarded_amount')
@@ -5802,8 +5801,8 @@ function purchaseTodoOutsourceMetrics(row = {}, flow = {}, statusCode = '') {
   } else if (referenceAmount !== null && referenceAmount !== undefined) {
     metrics.push({ label: '核算价', value: purchaseTodoMoney(referenceAmount) })
   }
-  if (metrics.length < 3 && minAmount !== null && minAmount !== undefined && maxAmount !== null && maxAmount !== undefined) {
-    metrics.push({ label: '接单区间', value: `${purchaseTodoMoney(minAmount)}~${purchaseTodoMoney(maxAmount)}` })
+  if (metrics.length < 3 && maxAmount !== null && maxAmount !== undefined) {
+    metrics.push({ label: '接单上限', value: purchaseTodoMoney(maxAmount) })
   }
   return metrics
 }
@@ -6110,16 +6109,13 @@ function purchaseTodoOverviewEntries(card = {}) {
   const deliveryDate = purchaseTodoFlowValue(flow, 'deliveryDate', 'delivery_date')
   const referenceAmount = purchaseTodoFlowValue(flow, 'referenceTotalAmount', 'reference_total_amount')
   const ourQuoteAmount = purchaseTodoFlowValue(flow, 'ourQuoteAmount', 'our_quote_amount')
-  const minAmount = purchaseTodoFlowValue(flow, 'autoAcceptMinAmount', 'auto_accept_min_amount')
   const maxAmount = purchaseTodoFlowValue(flow, 'autoAcceptMaxAmount', 'auto_accept_max_amount')
   const awardedAmount = purchaseTodoFlowValue(flow, 'awardedAmount', 'awarded_amount')
   const finalAmount = purchaseTodoFlowValue(flow, 'finalDealAmount', 'final_deal_amount')
   if (deliveryDate) entries.push({ label: '交期', value: purchaseTodoShortDate(deliveryDate) })
   if (referenceAmount !== null && referenceAmount !== undefined) entries.push({ label: '核算价', value: purchaseTodoMoney(referenceAmount) })
   if (ourQuoteAmount !== null && ourQuoteAmount !== undefined) entries.push({ label: '我方报价', value: purchaseTodoMoney(ourQuoteAmount) })
-  if (minAmount !== null && minAmount !== undefined && maxAmount !== null && maxAmount !== undefined) {
-    entries.push({ label: '直接接单区间', value: `${purchaseTodoMoney(minAmount)} ~ ${purchaseTodoMoney(maxAmount)}` })
-  }
+  if (maxAmount !== null && maxAmount !== undefined) entries.push({ label: '直接接单上限', value: purchaseTodoMoney(maxAmount) })
   if (awardedAmount !== null && awardedAmount !== undefined) entries.push({ label: '加工商报价', value: purchaseTodoMoney(awardedAmount) })
   if (finalAmount !== null && finalAmount !== undefined) entries.push({ label: '成交价', value: purchaseTodoMoney(finalAmount) })
   if (processor) entries.push({ label: card.domain === 'outsource' ? '加工商' : '供应商', value: processor })
@@ -6179,7 +6175,7 @@ function purchaseTodoFlowSteps(card = {}) {
       ? ['pending_award', '定标下单', '选择加工商并提交下单审批']
       : ['pending_final_price', '确认成交价', '超区间时由采购填写成交价']
     const stages = [
-      ['pending_buyer_quote', '填写采购报价', '填写我方报价与直接接单区间'],
+      ['pending_buyer_quote', '填写采购报价', '填写我方报价与直接接单上限'],
       ['pending_inquiry_send', '发送加工商询价', '选择加工商并发出询价'],
       ['pending_supplier_quote', '加工商报价', '等待加工商提交报价'],
       decisionStage,

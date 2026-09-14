@@ -187,22 +187,17 @@ export function normalizeInquiryCandidates(payload) {
 
 export function validateBuyerQuoteValues(values = {}) {
   const ourQuoteAmount = entrustNumber(values.ourQuoteAmount)
-  const autoAcceptMinAmount = entrustNumber(values.autoAcceptMinAmount)
   const autoAcceptMaxAmount = entrustNumber(values.autoAcceptMaxAmount)
-  if (ourQuoteAmount == null || autoAcceptMinAmount == null || autoAcceptMaxAmount == null) {
-    return { valid: false, message: '请填写我方报价与直接接单区间' }
+  if (ourQuoteAmount == null || autoAcceptMaxAmount == null) {
+    return { valid: false, message: '请填写我方报价与直接接单上限' }
   }
-  if (ourQuoteAmount <= 0 || autoAcceptMinAmount <= 0 || autoAcceptMaxAmount <= 0) {
-    return { valid: false, message: '报价与区间金额必须大于 0' }
-  }
-  if (autoAcceptMinAmount > autoAcceptMaxAmount) {
-    return { valid: false, message: '区间下限不能高于上限' }
+  if (ourQuoteAmount <= 0 || autoAcceptMaxAmount <= 0) {
+    return { valid: false, message: '报价与上限金额必须大于 0' }
   }
   return {
     valid: true,
     values: {
       ourQuoteAmount: Number(ourQuoteAmount.toFixed(2)),
-      autoAcceptMinAmount: Number(autoAcceptMinAmount.toFixed(2)),
       autoAcceptMaxAmount: Number(autoAcceptMaxAmount.toFixed(2)),
     },
   }

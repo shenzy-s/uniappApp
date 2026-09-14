@@ -20,6 +20,9 @@ test('采购端具备填报价、选加工商和发询价完整待办', () => {
   assert.match(sheet, /sendInquiry/)
   assert.match(sheet, /selectedSupplierIds/)
   assert.match(sheet, /inquiryStatus/)
+  assert.doesNotMatch(sheet, /直接接单区间下限/)
+  assert.doesNotMatch(sheet, /handlePriceInput\('autoAcceptMinAmount'/)
+  assert.match(sheet, /直接接单区间上限/)
 
   const manifest = JSON.parse(read('manifest.json'))
   const ignoredFiles = manifest['mp-weixin'].packOptions.ignore.map((item) => item.value)
@@ -52,4 +55,9 @@ test('采购价格归一化兼容蛇形字段且空金额保持 null', async () 
   assert.equal(adapter.buyerQuoteDecimalInputText('2e-1'), '0.2')
   assert.equal(adapter.buyerQuoteDecimalInputText('￥1a2.3-4'), '12.34')
   assert.equal(adapter.buyerQuoteDecimalInputText(''), '')
+  assert.deepEqual(adapter.validateBuyerQuoteValues({ ourQuoteAmount: '12.3', autoAcceptMaxAmount: '20' }), {
+    valid: true,
+    values: { ourQuoteAmount: 12.3, autoAcceptMaxAmount: 20 },
+  })
+  assert.equal(adapter.validateBuyerQuoteValues({ ourQuoteAmount: '12.3', autoAcceptMaxAmount: '' }).valid, false)
 })
