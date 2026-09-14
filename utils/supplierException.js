@@ -1,10 +1,14 @@
 export const SUPPLIER_EXCEPTION_DECISIONS = [
-  { label: '退款/退货', value: 'refund_return' },
+  { label: '退货', value: 'refund_return' },
   { label: '补价', value: 'supplement_price' },
   { label: '换货/补料', value: 'replacement' },
-  { label: '无需调整', value: 'no_adjustment' },
-  { label: '部分调整', value: 'partial_adjustment' }
+  { label: '其它', value: 'other' }
 ]
+
+function normalizeSupplierExceptionDecision(value) {
+  const decision = String(value || '').trim()
+  return ['no_adjustment', 'partial_adjustment'].includes(decision) ? 'other' : decision
+}
 
 function record(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
@@ -190,6 +194,9 @@ function sameLine(left = {}, right = {}) {
 function lineLabel(line = {}, index = 0) {
   const material = [line.materialNo, line.materialName].filter(Boolean).join(' · ')
   const part = [line.partNo, line.partName].filter(Boolean).join(' · ')
+  // Some ERP rows use the same code/name pair for both material and part.
+  // Showing both fields makes the supplier see a misleading duplicated part.
+  if (material && part && material === part) return material
   return [material, part].filter(Boolean).join(' / ') || `订单明细 ${index + 1}`
 }
 
@@ -316,17 +323,18 @@ export function supplierExceptionEvidenceRows(card = {}) {
 }
 
 export function supplierExceptionSettlementMode(decision) {
-  switch (String(decision || '').trim()) {
-    case 'refund_return': return 'line_amount'
+  switch (normalizeSupplierExceptionDecision(decision)) {
+    case 'refund_return':
     case 'supplement_price':
-    case 'partial_adjustment': return 'total_amount'
+      return 'total_amount'
     case 'replacement': return 'quantity_only'
     default: return 'none'
   }
 }
 
 export function supplierExceptionDecisionLabel(value) {
-  return SUPPLIER_EXCEPTION_DECISIONS.find((item) => item.value === String(value || ''))?.label || String(value || '').trim() || '-'
+  const decision = normalizeSupplierExceptionDecision(value)
+  return SUPPLIER_EXCEPTION_DECISIONS.find((item) => item.value === decision)?.label || decision || '-'
 }
 
 export function supplierExceptionStatusLabel(status, archived = false, subStatus = '', replacementDeliveryNo = '') {
@@ -445,26 +453,33 @@ export function normalizeSupplierExceptionCards(rows = [], archiveMode = 'active
 }
 
 export function createSupplierExceptionReplyForm(card = {}) {
+  const decision = normalizeSupplierExceptionDecision(card.handlingDecision) || 'replacement'
   return {
-    decision: card.handlingDecision || 'replacement',
+    decision,
     deliveryDate: card.initialDeliveryDate || '',
     taxIncluded: card.initialTaxIncluded !== false,
     currency: card.initialCurrency || 'CNY',
     overallAmount: card.initialAmount ?? '',
+    returnAmountNegotiation: decision === 'refund_return' && Number(card.initialAmount || 0) > 0,
     remark: card.initialRemark || '',
     lineItems: (card.initialLineItems || []).map((line) => ({ ...line }))
   }
 }
 
+function hasFinancialAdjustment(form = {}) {
+  const decision = normalizeSupplierExceptionDecision(form.decision)
+  return decision === 'supplement_price' || (decision === 'refund_return' && form.returnAmountNegotiation === true)
+}
+
 export function supplierExceptionDecisionOptions(card = {}) {
   return ['deduction', 'supplier_choice'].includes(card.collaborationMode)
     ? SUPPLIER_EXCEPTION_DECISIONS
-    : SUPPLIER_EXCEPTION_DECISIONS.filter((item) => ['replacement', 'no_adjustment'].includes(item.value))
+    : SUPPLIER_EXCEPTION_DECISIONS.filter((item) => ['replacement', 'other'].includes(item.value))
 }
 
 export function validateSupplierExceptionReply(card = {}, form = {}) {
   if (!form.decision) return '请选择处理方式'
-  if (!dateOnly(form.deliveryDate)) return '请选择预计交期'
+  if (['refund_return', 'replacement'].includes(normalizeSupplierExceptionDecision(form.decision)) && !dateOnly(form.deliveryDate)) return '请选择预计交期'
   if (!String(form.remark || '').trim()) return '请填写方案说明'
   const settlementMode = supplierExceptionSettlementMode(form.decision)
   const lineItems = list(form.lineItems)
@@ -472,29 +487,24 @@ export function validateSupplierExceptionReply(card = {}, form = {}) {
     const invalidLine = !lineItems.length || lineItems.some((line) => {
       const quantity = Number(line.quantity)
       if (!line.lineKey || !Number.isFinite(quantity) || quantity <= 0 || !Number.isInteger(quantity)) return true
-      if (settlementMode !== 'line_amount') return false
-      const unitPriceText = String(line.unitPrice ?? '').trim()
-      const unitPrice = Number(unitPriceText)
-      return !unitPriceText || !Number.isFinite(unitPrice) || unitPrice < 0
+      return false
     })
-    if (invalidLine) return settlementMode === 'line_amount'
-      ? '请至少保留一行物料/零件，并填写大于 0 的整数数量和不小于 0 的单价'
-      : '请至少保留一行物料/零件，并填写大于 0 的整数数量'
+    if (invalidLine) return '请至少保留一行物料/零件，并填写大于 0 的整数数量'
   }
-  if (['line_amount', 'total_amount'].includes(settlementMode) && !String(form.currency || '').trim()) return '请填写币种'
-  if (settlementMode === 'line_amount') {
-    const total = lineItems.reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.unitPrice || 0), 0)
-    if (!Number.isFinite(total) || total <= 0) return '请填写处理数量和单价'
-  }
-  if (settlementMode === 'total_amount') {
+  if (hasFinancialAdjustment(form) && !String(form.currency || '').trim()) return '请填写币种'
+  if (hasFinancialAdjustment(form)) {
     const total = Number(form.overallAmount)
-    if (!Number.isFinite(total) || total <= 0) return '请填写大于 0 的协商总额'
+    if (!Number.isFinite(total) || total <= 0) {
+      return normalizeSupplierExceptionDecision(form.decision) === 'refund_return'
+        ? '请填写大于 0 的赔偿/补差金额'
+        : '请填写大于 0 的协商总额'
+    }
   }
   return ''
 }
 
-function submittedLine(line = {}, includePrice = false) {
-  const value = compact({
+function submittedLine(line = {}) {
+  return compact({
     lineKey: line.lineKey,
     purchaseOrderDetailId: line.purchaseOrderDetailId,
     orderDetailId: line.orderDetailId,
@@ -511,8 +521,6 @@ function submittedLine(line = {}, includePrice = false) {
     unit: line.unit,
     isExceptionMainDetail: line.isExceptionMainDetail
   })
-  if (includePrice) value.unitPrice = Number(line.unitPrice)
-  return value
 }
 
 export function buildSupplierExceptionReplyPayload(card = {}, form = {}) {
@@ -521,7 +529,7 @@ export function buildSupplierExceptionReplyPayload(card = {}, form = {}) {
   const settlementMode = supplierExceptionSettlementMode(form.decision)
   const lineItems = settlementMode === 'none'
     ? undefined
-    : list(form.lineItems).map((line) => submittedLine(line, settlementMode === 'line_amount'))
+    : list(form.lineItems).map((line) => submittedLine(line))
   const payload = compact({
     ...(card.binding || {}),
     decision: form.decision,
@@ -530,12 +538,10 @@ export function buildSupplierExceptionReplyPayload(card = {}, form = {}) {
     supplierReplyRemark: String(form.remark || '').trim(),
     idempotencyKey: `erp-exception:${card.exceptionId}:supplier-reply:${card.binding?.proposalVersion ?? 1}:${card.binding?.expectedVersion ?? 0}`
   })
-  if (['line_amount', 'total_amount'].includes(settlementMode)) {
+  if (hasFinancialAdjustment(form)) {
     payload.currency = String(form.currency || '').trim().toUpperCase()
     payload.supplierProposedTaxIncluded = Boolean(form.taxIncluded)
-    payload.supplierProposedAmount = settlementMode === 'line_amount'
-      ? Number(lineItems.reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.unitPrice || 0), 0).toFixed(2))
-      : Number(form.overallAmount)
+    payload.supplierProposedAmount = Number(form.overallAmount)
   }
   return payload
 }

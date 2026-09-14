@@ -89,64 +89,66 @@
                     <view class="exception-picker-value">{{ formFor(card).decisionLabel }}<uni-icons type="bottom" size="13" color="#64748b" /></view>
                   </picker>
                 </view>
-                <view class="exception-field">
-                  <text><text class="required">*</text>预计交期</text>
+                <view v-if="requiresDeliveryDate(card)" class="exception-field">
+                  <text><text class="required">*</text>{{ deliveryDateLabel(card) }}</text>
                   <picker mode="date" :value="formFor(card).deliveryDate" @change="changeFormValue(card, 'deliveryDate', $event.detail.value)">
                     <view :class="['exception-picker-value', { placeholder: !formFor(card).deliveryDate }]">
                       {{ formFor(card).deliveryDate || '请选择日期' }}<uni-icons type="calendar" size="14" color="#64748b" />
                     </view>
                   </picker>
                 </view>
-              </view>
-
-              <template v-if="settlementMode(card) !== 'none'">
-                <view class="exception-lines-heading">
-                  <view><text>物料 / 零件明细</text><text>处理数量必须为大于 0 的整数</text></view>
-                  <button :disabled="!canAddLine(card)" @click="addLine(card)">
-                    <uni-icons type="plusempty" size="14" color="#2563eb" /><text>添加明细</text>
-                  </button>
-                </view>
-                <view class="exception-lines">
-                  <view v-for="(line, lineIndex) in formFor(card).lineItems" :key="`${card.id}:${lineIndex}`" class="exception-line">
-                    <view class="exception-line-number">{{ lineIndex + 1 }}</view>
-                    <view class="exception-line-fields">
-                      <picker :range="card.lineOptions" range-key="label" :value="lineOptionIndex(card, line)" @change="changeLineOption(card, lineIndex, $event)">
-                        <view class="exception-picker-value line-picker">{{ line.label || '选择物料/零件' }}<uni-icons type="bottom" size="13" color="#64748b" /></view>
-                      </picker>
-                      <view class="exception-line-meta">
-                        <text>订单数量 {{ quantityText(line.orderQuantity || line.requestedQuantity, line.unit) }}</text>
-                        <text>{{ line.unit || '单位未标明' }}</text>
-                      </view>
-                      <view class="exception-line-inputs">
-                        <label><text>对应数量</text><input type="number" inputmode="numeric" :value="line.quantity" placeholder="数量" @input="changeLineValue(card, lineIndex, 'quantity', $event.detail.value)" /></label>
-                        <label v-if="settlementMode(card) === 'line_amount'"><text>单价</text><input type="digit" inputmode="decimal" :value="line.unitPrice" placeholder="单价" @input="changeLineValue(card, lineIndex, 'unitPrice', $event.detail.value)" /></label>
-                      </view>
-                    </view>
-                    <button class="exception-line-remove" :disabled="formFor(card).lineItems.length <= 1" @click="removeLine(card, lineIndex)">
-                      <uni-icons type="trash" size="16" color="#94a3b8" />
-                    </button>
-                  </view>
-                </view>
-              </template>
-
-              <view v-if="hasFinancialAdjustment(card)" class="exception-money-card">
-                <view class="exception-tax-field">
+                <view v-else-if="hasFinancialAdjustment(card)" class="exception-field">
                   <text><text class="required">*</text>报价口径</text>
-                  <view>
+                  <view class="exception-tax-options">
                     <button :class="{ active: formFor(card).taxIncluded }" @click="changeFormValue(card, 'taxIncluded', true)">含税</button>
                     <button :class="{ active: !formFor(card).taxIncluded }" @click="changeFormValue(card, 'taxIncluded', false)">未税</button>
                     <text v-if="formFor(card).taxIncluded">税率 13%</text>
                   </view>
                 </view>
+              </view>
+
+              <template v-if="settlementMode(card) !== 'none'">
+                <view class="exception-lines-heading">
+                  <view><text>物料 / 零件明细</text><text>处理数量必须为大于 0 的整数</text></view>
+                </view>
+                <view class="exception-lines">
+                  <view v-for="(line, lineIndex) in formFor(card).lineItems" :key="`${card.id}:${lineIndex}`" class="exception-line">
+                    <view class="exception-line-number">{{ lineIndex + 1 }}</view>
+                    <view class="exception-line-fields">
+                      <view class="exception-picker-value line-picker readonly-line">{{ line.label || '物料/零件' }}</view>
+                      <view class="exception-line-meta">
+                        <text>订单数量 {{ quantityText(line.orderQuantity || line.requestedQuantity, line.unit) }}</text>
+                        <text>{{ line.unit || '单位未标明' }}</text>
+                      </view>
+                      <view class="exception-line-inputs">
+                        <label><text>{{ lineQuantityLabel(card) }}</text><input type="number" inputmode="numeric" :value="line.quantity" placeholder="数量" @input="changeLineValue(card, lineIndex, 'quantity', $event.detail.value)" /></label>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+              </template>
+
+              <view v-if="isReturnDecision(card)" class="exception-money-card">
+                <view class="exception-tax-field">
+                  <text>是否金额协商</text>
+                  <view>
+                    <button :class="{ active: !formFor(card).returnAmountNegotiation }" @click="changeFormValue(card, 'returnAmountNegotiation', false)">否</button>
+                    <button :class="{ active: formFor(card).returnAmountNegotiation }" @click="changeFormValue(card, 'returnAmountNegotiation', true)">是</button>
+                    <text>{{ formFor(card).returnAmountNegotiation ? '填写赔偿/补差金额' : '仅办理退货，不走金额审批' }}</text>
+                  </view>
+                </view>
+                <text v-if="!hasFinancialAdjustment(card)" class="exception-no-settlement">结算信息：无赔偿/补差金额</text>
+              </view>
+
+              <view v-if="hasFinancialAdjustment(card)" class="exception-money-card">
                 <view class="exception-form-grid">
                   <label class="exception-field">
                     <text><text class="required">*</text>币种</text>
                     <input :value="formFor(card).currency" maxlength="12" placeholder="CNY" @input="changeFormValue(card, 'currency', String($event.detail.value || '').toUpperCase())" />
                   </label>
                   <label class="exception-field">
-                    <text><text class="required">*</text>{{ settlementMode(card) === 'total_amount' ? '协商总额' : '总计金额' }}</text>
-                    <input v-if="settlementMode(card) === 'total_amount'" type="digit" inputmode="decimal" :value="formFor(card).overallAmount" placeholder="请输入金额" @input="changeFormValue(card, 'overallAmount', $event.detail.value)" />
-                    <view v-else class="exception-readonly-total">{{ formFor(card).currency || 'CNY' }} {{ calculatedTotal(card) || '0.00' }}</view>
+                    <text><text class="required">*</text>{{ isReturnDecision(card) ? '赔偿/补差金额' : '协商总额' }}</text>
+                    <input type="digit" inputmode="decimal" :value="formFor(card).overallAmount" placeholder="请输入金额" @input="changeFormValue(card, 'overallAmount', $event.detail.value)" />
                   </label>
                 </view>
               </view>
@@ -266,7 +268,9 @@ function decisionIndex(card) {
 
 function changeDecision(card, event) {
   const option = decisionOptions(card)[Number(event.detail.value)]
-  if (option) changeFormValue(card, 'decision', option.value)
+  if (!option) return
+  changeFormValue(card, 'decision', option.value)
+  if (option.value !== 'refund_return') changeFormValue(card, 'returnAmountNegotiation', false)
 }
 
 function changeFormValue(card, key, value) {
@@ -278,64 +282,31 @@ function settlementMode(card) {
   return supplierExceptionSettlementMode(ensureForm(card).decision)
 }
 
+function requiresDeliveryDate(card) {
+  return ['refund_return', 'replacement'].includes(ensureForm(card).decision)
+}
+
+function deliveryDateLabel(card) {
+  return ensureForm(card).decision === 'refund_return' ? '预计退货日期' : '预计交期'
+}
+
+function isReturnDecision(card) {
+  return ensureForm(card).decision === 'refund_return'
+}
+
 function hasFinancialAdjustment(card) {
-  return ['line_amount', 'total_amount'].includes(settlementMode(card))
+  const form = ensureForm(card)
+  return form.decision === 'supplement_price' || (form.decision === 'refund_return' && form.returnAmountNegotiation === true)
 }
 
-function lineOptionIndex(card, line) {
-  const index = card.lineOptions.findIndex((option) => option.lineKey === line.lineKey)
-  return Math.max(index, 0)
-}
-
-function changeLineOption(card, lineIndex, event) {
-  const option = card.lineOptions[Number(event.detail.value)]
-  if (!option) return
-  const current = ensureForm(card).lineItems[lineIndex] || {}
-  ensureForm(card).lineItems.splice(lineIndex, 1, {
-    ...option,
-    quantity: current.quantity || option.quantity || option.orderQuantity || '',
-    unitPrice: current.unitPrice || option.unitPrice || ''
-  })
-  formErrors[card.id] = ''
+function lineQuantityLabel(card) {
+  return isReturnDecision(card) ? '退货数量' : '对应数量'
 }
 
 function changeLineValue(card, lineIndex, key, value) {
   const line = ensureForm(card).lineItems[lineIndex]
   if (line) line[key] = value
   formErrors[card.id] = ''
-}
-
-function canAddLine(card) {
-  return ensureForm(card).lineItems.length < card.lineOptions.length
-}
-
-function addLine(card) {
-  const form = ensureForm(card)
-  const used = new Set(form.lineItems.map((line) => line.lineKey))
-  const option = card.lineOptions.find((item) => !used.has(item.lineKey))
-  if (!option) return
-  form.lineItems.push({
-    ...option,
-    quantity: option.quantity || option.orderQuantity || '',
-    unitPrice: option.unitPrice || ''
-  })
-  formErrors[card.id] = ''
-}
-
-function removeLine(card, lineIndex) {
-  const form = ensureForm(card)
-  if (form.lineItems.length <= 1) return
-  form.lineItems.splice(lineIndex, 1)
-  formErrors[card.id] = ''
-}
-
-function calculatedTotal(card) {
-  const total = ensureForm(card).lineItems.reduce((sum, line) => {
-    const quantity = Number(line.quantity || 0)
-    const price = Number(line.unitPrice || 0)
-    return Number.isFinite(quantity) && Number.isFinite(price) ? sum + quantity * price : sum
-  }, 0)
-  return total > 0 ? total.toFixed(2) : ''
 }
 
 function isSubmitting(card) {
@@ -379,7 +350,11 @@ function quantityText(value, unit = '') {
 }
 
 function lineDisplayLabel(line = {}, index = 0) {
-  return line.label || [line.materialNo, line.partNo].filter(Boolean).join(' / ') || `明细 ${index + 1}`
+  if (line.label) return line.label
+  const material = [line.materialNo, line.materialName].filter(Boolean).join(' · ')
+  const part = [line.partNo, line.partName].filter(Boolean).join(' · ')
+  if (material && part && material === part) return material
+  return [material, part].filter(Boolean).join(' / ') || `明细 ${index + 1}`
 }
 
 function sourceEvidenceRows(card = {}) {
@@ -403,7 +378,7 @@ function hasSourceEvidence(card = {}) {
 .exception-panel-copy text:first-child { font-size:26rpx; font-weight:900; color:#172033; }
 .exception-panel-copy text:last-child { color:#64748b; font-size:20rpx; }
 .exception-small-btn { width:auto; min-width:0; height:52rpx; margin:0; padding:0 10rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; white-space:nowrap; display:flex; align-items:center; gap:5rpx; }
-.exception-small-btn::after,.exception-card-head::after,.exception-filter-tabs button::after,.exception-lines-heading button::after,.exception-line-remove::after,.exception-tax-field button::after,.exception-actions button::after { border:0; }
+.exception-small-btn::after,.exception-card-head::after,.exception-filter-tabs button::after,.exception-tax-field button::after,.exception-actions button::after { border:0; }
 .exception-panel-body { padding:0 18rpx 18rpx; border-top:1rpx solid #f8dddd; }
 .exception-filter-tabs { display:flex; gap:12rpx; padding:12rpx 0 14rpx; }
 .exception-filter-tabs button { width:auto; height:54rpx; margin:0; padding:0 18rpx; border:1rpx solid #e2e8f0; border-radius:9rpx; background:#fff; color:#64748b; font-size:21rpx; display:flex; align-items:center; gap:10rpx; }
@@ -444,23 +419,27 @@ function hasSourceEvidence(card = {}) {
 .exception-lines-heading>view { min-width:0; flex:1; display:grid; gap:2rpx; }
 .exception-lines-heading>view text:first-child { color:#172033; font-size:22rpx; font-weight:800; }
 .exception-lines-heading>view text:last-child { color:#94a3b8; font-size:18rpx; }
-.exception-lines-heading button { width:auto; height:50rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; display:flex; align-items:center; gap:4rpx; }
 .exception-lines { display:grid; gap:10rpx; }
 .exception-line { padding:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:9rpx; }
 .exception-line-number { width:34rpx; height:34rpx; border-radius:50%; background:#e2e8f0; color:#475569; font-size:18rpx; font-weight:800; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .exception-line-fields { min-width:0; flex:1; display:grid; gap:8rpx; }
 .line-picker { height:60rpx; background:#fff; }
+.readonly-line { background:#f1f5f9; color:#334155; font-weight:700; }
 .exception-line-meta { display:flex; justify-content:space-between; gap:12rpx; color:#64748b; font-size:18rpx; }
 .exception-line-inputs { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
 .exception-line-inputs label { display:grid; gap:4rpx; color:#64748b; font-size:18rpx; }
 .exception-line-inputs input { height:58rpx; padding:0 12rpx; border:1rpx solid #d8e0ea; border-radius:8rpx; background:#fff; font-size:21rpx; box-sizing:border-box; }
-.exception-line-remove { width:44rpx; height:44rpx; margin:0; padding:0; border:0; background:transparent; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .exception-money-card { margin-top:14rpx; padding:13rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; }
 .exception-tax-field { margin-bottom:12rpx; display:grid; gap:7rpx; color:#475569; font-size:20rpx; }
 .exception-tax-field>view { display:flex; align-items:center; gap:8rpx; }
 .exception-tax-field button { width:auto; height:48rpx; margin:0; padding:0 15rpx; border:1rpx solid #cbd5e1; border-radius:7rpx; background:#fff; color:#64748b; font-size:19rpx; }
 .exception-tax-field button.active { border-color:#4f8a76; background:#eaf5ef; color:#27614e; font-weight:800; }
 .exception-tax-field>view>text { margin-left:auto; color:#64748b; font-size:18rpx; }
+.exception-tax-options { min-height:66rpx; display:flex; align-items:center; gap:8rpx; }
+.exception-tax-options button { width:auto; height:48rpx; margin:0; padding:0 15rpx; border:1rpx solid #cbd5e1; border-radius:7rpx; background:#fff; color:#64748b; font-size:19rpx; }
+.exception-tax-options button.active { border-color:#4f8a76; background:#eaf5ef; color:#27614e; font-weight:800; }
+.exception-tax-options text { margin-left:auto; color:#64748b; font-size:18rpx; white-space:nowrap; }
+.exception-no-settlement { display:block; margin-top:2rpx; color:#39745f; font-size:19rpx; }
 .exception-readonly-total { background:#f1f5f9; font-weight:800; justify-content:flex-start; }
 .exception-remark-field { margin-top:15rpx; display:grid; gap:7rpx; color:#475569; font-size:20rpx; }
 .exception-remark-field textarea { width:100%; height:142rpx; padding:12rpx; border:1rpx solid #d8e0ea; border-radius:9rpx; box-sizing:border-box; color:#172033; font-size:21rpx; }

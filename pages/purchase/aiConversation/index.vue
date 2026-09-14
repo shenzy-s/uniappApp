@@ -179,7 +179,7 @@
                         <view class="supplier-exception-picker-value">{{ supplierExceptionDraft.deliveryDate || '请选择日期' }}</view>
                       </picker>
                     </view>
-                    <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
+                    <view v-if="supplierExceptionDraftHasFinancialAdjustment && supplierExceptionDraftShowsQuoteBasis" class="supplier-exception-form-row">
                       <text>报价口径</text>
                       <view class="supplier-exception-tax-toggle">
                         <button :class="{ active: supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = true">含税</button>
@@ -221,6 +221,12 @@
                       :show-confirm-bar="false"
                     />
                   </label>
+                  <view
+                    v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm' && supplierExceptionDraftHasFinancialAdjustment"
+                    class="supplier-exception-approval-assignee"
+                  >
+                    审批人：采购主管 · {{ supplierExceptionDeductionApproverName(supplierExceptionDetail) }}
+                  </view>
                   <view v-if="!supplierExceptionActionLabel(supplierExceptionDetail)" class="supplier-exception-pending-note">
                     {{ supplierExceptionPendingNote(supplierExceptionDetail) }}
                   </view>
@@ -2516,6 +2522,7 @@ const supplierExceptionDetailLines = computed(() => (
 ))
 const supplierExceptionDraftSettlementMode = computed(() => supplierExceptionBuyerSettlementMode(supplierExceptionDetail.value, supplierExceptionDraft.value.decision))
 const supplierExceptionDraftHasFinancialAdjustment = computed(() => ['line_amount', 'total_amount'].includes(supplierExceptionDraftSettlementMode.value))
+const supplierExceptionDraftShowsQuoteBasis = computed(() => supplierExceptionDraft.value.decision === 'supplement_price')
 const supplierExceptionDraftCalculatedAmount = computed(() => {
   const total = supplierExceptionLineTotal(supplierExceptionDraft.value.lineItems)
   return total === undefined ? '填写明细后自动计算' : `${supplierExceptionDraft.value.currency || 'CNY'} ${total.toFixed(2)}`
@@ -3089,12 +3096,28 @@ function supplierExceptionFactEntries(item = {}) {
 
 function supplierExceptionPendingNote(item = {}) {
   if (supplierExceptionReplacementAwaitingShipment(item)) return '已确认补发，等待供应商发货；供应商发货并完成复检后，再进行归档。'
-  const status = firstText(item.status).toLowerCase()
-  if (status === 'waiting_internal_approval') return '该异常方案正在审批中，审批完成后会同步到这里。'
+  const sources = supplierExceptionSourceRecords(item)
+  const status = firstRecordText(sources, ['status', 'processStatus', 'process_status']).toLowerCase()
+  if (status === 'waiting_internal_approval') {
+    const approverName = firstRecordText(sources, [
+      'assigneeName',
+      'assignee_name',
+      'deductionApproverName',
+      'deduction_approver_name'
+    ]) || '采购主管'
+    return `审批中，审批人：${approverName}`
+  }
   if (['pending_supplier', 'waiting_supplier_reply'].includes(status)) return '已转给供应商处理，等待供应商提交方案。'
   if (['buyer_confirmed', 'supplier_acknowledged'].includes(status)) return '采购已确认处理方案，请继续跟进执行结果或补货发货。'
   if (item.archived) return '该异常已归档，可作为后续对账依据。'
   return '当前异常正在流程中，处理结果会自动同步。'
+}
+
+function supplierExceptionDeductionApproverName(item = {}) {
+  return firstRecordText(supplierExceptionSourceRecords(item), [
+    'deductionApproverName',
+    'deduction_approver_name'
+  ]) || '未配置'
 }
 
 function supplierExceptionLineLabel(line = {}, index = 0) {
@@ -10009,14 +10032,16 @@ function buildSupplierExceptionConfirmPayload(item = {}, draft = supplierExcepti
     ]) ?? supplierExceptionLineTotal(lineItems)
     const amountValue = numericValue(amount)
     payload.currency = firstText(draft.currency) || firstRecordText(sources, ['currency']) || item.initialCurrency || 'CNY'
-    payload.buyerConfirmedTaxIncluded = draft.taxIncluded !== undefined
-      ? Boolean(draft.taxIncluded)
-      : firstText(supplierExceptionFirstRecordValue(sources, [
-      'buyerConfirmedTaxIncluded',
-      'buyer_confirmed_tax_included',
-      'supplierProposedTaxIncluded',
-      'supplier_proposed_tax_included'
-    ]), item.initialTaxIncluded === false ? '0' : '1') !== '0'
+    if (decision === 'supplement_price') {
+      payload.buyerConfirmedTaxIncluded = draft.taxIncluded !== undefined
+        ? Boolean(draft.taxIncluded)
+        : firstText(supplierExceptionFirstRecordValue(sources, [
+          'buyerConfirmedTaxIncluded',
+          'buyer_confirmed_tax_included',
+          'supplierProposedTaxIncluded',
+          'supplier_proposed_tax_included'
+        ]), item.initialTaxIncluded === false ? '0' : '1') !== '0'
+    }
     const draftAmount = numericValue(draft.overallAmount)
     if (draftAmount !== null) payload.buyerConfirmedAmount = draftAmount
     else if (amountValue !== null) payload.buyerConfirmedAmount = amountValue
@@ -12722,6 +12747,16 @@ onUnload(() => {
   color: #475569;
   font-size: 22rpx;
   line-height: 1.5;
+}
+.supplier-exception-approval-assignee {
+  padding: 12rpx 16rpx;
+  border: 1rpx solid #c5d9d3;
+  border-radius: 10rpx;
+  background: #f3f8f6;
+  color: #275f52;
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.45;
 }
 .supplier-exception-popup-actions {
   padding: 16rpx 22rpx calc(16rpx + env(safe-area-inset-bottom));

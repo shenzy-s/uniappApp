@@ -39,6 +39,46 @@ test('supplier exception utility mirrors the ERP supplier reply contract', () =>
   assert.equal(payload.lineItems[0].quantity, 5)
 })
 
+test('supplier exception line labels do not duplicate identical material and part names', () => {
+  const [card] = utility.normalizeSupplierExceptionCards([{
+    exceptionId: 120,
+    status: 'pending_supplier',
+    allowedActions: ['production_exception_supplier_reply'],
+    orderLineOptions: [{
+      orderDetailId: 3001,
+      materialNo: 'B2-05',
+      materialName: '下垫脚',
+      partNo: 'B2-05',
+      partName: '下垫脚',
+      quantity: 1,
+      isExceptionMainDetail: true
+    }]
+  }])
+  assert.equal(card.lineOptions[0].label, 'B2-05 · 下垫脚')
+})
+
+test('supplier exception decisions match the supplier workbench and normalize legacy values', () => {
+  assert.deepEqual(utility.SUPPLIER_EXCEPTION_DECISIONS, [
+    { label: '退货', value: 'refund_return' },
+    { label: '补价', value: 'supplement_price' },
+    { label: '换货/补料', value: 'replacement' },
+    { label: '其它', value: 'other' }
+  ])
+  assert.equal(utility.supplierExceptionDecisionLabel('no_adjustment'), '其它')
+  assert.equal(utility.supplierExceptionDecisionLabel('partial_adjustment'), '其它')
+
+  const [card] = utility.normalizeSupplierExceptionCards([{
+    exceptionId: 121,
+    status: 'pending_supplier',
+    collaborationMode: 'supplier_choice',
+    buyerConfirmedDecision: 'no_adjustment'
+  }])
+  const form = utility.createSupplierExceptionReplyForm(card)
+  assert.equal(form.decision, 'other')
+  form.remark = '其它处理方案'
+  assert.equal(utility.validateSupplierExceptionReply(card, form), '')
+})
+
 test('supplier exception utility preserves archived rows and monetary validation', () => {
   const [card] = utility.normalizeSupplierExceptionCards([{
     exceptionId: 15,
@@ -59,12 +99,23 @@ test('supplier exception utility preserves archived rows and monetary validation
   const form = utility.createSupplierExceptionReplyForm(active)
   form.decision = 'refund_return'
   form.deliveryDate = '2026-08-17'
-  form.remark = '退款'
-  assert.equal(utility.validateSupplierExceptionReply(active, form), '请至少保留一行物料/零件，并填写大于 0 的整数数量和不小于 0 的单价')
-  form.lineItems[0].unitPrice = '10'
+  form.remark = '退货'
+  assert.equal(utility.validateSupplierExceptionReply(active, form), '')
   const payload = utility.buildSupplierExceptionReplyPayload(active, form)
-  assert.equal(payload.supplierProposedAmount, 20)
-  assert.equal(payload.currency, 'CNY')
+  assert.equal(Object.hasOwn(payload, 'supplierProposedAmount'), false)
+  assert.equal(Object.hasOwn(payload, 'currency'), false)
+
+  form.returnAmountNegotiation = true
+  assert.equal(utility.validateSupplierExceptionReply(active, form), '请填写大于 0 的赔偿/补差金额')
+  form.overallAmount = '20'
+  const returnWithAmount = utility.buildSupplierExceptionReplyPayload(active, form)
+  assert.equal(returnWithAmount.supplierProposedAmount, 20)
+  assert.equal(returnWithAmount.currency, 'CNY')
+
+  form.decision = 'supplement_price'
+  form.returnAmountNegotiation = false
+  form.overallAmount = ''
+  assert.equal(utility.validateSupplierExceptionReply(active, form), '请填写大于 0 的协商总额')
 })
 
 test('supplier exception evidence preserves structured dimensions, weights and server verdicts', () => {
@@ -168,6 +219,12 @@ test('supplier page uses one structured exception workbench and the supplier rep
   assert.match(component, /理论\/原重量/)
   assert.match(component, /实收\/入库重量/)
   assert.match(component, /sourceEvidenceRows/)
+  assert.doesNotMatch(component, /添加明细/)
+  assert.doesNotMatch(component, /<picker :range="card\.lineOptions"/)
+  assert.doesNotMatch(component, /exception-line-remove/)
+  assert.doesNotMatch(component, /<text>单价<\/text><input/)
+  assert.match(component, /是否金额协商/)
+  assert.match(component, /赔偿\/补差金额/)
   assert.doesNotMatch(component, /replaceAll\(/)
   assert.doesNotMatch(component, /\b(?:window|document|localStorage)\b/)
   assert.match(api, /async submitSupplierExceptionReply\(payload = \{\}\)/)

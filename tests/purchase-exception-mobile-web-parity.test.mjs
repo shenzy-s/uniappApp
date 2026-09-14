@@ -59,15 +59,28 @@ test('执行阶段展示确认交期、已审批结果和供应商说明', () =>
   assert.match(page, /订单数量 \$\{orderQuantity\} · 涉及数量 \$\{affectedQuantity\} · 单位 \$\{unit\}/)
 })
 
-test('采购异常确认卡提供 Web 端关键编辑字段并提交草稿值', () => {
+test('采购异常确认卡仅在补价时展示并提交报价口径', () => {
   assert.doesNotMatch(page, />处理方式<\/text>/)
   assert.match(page, />确认交期<\/text>/)
-  assert.match(page, />报价口径<\/text>/)
+  assert.match(page, /v-if="supplierExceptionDraftHasFinancialAdjustment && supplierExceptionDraftShowsQuoteBasis"/)
+  assert.match(page, /const supplierExceptionDraftShowsQuoteBasis = computed\(\(\) => supplierExceptionDraft\.value\.decision === 'supplement_price'\)/)
+  assert.match(page, /if \(decision === 'supplement_price'\) \{[\s\S]*?payload\.buyerConfirmedTaxIncluded/)
   assert.match(page, />供应商可见说明<\/text>/)
   assert.match(page, />内部备注<\/text>/)
   assert.match(page, /buildSupplierExceptionConfirmPayload\(item, supplierExceptionDraft\.value\)/)
   assert.match(page, /buyerConfirmedDecision: decision/)
   assert.match(page, /buyerConfirmedDeliveryAt: deliveryDate/)
+})
+
+test('采购异常审批中卡片在底部显示审批人', () => {
+  assert.match(page, /if \(status === 'waiting_internal_approval'\) \{[\s\S]*?审批中，审批人：\$\{approverName\}/)
+  assert.match(page, /'assigneeName',[\s\S]*?'deductionApproverName'/)
+})
+
+test('采购异常确认金额方案在底部显示审批人配置', () => {
+  assert.match(page, /supplierExceptionActionKind\(supplierExceptionDetail\) === 'confirm' && supplierExceptionDraftHasFinancialAdjustment/)
+  assert.match(page, /审批人：采购主管 · \{\{ supplierExceptionDeductionApproverName\(supplierExceptionDetail\) \}\}/)
+  assert.match(page, /function supplierExceptionDeductionApproverName[\s\S]*?'deductionApproverName',[\s\S]*?\|\| '未配置'/)
 })
 
 test('确认方案说明和备注使用撑满卡片的紧凑输入框', () => {

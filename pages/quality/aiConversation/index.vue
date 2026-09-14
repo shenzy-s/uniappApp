@@ -33,17 +33,27 @@
             <text class="view-title">品质人员待办事项</text>
           </view>
 
-          <view v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
+          <view
+            v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length"
+            :class="['quality-dispatch-panel', { expanded: qualityDispatchExpanded }]"
+          >
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
                 <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchStatusSummary }}</text>
               </view>
-              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
+              <view class="quality-dispatch-panel-actions">
+                <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
+                <button class="small-btn" :aria-expanded="qualityDispatchExpanded" @click="qualityDispatchExpanded = !qualityDispatchExpanded">
+                  <text>{{ qualityDispatchExpanded ? '收起' : '展开' }}</text>
+                  <uni-icons :type="qualityDispatchExpanded ? 'top' : 'bottom'" size="15" color="#334155" />
+                </button>
+              </view>
             </view>
+            <template v-if="qualityDispatchExpanded">
             <view class="quality-dispatch-filters">
               <view class="quality-dispatch-filter-grid">
                 <view class="quality-dispatch-filter-field">
@@ -148,6 +158,7 @@
             <view v-else-if="qualityDispatchHasFilters" class="state-card">当前筛选条件下暂无品质分发记录。</view>
             <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
             <view v-else class="state-card">暂无品质分发待办</view>
+            </template>
           </view>
 
           <view class="todo-panel">
@@ -895,6 +906,7 @@ const roleQueueError = ref('')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
+const qualityDispatchExpanded = ref(false)
 const expandedQualityDispatchItems = ref({})
 const qualityDispatchFilterMonth = ref('')
 const qualityDispatchFilterStatus = ref('')
@@ -3225,9 +3237,11 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .prompt-list { margin-top: 14rpx; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12rpx; }
 .prompt-chip { width: auto; max-width: 100%; min-height: 54rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 999rpx; background: #f8fafc; color: #0f172a; font-size: 22rpx; line-height: 54rpx; font-weight: 500; box-sizing: border-box; }
 .prompt-chip text { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-panel { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; overflow: hidden; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); }
+.quality-dispatch-panel { margin: 18rpx 0 24rpx; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; overflow: hidden; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); }
 .panel-head { padding: 18rpx 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .panel-head > view { flex: 1; min-width: 0; }
+.quality-dispatch-panel-actions { flex: 0 0 auto !important; display: flex; align-items: center; gap: 10rpx; }
+.quality-dispatch-panel:not(.expanded) .panel-head { border-bottom: 0; }
 .quality-dispatch-panel .state-card { margin: 14rpx; }
 .quality-dispatch-list { padding: 18rpx 22rpx; display: grid; gap: 16rpx; }
 .quality-dispatch-card { width: 100%; margin: 0; padding: 16rpx; border: 1rpx solid #cbd5e1; border-left: 5rpx solid #0f172a; border-radius: 12rpx; background: #fff; overflow: hidden; box-sizing: border-box; display: grid; gap: 12rpx; }

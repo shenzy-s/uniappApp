@@ -12,6 +12,15 @@ test('quality AI queue asks Agent for the complete ERP-backed role queue', () =>
   assert.match(source, /role-queue\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}\?itemLimit=200/)
 })
 
+test('quality dispatch panel is collapsed by default and can be expanded', () => {
+  assert.match(page, /const qualityDispatchExpanded = ref\(false\)/)
+  assert.match(page, /@click="qualityDispatchExpanded = !qualityDispatchExpanded"/)
+  assert.match(page, /\{\{ qualityDispatchExpanded \? '收起' : '展开' \}\}/)
+  assert.match(page, /<template v-if="qualityDispatchExpanded">/)
+  assert.match(page, /quality-dispatch-panel:not\(\.expanded\) \.panel-head \{ border-bottom: 0; \}/)
+  assert.match(page, /\.quality-dispatch-panel \{ margin: 18rpx 0 24rpx;/)
+})
+
 test('quality todo page includes ERP quality dispatch and current-task panels', () => {
   assert.match(source, /async listPendingQualityDispatch\(limit = 50, includeArchived = false\)/)
   assert.match(source, /includeArchived=true/)
