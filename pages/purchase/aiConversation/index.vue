@@ -12785,13 +12785,14 @@ onUnload(() => {
   color: #fff;
 }
 .supplier-exception-confirm-dialog {
-  width: 710rpx;
-  max-width: calc(100vw - 32rpx);
-  border-radius: 18rpx;
+  width: calc(100vw - 48rpx);
+  max-width: 640rpx;
+  min-width: 0;
+  border-radius: 22rpx;
   background: #fff;
   box-sizing: border-box;
   overflow: hidden;
-  box-shadow: 0 18rpx 60rpx rgba(15, 23, 42, .2);
+  box-shadow: 0 24rpx 72rpx rgba(15, 23, 42, .24);
 }
 .supplier-exception-confirm-title,
 .supplier-exception-confirm-content {
@@ -12801,7 +12802,7 @@ onUnload(() => {
   word-break: break-word;
 }
 .supplier-exception-confirm-title {
-  padding: 28rpx 30rpx 12rpx;
+  padding: 34rpx 32rpx 12rpx;
   color: #0f172a;
   font-size: 30rpx;
   font-weight: 900;
@@ -12809,38 +12810,50 @@ onUnload(() => {
   text-align: center;
 }
 .supplier-exception-confirm-content {
-  padding: 10rpx 30rpx 30rpx;
+  padding: 10rpx 32rpx 34rpx;
   color: #475569;
   font-size: 24rpx;
-  line-height: 1.65;
+  line-height: 1.7;
   text-align: center;
 }
 .supplier-exception-confirm-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1rpx solid #e2e8f0;
+  gap: 16rpx;
+  padding: 18rpx 20rpx 20rpx;
+  border-top: 1rpx solid #eef2f3;
+  background: #fbfcfc;
 }
 .supplier-exception-confirm-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  min-height: 88rpx;
+  min-height: 76rpx;
   margin: 0;
-  padding: 0 18rpx;
-  border: 0;
-  border-radius: 0;
+  padding: 0 16rpx;
+  border: 1rpx solid #d8e1e2;
+  border-radius: 12rpx;
   background: #fff;
-  font-size: 26rpx;
+  color: #334155;
+  font-size: 25rpx;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
   box-sizing: border-box;
 }
 .supplier-exception-confirm-actions button::after {
   border: 0;
 }
-.supplier-exception-confirm-actions .cancel {
-  color: #334155;
+.supplier-exception-confirm-actions button:active {
+  opacity: .78;
 }
 .supplier-exception-confirm-actions .confirm {
-  border-left: 1rpx solid #e2e8f0;
-  color: #1677ff;
-  font-weight: 800;
+  border-color: #3f766b;
+  background: #3f766b;
+  color: #fff;
+  font-weight: 900;
 }
 .supplier-exception-popup-head button::after,
 .supplier-exception-popup-actions button::after {

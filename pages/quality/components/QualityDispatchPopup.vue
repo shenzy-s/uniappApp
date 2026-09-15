@@ -1,5 +1,5 @@
 <template>
-  <uni-popup ref="popup" type="bottom" :is-mask-click="!submitting && !uploading" @change="handlePopupChange">
+  <uni-popup ref="popup" type="bottom" background-color="#ffffff" safe-area :is-mask-click="!submitting && !uploading" @change="handlePopupChange">
     <view class="sheet">
       <view class="sheet-head">
         <view>

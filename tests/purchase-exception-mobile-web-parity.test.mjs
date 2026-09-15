@@ -90,9 +90,12 @@ test('确认方案说明和备注使用撑满卡片的紧凑输入框', () => {
   assert.match(page, />内部备注<\/text>/)
 })
 
-test('异常提交使用宽版确认弹窗并在失败时输出完整错误', () => {
+test('异常提交使用窄屏安全宽度确认弹窗并在失败时输出完整错误', () => {
   assert.match(page, /<uni-popup ref="supplierExceptionConfirmPopup" type="center" :is-mask-click="false" @change="handleSupplierExceptionConfirmChange">/)
-  assert.match(page, /\.supplier-exception-confirm-dialog\s*\{[\s\S]*?width:\s*710rpx;[\s\S]*?max-width:\s*calc\(100vw - 32rpx\)/)
+  assert.match(page, /\.supplier-exception-confirm-dialog\s*\{[\s\S]*?width:\s*calc\(100vw - 48rpx\);[\s\S]*?max-width:\s*640rpx;[\s\S]*?min-width:\s*0;/)
+  assert.match(page, /\.supplier-exception-confirm-actions\s*\{[\s\S]*?gap:\s*16rpx;[\s\S]*?padding:\s*18rpx 20rpx 20rpx;/)
+  assert.match(page, /\.supplier-exception-confirm-actions button\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*center;[\s\S]*?justify-content:\s*center;[\s\S]*?text-align:\s*center;/)
+  assert.match(page, /\.supplier-exception-confirm-actions \.confirm\s*\{[\s\S]*?background:\s*#3f766b;[\s\S]*?color:\s*#fff;/)
   assert.match(page, /function settleSupplierExceptionConfirmation\(confirmed\)/)
   assert.match(page, /console\.error\('\[purchase-ai\]\[supplier-exception\] 异常处理提交失败'/)
   assert.match(page, /response:\s*error\?\.response \|\| error\?\.data \|\| null/)

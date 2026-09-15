@@ -172,11 +172,15 @@ test('exception association, route, entries and action safety match the plan', (
 
   const qualityPage = read('pages/quality/aiConversation/index.vue')
   const qualityPopup = read('pages/quality/components/QualityDispatchPopup.vue')
+  const archivePopup = read('pages/quality/components/QualityArchivePopup.vue')
   assert.match(qualityPage, /QualityDispatchPopup/)
+  assert.match(qualityPopup, /<uni-popup ref="popup" type="bottom" background-color="#ffffff" safe-area/)
   assert.match(qualityPopup, /qualityRepairApi\.dispatch\(repairOrderId\.value, payload\)/)
   assert.match(qualityPopup, /确认分发/)
   assert.match(qualityPopup, /addInternalNode/)
   assert.match(qualityPopup, /addExternalNode\('supplier'\)/)
+  assert.match(archivePopup, /function createIdempotencyKey\(\)[\s\S]*?xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx/)
+  assert.doesNotMatch(archivePopup, /quality-archive-\$\{Date\.now\(\)\}/)
   for (const label of ['异常环节', '当前节点', '责任部门', '责任人']) {
     assert.match(detailPage, new RegExp(`<text>${label}<\\/text>`))
   }

@@ -1,5 +1,5 @@
 <template>
-  <uni-popup ref="popup" type="bottom" :is-mask-click="!submitting && !uploading" @change="handlePopupChange">
+  <uni-popup ref="popup" type="bottom" background-color="#ffffff" safe-area :is-mask-click="!submitting && !uploading" @change="handlePopupChange">
     <view class="sheet">
       <view class="sheet-head">
         <view class="sheet-head-copy">
@@ -96,7 +96,10 @@ function hasSupplierSettlement(item = {}) {
 
 function createIdempotencyKey() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
-  return `quality-archive-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (token) => {
+    const random = Math.floor(Math.random() * 16)
+    return (token === 'x' ? random : (random & 0x3) | 0x8).toString(16)
+  })
 }
 
 function reset(input = {}) {
