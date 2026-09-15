@@ -25,19 +25,19 @@
         <view class="context-ribbon">
           <view>
             <text>采购申请</text>
-            <strong>{{ context.requestNo || `#${context.requestId || requestId}` }}</strong>
+            <text class="strong">{{ context.requestNo || `#${context.requestId || requestId}` }}</text>
           </view>
           <view>
             <text>采购阶段</text>
-            <strong>{{ sourceStageLabel }}</strong>
+            <text class="strong">{{ sourceStageLabel }}</text>
           </view>
           <view>
             <text>当前分组</text>
-            <strong>{{ groups.length }} 组</strong>
+            <text class="strong">{{ groups.length }} 组</text>
           </view>
           <view :class="context.canAdjust === false ? 'danger' : 'success'">
             <text>调整资格</text>
-            <strong>{{ context.canAdjust === false ? '已阻止' : '可调整' }}</strong>
+            <text class="strong">{{ context.canAdjust === false ? '已阻止' : '可调整' }}</text>
           </view>
         </view>
 
@@ -238,7 +238,7 @@
                 </view>
                 <view class="available-quantity">
                   <text>可调整</text>
-                  <strong>{{ formatQuantity(row.detail.availableQuantity) }}</strong>
+                  <text class="strong">{{ formatQuantity(row.detail.availableQuantity) }}</text>
                 </view>
               </view>
               <view class="source-label">来源组：{{ groupLabel(row.sourceGroup) }}</view>
@@ -301,7 +301,7 @@
 
       <view class="adjustment-actions">
         <view class="action-summary">
-          <strong>保存后返回拆单处理</strong>
+          <text class="strong">保存后返回拆单处理</text>
           <text>这里仅保存分组方案；确认、下单和派单将在外层拆单处理继续执行。</text>
         </view>
         <button class="cancel-btn" :disabled="busy" @click="$emit('close')">取消</button>
@@ -1085,11 +1085,11 @@ onMounted(loadContext)
 .empty-box { background:#f1f5f9; color:#64748b; }
 .context-ribbon { margin-bottom:16rpx; border-radius:12rpx; overflow:hidden; background:#123f36; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .context-ribbon > view { min-width:0; padding:14rpx 16rpx; border-right:1rpx solid rgba(255,255,255,.13); border-bottom:1rpx solid rgba(255,255,255,.13); }
-.context-ribbon text,.context-ribbon strong { display:block; }
+.context-ribbon text,.context-ribbon .strong { display:block; }
 .context-ribbon text { color:#a8c5bd; font-size:18rpx; }
-.context-ribbon strong { margin-top:4rpx; overflow-wrap:anywhere; color:#fff; font-size:22rpx; }
-.context-ribbon .success strong { color:#82efc6; }
-.context-ribbon .danger strong { color:#fda4af; }
+.context-ribbon .strong { margin-top:4rpx; overflow-wrap:anywhere; color:#fff; font-size:22rpx; }
+.context-ribbon .success .strong { color:#82efc6; }
+.context-ribbon .danger .strong { color:#fda4af; }
 .section-card { margin-bottom:16rpx; padding:18rpx; border:1rpx solid #cdded8; border-radius:14rpx; background:#fff; }
 .section-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
 .section-heading > view { min-width:0; flex:1; }
@@ -1154,16 +1154,17 @@ onMounted(loadContext)
 .material-name { margin-top:2rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
 .material-spec { margin-top:2rpx; color:#64748b; font-size:19rpx; }
 .available-quantity { flex:none; padding:8rpx 10rpx; border-radius:8rpx; background:#edf5f2; text-align:right; }
-.available-quantity text,.available-quantity strong { display:block; }
+.available-quantity text,.available-quantity .strong { display:block; }
 .available-quantity text { color:#64748b; font-size:17rpx; }
-.available-quantity strong { color:#123f36; font-size:21rpx; }
+.available-quantity .strong { color:#123f36; font-size:21rpx; }
 .source-label { margin:10rpx 0; padding:8rpx 10rpx; border-radius:7rpx; background:#edf3f1; color:#526d66; font-size:18rpx; overflow-wrap:anywhere; }
 .assignment-fields { margin-top:11rpx; display:grid; grid-template-columns:100rpx minmax(0,1fr); gap:10rpx; }
 .scroll-space { height:24rpx; }
 .adjustment-actions { flex:none; padding:12rpx 18rpx calc(12rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #cdded8; background:#fff; display:flex; align-items:center; justify-content:flex-end; gap:8rpx; }
 .action-summary { min-width:0; flex:1; }
-.action-summary strong,.action-summary text { display:block; }
-.action-summary strong { color:#234d44; font-size:19rpx; }
+.action-summary .strong,.action-summary text { display:block; }
+.action-summary .strong { color:#234d44; font-size:19rpx; }
+.strong { font-weight: 700; }
 .action-summary text { color:#71867f; font-size:16rpx; }
 .adjustment-actions button { flex:none; width:auto; min-height:60rpx; margin:0; padding:0 15rpx; border-radius:8rpx; font-size:20rpx; font-weight:900; }
 .save-plan-btn { border:0; background:#0f594d; color:#fff; }

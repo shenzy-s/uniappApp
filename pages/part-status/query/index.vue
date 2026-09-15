@@ -17,19 +17,19 @@
       <view class="overview-strip">
         <view class="metric-card">
           <text>{{ metricLabels.molds }}</text>
-          <view><strong>{{ molds.length }}</strong><text>套</text></view>
+          <view><text class="strong">{{ molds.length }}</text><text>套</text></view>
         </view>
         <view class="metric-card">
           <text>{{ metricLabels.active }}</text>
-          <view><strong>{{ activeOrders.length }}</strong><text>单</text></view>
+          <view><text class="strong">{{ activeOrders.length }}</text><text>单</text></view>
         </view>
         <view class="metric-card">
           <text>{{ metricLabels.attention }}</text>
-          <view><strong>{{ attentionCount }}</strong><text>单</text></view>
+          <view><text class="strong">{{ attentionCount }}</text><text>单</text></view>
         </view>
         <view class="metric-card">
           <text>{{ metricLabels.partners }}</text>
-          <view><strong>{{ supplierCount }}</strong><text>家</text></view>
+          <view><text class="strong">{{ supplierCount }}</text><text>家</text></view>
         </view>
       </view>
 
@@ -40,13 +40,13 @@
         </view>
         <view class="select-row">
           <picker :value="categoryIndex" :range="categoryOptions" range-key="label" @change="changeCategory">
-            <view class="select-field"><text>业务域</text><strong>{{ selectedCategoryLabel }}</strong></view>
+            <view class="select-field"><text>业务域</text><text class="strong">{{ selectedCategoryLabel }}</text></view>
           </picker>
           <picker :value="riskIndex" :range="riskOptions" range-key="label" @change="changeRisk">
-            <view class="select-field"><text>风险状态</text><strong>{{ selectedRiskLabel }}</strong></view>
+            <view class="select-field"><text>风险状态</text><text class="strong">{{ selectedRiskLabel }}</text></view>
           </picker>
           <picker :value="sortIndex" :range="sortOptions" range-key="label" @change="changeSort">
-            <view class="select-field"><text>排序</text><strong>{{ selectedSortLabel }}</strong></view>
+            <view class="select-field"><text>排序</text><text class="strong">{{ selectedSortLabel }}</text></view>
           </picker>
         </view>
         <view class="filter-actions">
@@ -66,7 +66,7 @@
 
       <view v-if="overdueApprovals.length" class="approval-panel">
         <view class="approval-head">
-          <view><text>审批逾期</text><strong>{{ overdueApprovals.length }}</strong></view>
+            <view><text>审批逾期</text><text class="strong">{{ overdueApprovals.length }}</text></view>
           <button @click="approvalCollapsed = !approvalCollapsed">{{ approvalCollapsed ? '展开' : '收起' }}</button>
         </view>
         <view v-if="!approvalCollapsed" class="approval-list">
@@ -111,11 +111,11 @@
           </view>
 
           <view class="pod-deadline">
-            <view><text>计划模具交期</text><strong>{{ shortDate(mold.planDeliveryDate) }}</strong></view>
+            <view><text>计划模具交期</text><text class="strong">{{ shortDate(mold.planDeliveryDate) }}</text></view>
             <text class="deadline-arrow">→</text>
             <view :class="{ abnormal: deliveryDelay(mold) > 0 }">
               <text>预计模具交期</text>
-              <strong>{{ shortDate(mold.forecastDeliveryDate) }}</strong>
+              <text class="strong">{{ shortDate(mold.forecastDeliveryDate) }}</text>
               <em>{{ deliveryLabel(mold) }}</em>
             </view>
           </view>
@@ -138,13 +138,13 @@
                 <view class="track-meta">
                   <view>
                     <text>{{ categoryStartLabel(category.id) }}</text>
-                    <strong>{{ categoryStartValue(categorySummary(mold.moldNo, category.id).keyOrder, category.id) }}</strong>
+                    <text class="strong">{{ categoryStartValue(categorySummary(mold.moldNo, category.id).keyOrder, category.id) }}</text>
                   </view>
                   <view>
                     <text>{{ categoryTargetLabel(category.id) }}</text>
-                    <strong :class="{ 'risk-text': isAbnormal(categorySummary(mold.moldNo, category.id).keyOrder) }">
+                    <text class="strong" :class="{ 'risk-text': isAbnormal(categorySummary(mold.moldNo, category.id).keyOrder) }">
                       {{ categoryTargetValue(categorySummary(mold.moldNo, category.id).keyOrder, category.id) }}
-                    </strong>
+                    </text>
                   </view>
                   <view class="track-progress">
                     <text>{{ categorySummary(mold.moldNo, category.id).progress }}%</text>
@@ -174,20 +174,20 @@
         <view class="modal-head">
           <view>
             <text>{{ selectedMold.projectNo || '未绑定项目' }} · {{ selectedMold.stage || '待开始' }} · 计划 {{ selectedMold.planDeliveryDate || '-' }}</text>
-            <strong>{{ selectedMold.moldNo }} · {{ selectedMold.name || '-' }}</strong>
+            <text class="strong">{{ selectedMold.moldNo }} · {{ selectedMold.name || '-' }}</text>
           </view>
           <button @click="closeMold">×</button>
         </view>
         <view class="modal-summary">
-          <view><text>总体进度</text><strong>{{ moldProgress(selectedMold.moldNo) }}%</strong></view>
-          <view><text>授权单据</text><strong>{{ ordersFor(selectedMold.moldNo).length }}</strong></view>
-          <view><text>偏离计划</text><strong :class="{ 'risk-text': moldRisk(selectedMold) }">{{ ordersFor(selectedMold.moldNo).filter(isAbnormal).length }}</strong></view>
+          <view><text>总体进度</text><text class="strong">{{ moldProgress(selectedMold.moldNo) }}%</text></view>
+          <view><text>授权单据</text><text class="strong">{{ ordersFor(selectedMold.moldNo).length }}</text></view>
+          <view><text>偏离计划</text><text class="strong" :class="{ 'risk-text': moldRisk(selectedMold) }">{{ ordersFor(selectedMold.moldNo).filter(isAbnormal).length }}</text></view>
         </view>
         <scroll-view scroll-y class="modal-scroll">
           <view v-for="category in visibleCategories" :key="category.id" :class="['modal-category', category.color]">
             <view class="modal-category-head">
               <text>{{ category.title }}</text>
-              <strong>{{ categorySummary(selectedMold.moldNo, category.id).progress }}%</strong>
+              <text class="strong">{{ categorySummary(selectedMold.moldNo, category.id).progress }}%</text>
             </view>
             <view
               v-for="order in ordersFor(selectedMold.moldNo, category.id)"
@@ -199,11 +199,11 @@
                 <text>{{ order.item || '-' }} · {{ order.specification || '-' }}</text>
               </view>
               <view class="order-grid">
-                <view><text>{{ category.id === 'quality' ? '送检单位' : '协同单位' }}</text><strong>{{ order.supplier || '-' }}</strong></view>
-                <view><text>{{ categoryStartLabel(category.id) }}</text><strong>{{ categoryStartValue(order, category.id, false) }}</strong></view>
-                <view><text>计划</text><strong>{{ order.plannedDate || '-' }}</strong></view>
-                <view><text>{{ categoryTargetLabel(category.id) }}</text><strong :class="{ 'risk-text': isAbnormal(order) }">{{ categoryTargetValue(order, category.id, false) }}</strong></view>
-                <view><text>状态</text><strong>{{ order.status || '-' }}</strong></view>
+                <view><text>{{ category.id === 'quality' ? '送检单位' : '协同单位' }}</text><text class="strong">{{ order.supplier || '-' }}</text></view>
+                <view><text>{{ categoryStartLabel(category.id) }}</text><text class="strong">{{ categoryStartValue(order, category.id, false) }}</text></view>
+                <view><text>计划</text><text class="strong">{{ order.plannedDate || '-' }}</text></view>
+                <view><text>{{ categoryTargetLabel(category.id) }}</text><text class="strong" :class="{ 'risk-text': isAbnormal(order) }">{{ categoryTargetValue(order, category.id, false) }}</text></view>
+                <view><text>状态</text><text class="strong">{{ order.status || '-' }}</text></view>
               </view>
               <button v-if="order.route" class="source-link" @click="openSource(order)">查看 ERP 原单</button>
             </view>
@@ -500,6 +500,7 @@ onUnload(() => {
 </script>
 
 <style scoped>
+.strong { font-weight: 700; }
 .screen {
   min-height: 100vh;
   color: #edf9ff;
@@ -621,7 +622,7 @@ onUnload(() => {
   margin-top: 8rpx;
 }
 
-.metric-card strong {
+.metric-card .strong {
   color: #22dbff;
   font-size: 48rpx;
   line-height: 52rpx;
@@ -677,7 +678,7 @@ onUnload(() => {
   padding: 12rpx 14rpx;
 }
 
-.select-field strong {
+.select-field .strong {
   display: block;
   overflow: hidden;
   color: #eefbff;
@@ -793,7 +794,7 @@ onUnload(() => {
   font-weight: 900;
 }
 
-.approval-head strong {
+.approval-head .strong {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -999,7 +1000,7 @@ onUnload(() => {
   font-size: 19rpx;
 }
 
-.pod-deadline strong {
+.pod-deadline .strong {
   display: inline-block;
   margin-top: 4rpx;
   color: #e7f5fa;
@@ -1019,7 +1020,7 @@ onUnload(() => {
   text-align: center;
 }
 
-.pod-deadline .abnormal strong,
+.pod-deadline .abnormal .strong,
 .pod-deadline .abnormal em {
   color: #ff5067;
 }
@@ -1110,7 +1111,7 @@ onUnload(() => {
   font-size: 19rpx;
 }
 
-.track-meta strong {
+.track-meta .strong {
   display: block;
   overflow: hidden;
   margin-top: 4rpx;
@@ -1215,7 +1216,7 @@ onUnload(() => {
   white-space: nowrap;
 }
 
-.modal-head strong {
+.modal-head .strong {
   display: block;
   overflow: hidden;
   margin-top: 6rpx;
@@ -1252,7 +1253,7 @@ onUnload(() => {
   font-size: 20rpx;
 }
 
-.modal-summary strong {
+.modal-summary .strong {
   display: block;
   margin-top: 6rpx;
   color: #22dbff;
@@ -1282,7 +1283,7 @@ onUnload(() => {
   font-weight: 900;
 }
 
-.modal-category-head strong {
+.modal-category-head .strong {
   color: #22dbff;
   font-size: 29rpx;
 }
@@ -1342,7 +1343,7 @@ onUnload(() => {
   font-size: 19rpx;
 }
 
-.order-grid strong {
+.order-grid .strong {
   display: block;
   overflow: hidden;
   margin-top: 5rpx;

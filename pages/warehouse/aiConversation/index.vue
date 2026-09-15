@@ -151,10 +151,10 @@
                       <text>优先级 {{ group.priority }}</text>
                     </view>
                     <view class="handoff-detail-grid">
-                      <view><text>模具数量</text><strong>{{ group.moldCount }} 个</strong></view>
-                      <view><text>交期</text><strong>{{ formatHandoffTime(group.dueTime) }}</strong></view>
-                      <view class="wide"><text>APS 加工时间</text><strong>{{ formatHandoffRange(group.scheduleStart, group.scheduleEnd) }}</strong></view>
-                      <view class="wide"><text>所需物料</text><strong>{{ group.materialCount }} 项</strong></view>
+                      <view><text>模具数量</text><text class="strong">{{ group.moldCount }} 个</text></view>
+                      <view><text>交期</text><text class="strong">{{ formatHandoffTime(group.dueTime) }}</text></view>
+                      <view class="wide"><text>APS 加工时间</text><text class="strong">{{ formatHandoffRange(group.scheduleStart, group.scheduleEnd) }}</text></view>
+                      <view class="wide"><text>所需物料</text><text class="strong">{{ group.materialCount }} 项</text></view>
                     </view>
                   </view>
                 </view>
@@ -723,7 +723,7 @@
           <view v-else class="material-mold-groups">
             <view v-for="group in warehouseHandoffMaterialMoldGroups" :key="group.key" class="material-mold-group">
               <view class="material-mold-parent" @click="toggleWarehouseHandoffMaterialMold(group.key)">
-                <view class="material-mold-identity"><text>模具号</text><strong>{{ group.moldCode }}</strong></view>
+                <view class="material-mold-identity"><text>模具号</text><text class="strong">{{ group.moldCode }}</text></view>
                 <view class="material-mold-summary"><text>共 {{ group.rows.length }} 项物料</text><uni-icons :type="warehouseHandoffMaterialMoldOpen(group.key) ? 'up' : 'down'" size="15" color="#2f6fed" /></view>
               </view>
               <view v-if="warehouseHandoffMaterialMoldOpen(group.key)" class="material-mold-detail">
@@ -744,19 +744,19 @@
                     <view class="material-line-fields">
                       <view class="material-line-field full">
                         <text>物料</text>
-                        <strong>{{ warehouseHandoffMaterialLineDisplay(row.line) }}</strong>
+                        <text class="strong">{{ warehouseHandoffMaterialLineDisplay(row.line) }}</text>
                       </view>
                       <view class="material-line-field">
                         <text>规格</text>
-                        <strong>{{ firstText(row.line.specification, row.line.specificationModel, row.line.specification_model, row.line.spec, '-') }}</strong>
+                        <text class="strong">{{ firstText(row.line.specification, row.line.specificationModel, row.line.specification_model, row.line.spec, '-') }}</text>
                       </view>
                       <view class="material-line-field">
                         <text>单位</text>
-                        <strong>{{ firstText(row.line.unit, row.line.unitName, row.line.unit_name, row.line.uom, '-') }}</strong>
+                        <text class="strong">{{ firstText(row.line.unit, row.line.unitName, row.line.unit_name, row.line.uom, '-') }}</text>
                       </view>
                       <view class="material-line-field full">
                         <text>加工时间</text>
-                        <strong>{{ warehouseHandoffMaterialLineSchedule(row.line, row.item) }}</strong>
+                        <text class="strong">{{ warehouseHandoffMaterialLineSchedule(row.line, row.item) }}</text>
                       </view>
                     </view>
                   </view>
@@ -4762,6 +4762,7 @@ onShow(() => {
 </script>
 
 <style scoped>
+.strong { font-weight: 700; }
 .page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height: 0; background: #f4f7fb; display: flex; flex-direction: column; overflow: hidden; color: #0f172a; }
 .chat-head { flex: 0 0 auto; padding: 18rpx 24rpx; background: #fff; border-bottom: 1rpx solid #dbe4ef; display: flex; align-items: center; gap: 14rpx; }
 .chat-title-wrap { flex: 1; min-width: 0; }
@@ -4825,9 +4826,9 @@ onShow(() => {
 .handoff-detail-grid { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10rpx; }
 .handoff-detail-grid > view { min-width: 0; }
 .handoff-detail-grid .wide { grid-column: 1 / -1; }
-.handoff-detail-grid text,.handoff-detail-grid strong { display: block; overflow-wrap: anywhere; }
+.handoff-detail-grid text,.handoff-detail-grid .strong { display: block; overflow-wrap: anywhere; }
 .handoff-detail-grid text { color: #64748b; font-size: 18rpx; }
-.handoff-detail-grid strong { margin-top: 3rpx; color: #0f172a; font-size: 20rpx; }
+.handoff-detail-grid .strong { margin-top: 3rpx; color: #0f172a; font-size: 20rpx; }
 .handoff-category-list { padding: 14rpx; display: grid; gap: 10rpx; }
 .handoff-category,.handoff-history-group { border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; overflow: hidden; }
 .handoff-category-head { min-height: 76rpx; padding: 13rpx 16rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; box-sizing: border-box; }
@@ -4850,8 +4851,8 @@ onShow(() => {
 .handoff-checkbox { flex: 0 0 40rpx; width: 40rpx; height: 44rpx; min-height: 44rpx; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
 .handoff-tree-copy { flex: 1; min-width: 0; }
 .handoff-tree-copy > view { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7rpx; }
-.handoff-tree-copy text,.handoff-tree-copy strong { letter-spacing: 0; overflow-wrap: anywhere; }
-.handoff-tree-copy > view strong { color: #0f172a; font-size: 21rpx; line-height: 1.35; }
+.handoff-tree-copy text,.handoff-tree-copy .strong { letter-spacing: 0; overflow-wrap: anywhere; }
+.handoff-tree-copy > view .strong { color: #0f172a; font-size: 21rpx; line-height: 1.35; }
 .handoff-tree-copy > text { display: block; margin-top: 4rpx; color: #475569; font-size: 18rpx; line-height: 1.35; }
 .handoff-tree-label { color: #64748b; font-size: 18rpx; }
 .handoff-urgent { color: #dc2626; font-size: 17rpx; font-weight: 900; }
@@ -4866,9 +4867,9 @@ onShow(() => {
 .handoff-record-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9rpx; }
 .handoff-record-facts > view { min-width: 0; }
 .handoff-record-facts .wide { grid-column: 1 / -1; }
-.handoff-record-facts text,.handoff-record-facts strong { display: block; overflow-wrap: anywhere; }
+.handoff-record-facts text,.handoff-record-facts .strong { display: block; overflow-wrap: anywhere; }
 .handoff-record-facts text { color: #64748b; font-size: 17rpx; }
-.handoff-record-facts strong { margin-top: 3rpx; color: #0f172a; font-size: 19rpx; line-height: 1.35; }
+.handoff-record-facts .strong { margin-top: 3rpx; color: #0f172a; font-size: 19rpx; line-height: 1.35; }
 .handoff-material-trigger { width: 100%; min-height: 62rpx; margin: 11rpx 0 0; padding: 9rpx 12rpx; border: 1rpx solid #bfdbfe; border-radius: 9rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 10rpx; text-align: left; box-sizing: border-box; }
 .handoff-material-trigger > view { flex: 1; min-width: 0; }
 .handoff-material-trigger text { display: block; color: #1d4ed8; font-size: 19rpx; line-height: 1.3; }
@@ -4908,7 +4909,7 @@ onShow(() => {
 .material-mold-parent { min-height: 76rpx; padding: 0 22rpx; border: 1rpx solid #bfdbfe; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
 .material-mold-identity { min-width: 0; display: flex; align-items: center; gap: 14rpx; }
 .material-mold-identity text { color: #64748b; font-size: 20rpx; font-weight: 800; }
-.material-mold-identity strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
+.material-mold-identity .strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
 .material-mold-summary { flex: 0 0 auto; display: flex; align-items: center; gap: 10rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }
 .material-mold-detail { margin-top: 14rpx; padding: 14rpx; border: 1rpx solid #dbeafe; border-radius: 14rpx; background: #f8fbff; box-sizing: border-box; }
 .material-card-toolbar { min-height: 58rpx; margin-bottom: 12rpx; padding: 0 14rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: flex; align-items: center; gap: 10rpx; color: #334155; font-size: 21rpx; font-weight: 800; }
@@ -4926,9 +4927,9 @@ onShow(() => {
 .material-line-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
 .material-line-field { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #edf2f7; border-radius: 9rpx; background: #f8fafc; box-sizing: border-box; }
 .material-line-field.full { grid-column: 1 / -1; }
-.material-line-field text,.material-line-field strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.material-line-field text,.material-line-field .strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
 .material-line-field text { color: #64748b; font-size: 18rpx; font-weight: 800; }
-.material-line-field strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
+.material-line-field .strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
 .material-detail-footer { flex: 0 0 auto; padding: 16rpx 22rpx 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .material-detail-footer text { flex: 1; min-width: 0; color: #475569; font-size: 21rpx; line-height: 1.35; word-break: break-word; }
 .material-detail-footer button { min-width: 130rpx; }
@@ -5535,7 +5536,7 @@ button::after { border: 0; }
 .warehouse-material-detail .material-mold-parent { min-height: 76rpx; padding: 0 22rpx; border: 1rpx solid #bfdbfe; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
 .warehouse-material-detail .material-mold-identity { min-width: 0; display: flex; align-items: center; gap: 14rpx; }
 .warehouse-material-detail .material-mold-identity text { color: #64748b; font-size: 20rpx; font-weight: 800; }
-.warehouse-material-detail .material-mold-identity strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
+.warehouse-material-detail .material-mold-identity .strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
 .warehouse-material-detail .material-mold-summary { flex: 0 0 auto; display: flex; align-items: center; gap: 10rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }
 .warehouse-material-detail .material-mold-detail { margin-top: 14rpx; padding: 14rpx; border: 1rpx solid #dbeafe; border-radius: 14rpx; background: #f8fbff; box-sizing: border-box; }
 .warehouse-material-detail .material-card-toolbar { min-height: 58rpx; margin-bottom: 12rpx; padding: 0 14rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: flex; align-items: center; gap: 10rpx; color: #334155; font-size: 21rpx; font-weight: 800; }
@@ -5553,9 +5554,9 @@ button::after { border: 0; }
 .warehouse-material-detail .material-line-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
 .warehouse-material-detail .material-line-field { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #edf2f7; border-radius: 9rpx; background: #f8fafc; box-sizing: border-box; }
 .warehouse-material-detail .material-line-field.full { grid-column: 1 / -1; }
-.warehouse-material-detail .material-line-field text,.warehouse-material-detail .material-line-field strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.warehouse-material-detail .material-line-field text,.warehouse-material-detail .material-line-field .strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
 .warehouse-material-detail .material-line-field text { color: #64748b; font-size: 18rpx; font-weight: 800; }
-.warehouse-material-detail .material-line-field strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
+.warehouse-material-detail .material-line-field .strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
 .warehouse-material-detail .material-detail-footer { flex: 0 0 auto; padding: 16rpx 22rpx 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .warehouse-material-detail .material-detail-footer text { flex: 1; min-width: 0; color: #475569; font-size: 21rpx; line-height: 1.35; word-break: break-word; }
 .warehouse-material-detail .material-detail-footer button { min-width: 130rpx; }

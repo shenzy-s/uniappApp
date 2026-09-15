@@ -36,19 +36,19 @@
           <view class="summary-grid">
             <view class="summary-item">
               <text>状态</text>
-              <strong>{{ statusLabel(detail.status) }}</strong>
+              <text class="strong">{{ statusLabel(detail.status) }}</text>
             </view>
             <view class="summary-item">
               <text>责任采购</text>
-              <strong>{{ detail.buyerName || '待领取' }}</strong>
+              <text class="strong">{{ detail.buyerName || '待领取' }}</text>
             </view>
             <view class="summary-item">
               <text>继承交期</text>
-              <strong>{{ formatDate(detail.expectedDate) }}</strong>
+              <text class="strong">{{ formatDate(detail.expectedDate) }}</text>
             </view>
             <view class="summary-item">
               <text>人民币含税总额</text>
-              <strong>{{ money(detail.totalAmount) }}</strong>
+              <text class="strong">{{ money(detail.totalAmount) }}</text>
             </view>
           </view>
 
@@ -117,7 +117,7 @@
 
               <view class="line-footer">
                 <button v-if="drawingUrl(line)" class="drawing-button" @click="openDrawing(line)">查看图纸</button>
-                <text>含税小计 <strong>{{ money(lineTotal(line)) }}</strong></text>
+                <text>含税小计 <text class="strong">{{ money(lineTotal(line)) }}</text></text>
               </view>
             </view>
           </view>
@@ -869,7 +869,7 @@ function handlePopupChange(event = {}) {
 .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; }
 .summary-item { display: flex; min-width: 0; min-height: 104rpx; flex-direction: column; justify-content: center; gap: 7rpx; padding: 16rpx 18rpx; border: 1rpx solid #dbe3ee; border-radius: 8rpx; background: #f8fafc; box-sizing: border-box; }
 .summary-item text { color: #64748b; font-size: 22rpx; }
-.summary-item strong { overflow: hidden; color: #5b3a08; font-size: 27rpx; text-overflow: ellipsis; white-space: nowrap; }
+.summary-item .strong { overflow: hidden; color: #5b3a08; font-size: 27rpx; text-overflow: ellipsis; white-space: nowrap; }
 .context-row { display: flex; flex-wrap: wrap; gap: 10rpx; padding: 16rpx 2rpx 2rpx; }
 .context-row text { padding: 6rpx 12rpx; border: 1rpx solid #bfdbfe; border-radius: 999rpx; color: #1d4ed8; background: #eff6ff; font-size: 21rpx; }
 
@@ -895,7 +895,8 @@ function handlePopupChange(event = {}) {
 .price-input { width: 100%; }
 .price-difference { color: #b45309; font-size: 21rpx; }
 .line-footer { display: flex; min-height: 56rpx; align-items: flex-end; justify-content: space-between; gap: 16rpx; margin-top: 14rpx; color: #64748b; font-size: 22rpx; }
-.line-footer strong { color: #172033; font-size: 26rpx; }
+.line-footer .strong { color: #172033; font-size: 26rpx; }
+.strong { font-weight: 700; }
 .drawing-button { min-height: 54rpx; margin: 0; padding: 0 16rpx; border: 1rpx solid #bfdbfe; border-radius: 8rpx; color: #1d4ed8; background: #eff6ff; font-size: 22rpx; line-height: 54rpx; }
 .empty-state { padding: 40rpx 20rpx; border: 1rpx dashed #cbd5e1; border-radius: 8rpx; color: #64748b; text-align: center; font-size: 24rpx; }
 

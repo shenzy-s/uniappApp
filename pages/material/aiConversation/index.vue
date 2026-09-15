@@ -444,7 +444,7 @@
           <view v-else class="material-mold-groups">
             <view v-for="group in activeMaterialMoldGroups" :key="group.key" class="material-mold-group">
               <view class="material-mold-parent" @click="toggleMaterialMold(group.key)">
-                <view class="material-mold-identity"><text>模具号</text><strong>{{ group.moldCode }}</strong></view>
+                <view class="material-mold-identity"><text>模具号</text><text class="strong">{{ group.moldCode }}</text></view>
                 <view class="material-mold-summary"><text>共 {{ group.rows.length }} 项物料</text><uni-icons :type="materialMoldExpanded(group.key) ? 'up' : 'down'" size="15" color="#2f6fed" /></view>
               </view>
               <view v-if="materialMoldExpanded(group.key)" class="material-mold-detail">
@@ -470,19 +470,19 @@
                     <view class="material-line-fields">
                       <view class="material-line-field full">
                         <text>物料</text>
-                        <strong>{{ materialLineMaterial(row.line) }}</strong>
+                        <text class="strong">{{ materialLineMaterial(row.line) }}</text>
                       </view>
                       <view class="material-line-field">
                         <text>规格</text>
-                        <strong>{{ materialLineSpec(row.line) }}</strong>
+                        <text class="strong">{{ materialLineSpec(row.line) }}</text>
                       </view>
                       <view class="material-line-field">
                         <text>单位</text>
-                        <strong>{{ materialLineUnit(row.line) }}</strong>
+                        <text class="strong">{{ materialLineUnit(row.line) }}</text>
                       </view>
                       <view class="material-line-field full">
                         <text>加工时间</text>
-                        <strong>{{ materialDetailProcessTime(row) }}</strong>
+                        <text class="strong">{{ materialDetailProcessTime(row) }}</text>
                       </view>
                     </view>
                   </view>
@@ -1733,6 +1733,7 @@ onUnload(() => {
 </script>
 
 <style scoped>
+.strong { font-weight: 700; }
 .page{min-height:100vh;background:#f8fafc;color:#0f172a}.chat-head{height:112rpx;padding:0 24rpx;display:flex;align-items:center;gap:16rpx;background:#fff;border-bottom:1rpx solid #e2e8f0;box-sizing:border-box}.icon-btn{width:64rpx;height:64rpx;min-height:64rpx;margin:0;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}.title-wrap{flex:1;min-width:0}.title,.subtitle{display:block}.title{font-size:30rpx;font-weight:900}.subtitle,.muted{color:#64748b;font-size:21rpx;line-height:1.45}.tabs{padding:16rpx 24rpx 0;display:flex;gap:12rpx;background:#fff}.tab{height:64rpx;min-height:64rpx;margin:0;padding:0 22rpx;border:0;border-radius:10rpx 10rpx 0 0;background:transparent;color:#64748b;font-size:23rpx}.tab.active{background:#eff6ff;color:#1d4ed8;font-weight:900}.content{height:calc(100vh - 192rpx);box-sizing:border-box}.panel,.chat-panel{max-width:960rpx;margin:20rpx auto;padding:22rpx;box-sizing:border-box}.panel{border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16rpx}.panel-title{display:block;font-size:28rpx;font-weight:900}.small-btn,.new-session{height:52rpx;min-height:52rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx}.empty,.error{padding:40rpx 12rpx;color:#64748b;font-size:22rpx;text-align:center}.error{color:#b91c1c}.task-list{margin-top:18rpx;display:grid;gap:12rpx}.task{padding:18rpx;border:1rpx solid #e2e8f0;border-left:6rpx solid #2563eb;border-radius:12rpx;background:#f8fafc}.task-title,.task-summary,.task-time{display:block}.task-title{font-size:24rpx;font-weight:900}.task-summary,.task-time{margin-top:6rpx;color:#64748b;font-size:21rpx}.welcome{padding:100rpx 20rpx 30rpx;text-align:center}.welcome-title{display:block;font-size:34rpx;font-weight:900}.prompts{margin-top:32rpx;display:flex;flex-wrap:wrap;justify-content:center;gap:12rpx}.prompts button{margin:0;padding:12rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;color:#334155;font-size:21rpx}.message{display:flex;align-items:flex-start;gap:12rpx;margin-bottom:22rpx}.message.user{flex-direction:row-reverse}.avatar{flex:0 0 auto;width:58rpx;height:58rpx;border-radius:50%;background:#3f7568;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20rpx;font-weight:900}.user .avatar{background:#2563eb}.bubble{max-width:78%;padding:16rpx 20rpx;border-radius:16rpx;background:#fff;border:1rpx solid #e2e8f0}.user .bubble{background:#2563eb;border-color:#2563eb}.message-text{white-space:pre-wrap;color:#334155;font-size:25rpx;line-height:1.6;word-break:break-word}.user .message-text{color:#fff}.composer{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;align-items:flex-end;gap:14rpx;padding:14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));background:#fff;border-top:1rpx solid #dbe4ef;box-sizing:border-box}.input{flex:1;min-width:0;min-height:42px;max-height:180px;padding:10rpx 14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#f8fafc;font-size:25rpx;box-sizing:border-box}.send{width:132rpx;height:42px;min-height:42px;margin:0;padding:0;border:0;border-radius:12rpx;background:#2563eb;color:#fff;font-size:24rpx;font-weight:900}.send[disabled]{background:#cbd5e1}.drawer{width:580rpx;max-width:84vw;height:100vh;padding:24rpx 20rpx;box-sizing:border-box;background:#f8fafc}.drawer-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.drawer-head text{font-size:30rpx;font-weight:900}.new-session{width:100%;margin-top:18rpx}.session{min-height:70rpx;padding:12rpx 8rpx;display:flex;align-items:center;gap:10rpx;border-bottom:1rpx solid #e2e8f0}.session>text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:23rpx}.delete{height:46rpx;min-height:46rpx;margin:0;padding:0 10rpx;border:0;background:transparent;color:#b91c1c;font-size:20rpx}button::after{border:0}
 /* Match the production conversation workspace layout. */
 :global(html), :global(body), :global(uni-page-body), :global(uni-page-wrapper), :global(uni-page) { width: 100%; height: 100%; overflow: hidden !important; }
@@ -1959,7 +1960,7 @@ onUnload(() => {
 .material-mold-parent { min-height: 76rpx; padding: 0 22rpx; border: 1rpx solid #bfdbfe; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
 .material-mold-identity { min-width: 0; display: flex; align-items: center; gap: 14rpx; }
 .material-mold-identity text { color: #64748b; font-size: 20rpx; font-weight: 800; }
-.material-mold-identity strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
+.material-mold-identity .strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
 .material-mold-summary { flex: 0 0 auto; display: flex; align-items: center; gap: 10rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }
 .material-mold-detail { margin-top: 14rpx; padding: 14rpx; border: 1rpx solid #dbeafe; border-radius: 14rpx; background: #f8fbff; box-sizing: border-box; }
 .material-card-toolbar { min-height: 58rpx; margin-bottom: 12rpx; padding: 0 14rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: flex; align-items: center; gap: 10rpx; color: #334155; font-size: 21rpx; font-weight: 800; }
@@ -1978,9 +1979,9 @@ onUnload(() => {
 .material-line-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
 .material-line-field { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #edf2f7; border-radius: 9rpx; background: #f8fafc; box-sizing: border-box; }
 .material-line-field.full { grid-column: 1 / -1; }
-.material-line-field text,.material-line-field strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.material-line-field text,.material-line-field .strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
 .material-line-field text { color: #64748b; font-size: 18rpx; font-weight: 800; }
-.material-line-field strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
+.material-line-field .strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
 .material-table-scroll { width: 100%; }
 .material-table { min-width: 980rpx; border-radius: 10rpx; overflow: hidden; }
 .material-table-row { display: grid; grid-template-columns: 70rpx 72rpx 1.4fr 1.4fr 1.45fr 100rpx 100rpx 220rpx; min-height: 76rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; }
