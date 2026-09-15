@@ -38,6 +38,7 @@ test("mobile supplier rejection uses the same ERP reason selector as web", () =>
 test("mobile supplier todo keeps active return-replacement shipments aligned with web", () => {
   assert.match(pageSource, /function supplierOrderActiveReplacementRecords\(order = \{\}\)[\s\S]*?post_inbound_return[\s\S]*?arrival_rejected/, "active supplier return or rejected-delivery records should remain actionable replacement tasks");
   assert.match(pageSource, /function supplierOrderNeedsTodo\(row = \{\}\)[\s\S]*?supplierOrderActiveReplacementRecords\(row\)\.length/, "a replacement must not be hidden merely because the original PO has shipped");
+  assert.match(pageSource, /function supplierOrderNeedsTodo\(row = \{\}\)[\s\S]*?supplierOrderCanRegisterShipment\(row\)/, "partially shipped orders with remaining shippable lines should stay in supplier todos");
   assert.match(pageSource, /taskType: 'supplier_replacement_delivery'[\s\S]*?replacementRecords/, "replacement work should be represented as a shipment task with its source records");
   assert.match(pageSource, /退货补发单：\$\{returnNos\.join\('、'\)\}/, "replacement todo cards should show the linked return document numbers");
   assert.match(pageSource, /if \(isSupplierReplacementTask\(task\)\) return '待退货补发'/, "replacement todo cards should use the web status label");
@@ -166,11 +167,14 @@ test("mobile supplier AI reports supplier order exceptions through the web endpo
   assert.doesNotMatch(pageSource, /createSupplierExceptionSession\([\s\S]*?反馈订单/, "exception report must not create a chat session and prefill a message");
 });
 
-test("mobile supplier AI exposes shipped-order preview qr and export actions", () => {
-  assert.match(pageSource, /supplierOrderIsShipped\(order\)[\s\S]*?预览发货单[\s\S]*?二维码[\s\S]*?导出 Excel/, "shipped supplier order cards should expose the web delivery actions on mobile");
+test("mobile supplier AI exposes delivery list preview qr and export actions", () => {
+  assert.match(pageSource, /supplierOrderCanRegisterShipment\(order\)[\s\S]*?发货登记/, "orders with remaining shippable lines should still expose shipment registration");
+  assert.match(pageSource, /supplierOrderHasShipment\(order\)[\s\S]*?openDeliveryList\(order\)[\s\S]*?supplierOrderDeliveryButtonText\(order\)/, "order cards with deliveries should open an isolated delivery list");
+  assert.match(pageSource, /ref="deliveryListPopup"[\s\S]*?发货单[\s\S]*?openDeliveryPreview\(delivery, deliveryListOrder\)[\s\S]*?openDeliveryQr\(delivery, deliveryListOrder\)[\s\S]*?exportOrderExcel\(deliveryListOrder, delivery\)/, "delivery list rows should own preview, QR, and export actions");
+  assert.match(pageSource, /function supplierOrderHasRemainingShipment\(order = \{\}\)[\s\S]*?hasRemainingShipment[\s\S]*?shippedMaterialCount[\s\S]*?deliveredQuantity/, "shipment registration visibility should be based on remaining shippable content, not merely existing shipment records");
   assert.match(pageSource, /ref="deliveryPreviewPopup"[\s\S]*?发货单预览[\s\S]*?供应商发货单[\s\S]*?采购订单号[\s\S]*?发货总数/, "preview should render the web-style delivery document sheet");
   assert.match(pageSource, /明细列|序号[\s\S]*?模具号[\s\S]*?物料号[\s\S]*?物料名称[\s\S]*?零件号[\s\S]*?规格\/型号[\s\S]*?本次发货[\s\S]*?待收货/, "delivery preview should expose the web delivery detail columns");
-  assert.match(pageSource, /async function openOrderPreview\(order = \{\}\)[\s\S]*?deliveryPreviewPopup\.value\?\.open\?\.?\('center'\)[\s\S]*?loadLatestOrderDeliveryDetail\(order\)/, "preview should load the ERP delivery document instead of the readonly order detail flow");
+  assert.match(pageSource, /async function openDeliveryPreview\(delivery = \{\}, order = \{\}\)[\s\S]*?deliveryPreviewPopup\.value\?\.open\?\.?\('center'\)[\s\S]*?loadSupplierDeliveryDetail\(delivery\)/, "preview should load the selected ERP delivery document instead of the readonly order detail flow");
   assert.match(pageSource, /function printDeliveryPreview\(\)[\s\S]*?请前往 Web 端进行打印/, "mobile print action should direct users to the web side");
   assert.doesNotMatch(pageSource, /window\.print|contentWindow\.print|frameWindow\.print/, "mobile delivery preview must not invoke browser printing");
   assert.match(pageSource, /ref="deliveryQrPopup"[\s\S]*?deliveryQrImage[\s\S]*?发货单号/, "QR action should render the QR image and delivery number");
@@ -180,7 +184,7 @@ test("mobile supplier AI exposes shipped-order preview qr and export actions", (
   assert.match(pageSource, /const deliveryQrDataUrlCache = new Map\(\)[\s\S]*?deliveryQrDataUrlCache\.get\(text\)[\s\S]*?if \(cachedDataUrl\) return cachedDataUrl[\s\S]*?deliveryQrDataUrlCache\.set\(text, dataUrl\)/, "reopening the same QR should reuse its data URL instead of writing another local file");
   assert.match(pageSource, /await qrFileSystemCall\(fileSystem, 'writeFile',[\s\S]*?catch \(error\) \{[\s\S]*?using data URL[\s\S]*?return dataUrl/, "QR rendering should fall back to its generated data URL when WeChat local storage is full");
   assert.match(pageSource, /function releaseDeliveryQrImage\(filePath = ''\)[\s\S]*?startsWith\(`\$\{userDataPath\}\/`\)[\s\S]*?unlink/, "QR cleanup should only unlink temporary files inside the WeChat user-data directory");
-  assert.match(pageSource, /import \{[\s\S]*?supplierDeliveryExportBatches,[\s\S]*?supplierDeliveryQrContent[\s\S]*?\} from '\.\.\/utils\/supplierDeliveryWorkbook'/, "QR rendering should use the supplier subpackage scan URL builder");
+  assert.match(pageSource, /import \{[\s\S]*?supplierDeliveryQrContent[\s\S]*?\} from '\.\.\/utils\/supplierDeliveryWorkbook'/, "QR rendering should use the supplier subpackage scan URL builder");
   assert.match(pageSource, /supplierApi\.downloadDeliveryExport\(id\)/, "delivery export must use a real delivery ID");
   assert.match(supplierPortalApiSource, /downloadDeliveryExport\(deliveryId\)[\s\S]*?supplier\/delivery\/\$\{encodeURIComponent\(id\)\}\/export/, "download must call the ERP delivery export endpoint");
   assert.doesNotMatch(pageSource, /请前往网页端后台导出发货记录 Excel/);

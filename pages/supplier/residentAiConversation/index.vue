@@ -369,32 +369,19 @@
                     </view>
                   </view>
 
-                  <view :class="supplierOrderIsShipped(order) ? 'supplier-order-actions shipped-actions' : 'supplier-order-actions'">
-                    <template v-if="supplierOrderIsShipped(order)">
-                      <button class="preview-button" :disabled="orderPreviewLoading" @click.stop="openOrderPreview(order)">
-                        <uni-icons type="eye" size="16" color="#334155" />
-                        <text>预览发货单</text>
-                      </button>
-                      <button class="qr-button" :disabled="deliveryQrLoading" @click.stop="openOrderDeliveryQr(order)">
-                        <uni-icons type="scan" size="16" color="#334155" />
-                        <text>二维码</text>
-                      </button>
-                      <button class="export-button" :disabled="orderExporting" @click.stop="exportOrderExcel(order)">
-                        <uni-icons type="download" size="16" color="#334155" />
-                        <text>{{ orderExporting ? '导出中...' : '导出 Excel' }}</text>
-                      </button>
-                      <button v-if="supplierExportOpenError && supplierExportRetryFile?.orderKey === orderKey(order)" class="export-button" :disabled="orderExporting" @click.stop="retrySupplierExportOpen">重新打开</button>
-                    </template>
-                    <template v-else>
-                      <button class="shipment-button" @click.stop="openShipmentRegistration(order)">
-                        <uni-icons type="paperplane" size="16" color="#ffffff" />
-                        <text>发货登记</text>
-                      </button>
-                      <button class="exception-button" :disabled="exceptionOpening" @click.stop="openSupplierOrderExceptionReport(order)">
-                        <uni-icons type="info" size="16" color="#dc2626" />
-                        <text>异常上报</text>
-                      </button>
-                    </template>
+                  <view :class="supplierOrderActionsClass(order)">
+                    <button v-if="supplierOrderCanRegisterShipment(order)" class="shipment-button" @click.stop="openShipmentRegistration(order)">
+                      <uni-icons type="paperplane" size="16" color="#ffffff" />
+                      <text>发货登记</text>
+                    </button>
+                    <button v-if="supplierOrderHasShipment(order)" class="preview-button" :disabled="deliveryListLoading" @click.stop="openDeliveryList(order)">
+                      <uni-icons type="list" size="16" color="#334155" />
+                      <text>{{ supplierOrderDeliveryButtonText(order) }}</text>
+                    </button>
+                    <button class="exception-button" :disabled="exceptionOpening" @click.stop="openSupplierOrderExceptionReport(order)">
+                      <uni-icons type="info" size="16" color="#dc2626" />
+                      <text>异常上报</text>
+                    </button>
                   </view>
 
                   <view v-if="expandedOrders[orderKey(order)]" class="supplier-order-detail">
@@ -773,6 +760,56 @@
             <text>{{ orderProcessSubmitting ? '正在登记...' : (isSupplierReplacementTask(processOrder) ? '确认补发' : '登记发货') }}</text>
           </button>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="deliveryListPopup" type="center" background-color="transparent">
+      <view class="delivery-list-dialog">
+        <view class="delivery-list-head">
+          <view class="delivery-list-head-copy">
+            <text class="delivery-list-title">{{ deliveryListTitle }}</text>
+            <text class="delivery-list-subtitle">{{ deliveryListSubtitle }}</text>
+          </view>
+          <button class="icon-btn" @click="closeDeliveryList">
+            <uni-icons type="closeempty" size="23" color="#334155" />
+          </button>
+        </view>
+        <scroll-view class="delivery-list-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="deliveryListLoading" class="delivery-list-state">正在读取发货单...</view>
+          <view v-else-if="deliveryListError" class="delivery-list-state error">{{ deliveryListError }}</view>
+          <view v-else-if="!deliveryListRows.length" class="delivery-list-state">当前采购订单暂无发货单。</view>
+          <view v-else class="delivery-list">
+            <view v-for="(delivery, index) in deliveryListRows" :key="deliveryListRowKey(delivery, index)" class="delivery-list-card">
+              <view class="delivery-list-card-main">
+                <view class="delivery-list-card-title">
+                  <text class="delivery-list-no">{{ deliveryListNo(delivery) }}</text>
+                  <text class="delivery-list-status">{{ deliveryPreviewStatus(delivery) }}</text>
+                </view>
+                <view class="delivery-list-card-meta">
+                  <text>发货时间 {{ deliveryListDate(delivery) }}</text>
+                  <text>明细 {{ deliveryListDetailCount(delivery) }} 项</text>
+                  <text>数量 {{ deliveryListQuantity(delivery) }}</text>
+                  <text>预计到货 {{ deliveryListExpectedArrival(delivery) }}</text>
+                  <text>物流 {{ deliveryListLogisticsNo(delivery) }}</text>
+                </view>
+              </view>
+              <view class="delivery-list-card-actions">
+                <button class="preview-button" :disabled="deliveryPreviewLoading" @click.stop="openDeliveryPreview(delivery, deliveryListOrder)">
+                  <uni-icons type="eye" size="15" color="#334155" />
+                  <text>预览</text>
+                </button>
+                <button class="qr-button" :disabled="deliveryQrLoading" @click.stop="openDeliveryQr(delivery, deliveryListOrder)">
+                  <uni-icons type="scan" size="15" color="#1d4ed8" />
+                  <text>二维码</text>
+                </button>
+                <button class="export-button" :disabled="orderExporting" @click.stop="exportOrderExcel(deliveryListOrder, delivery)">
+                  <uni-icons type="download" size="15" color="#15803d" />
+                  <text>{{ orderExporting ? '导出中' : '导出' }}</text>
+                </button>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -1504,7 +1541,6 @@ import { authGuard } from '../router/guard'
 import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
 import {
-  supplierDeliveryExportBatches,
   supplierDeliveryQrContent,
   supplierDeliveryScanOrigin
 } from '../utils/supplierDeliveryWorkbook'
@@ -1648,6 +1684,11 @@ const deliveryPreviewError = ref('')
 const deliveryPreviewDetail = ref({})
 const deliveryPreviewSourceOrder = ref({})
 const deliveryPreviewQrImage = ref('')
+const deliveryListPopup = ref(null)
+const deliveryListLoading = ref(false)
+const deliveryListError = ref('')
+const deliveryListOrder = ref({})
+const deliveryListRows = ref([])
 const deliveryQrPopup = ref(null)
 const deliveryQrLoading = ref(false)
 const deliveryQrDetail = ref({})
@@ -1899,6 +1940,13 @@ const processDestinationLabels = computed(() => processDestinations.value.map(pr
 const processDestinationIndex = computed(() => Math.max(processDestinations.value.findIndex((item) => item.key === processSelectedDestinationKey.value), 0))
 const processDestinationLabel = computed(() => processSelectedDestination.value ? processDestinationText(processSelectedDestination.value) : '请选择本次发货的收货点')
 const processSelectedCount = computed(() => processAvailableDetails.value.filter((item) => item.selected && Number(item.deliveryQty) > 0).length)
+const deliveryListTitle = computed(() => {
+  const no = orderNo(deliveryListOrder.value)
+  return no && no !== '-' ? `${no} 发货单` : '发货单列表'
+})
+const deliveryListSubtitle = computed(() => deliveryListRows.value.length
+  ? `共 ${deliveryListRows.value.length} 张发货单`
+  : '查看当前采购订单已生成的发货单')
 const deliveryQrTitle = computed(() => firstText(orderNo(deliveryQrDetail.value), deliveryQrDetail.value.purchaseOrderNo, deliveryQrDetail.value.purchase_order_no, '已发货订单'))
 const deliveryQrDeliveryNo = computed(() => firstText(deliveryQrDetail.value.deliveryNo, deliveryQrDetail.value.delivery_no, '-'))
 const deliveryPreviewRows = computed(() => deliveryPreviewDetailRows(deliveryPreviewDetail.value))
@@ -4192,7 +4240,7 @@ function supplierErpOrderToTask(order = {}) {
 function supplierOrderNeedsTodo(row = {}) {
   if (isSupplierTodoOrder(row)) return false
   if (supplierOrderActiveReplacementRecords(row).length) return true
-  return supplierOrderShipmentStatus(row) !== 'shipped'
+  return supplierOrderCanRegisterShipment(row)
 }
 
 function supplierOrderDocumentChains(order = {}) {
@@ -4893,6 +4941,132 @@ function supplierOrderIsShipped(order = {}) {
   return supplierOrderShipmentStatus(order) === 'shipped'
 }
 
+function supplierOrderActionSet(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const values = [
+    ...getArray(order.actions),
+    ...getArray(payload.actions),
+    ...getArray(nestedOrder.actions),
+    ...getArray(nestedPayload.actions),
+    ...getArray(erpItem.actions)
+  ]
+  return new Set(values.map((item) => firstText(item).toLowerCase()).filter(Boolean))
+}
+
+function supplierOrderStatusRaw(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return firstText(
+    order.status,
+    order.statusCode,
+    order.status_code,
+    payload.status,
+    payload.statusCode,
+    payload.status_code,
+    nestedPayload.status,
+    nestedPayload.statusCode,
+    nestedPayload.status_code
+  ).toLowerCase()
+}
+
+function supplierOrderIsTerminal(order = {}) {
+  return ['completed', 'closed', 'cancelled', 'canceled', 'rejected', 'expired', 'inbound_completed', 'delivery_completed'].includes(supplierOrderStatusRaw(order))
+}
+
+function supplierOrderNumericValue(order = {}, ...keys) {
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const sources = [order, payload, nestedOrder, nestedPayload]
+  for (const source of sources) {
+    for (const key of keys) {
+      const value = getObject(source)[key]
+      if (value !== undefined && value !== null && value !== '') {
+        const number = Number(value)
+        if (Number.isFinite(number)) return number
+      }
+    }
+  }
+  return null
+}
+
+function supplierOrderHasRemainingShipment(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  for (const value of [
+    order.hasRemainingShipment,
+    order.has_remaining_shipment,
+    payload.hasRemainingShipment,
+    payload.has_remaining_shipment,
+    nestedPayload.hasRemainingShipment,
+    nestedPayload.has_remaining_shipment
+  ]) {
+    if (typeof value === 'boolean') return value
+  }
+
+  const details = supplierOrderDetails(order)
+  if (details.length) {
+    let knownCount = 0
+    for (const detail of details) {
+      const remainingRaw = detail.remainingQuantity ?? detail.remaining_quantity
+      if (remainingRaw !== undefined && remainingRaw !== null && remainingRaw !== '') {
+        knownCount += 1
+        if (toNumber(remainingRaw) > 0) return true
+        continue
+      }
+      const ordered = Number(firstText(detail.orderQuantity, detail.order_quantity, detail.quantity, detail.qty))
+      const delivered = Number(firstText(detail.deliveredQuantity, detail.delivered_quantity, detail.deliveryQty, detail.delivery_quantity, detail.supplierDeliveryQuantity, '0'))
+      if (Number.isFinite(ordered) && Number.isFinite(delivered)) {
+        knownCount += 1
+        if (ordered > delivered) return true
+      }
+    }
+    if (knownCount === details.length) return false
+  }
+
+  const detailCount = supplierOrderNumericValue(order, 'detailCount', 'detail_count', 'itemCount', 'item_count')
+  const shippedMaterialCount = supplierOrderNumericValue(order, 'shippedMaterialCount', 'shipped_material_count', 'deliveredMaterialCount', 'delivered_material_count')
+  if (detailCount !== null && shippedMaterialCount !== null) return shippedMaterialCount < detailCount
+
+  const totalQuantity = supplierOrderNumericValue(order, 'totalQuantity', 'total_quantity', 'orderQuantity', 'order_quantity', 'quantity')
+  const deliveredQuantity = supplierOrderNumericValue(order, 'deliveredQuantity', 'delivered_quantity', 'deliveryQuantity', 'delivery_quantity')
+  if (totalQuantity !== null && deliveredQuantity !== null) return deliveredQuantity < totalQuantity
+
+  return null
+}
+
+function supplierOrderCanRegisterShipment(order = {}) {
+  if (supplierOrderIsTerminal(order)) return false
+  const remaining = supplierOrderHasRemainingShipment(order)
+  if (remaining === false) return false
+  const actions = supplierOrderActionSet(order)
+  if (actions.has('create_delivery')) return true
+  const deliveryStatus = firstText(
+    order.deliveryStatus,
+    order.delivery_status,
+    order.shipmentStatus,
+    order.shipment_status,
+    supplierOrderPayload(order).deliveryStatus,
+    supplierOrderPayload(order).delivery_status,
+    supplierOrderPayload(order).shipmentStatus,
+    supplierOrderPayload(order).shipment_status
+  ).toLowerCase()
+  if (remaining === true) return true
+  return ['accepted', 'partial_accepted', 'followup_active', 'in_progress', 'not_shipped', 'unshipped', 'shipping', 'partial', 'partial_delivery', '部分发货', '发货中'].includes(deliveryStatus)
+}
+
+function supplierOrderActionsClass(order = {}) {
+  const count = [
+    supplierOrderCanRegisterShipment(order),
+    supplierOrderHasShipment(order),
+    true
+  ].filter(Boolean).length
+  return count >= 3 ? 'supplier-order-actions three-actions' : 'supplier-order-actions'
+}
+
 function supplierOrderHasShipment(order = {}) {
   const payload = supplierOrderPayload(order)
   const nestedPayload = supplierOrderNestedPayload(order)
@@ -4914,6 +5088,15 @@ function supplierOrderHasShipment(order = {}) {
     nestedPayload.delivered_quantity
   )
   return deliveredQuantity > 0
+}
+
+function supplierOrderDeliveryCount(order = {}) {
+  return uniqueSupplierDeliveries(supplierOrderDeliveryRows(order)).length
+}
+
+function supplierOrderDeliveryButtonText(order = {}) {
+  const count = supplierOrderDeliveryCount(order)
+  return count > 0 ? `发货单(${count})` : '发货单'
 }
 
 function supplierOrderDetails(order = {}) {
@@ -6209,17 +6392,30 @@ async function loadSupplierPurchaseOrderForAction(order = {}) {
 
 async function openOrderPreview(order = {}) {
   if (orderPreviewLoading.value) return
+  orderPreviewLoading.value = true
+  try {
+    const detail = await loadLatestOrderDeliveryDetail(order)
+    if (!Object.keys(getObject(detail)).length) throw new Error('未找到当前订单的 ERP 发货单')
+    await openDeliveryPreview(detail, order)
+  } catch (error) {
+    uni.showToast({ title: error?.message || '发货单预览加载失败', icon: 'none' })
+  } finally {
+    orderPreviewLoading.value = false
+  }
+}
+
+async function openDeliveryPreview(delivery = {}, order = {}) {
+  if (deliveryPreviewLoading.value) return
   closeDeliveryPreview(false)
   deliveryPreviewSourceOrder.value = getObject(order)
   deliveryPreviewDetail.value = {}
   deliveryPreviewError.value = ''
   deliveryPreviewQrImage.value = ''
-  orderPreviewLoading.value = true
   deliveryPreviewLoading.value = true
   await nextTick()
   deliveryPreviewPopup.value?.open?.('center')
   try {
-    const detail = await loadLatestOrderDeliveryDetail(order)
+    const detail = await loadSupplierDeliveryDetail(delivery)
     if (!Object.keys(getObject(detail)).length) throw new Error('未找到当前订单的 ERP 发货单')
     deliveryPreviewDetail.value = getObject(detail)
     const url = supplierDeliveryQrContent(detail, {
@@ -6232,7 +6428,6 @@ async function openOrderPreview(order = {}) {
     uni.showToast({ title: deliveryPreviewError.value, icon: 'none' })
   } finally {
     deliveryPreviewLoading.value = false
-    orderPreviewLoading.value = false
   }
 }
 
@@ -6266,6 +6461,115 @@ function supplierOrderDeliveryRows(order = {}) {
     ...getArray(nestedPayload.deliveries)
   ]
   return candidates.map(getObject).filter((item) => Object.keys(item).length)
+}
+
+function supplierDeliveryUniqueKey(delivery = {}, index = 0) {
+  return firstText(
+    supplierExportDeliveryId(delivery),
+    deliveryId(delivery),
+    delivery.deliveryNo,
+    delivery.delivery_no,
+    delivery.shipmentNo,
+    delivery.shipment_no,
+    `delivery:${index}`
+  )
+}
+
+function uniqueSupplierDeliveries(rows = []) {
+  const seen = new Set()
+  const deliveries = []
+  rows.map(getObject).filter((item) => Object.keys(item).length).forEach((delivery, index) => {
+    const key = supplierDeliveryUniqueKey(delivery, index)
+    if (seen.has(key)) return
+    seen.add(key)
+    deliveries.push(delivery)
+  })
+  return deliveries
+}
+
+async function loadOrderDeliveryRows(order = {}) {
+  const resolvedOrder = await resolveSupplierShipmentOrder(order)
+  const mergedOrder = { ...getObject(order), ...getObject(resolvedOrder) }
+  const rows = [...supplierOrderDeliveryRows(mergedOrder)]
+  const erpOrderId = supplierOrderErpId(mergedOrder)
+  if (erpOrderId) {
+    const seen = new Set()
+    rows.forEach((item, index) => seen.add(supplierDeliveryUniqueKey(item, index)))
+    let fetchedCount = 0
+    for (let pageNum = 1; ; pageNum += 1) {
+      const response = await supplierApi.listDeliveries({ purchaseOrderId: erpOrderId, pageNum, pageSize: 100 })
+      if (!success(response)) throw new Error(response?.message || '读取发货记录失败，请重试')
+      const page = normalizeList(response).map(getObject).filter((item) => Object.keys(item).length)
+      if (!page.length) break
+      fetchedCount += page.length
+      const fresh = page.filter((item, index) => {
+        const key = supplierDeliveryUniqueKey(item, index)
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      rows.push(...fresh)
+      const total = Number(response.total ?? response.data?.total)
+      if ((Number.isFinite(total) && fetchedCount >= total) || (!Number.isFinite(total) && page.length < 100)) break
+    }
+  }
+  return uniqueSupplierDeliveries(rows)
+}
+
+function closeDeliveryList() {
+  deliveryListPopup.value?.close?.()
+}
+
+async function openDeliveryList(order = {}) {
+  if (deliveryListLoading.value) return
+  deliveryListOrder.value = getObject(order)
+  deliveryListRows.value = uniqueSupplierDeliveries(supplierOrderDeliveryRows(order))
+  deliveryListError.value = ''
+  deliveryListLoading.value = true
+  await nextTick()
+  deliveryListPopup.value?.open?.('center')
+  try {
+    deliveryListRows.value = await loadOrderDeliveryRows(order)
+  } catch (error) {
+    deliveryListError.value = error?.message || '读取发货单列表失败'
+    if (!deliveryListRows.value.length) {
+      uni.showToast({ title: deliveryListError.value, icon: 'none' })
+    }
+  } finally {
+    deliveryListLoading.value = false
+  }
+}
+
+function deliveryListRowKey(delivery = {}, index = 0) {
+  return supplierDeliveryUniqueKey(delivery, index)
+}
+
+function deliveryListNo(delivery = {}) {
+  return firstText(delivery.deliveryNo, delivery.delivery_no, delivery.shipmentNo, delivery.shipment_no, delivery.id, '-')
+}
+
+function deliveryListDate(delivery = {}) {
+  return deliveryPreviewDateTime(delivery, 'deliveryTime', 'delivery_time', 'shippedAt', 'shipped_at', 'createdAt', 'created_at')
+}
+
+function deliveryListDetailCount(delivery = {}) {
+  const count = Number(firstText(delivery.detailCount, delivery.detail_count, delivery.itemCount, delivery.item_count))
+  if (Number.isFinite(count) && count >= 0) return Math.trunc(count)
+  return deliveryPreviewDetailRows(delivery).length
+}
+
+function deliveryListQuantity(delivery = {}) {
+  const quantity = firstText(delivery.deliveryQty, delivery.delivery_qty, delivery.quantity, delivery.totalQuantity, delivery.total_quantity)
+  if (quantity) return displayQuantity(quantity)
+  return displayQuantity(deliveryPreviewDetailRows(delivery).reduce((sum, detail) => sum + toNumber(detail.deliveryQty ?? detail.delivery_qty ?? detail.quantity), 0))
+}
+
+function deliveryListExpectedArrival(delivery = {}) {
+  return deliveryPreviewDateTime(delivery, 'expectedArrivalTime', 'expected_arrival_time', 'expectedArrivalAt', 'expected_arrival_at')
+}
+
+function deliveryListLogisticsNo(delivery = {}) {
+  return deliveryPreviewValue(delivery, 'logisticsNo', 'logistics_no', 'trackingNo', 'tracking_no')
 }
 
 function deliveryId(delivery = {}) {
@@ -6405,30 +6709,46 @@ async function buildDeliveryQrImage(url = '') {
   }
 }
 
+async function loadSupplierDeliveryDetail(delivery = {}) {
+  const source = getObject(delivery)
+  const id = supplierExportDeliveryId(source) || deliveryId(source)
+  if (!id) return source
+  const detailResponse = await supplierApi.getDelivery(id)
+  if (!success(detailResponse)) throw new Error(detailResponse?.message || '读取发货单详情失败，请重试')
+  return { ...source, ...getObject(detailResponse.data) }
+}
+
 async function loadLatestOrderDeliveryDetail(order = {}) {
-  const resolvedOrder = await resolveSupplierShipmentOrder(order)
-  const erpOrderId = supplierOrderErpId(resolvedOrder)
-  let rows = supplierDeliveryExportBatches({ ...getObject(order), ...getObject(resolvedOrder) })
-  if (erpOrderId) {
-    // The ERP list is ordered by ID, so read every page before sorting by delivery time.
-    rows = []
-    const seen = new Set()
-    for (let pageNum = 1; ; pageNum += 1) {
-      const response = await supplierApi.listDeliveries({ purchaseOrderId: erpOrderId, pageNum, pageSize: 100 })
-      if (!success(response)) throw new Error(response?.message || '读取发货记录失败，请重试')
-      const page = normalizeList(response)
-      if (!page.length) break
-      const fresh = page.filter(item => !seen.has(supplierExportDeliveryId(item)))
-      if (!fresh.length) throw new Error('发货记录分页异常，请刷新后重试')
-      fresh.forEach(item => seen.add(supplierExportDeliveryId(item)))
-      rows.push(...fresh)
-      const total = Number(response.total ?? response.data?.total)
-      if ((Number.isFinite(total) && rows.length >= total) || (!Number.isFinite(total) && page.length < 100)) break
+  let rows = []
+  if (typeof loadOrderDeliveryRows === 'function') {
+    rows = await loadOrderDeliveryRows(order)
+  } else {
+    const resolvedOrder = await resolveSupplierShipmentOrder(order)
+    const erpOrderId = supplierOrderErpId(resolvedOrder)
+    rows = typeof supplierDeliveryExportBatches === 'function'
+      ? supplierDeliveryExportBatches({ ...getObject(order), ...getObject(resolvedOrder) })
+      : []
+    if (erpOrderId) {
+      rows = []
+      let fetchedCount = 0
+      for (let pageNum = 1; ; pageNum += 1) {
+        const response = await supplierApi.listDeliveries({ purchaseOrderId: erpOrderId, pageNum, pageSize: 100 })
+        if (!success(response)) throw new Error(response?.message || '读取发货记录失败，请重试')
+        const page = normalizeList(response)
+        if (!page.length) break
+        fetchedCount += page.length
+        rows.push(...page)
+        const total = Number(response.total ?? response.data?.total)
+        if ((Number.isFinite(total) && fetchedCount >= total) || (!Number.isFinite(total) && page.length < 100)) break
+      }
     }
   }
   const delivery = latestSupplierDelivery(rows)
   if (!delivery) return {}
-  const detailResponse = await supplierApi.getDelivery(supplierExportDeliveryId(delivery))
+  if (typeof loadSupplierDeliveryDetail === 'function') return loadSupplierDeliveryDetail(delivery)
+  const id = supplierExportDeliveryId(delivery)
+  if (!id) return getObject(delivery)
+  const detailResponse = await supplierApi.getDelivery(id)
   if (!success(detailResponse)) throw new Error(detailResponse?.message || '读取发货单详情失败，请重试')
   return { ...getObject(delivery), ...getObject(detailResponse.data) }
 }
@@ -6457,6 +6777,16 @@ function printDeliveryPreview() {
 
 async function openOrderDeliveryQr(order = {}) {
   if (deliveryQrLoading.value) return
+  try {
+    const detail = await loadLatestOrderDeliveryDetail(order)
+    await openDeliveryQr(detail, order)
+  } catch (error) {
+    uni.showToast({ title: error?.message || '加载发货二维码失败', icon: 'none' })
+  }
+}
+
+async function openDeliveryQr(delivery = {}, order = {}) {
+  if (deliveryQrLoading.value) return
   deliveryQrDetail.value = getObject(order)
   deliveryQrUrl.value = ''
   releaseDeliveryQrImage(deliveryQrImage.value)
@@ -6465,7 +6795,7 @@ async function openOrderDeliveryQr(order = {}) {
   await nextTick()
   deliveryQrPopup.value?.open?.('center')
   try {
-    const detail = await loadLatestOrderDeliveryDetail(order)
+    const detail = await loadSupplierDeliveryDetail(delivery)
     deliveryQrDetail.value = { ...getObject(order), ...detail }
     const url = supplierDeliveryQrContent(detail, {
       ...getObject(order),
@@ -7707,6 +8037,8 @@ onShow(() => {
 .status-pill { flex:0 0 auto; align-self:flex-start; padding:5rpx 12rpx; border-radius:999rpx; background:#eff6ff; border:1rpx solid #bfdbfe; color:#2563eb; font-size:20rpx; font-weight:900; }
 .supplier-order-actions { padding:0 16rpx 16rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
 .supplier-order-actions button { height:64rpx; min-height:64rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:900; }
+.supplier-order-actions.three-actions { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+.supplier-order-actions.three-actions button { padding:0 8rpx; gap:5rpx; font-size:21rpx; white-space:nowrap; }
 .supplier-order-actions.shipped-actions { grid-template-columns:repeat(4, minmax(0, 1fr)); }
 .supplier-order-actions.shipped-actions button { padding:0 6rpx; gap:5rpx; font-size:19rpx; white-space:nowrap; }
 .shipment-button { border:1rpx solid #2f6f5f; background:#2f6f5f; color:#fff; }
@@ -7739,6 +8071,24 @@ onShow(() => {
 .preview-button,.qr-button,.export-button { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
 .qr-button { border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }
 .export-button { border-color:#bbf7d0; background:#f0fdf4; color:#15803d; }
+.delivery-list-dialog { width:min(720rpx, calc(100vw - 40rpx)); max-height:min(1060rpx, calc(100vh - 120rpx)); border-radius:20rpx; background:#f8fafc; box-shadow:0 28rpx 70rpx rgba(15,23,42,.25); overflow:hidden; display:flex; flex-direction:column; }
+.delivery-list-head { flex:0 0 auto; padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
+.delivery-list-head-copy { min-width:0; display:grid; gap:5rpx; }
+.delivery-list-title { color:#0f172a; font-size:30rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-list-subtitle { color:#64748b; font-size:21rpx; }
+.delivery-list-scroll { flex:1 1 0; min-height:0; height:0; }
+.delivery-list-state { margin:20rpx; padding:46rpx 20rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; text-align:center; }
+.delivery-list-state.error { border-color:#fecaca; background:#fff1f2; color:#dc2626; }
+.delivery-list { padding:18rpx; display:grid; gap:14rpx; }
+.delivery-list-card { border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
+.delivery-list-card-main { padding:16rpx; display:grid; gap:10rpx; }
+.delivery-list-card-title { display:flex; align-items:flex-start; gap:10rpx; }
+.delivery-list-no { flex:1; min-width:0; color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-list-status { flex:0 0 auto; padding:5rpx 11rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:19rpx; font-weight:900; }
+.delivery-list-card-meta { display:flex; flex-wrap:wrap; gap:8rpx 14rpx; }
+.delivery-list-card-meta text { max-width:100%; color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-list-card-actions { padding:0 16rpx 16rpx; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10rpx; }
+.delivery-list-card-actions button { height:58rpx; min-height:58rpx; margin:0; padding:0 8rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:5rpx; font-size:21rpx; font-weight:900; white-space:nowrap; }
 .supplier-order-detail { margin:0 16rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow:hidden; }
 .detail-state { padding:28rpx 16rpx; color:#64748b; font-size:22rpx; text-align:center; }
 .detail-state.error { color:#dc2626; background:#fff1f2; }

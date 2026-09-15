@@ -793,7 +793,7 @@ test('供应商待办合并 Web 同源订单与角色队列并限制历史403重
   assert.match(page, /确认发货并生成发货单/)
   assert.match(page, /confirmOutsourceMaterialShipment\(\{/)
   assert.doesNotMatch(page.slice(page.indexOf('async function loadRoleQueue'), page.indexOf('async function loadSupplierOrders')), /listSupplierOrders\(/)
-  assert.match(api, /scope: 'todo'/)
+  assert.match(api, /stage: 'all'/)
   assert.match(api, /itemLimit: options\.itemLimit \|\| options\.limit/)
   assert.match(api, /\/entrust\/material-supply\/supplier-tasks\/confirm-shipped/)
   assert.match(api, /logistics_company: input\.logisticsCompany/)

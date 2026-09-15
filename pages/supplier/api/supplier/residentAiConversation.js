@@ -339,7 +339,8 @@ export const supplierResidentAiConversationApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/supplier-orders${buildQuery({
-          scope: 'todo',
+          scope: params.scope,
+          stage: 'all',
           limit: 200,
           includeDetails: true,
           ...params
