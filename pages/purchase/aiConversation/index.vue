@@ -2047,7 +2047,7 @@ import {
   normalPurchaseOrderActionMeta,
   normalPurchaseOrderStatusKey as resolveNormalPurchaseOrderStatusKey,
   resolveNormalPurchaseOrderAction as resolveNormalPurchaseOrderActionByStatus
-} from '../../../utils/purchase/normalPurchaseOrderStatus.js'
+} from '../utils/normalPurchaseOrderStatus.js'
 
 const roleKey = ref('purchase_user')
 const purchaseTodoSummaryPanel = ref(null)
