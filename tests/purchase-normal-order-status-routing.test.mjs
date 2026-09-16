@@ -10,7 +10,7 @@ async function loadModule(path) {
 const {
   normalPurchaseOrderStatusKey,
   resolveNormalPurchaseOrderAction
-} = await loadModule('../utils/purchase/normalPurchaseOrderStatus.js')
+} = await loadModule('../pages/purchase/utils/normalPurchaseOrderStatus.js')
 
 test('普通采购采购单状态分别路由到六种窗口类型', () => {
   const cases = [
