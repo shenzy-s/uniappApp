@@ -272,6 +272,10 @@
                 当前已发送给「{{ dispatchSupplierName }}」待接单
                 <text v-if="dispatchProgressLabel">（{{ dispatchProgressLabel }}）</text>
               </view>
+              <view v-if="isMoldFrameMatch" class="mold-frame-match-tip">
+                <text>模架加工商</text>
+                <text>{{ moldFrameMatchSummary }}</text>
+              </view>
               <view v-if="!isOperationOutsource && noPriceSuppliers.length" class="detail-action-row">
                 <button class="batch-inquiry-btn" @click="openBatchInquiry">
                   <uni-icons type="paperplane-filled" size="17" color="#ea580c" />
@@ -291,7 +295,7 @@
                   <text>参考价 {{ moneyText(item.referencePrice) }}</text>
                   <text>地区 {{ displayText(item.province || item.city) }}</text>
                 </view>
-                <text class="part-process">{{ processListText(item.matchedProcesses) }}</text>
+                <text :class="isMoldFrameSupplier(item) ? 'part-process capability-pill' : 'part-process'">{{ supplierCapabilityText(item) }}</text>
               </view>
             </template>
           </view>
@@ -371,6 +375,19 @@ const matchSuppliers = computed(() => {
 })
 const noPriceSuppliers = computed(() => matchSuppliers.value.filter((item) => !item.hasPrice))
 const isOperationOutsource = computed(() => String(detail.value?.outsourceType || detail.value?.outsource_type || '').toLowerCase() === 'operation')
+const isMoldFrameMatch = computed(() => String(matchResult.value?.match_mode ?? matchResult.value?.matchMode ?? '').toLowerCase() === 'mold_frame')
+const moldFrameStats = computed(() => matchResult.value?.mold_frame_stats ?? matchResult.value?.moldFrameStats ?? {})
+const moldFrameMatchSummary = computed(() => {
+  const stats = moldFrameStats.value || {}
+  const moldParts = Number(stats.mold_frame_parts ?? stats.moldFrameParts ?? 0)
+  const totalParts = Number(stats.total_parts ?? stats.totalParts ?? 0)
+  const ratio = Number(stats.ratio ?? 0)
+  const ratioText = totalParts ? `${Math.round(ratio * 100)}%` : '0%'
+  const totalSuppliers = matchResult.value?.total_active_suppliers ?? matchResult.value?.totalActiveSuppliers
+  const matchedCount = matchResult.value?.matched_count ?? matchResult.value?.matchedCount ?? matchSuppliers.value.length
+  const supplierText = totalSuppliers != null ? `共 ${matchedCount} 家，启用模架加工方 ${totalSuppliers} 家` : `共 ${matchedCount} 家`
+  return `模架件 ${moldParts}/${totalParts}（${ratioText}），按模架加工商匹配，能力等同全加工零件；${supplierText}`
+})
 const dispatchSupplierName = computed(() => displayText(
   matchResult.value?.dispatch_supplier_name ?? matchResult.value?.dispatchSupplierName,
   ''
@@ -463,6 +480,8 @@ function normalizeSupplier(row = {}, group = '') {
     province: row.province,
     city: row.city,
     matchedProcesses: row.matched_processes || [],
+    matchedCapability: row.matched_capability ?? row.matchedCapability,
+    matchMode: row.match_mode ?? row.matchMode,
   }
 }
 function reload() { loaded.value = false; paging.value?.reload() }
@@ -693,6 +712,8 @@ function dispatchStatusClass(item = {}) {
 }
 function supplierStatusText(item = {}) { return isOperationOutsource.value ? dispatchStatusText(item) : inquiryStatusText(item.inquiryStatus) }
 function supplierStatusClass(item = {}) { return isOperationOutsource.value ? dispatchStatusClass(item) : inquiryStatusClass(item.inquiryStatus) }
+function isMoldFrameSupplier(item = {}) { return isMoldFrameMatch.value || String(item.matchMode || '').toLowerCase() === 'mold_frame' }
+function supplierCapabilityText(item = {}) { return isMoldFrameSupplier(item) ? displayText(item.matchedCapability, '全加工零件') : processListText(item.matchedProcesses) }
 function processListText(list = []) { return Array.isArray(list) && list.length ? list.map((item) => item.name || item).join('、') : '暂无匹配工艺' }
 function coverageText(value) { const num = Number(value); return Number.isFinite(num) ? `${Math.round(num * 100)}%` : '-' }
 function moneyText(value) { const num = Number(value); return Number.isFinite(num) ? `¥${num.toFixed(2)}` : '-' }
@@ -806,6 +827,10 @@ onShow(() => {
 .batch-inquiry-btn text { margin-left:8rpx; }
 .operation-flow-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.55; }
 .operation-dispatch-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; font-size:23rpx; font-weight:800; line-height:1.55; }
+.mold-frame-match-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #99f6e4; background:#f0fdfa; display:grid; gap:6rpx; }
+.mold-frame-match-tip text:first-child { color:#0f766e; font-size:24rpx; font-weight:900; }
+.mold-frame-match-tip text:last-child { color:#115e59; font-size:22rpx; line-height:1.45; }
+.capability-pill { display:inline-flex; width:auto; max-width:100%; padding:6rpx 12rpx; border-radius:999rpx; background:#ecfdf5; color:#047857; font-size:22rpx; font-weight:900; }
 .supplier-select-head { margin:28rpx 0 14rpx; display:flex; align-items:flex-end; justify-content:space-between; }
 .supplier-select-label { margin-bottom:4rpx; }
 .select-tip { color:#64748b; font-size:22rpx; }

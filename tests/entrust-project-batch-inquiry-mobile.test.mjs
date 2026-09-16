@@ -62,3 +62,19 @@ test('移动端工序委外展示当前派单加工商并使用派单状态', ()
     assert.match(page, new RegExp(label))
   }
 })
+
+test('移动端候选加工商同步 Web 模架单独匹配展示', () => {
+  const page = read('pages/entrust/project/index.vue')
+
+  assert.match(page, /const isMoldFrameMatch = computed\(\(\) => String\(matchResult\.value\?\.match_mode \?\? matchResult\.value\?\.matchMode/)
+  assert.match(page, /const moldFrameStats = computed\(\(\) => matchResult\.value\?\.mold_frame_stats \?\? matchResult\.value\?\.moldFrameStats/)
+  assert.match(page, /模架件 \$\{moldParts\}\/\$\{totalParts\}（\$\{ratioText\}），按模架加工商匹配，能力等同全加工零件/)
+  assert.match(page, /v-if="isMoldFrameMatch" class="mold-frame-match-tip"[\s\S]*模架加工商[\s\S]*moldFrameMatchSummary/)
+  assert.match(page, /matchedCapability: row\.matched_capability \?\? row\.matchedCapability/)
+  assert.match(page, /matchMode: row\.match_mode \?\? row\.matchMode/)
+  assert.match(page, /function isMoldFrameSupplier\(item = \{\}\)[\s\S]*mold_frame/)
+  assert.match(page, /function supplierCapabilityText\(item = \{\}\)[\s\S]*全加工零件[\s\S]*processListText\(item\.matchedProcesses\)/)
+  assert.match(page, /supplierCapabilityText\(item\)/)
+  const capabilityFn = page.slice(page.indexOf('function supplierCapabilityText'), page.indexOf('function processListText'))
+  assert.doesNotMatch(capabilityFn, /暂无匹配工艺/)
+})
