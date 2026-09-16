@@ -56,7 +56,9 @@ test("mobile supplier todo keeps active return-replacement shipments aligned wit
   assert.match(pageSource, /@media \(max-width:\s*600px\)\s*\{[\s\S]*?\.process-technical-table-scroll\s*\{\s*display:none;\s*\}[\s\S]*?\.process-technical-mobile-list\s*\{\s*display:grid;/, "mobile should replace the desktop tolerance table with compact tolerance cards");
   assert.match(pageSource, /function replacementProcessFallbackDetails\(order = \{\}\)[\s\S]*?originType: 'quality_replacement'[\s\S]*?replacementExceptionIds/, "the dialog should recover eligible replacement lines from order details when availability options lack their marker");
   assert.match(pageSource, /rows = rows\.filter\(isReplacementProcessDetail\)[\s\S]*?if \(!rows\.length\) rows = replacementProcessFallbackDetails\(processOrder\.value\)[\s\S]*?payload\.replacementExceptionIds/, "replacement registration should only select replacement details and submit their exception IDs");
-  assert.match(pageSource, /v-if="isSupplierReplacementTask\(task\)" class="supplier-todo-exception"[\s\S]*?异常上报/, "replacement cards should preserve the web exception-report action");
+  assert.match(pageSource, /v-if="canSupplierTodoReportException\(task\)" class="supplier-todo-exception"[\s\S]*?异常上报/, "supplier todo cards should preserve the web exception-report action");
+  assert.match(pageSource, /function canSupplierTodoReportException\(task = \{\}\)[\s\S]*?taskRequiresShipment\(task\)[\s\S]*?isSupplierReplacementTask\(task\)/, "normal shipment todos and replacement cards should both expose exception reporting");
+  assert.match(pageSource, /function supplierTodoStatusText\(task = \{\}\)[\s\S]*?taskRequiresShipment\(task\)[\s\S]*?supplierOrderStatusText\(task\)/, "supplier shipment todos should use the same order status label as the web order list");
 });
 
 test("mobile supplier AI history menu syncs web pin archive delete actions", () => {
@@ -170,7 +172,10 @@ test("mobile supplier AI reports supplier order exceptions through the web endpo
 test("mobile supplier AI exposes delivery list preview qr and export actions", () => {
   assert.match(pageSource, /supplierOrderCanRegisterShipment\(order\)[\s\S]*?发货登记/, "orders with remaining shippable lines should still expose shipment registration");
   assert.match(pageSource, /supplierOrderHasShipment\(order\)[\s\S]*?openDeliveryList\(order\)[\s\S]*?supplierOrderDeliveryButtonText\(order\)/, "order cards with deliveries should open an isolated delivery list");
-  assert.match(pageSource, /ref="deliveryListPopup"[\s\S]*?发货单[\s\S]*?openDeliveryPreview\(delivery, deliveryListOrder\)[\s\S]*?openDeliveryQr\(delivery, deliveryListOrder\)[\s\S]*?exportOrderExcel\(deliveryListOrder, delivery\)/, "delivery list rows should own preview, QR, and export actions");
+  assert.match(pageSource, /ref="deliveryListPopup"[\s\S]*?发货单[\s\S]*?预览发货单[\s\S]*?二维码[\s\S]*?导出 Excel/, "delivery list rows should show the same button labels as web");
+  assert.match(pageSource, /ref="deliveryListPopup"[\s\S]*?openDeliveryPreview\(delivery, deliveryListOrder\)[\s\S]*?openDeliveryQr\(delivery, deliveryListOrder\)[\s\S]*?exportOrderExcel\(deliveryListOrder, delivery\)/, "delivery list rows should own preview, QR, and export actions");
+  assert.match(pageSource, /\.delivery-list-scroll\s*\{[^}]*height:min\(820rpx, calc\(100vh - 240rpx\)\)/, "delivery list popup should give uni scroll-view a real height so rows render below the header");
+  assert.doesNotMatch(pageSource, /\.delivery-list-scroll\s*\{[^}]*height:0/, "delivery list popup must not collapse the scroll-view to header-only");
   assert.match(pageSource, /function supplierOrderHasRemainingShipment\(order = \{\}\)[\s\S]*?hasRemainingShipment[\s\S]*?shippedMaterialCount[\s\S]*?deliveredQuantity/, "shipment registration visibility should be based on remaining shippable content, not merely existing shipment records");
   assert.match(pageSource, /ref="deliveryPreviewPopup"[\s\S]*?发货单预览[\s\S]*?供应商发货单[\s\S]*?采购订单号[\s\S]*?发货总数/, "preview should render the web-style delivery document sheet");
   assert.match(pageSource, /明细列|序号[\s\S]*?模具号[\s\S]*?物料号[\s\S]*?物料名称[\s\S]*?零件号[\s\S]*?规格\/型号[\s\S]*?本次发货[\s\S]*?待收货/, "delivery preview should expose the web delivery detail columns");

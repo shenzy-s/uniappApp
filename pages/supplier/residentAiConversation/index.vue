@@ -175,7 +175,7 @@
                       <view class="supplier-todo-card-main">
                         <view class="supplier-todo-title">
                           <text>{{ supplierTodoTitle(task) }}</text>
-                          <text>{{ taskCompactStatus(task) }}</text>
+                          <text>{{ supplierTodoStatusText(task) }}</text>
                         </view>
                         <text class="supplier-todo-meta">{{ supplierTodoMeta(task) }}</text>
                       </view>
@@ -184,7 +184,7 @@
                           <uni-icons type="list" size="15" color="#fff" />
                           <text>{{ supplierTodoActionLabel(task) }}</text>
                         </button>
-                        <button v-if="isSupplierReplacementTask(task)" class="supplier-todo-exception" :disabled="busy" @click.stop="openSupplierOrderExceptionReport(task)">
+                        <button v-if="canSupplierTodoReportException(task)" class="supplier-todo-exception" :disabled="busy" @click.stop="openSupplierOrderExceptionReport(task)">
                           <uni-icons type="info" size="15" color="#dc2626" />
                           <text>异常上报</text>
                         </button>
@@ -796,7 +796,7 @@
               <view class="delivery-list-card-actions">
                 <button class="preview-button" :disabled="deliveryPreviewLoading" @click.stop="openDeliveryPreview(delivery, deliveryListOrder)">
                   <uni-icons type="eye" size="15" color="#334155" />
-                  <text>预览</text>
+                  <text>预览发货单</text>
                 </button>
                 <button class="qr-button" :disabled="deliveryQrLoading" @click.stop="openDeliveryQr(delivery, deliveryListOrder)">
                   <uni-icons type="scan" size="15" color="#1d4ed8" />
@@ -804,7 +804,7 @@
                 </button>
                 <button class="export-button" :disabled="orderExporting" @click.stop="exportOrderExcel(deliveryListOrder, delivery)">
                   <uni-icons type="download" size="15" color="#15803d" />
-                  <text>{{ orderExporting ? '导出中' : '导出' }}</text>
+                  <text>{{ orderExporting ? '导出中' : '导出 Excel' }}</text>
                 </button>
               </view>
             </view>
@@ -4858,19 +4858,8 @@ function supplierOrderStatusText(order) {
   const nestedOrder = getObject(order.order)
   const nestedPayload = supplierOrderNestedPayload(order)
   const erpItem = supplierOrderErpItem(order)
-  const confirmStatus = firstText(
-    order.supplierConfirmStatus,
-    order.supplier_confirm_status,
-    payload.supplierConfirmStatus,
-    payload.supplier_confirm_status,
-    nestedOrder.supplierConfirmStatus,
-    nestedOrder.supplier_confirm_status,
-    nestedPayload.supplierConfirmStatus,
-    nestedPayload.supplier_confirm_status
-  ).toLowerCase()
-  if (['1', 'accepted', 'order_accepted', 'supplier_order_accepted'].includes(confirmStatus)) return '已接单'
-  if (['2', 'rejected', 'supplier_rejected', 'order_rejected'].includes(confirmStatus)) return '已拒绝'
-  if (['0', 'pending', 'pending_acceptance', 'awaiting_supplier_acceptance'].includes(confirmStatus)) return '待接单'
+  const fulfillmentStatus = supplierOrderFulfillmentStatusText(order)
+  if (fulfillmentStatus) return fulfillmentStatus
   const status = firstText(
     order.statusLabel,
     order.status_label,
@@ -4887,7 +4876,7 @@ function supplierOrderStatusText(order) {
   )
   const map = {
     '0': '待接单',
-    '1': '已接单',
+    '1': '跟单中',
     '2': '部分收货',
     '3': '已完成',
     '4': '已取消',
@@ -4903,15 +4892,117 @@ function supplierOrderStatusText(order) {
     followup_active: '跟单中',
     in_progress: '跟单中',
     exception_reported: '异常已上报',
+    quoted: '已报价待下单',
+    rejected: '已拒单',
+    timeout_pending_backend_decision: '超时待后端决策',
+    queued: '排队中',
+    closed: '已关闭',
+    submitted_to_erp: '已提交',
+    expired: '已过期',
+    published: '待确认',
     shipped: '已发货',
     delivered: '已发货',
     shipping: '发货中',
+    shipment_in_transit: '发货中',
     partial_delivery: '部分发货',
-    partial_inbound: '部分收货',
+    partial_inbound: '部分入库',
     inbound: '已收货',
-    completed: '已完成'
+    completed: '已完成',
+    cancelled: '已取消',
+    canceled: '已取消',
+    已接单: '跟单中',
+    已拒单: '已拒单',
+    已拒绝: '已拒绝',
+    跟单中: '跟单中',
+    发货中: '发货中',
+    部分发货: '部分发货',
+    部分收货: '部分收货',
+    部分入库: '部分入库',
+    已发货: '已发货',
+    已完成: '已完成',
+    已取消: '已取消'
   }
-  return map[status.toLowerCase()] || status || '-'
+  if (status) return map[status.toLowerCase()] || status
+  const confirmStatus = firstText(
+    order.supplierConfirmStatus,
+    order.supplier_confirm_status,
+    payload.supplierConfirmStatus,
+    payload.supplier_confirm_status,
+    nestedOrder.supplierConfirmStatus,
+    nestedOrder.supplier_confirm_status,
+    nestedPayload.supplierConfirmStatus,
+    nestedPayload.supplier_confirm_status
+  ).toLowerCase()
+  if (['1', 'accepted', 'order_accepted', 'supplier_order_accepted'].includes(confirmStatus)) return '跟单中'
+  if (['2', 'rejected', 'supplier_rejected', 'order_rejected'].includes(confirmStatus)) return '已拒绝'
+  if (['0', 'pending', 'pending_acceptance', 'awaiting_supplier_acceptance'].includes(confirmStatus)) return '待接单'
+  return '-'
+}
+
+function supplierOrderShippedMaterialCount(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  for (const value of [
+    order.shippedMaterialCount,
+    order.shipped_material_count,
+    order.deliveredMaterialCount,
+    order.delivered_material_count,
+    payload.shippedMaterialCount,
+    payload.shipped_material_count,
+    payload.deliveredMaterialCount,
+    payload.delivered_material_count,
+    nestedPayload.shippedMaterialCount,
+    nestedPayload.shipped_material_count,
+    nestedPayload.deliveredMaterialCount,
+    nestedPayload.delivered_material_count
+  ]) {
+    const count = toNumber(value)
+    if (count !== null && count >= 0) return Math.trunc(count)
+  }
+  return supplierOrderDetails(order).filter((detail) => {
+    const delivered = toNumber(
+      detail.deliveryQty ??
+      detail.delivery_quantity ??
+      detail.deliveredQuantity ??
+      detail.delivered_quantity ??
+      detail.supplierDeliveryQuantity
+    )
+    return delivered !== null && delivered > 0
+  }).length
+}
+
+function supplierOrderFulfillmentStatusText(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const status = firstText(
+    order.fulfillmentStatus,
+    order.fulfillment_status,
+    payload.fulfillmentStatus,
+    payload.fulfillment_status,
+    nestedPayload.fulfillmentStatus,
+    nestedPayload.fulfillment_status,
+    order.deliveryStatus,
+    order.delivery_status,
+    payload.deliveryStatus,
+    payload.delivery_status,
+    nestedPayload.deliveryStatus,
+    nestedPayload.delivery_status,
+    order.shipmentStatus,
+    order.shipment_status,
+    payload.shipmentStatus,
+    payload.shipment_status,
+    nestedPayload.shipmentStatus,
+    nestedPayload.shipment_status
+  ).toLowerCase()
+  if (['shipping', 'shipment_in_transit'].includes(status) || (supplierOrderHasShipment(order) && supplierOrderCanRegisterShipment(order))) {
+    const shippedMaterialCount = supplierOrderShippedMaterialCount(order)
+    return shippedMaterialCount > 0 ? `发货中 · 已发${shippedMaterialCount}个物料` : '发货中'
+  }
+  if (['delivered', 'arrival_confirmed'].includes(status)) return '已送达'
+  if (status === 'arrived_pending_inbound') return '已到货待入库'
+  if (status === 'partial_inbound') return '部分入库'
+  if (['inbound_completed', 'completed'].includes(status)) return '已入库'
+  return null
 }
 
 function supplierOrderShipmentStatus(order) {
@@ -7579,6 +7670,15 @@ function supplierTodoActionLabel(task) {
   return taskRequiresPrice(task) ? '提交报价' : '确认接单'
 }
 
+function supplierTodoStatusText(task = {}) {
+  if (taskRequiresShipment(task)) return supplierOrderStatusText(task)
+  return taskCompactStatus(task)
+}
+
+function canSupplierTodoReportException(task = {}) {
+  return taskRequiresShipment(task) || isSupplierReplacementTask(task)
+}
+
 function supplierTodoTitle(task = {}) {
   if (isSupplierReplacementTask(task)) {
     const returnNos = supplierReplacementReturnNos(task)
@@ -8076,7 +8176,7 @@ onShow(() => {
 .delivery-list-head-copy { min-width:0; display:grid; gap:5rpx; }
 .delivery-list-title { color:#0f172a; font-size:30rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .delivery-list-subtitle { color:#64748b; font-size:21rpx; }
-.delivery-list-scroll { flex:1 1 0; min-height:0; height:0; }
+.delivery-list-scroll { flex:1 1 auto; min-height:260rpx; height:min(820rpx, calc(100vh - 240rpx)); }
 .delivery-list-state { margin:20rpx; padding:46rpx 20rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; text-align:center; }
 .delivery-list-state.error { border-color:#fecaca; background:#fff1f2; color:#dc2626; }
 .delivery-list { padding:18rpx; display:grid; gap:14rpx; }
