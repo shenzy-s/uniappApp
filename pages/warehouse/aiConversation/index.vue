@@ -836,6 +836,52 @@
               </view>
             </view>
 
+            <view v-if="isPurchaseSupplierInboundTask(activeWarehouseTask) && !isRawMaterialInboundTask(activeWarehouseTask)" class="warehouse-dialog-section purchase-arrival-detail-section">
+              <view class="detail-title dialog-detail-title">
+                <text>入库明细</text>
+                <text>{{ warehouseTaskDetails(activeWarehouseTask).length }} 条</text>
+              </view>
+              <view class="purchase-arrival-notice">
+                <text>{{ purchaseArrivalNotice(activeWarehouseTask) }}</text>
+              </view>
+              <view class="purchase-arrival-mobile-list">
+                <view v-if="!warehouseTaskDetails(activeWarehouseTask).length" class="detail-empty">当前待办没有返回明细。</view>
+                <view v-for="(row, rowIndex) in warehouseTaskDetails(activeWarehouseTask)" :key="`purchase-arrival-mobile-detail-${rowIndex}`" class="purchase-arrival-mobile-row">
+                  <view class="purchase-arrival-row-head">
+                    <text>{{ rowIndex + 1 }} · {{ purchaseArrivalMaterialLabel(row) }}</text>
+                    <text>{{ purchaseArrivalQuantityText(row) }}</text>
+                  </view>
+                  <view class="purchase-arrival-row-meta">
+                    <text>规格 {{ firstText(row.specification, row.specificationModel, row.specification_model, row.spec, '-') }}</text>
+                    <text>模具号 {{ firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, '-') }}</text>
+                  </view>
+                  <view class="purchase-arrival-row-foot">
+                    <text>剩余可入库 {{ detailRemainingInboundQuantity(row, activeWarehouseTask) }}</text>
+                    <text :class="['purchase-arrival-status', detailInboundStatusClass(row, activeWarehouseTask)]">{{ detailInboundStatus(row, activeWarehouseTask) }}</text>
+                  </view>
+                </view>
+              </view>
+              <scroll-view class="table-scroll purchase-arrival-table-scroll" scroll-x :show-scrollbar="true" @touchmove.stop>
+                <view class="purchase-arrival-detail-table">
+                  <view class="purchase-arrival-detail-row purchase-arrival-detail-head">
+                    <text>序号</text>
+                    <text>物料/零件</text>
+                    <text>规格</text>
+                    <text>模具号</text>
+                    <text>本次待确认</text>
+                  </view>
+                  <view v-if="!warehouseTaskDetails(activeWarehouseTask).length" class="detail-empty">当前待办没有返回明细。</view>
+                  <view v-for="(row, rowIndex) in warehouseTaskDetails(activeWarehouseTask)" :key="`purchase-arrival-detail-${rowIndex}`" class="purchase-arrival-detail-row">
+                    <text>{{ rowIndex + 1 }}</text>
+                    <text>{{ purchaseArrivalMaterialLabel(row) }}</text>
+                    <text>{{ firstText(row.specification, row.specificationModel, row.specification_model, row.spec, '-') }}</text>
+                    <text>{{ firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, '-') }}</text>
+                    <text>{{ purchaseArrivalQuantityText(row) }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+            </view>
+
             <view v-if="!isPurchaseSupplierInboundTask(activeWarehouseTask) || isRawMaterialInboundTask(activeWarehouseTask)" class="warehouse-dialog-section">
               <view class="detail-title dialog-detail-title">
                 <text>{{ warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? '待入库明细' : (isOutsourceMaterialSupplyTask(activeWarehouseTask) ? (isOperationPrepTask(activeWarehouseTask) ? '待备料明细' : '待发货明细') : '入库明细') }}</text>
@@ -5190,10 +5236,27 @@ onShow(() => {
 .warehouse-detail-overview text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 21rpx; font-weight: 900; }
 .purchase-arrival-summary > view:last-child { border-right: 0; }
 .warehouse-dialog-section { padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; }
-.purchase-arrival-notice { padding: 14rpx 16rpx; border: 1rpx solid #bbf7d0; border-radius: 12rpx; background: #f0fdf4; display: flex; align-items: flex-start; gap: 10rpx; color: #166534; font-size: 21rpx; line-height: 1.5; }
-.purchase-arrival-notice > uni-icons { flex: 0 0 auto; }
-.purchase-arrival-notice > text { flex: 1; min-width: 0; }
+.purchase-arrival-notice { padding: 10rpx 12rpx; border: 0; border-radius: 10rpx; background: #ecfdf5; color: #166534; font-size: 19rpx; line-height: 1.4; }
+.purchase-arrival-notice > text { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .purchase-arrival-section { display: grid; gap: 10rpx; }
+.purchase-arrival-detail-section { display: grid; gap: 12rpx; }
+.purchase-arrival-mobile-list { display: grid; gap: 10rpx; }
+.purchase-arrival-mobile-row { padding: 14rpx; border: 1rpx solid #e2e8f0; border-radius: 12rpx; background: #fff; box-sizing: border-box; box-shadow: 0 6rpx 16rpx rgba(15,23,42,.035); }
+.purchase-arrival-row-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.purchase-arrival-row-head text { min-width: 0; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
+.purchase-arrival-row-head text:first-child { flex: 1; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.purchase-arrival-row-head text:last-child { flex: 0 0 auto; max-width: 132rpx; padding: 4rpx 9rpx; border-radius: 999rpx; background: #eff6ff; color: #1d4ed8; font-size: 19rpx; font-weight: 900; text-align: center; }
+.purchase-arrival-row-meta { margin-top: 8rpx; display: flex; flex-wrap: wrap; gap: 8rpx 14rpx; }
+.purchase-arrival-row-meta text { min-width: 0; max-width: 100%; color: #64748b; font-size: 19rpx; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.purchase-arrival-row-foot { margin-top: 11rpx; padding-top: 10rpx; border-top: 1rpx solid #edf2f7; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.purchase-arrival-row-foot text:first-child { color: #475569; font-size: 20rpx; font-weight: 800; }
+.purchase-arrival-status { flex: 0 0 auto; padding: 4rpx 9rpx; border-radius: 999rpx; background: #f1f5f9; font-size: 19rpx; font-weight: 900; }
+.purchase-arrival-table-scroll { display: none; width: 100%; }
+.purchase-arrival-detail-table { min-width: 1080rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; overflow: hidden; background: #fff; box-sizing: border-box; }
+.purchase-arrival-detail-row { display: grid; grid-template-columns: 120rpx minmax(280rpx, 1.6fr) minmax(180rpx, 1fr) minmax(180rpx, 1fr) minmax(180rpx, 1fr); }
+.purchase-arrival-detail-row text { min-width: 0; padding: 15rpx 16rpx; border-right: 1rpx solid #e2e8f0; border-bottom: 1rpx solid #e2e8f0; color: #172033; font-size: 22rpx; line-height: 1.35; word-break: break-word; box-sizing: border-box; }
+.purchase-arrival-detail-row text:last-child { border-right: 0; text-align: center; font-weight: 900; }
+.purchase-arrival-detail-head text { background: #f8fafc; color: #475569; font-size: 20rpx; font-weight: 900; text-align: center; }
 .purchase-arrival-table { min-width: 860rpx; }
 .purchase-arrival-table .detail-row { grid-template-columns: 70rpx 1.5fr 1fr .9fr .8fr; }
 .purchase-arrival-table.has-weight { min-width: 1560rpx; }
@@ -5205,6 +5268,9 @@ onShow(() => {
 .purchase-arrival-table .weight-normal { color: #047857; font-weight: 900; }
 .purchase-arrival-table .weight-default { color: #64748b; }
 .purchase-arrival-table .weight-mismatch,.purchase-arrival-table .weight-invalid { color: #c2410c; font-weight: 900; }
+@media screen and (min-width: 768px) {
+  .purchase-arrival-table-scroll { display: block; }
+}
 .dialog-detail-title { margin-top: 0; }
 .dialog-choice-panel,.dialog-facts { margin-top: 0; background: #fff; }
 .shipment-form-section { display: grid; gap: 14rpx; }
