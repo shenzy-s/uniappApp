@@ -64,6 +64,14 @@ export const schedulingWorkbenchApi = {
     )
   },
 
+  orderMolds(query = {}) {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/dashboard/order-molds/', cleanQuery(query)),
+      '加载排产管理工作台模具列表失败',
+      { rows: [], total: 0, operation_total: 0, grouped_by_mold: true }
+    )
+  },
+
   orderAction(payload = {}) {
     return execute(
       () => schedulingHttp.post('/scheduling/api/dashboard/order-action/', payload),

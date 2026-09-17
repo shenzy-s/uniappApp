@@ -36,6 +36,8 @@ test('planner approval opens both board categories by default', () => {
   const dialog = page.slice(page.indexOf('async function openPreplanDialog'), page.indexOf('function closePreplanDialog'))
   assert.match(dialog, /const approvalMoldGroups = section\.variant === 'approval'/)
   assert.match(dialog, /openedSkippedGroups\.value = approvalMoldGroups\.flatMap\(\(group\) => \[[\s\S]*?group\.key,[\s\S]*?group\.boardGroups\.map\(\(boardGroup\) => boardGroup\.key\)/)
+  assert.match(dialog, /const approvalProjectGroups = section\.variant === 'approval'/)
+  assert.match(dialog, /approvalProjectGroups\.map\(\(group\) => group\.key\)/)
 })
 
 test('planner approval recovery preserves task timing, blocks duplicate submissions, and closes on completion', () => {
