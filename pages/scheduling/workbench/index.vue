@@ -7,8 +7,9 @@
       :default-page-size="pageSize"
       :fixed="true"
       :refresher-enabled="true"
+      :loading-more-enabled="false"
       :safe-area-inset-bottom="true"
-      :auto-scroll-to-top-when-reload="false"
+      :auto-scroll-to-top-when-reload="true"
       :hide-empty-view="listLoading"
       empty-view-text="暂无排产工单"
       empty-view-reload-text="请调整筛选条件后重试"
@@ -63,7 +64,7 @@
           <view class="list-header">
             <view>
               <view class="section-title">工单进度报表</view>
-              <view class="section-sub">默认显示当前正式工单，共 {{ totalCount }} 条结果</view>
+              <view class="section-sub">默认显示当前正式工单，共 {{ totalMoldCount }} 个模具，{{ totalCount }} 道工序</view>
             </view>
           </view>
 
@@ -141,7 +142,7 @@
           </view>
 
           <view v-if="isMoldGroupExpanded(group.key)" class="mold-order-list">
-            <view v-for="item in group.rows" :key="item.key" class="mold-order-item">
+            <view v-for="item in visibleMoldOrderRows(group)" :key="item.key" class="mold-order-item">
               <view class="mold-order-top" @tap.stop.prevent="openDetail(item.raw)">
                 <view class="mold-order-index">{{ item.seq }}</view>
                 <view class="mold-order-title-wrap">
@@ -230,9 +231,58 @@
                 </button>
               </view>
             </view>
+            <view v-if="moldOrderPageCount(group) > 1" class="mold-order-pagination">
+              <button
+                class="mold-order-pagination-btn"
+                :disabled="moldOrderCurrentPage(group) <= 1"
+                hover-class="none"
+                @tap.stop.prevent="changeMoldOrderPage(group, moldOrderCurrentPage(group) - 1)"
+              >
+                <uni-icons type="left" size="14" color="#2563eb" />
+                <text>上一页</text>
+              </button>
+              <view class="mold-order-pagination-info">
+                <text>第 {{ moldOrderCurrentPage(group) }} / {{ moldOrderPageCount(group) }} 页</text>
+                <text>共 {{ group.operationCount }} 道工序</text>
+              </view>
+              <button
+                class="mold-order-pagination-btn"
+                :disabled="moldOrderCurrentPage(group) >= moldOrderPageCount(group)"
+                hover-class="none"
+                @tap.stop.prevent="changeMoldOrderPage(group, moldOrderCurrentPage(group) + 1)"
+              >
+                <text>下一页</text>
+                <uni-icons type="right" size="14" color="#2563eb" />
+              </button>
+            </view>
           </view>
         </view>
       </view>
+      <view v-if="!listLoading && totalMoldCount > pageSize" class="mold-pagination">
+        <button
+          class="mold-pagination-btn"
+          :disabled="pageLoading || currentPage <= 1"
+          hover-class="none"
+          @tap="changeOrderPage(currentPage - 1)"
+        >
+          <uni-icons type="left" size="16" color="#2563eb" />
+          <text>上一页</text>
+        </button>
+        <view class="mold-pagination-info">
+          <text class="mold-pagination-page">第 {{ currentPage }} / {{ totalPageCount }} 页</text>
+          <text class="mold-pagination-total">共 {{ totalMoldCount }} 个模具</text>
+        </view>
+        <button
+          class="mold-pagination-btn"
+          :disabled="pageLoading || currentPage >= totalPageCount"
+          hover-class="none"
+          @tap="changeOrderPage(currentPage + 1)"
+        >
+          <text>下一页</text>
+          <uni-icons type="right" size="16" color="#2563eb" />
+        </button>
+      </view>
+      <view v-if="pageLoading" class="page-loading-tip">正在切换页码...</view>
       <view class="list-bottom-space"></view>
     </z-paging>
 
@@ -762,6 +812,19 @@ function normalizeRows(data) {
   return Array.isArray(raw) ? raw : []
 }
 
+function isMoldGroupPayload(data) {
+  const rows = normalizeRows(data)
+  return data?.grouped_by_mold === true
+    || data?.groupedByMold === true
+    || rows.some((item) => Array.isArray(item?.rows))
+}
+
+function normalizeMoldRows(data) {
+  const rows = normalizeRows(data)
+  if (!isMoldGroupPayload(data)) return rows
+  return rows.flatMap((group) => (Array.isArray(group?.rows) ? group.rows : []))
+}
+
 export default {
   setup() {
     const toast = useToast({ icon: 'none' })
@@ -773,6 +836,9 @@ export default {
     const orderList = ref([])
     const overview = ref({ process_cards: {} })
     const totalCount = ref(0)
+    const totalMoldCount = ref(0)
+    const currentPage = ref(1)
+    const moldOrderPages = ref({})
     const timeRange = ref('today')
     const orderFilter = ref('all')
     const orderSearchText = ref('')
@@ -807,9 +873,12 @@ export default {
     const outsourceBatchProcessType = ref('')
     const outsourceBatchProcessOptions = ref([])
     const listLoading = ref(false)
+    const pageLoading = ref(false)
     const pagingScrollTop = ref(0)
     const shouldAutoExpandMoldGroups = ref(true)
     const pageSize = 10
+    const moldOrderPageSize = 10
+    const totalPageCount = computed(() => Math.max(1, Math.ceil(totalMoldCount.value / pageSize)))
     let initialized = false
 
     const rangeOptions = [
@@ -1199,6 +1268,32 @@ export default {
       return expandedMoldGroupKeys.value.includes(key)
     }
 
+    function moldOrderPageCount(group = {}) {
+      const total = Array.isArray(group.rows) ? group.rows.length : 0
+      return Math.max(1, Math.ceil(total / moldOrderPageSize))
+    }
+
+    function moldOrderCurrentPage(group = {}) {
+      const key = group?.key
+      const page = Math.max(1, Number(moldOrderPages.value[key]) || 1)
+      return Math.min(page, moldOrderPageCount(group))
+    }
+
+    function visibleMoldOrderRows(group = {}) {
+      const rows = Array.isArray(group.rows) ? group.rows : []
+      const page = moldOrderCurrentPage(group)
+      const start = (page - 1) * moldOrderPageSize
+      return rows.slice(start, start + moldOrderPageSize)
+    }
+
+    function changeMoldOrderPage(group = {}, pageNo) {
+      const key = group?.key
+      if (!key) return
+      const page = Math.max(1, Math.min(Number(pageNo) || 1, moldOrderPageCount(group)))
+      if (page === moldOrderCurrentPage(group)) return
+      moldOrderPages.value = { ...moldOrderPages.value, [key]: page }
+    }
+
     function toggleMoldGroup(key) {
       if (!key) return
       if (isMoldGroupExpanded(key)) {
@@ -1315,30 +1410,64 @@ export default {
       }
     }
 
+    function resolveOrderPage(pageNo, total = totalMoldCount.value) {
+      const page = Math.max(1, Number(pageNo) || 1)
+      const count = Math.max(0, Number(total) || 0)
+      const maxPage = Math.max(1, Math.ceil(count / pageSize))
+      return Math.min(page, maxPage)
+    }
+
+    function applyMoldPage(data = {}, fallbackPage = 1, { updateList = true } = {}) {
+      const moldGroupPayload = isMoldGroupPayload(data)
+      const rows = normalizeMoldRows(data).map(normalizeOrder)
+      const rawMoldTotal = Number(data?.total)
+      const rawOperationTotal = Number(data?.operation_total ?? data?.operationTotal)
+      totalMoldCount.value = moldGroupPayload && Number.isFinite(rawMoldTotal)
+        ? Math.max(0, rawMoldTotal)
+        : groupOrdersByMold(rows).length
+      totalCount.value = Number.isFinite(rawOperationTotal)
+        ? Math.max(0, rawOperationTotal)
+        : moldGroupPayload
+          ? rows.length
+          : Number.isFinite(rawMoldTotal)
+            ? Math.max(0, rawMoldTotal)
+            : rows.length
+      currentPage.value = resolveOrderPage(data?.page || fallbackPage, totalMoldCount.value)
+      if (updateList) orderList.value = rows
+      return rows
+    }
+
+    async function requestMoldPage(pageNo, pageSizeValue = pageSize) {
+      const requestedPage = Math.max(1, Number(pageNo) || 1)
+      const requestedPageSize = Math.max(1, Number(pageSizeValue) || pageSize)
+      const res = await schedulingWorkbenchApi.orderMolds({
+        filter: orderFilter.value,
+        period_type: timeRange.value,
+        mold_business_type: orderMoldBusinessType.value,
+        search: orderSearchText.value.trim(),
+        page: requestedPage,
+        page_size: requestedPageSize,
+      })
+      if (res.code !== API_CODE_SUCCESS || res.data?.success === false) {
+        throw new Error(res.msg || res.data?.message || '加载排产工单失败')
+      }
+      const data = res.data || {}
+      const total = Math.max(0, Number(data.total) || 0)
+      const lastPage = Math.max(1, Math.ceil(total / requestedPageSize))
+      if (requestedPage > lastPage && requestedPage !== lastPage) return requestMoldPage(lastPage, requestedPageSize)
+      return { data, page: Number(data.page) || requestedPage }
+    }
+
     async function queryList(pageNo, pageSizeValue) {
       if (pageNo === 1) listLoading.value = true
       try {
         await loadOverview()
-        const res = await schedulingWorkbenchApi.orders({
-          filter: orderFilter.value,
-          period_type: timeRange.value,
-          mold_business_type: orderMoldBusinessType.value,
-          search: orderSearchText.value.trim(),
-          page: pageNo,
-          page_size: pageSizeValue || pageSize,
-        })
-        if (res.code !== API_CODE_SUCCESS) {
-          toast.showErrorToast(res.msg || '加载排产工单失败')
-          pagingRef.value?.complete(false)
-          return
-        }
-        const rows = normalizeRows(res.data).map(normalizeOrder)
-        totalCount.value = Number(res.data?.total || rows.length || 0)
-        if (pagingRef.value?.completeByTotal) {
-          pagingRef.value.completeByTotal(rows, totalCount.value)
-        } else {
-          pagingRef.value?.complete(rows)
-        }
+        const result = await requestMoldPage(pageNo, pageSizeValue || pageSize)
+        const rows = applyMoldPage(result.data, result.page, { updateList: false })
+        await pagingRef.value?.complete(rows)
+      } catch (error) {
+        toast.showErrorToast(error?.message || '加载排产工单失败')
+        pagingRef.value?.complete(false)
       } finally {
         listLoading.value = false
       }
@@ -1346,6 +1475,8 @@ export default {
 
     function reload({ autoExpandMoldGroups = true } = {}) {
       shouldAutoExpandMoldGroups.value = autoExpandMoldGroups
+      currentPage.value = 1
+      moldOrderPages.value = {}
       nextTick(() => pagingRef.value?.reload())
     }
 
@@ -1372,28 +1503,32 @@ export default {
 
     async function refreshCurrentList({ preserveScroll = true } = {}) {
       const scrollTop = preserveScroll ? pagingScrollTop.value : 0
-      const loadedPageSize = Math.max(pageSize, orderList.value.length || 0)
       listLoading.value = true
       try {
         await loadOverview()
-        const res = await schedulingWorkbenchApi.orders({
-          filter: orderFilter.value,
-          period_type: timeRange.value,
-          mold_business_type: orderMoldBusinessType.value,
-          search: orderSearchText.value.trim(),
-          page: 1,
-          page_size: loadedPageSize,
-        })
-        if (res.code !== API_CODE_SUCCESS) {
-          toast.showErrorToast(res.msg || '加载排产工单失败')
-          return
-        }
-        const rows = normalizeRows(res.data).map(normalizeOrder)
-        totalCount.value = Number(res.data?.total || rows.length || 0)
-        orderList.value = rows
+        const result = await requestMoldPage(currentPage.value, pageSize)
+        applyMoldPage(result.data, result.page)
         if (preserveScroll) restorePagingScroll(scrollTop)
+      } catch (error) {
+        toast.showErrorToast(error?.message || '加载排产工单失败')
       } finally {
         listLoading.value = false
+      }
+    }
+
+    async function changeOrderPage(pageNo) {
+      if (listLoading.value || pageLoading.value) return
+      const targetPage = resolveOrderPage(pageNo)
+      if (targetPage === currentPage.value) return
+      pageLoading.value = true
+      try {
+        const result = await requestMoldPage(targetPage, pageSize)
+        applyMoldPage(result.data, result.page)
+        restorePagingScroll(0)
+      } catch (error) {
+        toast.showErrorToast(error?.message || '切换排产工单页失败')
+      } finally {
+        pageLoading.value = false
       }
     }
 
@@ -1698,10 +1833,17 @@ export default {
     watch(orderMoldGroups, (groups) => {
       if (!groups.length) {
         expandedMoldGroupKeys.value = []
+        moldOrderPages.value = {}
         return
       }
       const availableKeys = new Set(groups.map((group) => group.key))
       const retainedKeys = expandedMoldGroupKeys.value.filter((key) => availableKeys.has(key))
+      const nextMoldOrderPages = {}
+      groups.forEach((group) => {
+        const page = Math.max(1, Number(moldOrderPages.value[group.key]) || 1)
+        nextMoldOrderPages[group.key] = Math.min(page, moldOrderPageCount(group))
+      })
+      moldOrderPages.value = nextMoldOrderPages
       if (retainedKeys.length || !shouldAutoExpandMoldGroups.value) {
         expandedMoldGroupKeys.value = retainedKeys
       } else {
@@ -1728,6 +1870,10 @@ export default {
       orderList,
       orderMoldGroups,
       totalCount,
+      totalMoldCount,
+      currentPage,
+      totalPageCount,
+      moldOrderPageSize,
       timeRange,
       rangeOptions,
       orderFilter,
@@ -1737,6 +1883,7 @@ export default {
       moldBusinessOptions,
       showAllProcess,
       listLoading,
+      pageLoading,
       visibleProcessCards,
       pageSize,
       detailRecord,
@@ -1792,9 +1939,14 @@ export default {
       searchDashboardOrders,
       clearOrderSearch,
       changeOrderMoldBusinessType,
+      changeOrderPage,
       toggleProcessCards,
       toggleMoldGroup,
       isMoldGroupExpanded,
+      visibleMoldOrderRows,
+      moldOrderPageCount,
+      moldOrderCurrentPage,
+      changeMoldOrderPage,
       openDetail,
       closeDetail,
       openMoldDueEditor,
@@ -2570,6 +2722,79 @@ export default {
   margin: 16rpx 24rpx;
 }
 
+.mold-pagination {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin: 18rpx 24rpx 0;
+  padding: 14rpx;
+  border: 1rpx solid #d9e4f2;
+  border-radius: 14rpx;
+  background: #fff;
+}
+
+.mold-pagination-btn {
+  display: flex;
+  min-width: 0;
+  height: 64rpx;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  margin: 0;
+  padding: 0 10rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 10rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 23rpx;
+  font-weight: 800;
+  line-height: 62rpx;
+  white-space: nowrap;
+}
+
+.mold-pagination-btn::after {
+  border: 0;
+}
+
+.mold-pagination-btn[disabled] {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.mold-pagination-info {
+  display: flex;
+  min-width: 154rpx;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+}
+
+.mold-pagination-page {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.mold-pagination-total,
+.page-loading-tip {
+  color: #64748b;
+  font-size: 21rpx;
+}
+
+.mold-pagination-total {
+  margin-top: 6rpx;
+}
+
+.page-loading-tip {
+  margin: 10rpx 24rpx 0;
+  text-align: center;
+}
+
 .mold-report-card {
   overflow: hidden;
   border: 1rpx solid #d9e4f2;
@@ -2656,6 +2881,56 @@ export default {
   flex-direction: column;
   gap: 14rpx;
   padding: 16rpx;
+}
+
+.mold-order-pagination {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding-top: 4rpx;
+}
+
+.mold-order-pagination-btn {
+  display: flex;
+  min-width: 0;
+  height: 52rpx;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 4rpx;
+  margin: 0;
+  padding: 0 8rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 21rpx;
+  font-weight: 800;
+  line-height: 50rpx;
+  white-space: nowrap;
+}
+
+.mold-order-pagination-btn::after {
+  border: 0;
+}
+
+.mold-order-pagination-btn[disabled] {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.mold-order-pagination-info {
+  display: flex;
+  min-width: 166rpx;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  color: #475569;
+  font-size: 20rpx;
+  line-height: 1.45;
+  text-align: center;
 }
 
 .mold-order-item {
