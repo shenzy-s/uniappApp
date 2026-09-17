@@ -106,3 +106,11 @@ test('quality todo cards use ERP part numbers and collapsed summary fields', () 
   assert.match(page, /qualityTaskExpanded\(task\)/)
   assert.match(page, /展开明细/)
 })
+
+test('quality todo card actions are rendered as one compact row', () => {
+  assert.doesNotMatch(page, /Agent 内操作/)
+  assert.doesNotMatch(page, /领取后进入质检中/)
+  assert.match(page, /<view class="task-card-toolbar">[\s\S]*?<text>查看明细<\/text>[\s\S]*?<text>\{\{ todoLoading \? '刷新中' : '刷新' \}\}<\/text>[\s\S]*?canClaimQualityTask\(task\)[\s\S]*?<text>\{\{ workflowSubmitting \? '领取中' : '领取质检' \}\}<\/text>[\s\S]*?<\/view>/)
+  assert.match(page, /\.task-card-toolbar \{[^}]*flex-wrap: nowrap;/)
+  assert.match(page, /\.task-card-toolbar button \{[^}]*flex: 1 1 0;/)
+})

@@ -289,24 +289,11 @@
                       <uni-icons type="refreshempty" size="15" color="#334155" />
                       <text>{{ todoLoading ? '刷新中' : '刷新' }}</text>
                     </button>
-                  </view>
-
-                  <view v-if="canClaimQualityTask(task)" class="agent-actions">
-                    <view>
-                      <text>Agent 内操作</text>
-                      <text>领取后进入质检中</text>
-                    </view>
-                    <button class="primary-action" :disabled="workflowSubmitting" @click="claimQualityTask(task)">
+                    <button v-if="canClaimQualityTask(task)" class="primary-action" :disabled="workflowSubmitting" @click="claimQualityTask(task)">
                       <uni-icons type="checkbox" size="15" color="#fff" />
                       <text>{{ workflowSubmitting ? '领取中' : '领取质检' }}</text>
                     </button>
-                  </view>
-                  <view v-else class="agent-actions">
-                    <view>
-                      <text>{{ isQualityIssue(task) ? '异常处理' : '质检处理' }}</text>
-                      <text>{{ isQualityIssue(task) ? '进入异常中心查看详情' : '进入质检任务填写结果' }}</text>
-                    </view>
-                    <button class="primary-action" @click="isQualityIssue(task) ? openQualityTask(task) : openQualityHandling(task)">
+                    <button v-else class="primary-action" @click="isQualityIssue(task) ? openQualityTask(task) : openQualityHandling(task)">
                       <uni-icons :type="isQualityIssue(task) ? 'eye' : 'list'" size="15" color="#fff" />
                       <text>{{ isQualityIssue(task) ? '查看异常' : '明细 / 办理' }}</text>
                     </button>
@@ -3015,7 +3002,7 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .mode-tab.active { background: #dde7f3; }
 .content-scroll { flex: 1 1 0; height: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
 .content-inner { width: 100%; min-height: 100%; padding: 20rpx; box-sizing: border-box; overflow-x: hidden; }
-.page-title-row,.task-card-head,.agent-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }
+.page-title-row,.task-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }
 .page-title-row { justify-content: center; padding: 12rpx 0 18rpx; }
 .view-title { display: block; font-size: 38rpx; line-height: 1.25; font-weight: 900; }
 .small-btn,.query-btn { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: flex; align-items: center; justify-content: center; gap: 8rpx; color: #334155; font-size: 22rpx; font-weight: 800; }
@@ -3082,8 +3069,10 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .quality-metric-cell text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quality-metric-cell text:first-child { color: #64748b; font-size: 20rpx; line-height: 1.35; }
 .quality-metric-cell text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; line-height: 1.35; font-weight: 900; }
-.task-card-toolbar { margin-top: 18rpx; display: flex; justify-content: flex-end; gap: 10rpx; flex-wrap: wrap; }
-.quality-fold-button { width: auto; height: 58rpx; min-width: 170rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #c9d8e8; border-radius: 12rpx; background: #f8fbff; color: #294866; display: inline-flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 22rpx; line-height: 1; font-weight: 900; white-space: nowrap; box-sizing: border-box; box-shadow: 0 2rpx 6rpx rgba(37, 99, 235, .06); transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s ease; }
+.task-card-toolbar { margin-top: 18rpx; display: flex; align-items: stretch; gap: 10rpx; flex-wrap: nowrap; }
+.task-card-toolbar button { flex: 1 1 0; min-width: 0; }
+.task-card-toolbar button text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-fold-button { width: auto; height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 12rpx; border: 1rpx solid #c9d8e8; border-radius: 12rpx; background: #f8fbff; color: #294866; display: inline-flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 22rpx; line-height: 1; font-weight: 900; white-space: nowrap; box-sizing: border-box; box-shadow: 0 2rpx 6rpx rgba(37, 99, 235, .06); transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s ease; }
 .quality-fold-button:active { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; transform: translateY(1rpx); }
 .task-refresh-button { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 16rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; display: flex; align-items: center; justify-content: center; gap: 7rpx; font-size: 22rpx; font-weight: 800; }
 .task-refresh-button[disabled] { opacity: .65; }
@@ -3142,12 +3131,7 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .quality-detail-footer button { width: 100%; height: 60rpx; min-height: 60rpx; }
 .quality-detail-footer.single { grid-template-columns: 1fr; }
 .quality-detail-footer.single button { width: 180rpx; justify-self: end; }
-.agent-actions { margin-top: 18rpx; flex-wrap: wrap; }
-.agent-actions > view { min-width: 0; }
-.agent-actions text { display: block; }
-.agent-actions view text:first-child { color: #0f172a; font-size: 24rpx; font-weight: 900; }
-.agent-actions view text:last-child { margin-top: 4rpx; color: #64748b; font-size: 20rpx; }
-.primary-action { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 20rpx; border: 0; border-radius: 12rpx; background: #3f7568; color: #fff; display: flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 23rpx; font-weight: 900; }
+.primary-action { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 12rpx; border: 0; border-radius: 12rpx; background: #3f7568; color: #fff; display: flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 23rpx; font-weight: 900; }
 .primary-action[disabled] { opacity: .65; }
 .reconcile-dialog { width: 100vw; height: 88vh; max-height: 88vh; border-radius: 20rpx 20rpx 0 0; background: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }
 .reconcile-dialog.review { height: 92vh; max-height: 92vh; }
