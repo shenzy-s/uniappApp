@@ -478,6 +478,14 @@
                 {
                     "type" : "file",
                     "value" : "workbench.js"
+                },
+                {
+                    "type" : "file",
+                    "value" : "static/logo.png"
+                },
+                {
+                    "type" : "file",
+                    "value" : "static/logo2.ico"
                 }
             ]
         },
