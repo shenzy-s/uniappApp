@@ -53,6 +53,15 @@ function caigouErrorMessage(payload, fallback) {
     || fallback
 }
 
+function parseUploadPayload(data) {
+  if (typeof data !== 'string') return data || {}
+  try {
+    return JSON.parse(data)
+  } catch (error) {
+    return { message: data }
+  }
+}
+
 function isMissingUploadFileField(payload) {
   const detail = Array.isArray(payload?.detail) ? payload.detail : []
   return detail.some((item) => {
@@ -171,6 +180,96 @@ function caigouUploadFile({ url, filePath, fileName = '', name = 'file', formDat
     }
     tryNext()
   })
+}
+
+function caigouUploadFiles({ url, files = [], name = 'files', formData = {}, timeout = 120000 }) {
+  const uploadItems = (Array.isArray(files) ? files : [])
+    .map((file) => ({
+      filePath: typeof file === 'string' ? file : firstText(file?.path, file?.tempFilePath, file?.url),
+      fileName: firstText(file?.name, file?.fileName),
+      file: file?.file || file?.rawFile || (typeof file?.arrayBuffer === 'function' ? file : null)
+    }))
+    .filter((file) => file.filePath || file.file)
+  if (!uploadItems.length) return Promise.reject(new Error('请选择需要处理的核算清单'))
+
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = { Accept: 'application/json' }
+  if (hasText(token)) header['x-procurement-token'] = `Bearer ${token}`
+  const uploadPath = (value) => String(value || '').replace(/^file:\/\//i, '')
+  const plusUploader = typeof plus !== 'undefined' && plus.uploader && typeof plus.uploader.createUpload === 'function'
+
+  if (plusUploader) {
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const finish = (callback, value) => {
+        if (settled) return
+        settled = true
+        callback(value)
+      }
+      const fail = (message, extra = {}) => {
+        const error = new Error(message || '文件上传失败')
+        Object.assign(error, extra)
+        finish(reject, error)
+      }
+      try {
+        const task = plus.uploader.createUpload(
+          caigouUrl(url),
+          { method: 'POST', timeout: Math.max(1, Math.ceil(Number(timeout) / 1000)) },
+          (upload, statusCode) => {
+            const numericStatus = Number(statusCode || 0)
+            const payload = parseUploadPayload(upload?.responseText)
+            if (numericStatus >= 200 && numericStatus < 300) {
+              finish(resolve, payload)
+              return
+            }
+            fail(caigouErrorMessage(payload, `CAI_GOU 上传失败 (${numericStatus})`), { statusCode: numericStatus, payload })
+          }
+        )
+        if (!task) {
+          fail('无法创建文件上传任务')
+          return
+        }
+        uploadItems.forEach((file) => {
+          const path = uploadPath(file.filePath)
+          if (!path || !task.addFile(path, { key: name || 'files', name: file.fileName || path.split('/').pop() })) {
+            throw new Error(`无法读取所选文件：${file.fileName || '核算清单'}`)
+          }
+        })
+        Object.keys(formData || {}).forEach((key) => task.addData(key, String(formData[key] ?? '')))
+        Object.keys(header).forEach((key) => task.setRequestHeader(key, header[key]))
+        task.start()
+      } catch (error) {
+        fail(error?.message || '文件上传失败', { cause: error })
+      }
+    })
+  }
+
+  const info = uni.getSystemInfoSync?.() || {}
+  const runtime = String(info.uniPlatform || info.platform || '').toLowerCase()
+  const isMiniProgram = runtime.startsWith('mp-') || (typeof wx !== 'undefined' && typeof document === 'undefined')
+  if (!isMiniProgram && typeof uni.uploadFile === 'function') {
+    return new Promise((resolve, reject) => {
+      uni.uploadFile({
+        url: caigouUrl(url),
+        files: uploadItems.map((file) => ({ name, uri: file.filePath, file: file.file })),
+        formData,
+        header,
+        timeout,
+        success: (res) => {
+          const statusCode = Number(res.statusCode || 0)
+          const payload = parseUploadPayload(res.data)
+          if (statusCode >= 200 && statusCode < 300) resolve(payload)
+          else reject(new Error(caigouErrorMessage(payload, `CAI_GOU 上传失败 (${statusCode})`)))
+        },
+        fail: (error) => reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
+      })
+    })
+  }
+
+  return Promise.all(uploadItems.map(async (file) => ({
+    fileName: file.fileName,
+    response: await caigouUploadFile({ url, filePath: file.filePath, fileName: file.fileName, name, formData, timeout })
+  }))).then((results) => ({ batchPreviews: results }))
 }
 
 function success(data, defaults = {}) {
@@ -514,9 +613,22 @@ export const productionPlannerAiConversationApi = {
   async inspectCostSheet(sessionId, filePath, options = {}) {
     try {
       const moldBusinessType = firstText(options.moldBusinessType, options.mold_business_type)
+      const files = Array.isArray(filePath) ? filePath : []
+      if (files.length > 1) {
+        const data = await caigouUploadFiles({
+          url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/inspect`,
+          files,
+          name: 'files',
+          formData: {
+            ...(moldBusinessType ? { moldBusinessType } : {})
+          },
+          timeout: 600000
+        })
+        return success(data)
+      }
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/inspect`,
-        filePath,
+        filePath: files[0] || filePath,
         fileName: options.fileName || '',
         name: 'files',
         formData: {

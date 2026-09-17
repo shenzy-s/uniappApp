@@ -376,17 +376,10 @@
                         <text>查看详情</text>
                       </view>
                     </view>
-                    <view :class="['cost-sheet-result-receipt-row', costSheetResourceFeedback(message.costSheetPreplanResult).needsAttention ? 'is-warning' : '']" @click="openPreplanDialog(costSheetResourceCheckSection(message.costSheetPreplanResult))">
-                      <text>人员与设备检查</text>
-                      <view>
-                        <text>{{ costSheetResourceCheckSummary(message.costSheetPreplanResult) }}</text>
-                        <text>查看详情</text>
-                      </view>
-                    </view>
                     <view class="cost-sheet-result-receipt-row is-action" @click="openPreplanDialog(costSheetPreplanApprovalSection(message.costSheetPreplanResult))">
                       <text>确认委外与转正式排产</text>
                       <view>
-                        <text>{{ costSheetPreplanGeneratedCount(message.costSheetPreplanResult) }} 个预排单</text>
+                        <text>{{ costSheetPreplanGeneratedCount(message.costSheetPreplanResult) }} 个预排产工单</text>
                         <text>核对并确认</text>
                       </view>
                     </view>
@@ -2350,75 +2343,92 @@
               </view>
               <text class="preplan-approval-filter-count">显示 {{ activeApprovalDisplayedRowCount }} / {{ activeApprovalTotalRowCount }} 个零件</text>
             </view>
-            <view v-if="activeApprovalMoldGroups.length" class="preplan-approval-group-list">
+            <view v-if="activeApprovalProjectGroups.length" class="preplan-approval-group-list">
               <view
-                v-for="moldGroup in activeApprovalMoldGroups"
-                :key="moldGroup.key"
-                class="preplan-approval-mold-group"
+                v-for="projectGroup in activeApprovalProjectGroups"
+                :key="projectGroup.key"
+                class="preplan-approval-group project"
               >
-                <view class="preplan-approval-mold-head" @click="toggleSkippedGroup(moldGroup.key)">
+                <view class="preplan-approval-group-head" @click="toggleSkippedGroup(projectGroup.key)">
                   <view>
-                    <text>模具号：{{ moldGroup.moldNo }}</text>
-                    <text>{{ moldGroup.rows.length }} 个预排产工单</text>
+                    <text>项目号：{{ projectGroup.projectNo }}</text>
+                    <text>{{ projectGroup.moldGroups.length }} 个模具 · {{ projectGroup.rows.length }} 个预排产工单</text>
                   </view>
                   <view>
-                    <text>交期：{{ preplanMoldDueDate(moldGroup) || '未设置' }}</text>
-                    <button class="preplan-mold-due-button" :disabled="preplanMoldDueRefreshing" @click.stop="openPreplanMoldDueEditor(moldGroup)">更改交期</button>
-                    <uni-icons :type="openedSkippedGroups.includes(moldGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
+                    <uni-icons :type="openedSkippedGroups.includes(projectGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
                   </view>
                 </view>
-                <view v-if="openedSkippedGroups.includes(moldGroup.key)" class="preplan-approval-order-list">
+                <view v-if="openedSkippedGroups.includes(projectGroup.key)" class="preplan-approval-order-list">
                   <view
-                    v-for="boardGroup in moldGroup.boardGroups"
-                    :key="boardGroup.key"
-                    :class="boardGroup.rawKey === 'shared' ? 'preplan-approval-group shared' : 'preplan-approval-group independent'"
+                    v-for="moldGroup in projectGroup.moldGroups"
+                    :key="moldGroup.key"
+                    class="preplan-approval-mold-group"
                   >
-                    <view class="preplan-approval-group-head" @click="toggleSkippedGroup(boardGroup.key)">
+                    <view class="preplan-approval-mold-head" @click="toggleSkippedGroup(moldGroup.key)">
                       <view>
-                        <text>{{ boardGroup.label }}</text>
-                        <text>{{ boardGroup.rows.length }} 个预排产工单</text>
+                        <text>模具号：{{ moldGroup.moldNo }}</text>
+                        <text>{{ moldGroup.rows.length }} 个预排产工单</text>
                       </view>
                       <view>
-                        <uni-icons :type="openedSkippedGroups.includes(boardGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
+                        <text>交期：{{ preplanMoldDueDate(moldGroup) || '未设置' }}</text>
+                        <button class="preplan-mold-due-button" :disabled="preplanMoldDueRefreshing" @click.stop="openPreplanMoldDueEditor(moldGroup)">更改交期</button>
+                        <uni-icons :type="openedSkippedGroups.includes(moldGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
                       </view>
                     </view>
-                    <view v-if="openedSkippedGroups.includes(boardGroup.key)" class="preplan-approval-row-list">
-                      <view v-for="(row, index) in boardGroup.rows" :key="`approval-${boardGroup.key}-${index}`" class="preplan-approval-card">
-                        <view class="preplan-approval-head" @click="toggleSkippedGroup(costSheetApprovalRowToggleKey(boardGroup.key, row, index))">
+                    <view v-if="openedSkippedGroups.includes(moldGroup.key)" class="preplan-approval-order-list">
+                      <view
+                        v-for="boardGroup in moldGroup.boardGroups"
+                        :key="boardGroup.key"
+                        :class="boardGroup.rawKey === 'shared' ? 'preplan-approval-group shared' : 'preplan-approval-group independent'"
+                      >
+                        <view class="preplan-approval-group-head" @click="toggleSkippedGroup(boardGroup.key)">
                           <view>
-                            <text>{{ costSheetApprovalOrderTitle(row) }}</text>
-                            <text>{{ costSheetApprovalScopeSummary(row) }}</text>
+                            <text>{{ boardGroup.label }}</text>
+                            <text>{{ boardGroup.rows.length }} 个预排产工单</text>
                           </view>
                           <view>
-                            <text>{{ costSheetApprovalStatusText(row) }}</text>
-                            <uni-icons :type="openedSkippedGroups.includes(costSheetApprovalRowToggleKey(boardGroup.key, row, index)) ? 'up' : 'down'" size="15" color="#2563eb" />
+                            <uni-icons :type="openedSkippedGroups.includes(boardGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
                           </view>
                         </view>
-                        <view v-if="openedSkippedGroups.includes(costSheetApprovalRowToggleKey(boardGroup.key, row, index))" class="preplan-approval-detail">
-                          <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
-                          <text v-if="costSheetApprovalSourceText(row)" class="preplan-approval-source">来源预排产：{{ costSheetApprovalSourceText(row) }}</text>
-                          <label class="preplan-reason-field">
-                            <text>委外原因</text>
-                            <input
-                              :value="costSheetApprovalReasonValue(row)"
-                              :disabled="costSheetPreplanApprovalDone(row) || !costSheetSelectedOutsourceItems(row).length"
-                              @input="updatePreplanApprovalReason(row, $event)"
-                            />
-                          </label>
-                          <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
-                            <button
-                              v-for="(operation, opIndex) in costSheetPreplanOperations(row)"
-                              :key="`approval-op-${boardGroup.key}-${index}-${opIndex}`"
-                              :class="costSheetOperationSelected(row, operation, opIndex) ? 'preplan-operation-choice active' : 'preplan-operation-choice'"
-                              @click.stop="togglePreplanOperationSelection(row, operation, opIndex)"
-                            >
-                              {{ costSheetOperationText(operation) }}
-                            </button>
-                          </view>
-                          <view v-else class="preplan-operation-empty">暂无可选择工序</view>
-                          <view class="preplan-approval-actions">
-                            <button @click.stop="togglePreplanWholeOutsource(row)">{{ costSheetApprovalWholeSelected(row) ? '取消委外' : '设为整体委外' }}</button>
-                            <button @click.stop="clearPreplanOperationSelection(row)">删除建议</button>
+                        <view v-if="openedSkippedGroups.includes(boardGroup.key)" class="preplan-approval-row-list">
+                          <view v-for="(row, index) in boardGroup.rows" :key="`approval-${boardGroup.key}-${index}`" class="preplan-approval-card">
+                            <view class="preplan-approval-head" @click="toggleSkippedGroup(costSheetApprovalRowToggleKey(boardGroup.key, row, index))">
+                              <view>
+                                <text>{{ costSheetApprovalOrderTitle(row) }}</text>
+                                <text>{{ costSheetApprovalScopeSummary(row) }}</text>
+                              </view>
+                              <view>
+                                <text>{{ costSheetApprovalStatusText(row) }}</text>
+                                <uni-icons :type="openedSkippedGroups.includes(costSheetApprovalRowToggleKey(boardGroup.key, row, index)) ? 'up' : 'down'" size="15" color="#2563eb" />
+                              </view>
+                            </view>
+                            <view v-if="openedSkippedGroups.includes(costSheetApprovalRowToggleKey(boardGroup.key, row, index))" class="preplan-approval-detail">
+                              <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
+                              <text v-if="costSheetApprovalSourceText(row)" class="preplan-approval-source">来源预排产：{{ costSheetApprovalSourceText(row) }}</text>
+                              <label class="preplan-reason-field">
+                                <text>委外原因</text>
+                                <input
+                                  :value="costSheetApprovalReasonValue(row)"
+                                  :disabled="costSheetPreplanApprovalDone(row) || !costSheetSelectedOutsourceItems(row).length"
+                                  @input="updatePreplanApprovalReason(row, $event)"
+                                />
+                              </label>
+                              <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
+                                <button
+                                  v-for="(operation, opIndex) in costSheetPreplanOperations(row)"
+                                  :key="`approval-op-${boardGroup.key}-${index}-${opIndex}`"
+                                  :class="costSheetOperationSelected(row, operation, opIndex) ? 'preplan-operation-choice active' : 'preplan-operation-choice'"
+                                  @click.stop="togglePreplanOperationSelection(row, operation, opIndex)"
+                                >
+                                  {{ costSheetOperationText(operation) }}
+                                </button>
+                              </view>
+                              <view v-else class="preplan-operation-empty">暂无可选择工序</view>
+                              <view class="preplan-approval-actions">
+                                <button @click.stop="togglePreplanWholeOutsource(row)">{{ costSheetApprovalWholeSelected(row) ? '取消委外' : '设为整体委外' }}</button>
+                                <button @click.stop="clearPreplanOperationSelection(row)">删除建议</button>
+                              </view>
+                            </view>
                           </view>
                         </view>
                       </view>
@@ -2981,6 +2991,7 @@ const selectedFiles = ref([])
 const uploadType = ref('moldZip')
 const costSheetMoldBusinessType = ref('')
 const MOLD_ZIP_MAX_SELECT_COUNT = 20
+const COST_SHEET_MAX_SELECT_COUNT = 20
 const MOLD_ZIP_UPLOAD_CONCURRENCY = 3
 const COST_SHEET_MOLD_BUSINESS_TYPES = [
   { value: 'new_mold', label: '新模' },
@@ -3643,6 +3654,7 @@ const filteredApprovalPreplanRows = computed(() => {
   })
 })
 const activeApprovalMoldGroups = computed(() => costSheetApprovalMoldGroups(filteredApprovalPreplanRows.value))
+const activeApprovalProjectGroups = computed(() => costSheetApprovalProjectGroups(filteredApprovalPreplanRows.value))
 const activeApprovalDisplayedRowCount = computed(() => filteredApprovalPreplanRows.value.length)
 const activeApprovalTotalRowCount = computed(() => activeApprovalDisplayedRows.value.length)
 const preplanApprovalFilterIndex = computed(() => Math.max(preplanApprovalFilterOptions.findIndex((option) => option.value === preplanApprovalPartFilter.value), 0))
@@ -4425,9 +4437,113 @@ async function uploadFilesAsNewChats(files = [], content = '') {
     await uploadMoldZipFilesAsSingleChat(uploadFiles, content)
     return
   }
+  if (uploadType.value === 'costSheet' && uploadFiles.length > 1) {
+    await uploadCostSheetFilesAsSingleChat(uploadFiles, content)
+    return
+  }
   clearSelectedUploadFiles()
   for (let index = 0; index < uploadFiles.length; index += 1) {
     await uploadFileAsNewChat(uploadFiles[index], index === 0 ? content : '')
+  }
+}
+
+async function uploadCostSheetFilesAsSingleChat(files = [], content = '') {
+  const uploadFiles = files.filter(Boolean)
+  if (!uploadFiles.length || (sending.value && !uploadSubmitting.value)) return
+  const currentUploadType = 'costSheet'
+  const currentRule = uploadFileRule(currentUploadType)
+  if (!validateCostSheetMoldBusinessType(currentUploadType)) return
+  for (const file of uploadFiles) {
+    if (!uploadFileSource(file)) {
+      toast.error('文件路径无效，请重新选择文件')
+      return
+    }
+    if (!validateUploadFile(file, currentUploadType)) return
+  }
+
+  const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const fileNames = uploadFiles.map(uploadFileName)
+  const displayName = `核算清单批次（${uploadFiles.length}份）`
+  const userText = `${currentRule.label}：${fileNames.join('、')}${content ? `\n${content}` : ''}`
+  activeUploadViewToken.value = uploadViewToken
+  inputText.value = ''
+  clearSelectedUploadFiles()
+  currentMode.value = 'chat'
+  sessionId.value = ''
+  messages.value = [normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })]
+  activeUploadCount.value += 1
+  sending.value = true
+  scrollToBottom()
+  let uploadSessionId = ''
+  let progressMessageId = ''
+  let progressStartedAt = 0
+  try {
+    uploadSessionId = await createUploadSession(displayName.slice(0, 30) || currentRule.label)
+    await persistMessageToSession(uploadSessionId, normalizeMessage({
+      id: `local-user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      role: 'user',
+      content: userText,
+      createdAt: new Date().toISOString()
+    }))
+    if (activeUploadViewToken.value === uploadViewToken) sessionId.value = uploadSessionId
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      const progress = appendCostSheetPreviewProgressMessage(displayName)
+      progressMessageId = progress.messageId
+      progressStartedAt = progress.startedAt
+    }
+
+    const uploadRes = await productionPlannerAiConversationApi.inspectCostSheet(uploadSessionId, uploadFiles, {
+      fileName: displayName,
+      moldBusinessType: costSheetMoldBusinessType.value
+    })
+    if (uploadRes.code !== API_CODE_SUCCESS) {
+      const error = new Error(uploadRes.message || '核算清单批量上传失败')
+      error.payload = uploadRes.data
+      throw error
+    }
+    if (progressMessageId && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      const remaining = COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS - (Date.now() - progressStartedAt)
+      if (remaining > 0) await wait(remaining)
+      completeCostSheetProgressMessage(progressMessageId, '批量核算清单预览完成')
+      await wait(250)
+      removeLocalMessage(progressMessageId)
+      progressMessageId = ''
+    }
+
+    const data = uploadData(uploadRes)
+    const batchPreviews = normalizeList(data.batchPreviews)
+    if (batchPreviews.length) {
+      batchPreviews.forEach((item, index) => {
+        const response = record(item.response) || item
+        appendCostSheetPreviewMessage(response, firstText(item.fileName, fileNames[index], '核算清单'))
+      })
+    } else {
+      const handled = await finishCostSheetUpload(uploadRes, displayName, uploadSessionId, uploadViewToken)
+      if (!handled && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+        appendCostSheetPreviewMessage(uploadRes, displayName)
+      }
+    }
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
+    }
+    syncSidebarSummaries()
+  } catch (error) {
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      if (progressMessageId) {
+        const remaining = COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS - (Date.now() - progressStartedAt)
+        if (remaining > 0) await wait(remaining)
+        completeCostSheetProgressMessage(progressMessageId, '批量核算清单预览失败')
+        await wait(250)
+        removeLocalMessage(progressMessageId)
+        progressMessageId = ''
+      }
+      toast.error(error?.message || '核算清单批量上传失败')
+    }
+  } finally {
+    if (progressMessageId && isCurrentUploadSession(uploadSessionId, uploadViewToken)) removeLocalMessage(progressMessageId)
+    activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
+    if (!activeUploadCount.value) sending.value = false
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) scrollToBottom()
   }
 }
 async function uploadMoldZipFilesAsSingleChat(files = [], content = '') {
@@ -4543,6 +4659,9 @@ function uploadFileRule(type = uploadType.value) {
 }
 function uploadFilePath(file = {}) {
   return firstText(file.path, file.tempFilePath, file.url)
+}
+function uploadFileSource(file = {}) {
+  return uploadFilePath(file) || file.file || file.rawFile || null
 }
 function uploadFileName(file = {}) {
   const path = uploadFilePath(file)
@@ -5456,11 +5575,11 @@ function chooseFileErrorMessage(error) {
   return message
 }
 function uploadFileSelectCount(type = uploadType.value) {
-  return type === 'moldZip' ? MOLD_ZIP_MAX_SELECT_COUNT : 1
+  return type === 'moldZip' ? MOLD_ZIP_MAX_SELECT_COUNT : COST_SHEET_MAX_SELECT_COUNT
 }
 function chooseFileCompat() {
   return new Promise((resolve, reject) => {
-    const allowMultiple = uploadType.value === 'moldZip'
+    const allowMultiple = true
     if (isAndroidApp()) {
       chooseAndroidFile(allowMultiple).then(resolve).catch(reject)
       return
@@ -5670,7 +5789,8 @@ async function normalizeChosenUploadFile(res = {}) {
     path,
     tempFilePath: file.tempFilePath,
     name: file.name || file.fileName || path.split(/[\\/]/).pop() || '上传文件',
-    type: file.type
+    type: file.type,
+    file: file.file || file.rawFile || (typeof file.arrayBuffer === 'function' ? file : null)
   }
 }
 function chosenUploadRawFiles(res = {}) {
@@ -5696,8 +5816,11 @@ async function chooseFile() {
     uni.showLoading({ title: '正在处理文件...', mask: true })
     loadingShown = true
     const normalizedFiles = await normalizeChosenUploadFiles(res)
-    const files = uploadType.value === 'moldZip' ? normalizedFiles : normalizedFiles.slice(0, 1)
-    if (!files.length) return
+    const files = normalizedFiles.slice(0, uploadFileSelectCount(uploadType.value))
+    if (!files.length || !files.every((file) => uploadFileSource(file))) {
+      toast.error('未获取到可上传的文件，请重新选择')
+      return
+    }
     if (!files.every((file) => validateUploadFile(file, uploadType.value))) return
     if (loadingShown) {
       uni.hideLoading()
@@ -11450,7 +11573,24 @@ function normalizeCostSheetPreview(response = {}, fallbackFileName = '核算清�
   const source = record(response.data) || record(response.preview) || record(response.workbook) || response
   const fileInfo = record(source.file) || {}
   const workflow = record(source.workflow) || {}
-  const sheetsValue = normalizeList(source.sheets || source.sheetList || source.sheet_list || source.worksheets)
+  const directSheets = normalizeList(source.sheets || source.sheetList || source.sheet_list || source.worksheets)
+  const fileSources = normalizeList(source.files)
+  const batchSheets = fileSources.flatMap((fileSource, fileIndex) => {
+    const batchFileName = firstText(
+      fileSource.fileName,
+      fileSource.file_name,
+      fileSource.originalFilename,
+      fileSource.original_filename,
+      fileSource.name,
+      `核算清单 ${fileIndex + 1}`
+    )
+    return normalizeList(fileSource.sheets || fileSource.sheetList || fileSource.sheet_list || fileSource.worksheets)
+      .map((sheet, sheetIndex) => ({
+        ...sheet,
+        name: `${batchFileName} / ${firstText(sheet.name, sheet.sheetName, sheet.sheet_name, sheet.title, `Sheet ${sheetIndex + 1}`)}`
+      }))
+  })
+  const sheetsValue = directSheets.length > 0 ? directSheets : batchSheets
   const fallbackRows = normalizeList(source.rows || source.previewRows || source.preview_rows || source.dataRows || source.data_rows || source.records || source.tableRows || source.table_rows)
   const fallbackSheet = !sheetsValue.length && fallbackRows.length ? [source] : []
   const sheets = (sheetsValue.length ? sheetsValue : fallbackSheet).map(normalizeCostSheetSheet)
@@ -11459,7 +11599,8 @@ function normalizeCostSheetPreview(response = {}, fallbackFileName = '核算清�
     uploadId: firstText(workflow.uploadId, workflow.upload_id, source.uploadId, source.upload_id, source.fileId, source.file_id, fileInfo.uploadId, fileInfo.upload_id, fileInfo.id),
     fileName: firstText(source.fileName, source.file_name, source.originalFilename, source.original_filename, source.name, source.title, fileInfo.fileName, fileInfo.file_name, fileInfo.originalFilename, fileInfo.original_filename, fallbackFileName),
     workflowStatus: firstText(workflow.status, workflow.workflowStatus, workflow.workflow_status, source.workflowStatus, source.workflow_status),
-    fileCount: numberValue(workflow.fileCount ?? workflow.file_count ?? source.fileCount ?? source.file_count, 0),
+    fileCount: numberValue(workflow.fileCount ?? workflow.file_count ?? source.fileCount ?? source.file_count, fileSources.length || (sheets.length ? 1 : 0)),
+    files: fileSources,
     inspectionItems: normalizeList(workflow.inspectionItems || workflow.inspection_items || source.inspectionItems || source.inspection_items),
     summary: record(source.summary) || record(source.totals) || record(sheets[0]?.summary) || {},
     sheets
@@ -12002,7 +12143,7 @@ function costSheetPreplanWarningText(result = {}) {
   const failedFileCount = costSheetOptionalCount(summary, 'failedFileCount', 'failed_file_count') ?? costSheetFailedFileRows(result).length
   const failedPreplanCount = costSheetOptionalCount(syncResult, 'failedCount', 'failed_count') ?? 0
   return [
-    deliveryRiskCount > 0 ? `${deliveryRiskCount} 张已有工单有交期风险` : '',
+    deliveryRiskCount > 0 ? `${deliveryRiskCount} 张已有工单有延期风险` : '',
     failedFileCount > 0 ? `${failedFileCount} 个文件处理失败` : '',
     failedPreplanCount > 0 ? `${failedPreplanCount} 个预排单未排完` : '',
     failedScheduleRows.length > 0 ? `${failedScheduleRows.length} 张工单排产失败` : ''
@@ -12227,6 +12368,10 @@ function costSheetPreplanStats(result = {}) {
   const failedFileCount = costSheetOptionalCount(summary, 'failedFileCount', 'failed_file_count', 'fileFailedCount', 'file_failed_count') ?? costSheetFailedFileRows(result).length
   const preplanGranularity = firstText(result.preplanGranularity, result.preplan_granularity, summary.preplanGranularity, summary.preplan_granularity) === 'operation' ? '按工序' : '按面别'
   const solverLabel = costSheetPreplanSolverLabel(result, summary)
+  const generatedCount = costSheetOptionalCount(summary, 'generatedPreplanCount', 'generated_preplan_count') ?? generated.length
+  const occupationCount = costSheetOptionalCount(receipt, 'occupationCount', 'occupation_count') ?? normalizeList(receipt?.operationOccupations || receipt?.operation_occupations).length
+  const affectedOrderCount = costSheetOptionalCount(receipt, 'affectedMoldWorkOrderCount', 'affected_mold_work_order_count') ?? normalizeList(receipt?.affectedMoldWorkOrders || receipt?.affected_mold_work_orders).length
+  const skippedCount = costSheetOptionalCount(summary, 'skippedCount', 'skipped_count') ?? normalizeList(result.skippedDetails || result.skipped_details).length
   return [
     { label: '预排方式', value: preplanGranularity },
     { label: '求解器', value: solverLabel },
@@ -12235,13 +12380,13 @@ function costSheetPreplanStats(result = {}) {
     { label: '文件失败', value: failedFileCount },
     { label: '识别', value: costSheetCount(summary, 'totalRows', 'total_rows') },
     { label: '命中', value: costSheetCount(summary, 'matchedPartCount', 'matched_part_count') },
-    { label: '预排产生成', value: costSheetCount(summary, 'generatedPreplanCount', 'generated_preplan_count') || generated.length },
-    { label: '工序占用', value: costSheetPreplanOccupationCount(result) || normalizeList(receipt?.operationOccupations || receipt?.operation_occupations).length },
-    { label: '影响工单', value: costSheetPreplanAffectedOrderCount(result) || normalizeList(receipt?.affectedMoldWorkOrders || receipt?.affected_mold_work_orders).length },
+    { label: '预排产生成', value: generatedCount },
+    { label: '工序占用', value: occupationCount },
+    { label: '影响工单', value: affectedOrderCount },
     { label: '正式工单', value: formalCount ?? formalRows.length },
     { label: '必定委外', value: outsourceCounts.mandatory || costSheetCount(summary, 'outsourceApprovalCount', 'outsource_approval_count') || 0 },
     { label: '产能建议', value: outsourceCounts.capacitySuggested },
-    { label: '跳过', value: costSheetCount(summary, 'skippedCount', 'skipped_count') || normalizeList(result.skippedDetails || result.skipped_details).length }
+    { label: '跳过', value: skippedCount }
   ].filter((item) => item.value !== '-' && item.value !== '')
 }
 function costSheetPreplanSolverLabel(result = {}, summary = {}) {
@@ -12704,6 +12849,13 @@ async function openPreplanDialog(section = {}) {
     group.key,
     ...group.boardGroups.map((boardGroup) => boardGroup.key)
   ])
+  const approvalProjectGroups = section.variant === 'approval'
+    ? costSheetApprovalProjectGroups(normalizeList(section.rows))
+    : []
+  openedSkippedGroups.value = Array.from(new Set([
+    ...approvalProjectGroups.map((group) => group.key),
+    ...openedSkippedGroups.value
+  ]))
 }
 function closePreplanDialog() {
   if (!preplanDueSubmitting.value) {
@@ -12762,6 +12914,12 @@ function costSheetApprovalGroupKey(row = {}) {
 }
 function costSheetApprovalGroupMoldNo(row = {}) {
   return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no, '未关联模具')
+}
+function costSheetApprovalProjectNo(row = {}) {
+  const moldNo = costSheetApprovalGroupMoldNo(row)
+  return firstText(row.projectNo, row.project_no, row.projectCode, row.project_code)
+    || moldNo.match(/^M\d+/i)?.[0]
+    || '未识别项目'
 }
 function costSheetApprovalGroups(rows = []) {
   const groups = new Map()
@@ -12878,6 +13036,23 @@ function costSheetApprovalMoldGroups(rows = []) {
         .map((group) => ({ ...group, key: `${moldGroup.rawKey}:approval-board:${group.rawKey}` }))
     }
   })
+}
+function costSheetApprovalProjectGroups(rows = []) {
+  const groups = new Map()
+  costSheetApprovalMoldGroups(rows).forEach((moldGroup) => {
+    const projectNo = costSheetApprovalProjectNo(moldGroup.rows[0] || {})
+    const projectKey = normalizeMatchText(projectNo) || 'unknown'
+    const group = groups.get(projectKey) || {
+      key: `approval-project:${projectKey}`,
+      projectNo,
+      rows: [],
+      moldGroups: []
+    }
+    group.rows.push(...moldGroup.rows)
+    group.moldGroups.push(moldGroup)
+    groups.set(projectKey, group)
+  })
+  return Array.from(groups.values())
 }
 function costSheetApprovalRowToggleKey(groupKey = '', row = {}, index = 0) {
   return `${groupKey}::${costSheetPreplanRowKey(row) || index}`
@@ -13263,7 +13438,9 @@ function openApprovalGroupForRow(row = {}) {
   const rowKey = costSheetPreplanRowKey(row)
   const moldGroup = activeApprovalMoldGroups.value.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
   const boardGroup = moldGroup?.boardGroups?.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
+  const projectGroup = activeApprovalProjectGroups.value.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
   const nextKeys = new Set(openedSkippedGroups.value)
+  if (projectGroup) nextKeys.add(projectGroup.key)
   if (moldGroup) nextKeys.add(moldGroup.key)
   if (boardGroup) nextKeys.add(boardGroup.key)
   if (nextKeys.size !== openedSkippedGroups.value.length) {
@@ -15375,6 +15552,8 @@ onUnload(() => {
 .preplan-approval-filter-count { flex:0 0 auto; padding-bottom:2rpx; color:#64748b; font-size:19rpx; line-height:1.4; text-align:right; }
 .preplan-approval-group-list { display:grid; gap:12rpx; }
 .preplan-approval-group { border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; overflow:hidden; }
+.preplan-approval-group.project { border-color:#bfdbfe; background:#f8fafc; }
+.preplan-approval-group.project > .preplan-approval-group-head { background:#eaf2ff; }
 .preplan-approval-group.independent { border-color:#99f6e4; background:#eefdf9; }
 .preplan-approval-group.shared { border-color:#fed7aa; background:#fff8ed; }
 .preplan-approval-group-head { min-height:66rpx; padding:12rpx 14rpx; border-bottom:1rpx solid #e2e8f0; background:#eaf2ff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }

@@ -1,4 +1,5 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { uploadMultipartFiles } from '../../utils/uploadFileCompat'
 
 import { http, schedulingHttp } from '../request'
 
@@ -51,6 +52,15 @@ function caigouErrorMessage(payload, fallback) {
     || readableMessage(payload?.error)
     || readableMessage(payload, fallback)
     || fallback
+}
+
+function parseUploadPayload(data) {
+  if (typeof data !== 'string') return data || {}
+  try {
+    return JSON.parse(data)
+  } catch (error) {
+    return { message: data }
+  }
 }
 
 function isMissingUploadFileField(payload) {
@@ -171,6 +181,77 @@ function caigouUploadFile({ url, filePath, fileName = '', name = 'file', formDat
     }
     tryNext()
   })
+}
+
+function caigouUploadFiles({ url, files = [], name = 'files', formData = {}, timeout = 120000 }) {
+  const uploadItems = (Array.isArray(files) ? files : [])
+    .map((file) => ({
+      filePath: typeof file === 'string' ? file : firstText(file?.path, file?.tempFilePath, file?.url),
+      fileName: firstText(file?.name, file?.fileName),
+      file: file?.file || file?.rawFile || (typeof file?.arrayBuffer === 'function' ? file : null)
+    }))
+    .filter((file) => file.filePath || file.file)
+  if (!uploadItems.length) return Promise.reject(new Error('请选择需要处理的核算清单'))
+
+  const nativeUpload = uploadMultipartFiles({
+    url: caigouUrl(url),
+    files: uploadItems,
+    name,
+    formData,
+    header: uploadHeader(),
+    timeout
+  })
+  if (nativeUpload) return nativeUpload
+
+  const info = uni.getSystemInfoSync?.() || {}
+  const runtime = String(info.uniPlatform || info.platform || '').toLowerCase()
+  const isMiniProgram = runtime.startsWith('mp-') || (typeof wx !== 'undefined' && typeof document === 'undefined')
+  if (!isMiniProgram && typeof uni.uploadFile === 'function') {
+    return new Promise((resolve, reject) => {
+      uni.uploadFile({
+        url: caigouUrl(url),
+        files: uploadItems.map((file) => ({ name, uri: file.filePath, file: file.file })),
+        formData,
+        header: uploadHeader(),
+        timeout,
+        success: (res) => {
+          const statusCode = Number(res.statusCode || 0)
+          const payload = parseUploadPayload(res.data)
+          if (statusCode >= 200 && statusCode < 300) {
+            resolve(payload)
+            return
+          }
+          const error = new Error(caigouErrorMessage(payload, `CAI_GOU 上传失败 (${statusCode})`))
+          error.fromServer = true
+          error.payload = payload
+          error.statusCode = statusCode
+          reject(error)
+        },
+        fail: (error) => reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
+      })
+    })
+  }
+
+  // 微信小程序的 uni.uploadFile 只能携带一个文件。保留同一会话并逐份
+  // 上传，至少让一次选择的多个清单可以在同一工作台内连续处理。
+  return Promise.all(uploadItems.map(async (file) => ({
+    fileName: file.fileName,
+    response: await caigouUploadFile({
+      url,
+      filePath: file.filePath,
+      fileName: file.fileName,
+      name,
+      formData,
+      timeout
+    })
+  }))).then((results) => ({ batchPreviews: results }))
+}
+
+function uploadHeader() {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = { Accept: 'application/json' }
+  if (hasText(token)) header['x-procurement-token'] = `Bearer ${token}`
+  return header
 }
 
 function success(data, defaults = {}) {
@@ -521,9 +602,20 @@ export const productionPlannerAiConversationApi = {
       const moldBusinessType = firstText(options.moldBusinessType, options.mold_business_type)
       const formData = {}
       if (moldBusinessType) formData.moldBusinessType = moldBusinessType
+      const files = Array.isArray(filePath) ? filePath : []
+      if (files.length > 1) {
+        const data = await caigouUploadFiles({
+          url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/inspect`,
+          files,
+          name: 'files',
+          formData,
+          timeout: 600000
+        })
+        return success(data)
+      }
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/inspect`,
-        filePath,
+        filePath: files[0] || filePath,
         fileName: options.fileName || '',
         name: 'files',
         formData,

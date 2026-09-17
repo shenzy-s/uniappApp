@@ -120,3 +120,84 @@ export function uploadMultipartFile({
     }
   })
 }
+
+export function uploadMultipartFiles({
+  url,
+  files = [],
+  name = 'files',
+  formData = {},
+  header = {},
+  timeout = 120000,
+} = {}) {
+  const uploader = appPlusUploader()
+  if (!uploader) return null
+
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (callback, value) => {
+      if (settled) return
+      settled = true
+      callback(value)
+    }
+    const fail = (message, extra = {}) => {
+      const error = new Error(message || 'File upload failed')
+      Object.assign(error, extra)
+      finish(reject, error)
+    }
+
+    const uploadFiles = Array.isArray(files) ? files.filter(Boolean) : []
+    if (!uploadFiles.length) {
+      fail('No files selected')
+      return
+    }
+
+    let task
+    try {
+      task = uploader.createUpload(
+        url,
+        {
+          method: 'POST',
+          timeout: Math.max(1, Math.ceil(Number(timeout) / 1000)),
+        },
+        (upload, statusCode) => {
+          const numericStatus = Number(statusCode || 0)
+          const payload = parsePayload(upload?.responseText)
+          if (numericStatus >= 200 && numericStatus < 300) {
+            finish(resolve, payload)
+            return
+          }
+          fail(responseMessage(payload, numericStatus), { statusCode: numericStatus, payload })
+        }
+      )
+      if (!task) {
+        fail('Unable to create file upload task')
+        return
+      }
+
+      for (const file of uploadFiles) {
+        const path = normalizedPath(file.filePath)
+        if (!path) {
+          fail('File path is empty')
+          return
+        }
+        const added = task.addFile(path, {
+          key: name || 'files',
+          name: file.fileName || fileNameFromPath(path),
+        })
+        if (!added) {
+          fail(`Unable to read selected file: ${file.fileName || fileNameFromPath(path)}`)
+          return
+        }
+      }
+      Object.keys(formData || {}).forEach((key) => {
+        task.addData(key, text(formData[key]))
+      })
+      Object.keys(header || {}).forEach((key) => {
+        task.setRequestHeader(key, text(header[key]))
+      })
+      task.start()
+    } catch (error) {
+      fail(error?.message || 'File upload failed', { cause: error })
+    }
+  })
+}

@@ -105,7 +105,8 @@ test('repair and modification cost-sheet receipts retain the web delivery and ri
   )
   assert.match(receiptTemplate, /项目交期：\{\{ costSheetPreplanProjectDueDate\(message\.costSheetPreplanResult\) \|\| '未设置' \}\}/)
   assert.match(receiptTemplate, /costSheetPreplanWarningText\(message\.costSheetPreplanResult\)/)
-  assert.match(receiptTemplate, /costSheetResourceCheckSummary\(message\.costSheetPreplanResult\)/)
+  assert.doesNotMatch(receiptTemplate, /人员与设备检查/)
+  assert.match(receiptTemplate, /确认委外与转正式排产/)
   assert.match(source, /function costSheetPreplanProjectDueDate[\s\S]*costSheetProjectDueDate\(result, costSheetApprovalRows\(result\)\)/)
   assert.match(source, /function costSheetPreplanWarningText[\s\S]*affectedDeliveryWorkOrderCount[\s\S]*deliveryRiskCount/)
   assert.match(source, /function costSheetResourceCheckSummary[\s\S]*暂无检查结果/)
@@ -175,13 +176,15 @@ test('mobile schedule tab mirrors the web operation-occupation receipt fields', 
   assert.match(source, /function costSheetPreplanReceiptScheduleSummary/)
 })
 
-test('approval list follows the web mold-to-board hierarchy', () => {
-  assert.match(source, /v-for="moldGroup in activeApprovalMoldGroups"/)
+test('approval list follows the web project-to-mold-to-board hierarchy', () => {
+  assert.match(source, /v-for="projectGroup in activeApprovalProjectGroups"[\s\S]*项目号：\{\{ projectGroup\.projectNo \}\}[\s\S]*v-for="moldGroup in projectGroup\.moldGroups"/)
   assert.match(source, /模具号：\{\{ moldGroup\.moldNo \}\}/)
   assert.match(source, /v-for="boardGroup in moldGroup\.boardGroups"/)
   assert.match(source, /function costSheetApprovalMoldGroups/)
+  assert.match(source, /function costSheetApprovalProjectGroups/)
+  assert.match(source, /key: `approval-project:\$\{projectKey\}`/)
   assert.match(source, /key: `approval-mold:\$\{moldGroup\.rawKey\}`/)
-  assert.match(source, /costSheetApprovalMoldGroups\(normalizeList\(section\.rows\)\)\.map/)
+  assert.match(source, /costSheetApprovalMoldGroups\(normalizeList\(section\.rows\)/)
   assert.match(source, /const moldGroup = activeApprovalMoldGroups\.value\.find/)
 })
 
