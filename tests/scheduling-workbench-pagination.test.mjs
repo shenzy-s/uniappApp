@@ -30,3 +30,18 @@ test('展开模具时只渲染当前工序页，工序页大小为 10', () => {
   assert.match(page, /@tap\.stop\.prevent="changeMoldOrderPage\(group, moldOrderCurrentPage\(group\) - 1\)"/)
   assert.match(page, /@tap\.stop\.prevent="changeMoldOrderPage\(group, moldOrderCurrentPage\(group\) \+ 1\)"/)
 })
+
+test('模具内工序分页支持首页、末页和指定页跳转', () => {
+  assert.match(page, /@tap\.stop\.prevent="openMoldOrderPageJump\(group, groupIndex\)"/)
+  assert.match(page, /function openMoldOrderPageJump\(group = \{\}, groupIndex = 0\)/)
+  assert.match(page, /@tap="setMoldOrderPageJump\(1\)"/)
+  assert.match(page, /@tap="setMoldOrderPageJump\(moldOrderPageJumpPageCount\)"/)
+  assert.match(page, /function confirmMoldOrderPageJump\(\)[\s\S]*?page < 1 \|\| page > total/)
+  assert.match(page, /scrollToMoldOrderList\(target\.groupIndex\)/)
+})
+
+test('排产工作台模具业务类型默认全部，并提供全部、新模和修模改模筛选', () => {
+  assert.match(page, /const orderMoldBusinessType = ref\(''\)/)
+  assert.match(page, /const moldBusinessOptions = \[[\s\S]*?\{ label: '全部', value: '' \}[\s\S]*?\{ label: '新模', value: 'new_mold' \}[\s\S]*?\{ label: '修模改模', value: 'repair_modify' \}/)
+  assert.match(page, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+})

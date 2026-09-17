@@ -121,7 +121,7 @@
       </view>
 
       <view v-if="!listLoading" class="mold-report-list">
-        <view v-for="group in orderMoldGroups" :key="group.key" class="mold-report-card">
+        <view v-for="(group, groupIndex) in orderMoldGroups" :key="group.key" class="mold-report-card">
           <view class="mold-report-head" @tap="toggleMoldGroup(group.key)">
             <view class="mold-report-identity">
               <view class="mold-report-title">
@@ -141,7 +141,7 @@
             </view>
           </view>
 
-          <view v-if="isMoldGroupExpanded(group.key)" class="mold-order-list">
+          <view v-if="isMoldGroupExpanded(group.key)" :id="moldOrderListId(groupIndex)" class="mold-order-list">
             <view v-for="item in visibleMoldOrderRows(group)" :key="item.key" class="mold-order-item">
               <view class="mold-order-top" @tap.stop.prevent="openDetail(item.raw)">
                 <view class="mold-order-index">{{ item.seq }}</view>
@@ -241,8 +241,11 @@
                 <uni-icons type="left" size="14" color="#2563eb" />
                 <text>上一页</text>
               </button>
-              <view class="mold-order-pagination-info">
-                <text>第 {{ moldOrderCurrentPage(group) }} / {{ moldOrderPageCount(group) }} 页</text>
+              <view class="mold-order-pagination-info" @tap.stop.prevent="openMoldOrderPageJump(group, groupIndex)">
+                <view class="mold-order-page-label">
+                  <text>第 {{ moldOrderCurrentPage(group) }} / {{ moldOrderPageCount(group) }} 页</text>
+                  <uni-icons type="right" size="12" color="#2563eb" />
+                </view>
                 <text>共 {{ group.operationCount }} 道工序</text>
               </view>
               <button
@@ -285,6 +288,40 @@
       <view v-if="pageLoading" class="page-loading-tip">正在切换页码...</view>
       <view class="list-bottom-space"></view>
     </z-paging>
+
+    <uni-popup ref="moldOrderPageJumpPopupRef" type="center" background-color="transparent">
+      <view class="mold-order-page-jump-dialog">
+        <view class="mold-order-page-jump-head">
+          <view>
+            <text>跳转工序页</text>
+            <text>模具号：{{ moldOrderPageJumpTarget?.moldCode || '-' }}</text>
+          </view>
+          <button @tap="closeMoldOrderPageJump">
+            <uni-icons type="closeempty" size="21" color="#64748b" />
+          </button>
+        </view>
+        <view class="mold-order-page-jump-body">
+          <view class="mold-order-page-jump-shortcuts">
+            <button hover-class="none" @tap="setMoldOrderPageJump(1)">首页</button>
+            <button hover-class="none" @tap="setMoldOrderPageJump(moldOrderPageJumpPageCount)">末页</button>
+          </view>
+          <view class="mold-order-page-jump-input-row">
+            <text>前往第</text>
+            <input
+              v-model="moldOrderPageJumpPage"
+              type="number"
+              confirm-type="done"
+              @confirm="confirmMoldOrderPageJump"
+            />
+            <text>页 / 共 {{ moldOrderPageJumpPageCount }} 页</text>
+          </view>
+        </view>
+        <view class="mold-order-page-jump-foot">
+          <button @tap="closeMoldOrderPageJump">取消</button>
+          <button class="primary" @tap="confirmMoldOrderPageJump">确认跳转</button>
+        </view>
+      </view>
+    </uni-popup>
 
     <uni-popup ref="detailPopupRef" type="bottom" background-color="#fff">
       <view class="detail-sheet">
@@ -829,6 +866,7 @@ export default {
   setup() {
     const toast = useToast({ icon: 'none' })
     const pagingRef = ref(null)
+    const moldOrderPageJumpPopupRef = ref(null)
     const detailPopupRef = ref(null)
     const moldDuePopupRef = ref(null)
     const outsourcePopupRef = ref(null)
@@ -839,10 +877,12 @@ export default {
     const totalMoldCount = ref(0)
     const currentPage = ref(1)
     const moldOrderPages = ref({})
+    const moldOrderPageJumpTarget = ref(null)
+    const moldOrderPageJumpPage = ref('')
     const timeRange = ref('today')
     const orderFilter = ref('all')
     const orderSearchText = ref('')
-    const orderMoldBusinessType = ref('new_mold')
+    const orderMoldBusinessType = ref('')
     const expandedMoldGroupKeys = ref([])
     const showAllProcess = ref(false)
     const detailRecord = ref(null)
@@ -889,6 +929,7 @@ export default {
 
     const orderTabs = ORDER_TABS
     const moldBusinessOptions = [
+      { label: '全部', value: '' },
       { label: '新模', value: 'new_mold' },
       { label: '修模改模', value: 'repair_modify' },
     ]
@@ -917,6 +958,11 @@ export default {
     ))
 
     const orderMoldGroups = computed(() => groupOrdersByMold(orderList.value))
+    const moldOrderPageJumpPageCount = computed(() => {
+      const targetKey = moldOrderPageJumpTarget.value?.key
+      const group = orderMoldGroups.value.find((item) => item.key === targetKey)
+      return group ? moldOrderPageCount(group) : 1
+    })
 
     const detailRows = computed(() => {
       const row = detailRecord.value || {}
@@ -1292,6 +1338,53 @@ export default {
       const page = Math.max(1, Math.min(Number(pageNo) || 1, moldOrderPageCount(group)))
       if (page === moldOrderCurrentPage(group)) return
       moldOrderPages.value = { ...moldOrderPages.value, [key]: page }
+    }
+
+    function moldOrderListId(groupIndex) {
+      return `mold-order-list-${Number(groupIndex) || 0}`
+    }
+
+    function scrollToMoldOrderList(groupIndex) {
+      nextTick(() => {
+        uni.createSelectorQuery().select(`#${moldOrderListId(groupIndex)}`).boundingClientRect((rect) => {
+          if (!rect) return
+          restorePagingScroll(Math.max(0, pagingScrollTop.value + Number(rect.top || 0) - 12))
+        }).exec()
+      })
+    }
+
+    function openMoldOrderPageJump(group = {}, groupIndex = 0) {
+      if (!group?.key) return
+      moldOrderPageJumpTarget.value = { key: group.key, moldCode: group.moldCode, groupIndex }
+      moldOrderPageJumpPage.value = String(moldOrderCurrentPage(group))
+      moldOrderPageJumpPopupRef.value?.open()
+    }
+
+    function closeMoldOrderPageJump() {
+      moldOrderPageJumpPopupRef.value?.close()
+    }
+
+    function setMoldOrderPageJump(pageNo) {
+      moldOrderPageJumpPage.value = String(pageNo)
+    }
+
+    function confirmMoldOrderPageJump() {
+      const target = moldOrderPageJumpTarget.value
+      const group = orderMoldGroups.value.find((item) => item.key === target?.key)
+      if (!group) {
+        closeMoldOrderPageJump()
+        return
+      }
+      const page = Number(String(moldOrderPageJumpPage.value || '').trim())
+      const total = moldOrderPageCount(group)
+      if (!Number.isInteger(page) || page < 1 || page > total) {
+        toast.showToast(`请输入 1 到 ${total} 之间的页码`)
+        return
+      }
+      const changed = page !== moldOrderCurrentPage(group)
+      changeMoldOrderPage(group, page)
+      closeMoldOrderPageJump()
+      if (changed) scrollToMoldOrderList(target.groupIndex)
     }
 
     function toggleMoldGroup(key) {
@@ -1863,6 +1956,7 @@ export default {
 
     return {
       pagingRef,
+      moldOrderPageJumpPopupRef,
       detailPopupRef,
       moldDuePopupRef,
       outsourcePopupRef,
@@ -1874,6 +1968,9 @@ export default {
       currentPage,
       totalPageCount,
       moldOrderPageSize,
+      moldOrderPageJumpTarget,
+      moldOrderPageJumpPage,
+      moldOrderPageJumpPageCount,
       timeRange,
       rangeOptions,
       orderFilter,
@@ -1947,6 +2044,11 @@ export default {
       moldOrderPageCount,
       moldOrderCurrentPage,
       changeMoldOrderPage,
+      moldOrderListId,
+      openMoldOrderPageJump,
+      closeMoldOrderPageJump,
+      setMoldOrderPageJump,
+      confirmMoldOrderPageJump,
       openDetail,
       closeDetail,
       openMoldDueEditor,
@@ -2170,7 +2272,7 @@ export default {
 
 .mold-business-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12rpx;
   margin-top: 14rpx;
   padding: 8rpx;
@@ -2931,6 +3033,154 @@ export default {
   font-size: 20rpx;
   line-height: 1.45;
   text-align: center;
+}
+
+.mold-order-pagination-info {
+  cursor: pointer;
+}
+
+.mold-order-page-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2rpx;
+}
+
+.mold-order-page-jump-dialog {
+  width: calc(100vw - 88rpx);
+  max-width: 560rpx;
+  border-radius: 18rpx;
+  background: #fff;
+  box-shadow: 0 28rpx 80rpx rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+}
+
+.mold-order-page-jump-head {
+  min-height: 88rpx;
+  padding: 20rpx 18rpx 18rpx 24rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  box-sizing: border-box;
+}
+
+.mold-order-page-jump-head > view {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 8rpx;
+}
+
+.mold-order-page-jump-head text:first-child {
+  color: #0f172a;
+  font-size: 30rpx;
+  line-height: 1.2;
+  font-weight: 900;
+}
+
+.mold-order-page-jump-head text:last-child {
+  color: #64748b;
+  font-size: 22rpx;
+}
+
+.mold-order-page-jump-head button {
+  flex: 0 0 auto;
+  width: 52rpx;
+  height: 52rpx;
+  min-height: 52rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mold-order-page-jump-head button::after,
+.mold-order-page-jump-shortcuts button::after,
+.mold-order-page-jump-foot button::after {
+  border: 0;
+}
+
+.mold-order-page-jump-body {
+  padding: 24rpx;
+  display: grid;
+  gap: 18rpx;
+}
+
+.mold-order-page-jump-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+}
+
+.mold-order-page-jump-shortcuts button {
+  height: 56rpx;
+  min-height: 56rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 23rpx;
+  font-weight: 800;
+  line-height: 54rpx;
+}
+
+.mold-order-page-jump-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  color: #475569;
+  font-size: 24rpx;
+  white-space: nowrap;
+}
+
+.mold-order-page-jump-input-row input {
+  width: 108rpx;
+  height: 58rpx;
+  padding: 0 12rpx;
+  border: 1rpx solid #93c5fd;
+  border-radius: 8rpx;
+  background: #fff;
+  color: #0f172a;
+  font-size: 26rpx;
+  font-weight: 800;
+  line-height: 58rpx;
+  text-align: center;
+}
+
+.mold-order-page-jump-foot {
+  padding: 16rpx 24rpx 22rpx;
+  border-top: 1rpx solid #e2e8f0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+}
+
+.mold-order-page-jump-foot button {
+  height: 60rpx;
+  min-height: 60rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 8rpx;
+  background: #fff;
+  color: #475569;
+  font-size: 24rpx;
+  font-weight: 800;
+  line-height: 58rpx;
+}
+
+.mold-order-page-jump-foot button.primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
 }
 
 .mold-order-item {
