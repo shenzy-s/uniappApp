@@ -124,14 +124,19 @@
                     <view v-for="(line, index) in supplierExceptionDetailLines" :key="`${supplierExceptionDetail.id}:line:${index}`">
                       <text>{{ supplierExceptionLineLabel(line, index) }}</text>
                       <template v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm' && supplierExceptionDraftSettlementMode !== 'none'">
-                        <input
-                          class="supplier-exception-line-input"
-                          type="number"
-                          min="1"
-                          :value="line.quantity"
-                          @input="updateSupplierExceptionLine(index, 'quantity', $event.detail.value)"
-                        />
-                        <text class="supplier-exception-line-unit">{{ firstText(line.unit, line.unitName, line.unit_name) || '件' }}</text>
+                        <view class="supplier-exception-line-quantity">
+                          <text><text class="supplier-exception-required">*</text>{{ supplierExceptionDraft.decision === 'refund_return' ? '退货数量' : '处理数量' }}</text>
+                          <view class="supplier-exception-line-quantity-control">
+                            <input
+                              class="supplier-exception-line-input"
+                              type="number"
+                              min="1"
+                              :value="line.quantity"
+                              @input="updateSupplierExceptionLine(index, 'quantity', $event.detail.value)"
+                            />
+                            <text class="supplier-exception-line-unit">{{ firstText(line.unit, line.unitName, line.unit_name) || '件' }}</text>
+                          </view>
+                        </view>
                         <input
                           v-if="supplierExceptionDraftSettlementMode === 'line_amount'"
                           class="supplier-exception-line-input"
@@ -152,6 +157,10 @@
                     <view>
                       <text>已审批结果</text>
                       <text>{{ supplierExceptionApprovedDecisionLabel(supplierExceptionDetail) }}</text>
+                    </view>
+                    <view v-if="supplierExceptionApprovedAmount(supplierExceptionDetail)">
+                      <text>核准金额</text>
+                      <text>{{ supplierExceptionApprovedAmount(supplierExceptionDetail) }}</text>
                     </view>
                     <view v-if="supplierExceptionSupplierRemark(supplierExceptionDetail)">
                       <text>供应商说明</text>
@@ -174,31 +183,61 @@
                   <view v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm'" class="supplier-exception-form">
                     <text class="supplier-exception-form-title">确认方案</text>
                     <view class="supplier-exception-form-row">
-                      <text>确认交期</text>
+                      <text><text class="supplier-exception-required">*</text>处理方式</text>
+                      <picker
+                        :range="supplierExceptionDecisionOptions(supplierExceptionDetail)"
+                        range-key="label"
+                        :value="supplierExceptionDecisionIndex(supplierExceptionDetail)"
+                        @change="changeSupplierExceptionDecision(supplierExceptionDetail, $event)"
+                      >
+                        <view class="supplier-exception-picker-value">
+                          {{ supplierExceptionDraft.decisionLabel || '请选择处理方式' }}
+                          <uni-icons type="bottom" size="13" color="#64748b" />
+                        </view>
+                      </picker>
+                    </view>
+                    <view v-if="supplierExceptionRequiresDeliveryDate(supplierExceptionDraft.decision)" class="supplier-exception-form-row">
+                      <text><text class="supplier-exception-required">*</text>{{ supplierExceptionDeliveryDateLabel(supplierExceptionDetail) }}</text>
                       <picker mode="date" :value="supplierExceptionDraft.deliveryDate" @change="supplierExceptionDraft.deliveryDate = $event.detail.value">
                         <view class="supplier-exception-picker-value">{{ supplierExceptionDraft.deliveryDate || '请选择日期' }}</view>
                       </picker>
                     </view>
+                    <view v-if="supplierExceptionDraft.decision === 'refund_return'" class="supplier-exception-form-row">
+                      <text><text class="supplier-exception-required">*</text>是否金额协商</text>
+                      <view class="supplier-exception-tax-toggle">
+                        <button :class="{ active: !supplierExceptionDraft.amountNegotiationEnabled }" @click="setSupplierExceptionAmountNegotiation(false)">否</button>
+                        <button :class="{ active: supplierExceptionDraft.amountNegotiationEnabled }" @click="setSupplierExceptionAmountNegotiation(true)">是</button>
+                        <text class="supplier-exception-field-hint">
+                          {{ supplierExceptionDraft.amountNegotiationEnabled ? '填写赔偿/补差金额并走审批' : '仅办理退货，不走金额审批' }}
+                        </text>
+                      </view>
+                    </view>
+                    <view v-if="supplierExceptionDraft.decision === 'refund_return' && !supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
+                      <text>结算信息</text>
+                      <text class="supplier-exception-settlement-note">无赔偿/补差金额</text>
+                    </view>
                     <view v-if="supplierExceptionDraftHasFinancialAdjustment && supplierExceptionDraftShowsQuoteBasis" class="supplier-exception-form-row">
-                      <text>报价口径</text>
+                      <text><text class="supplier-exception-required">*</text>报价口径</text>
                       <view class="supplier-exception-tax-toggle">
                         <button :class="{ active: supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = true">含税</button>
                         <button :class="{ active: !supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = false">未税</button>
+                        <text v-if="supplierExceptionDraft.taxIncluded" class="supplier-exception-tax-rate">税率 13%</text>
                       </view>
                     </view>
                     <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
-                      <text>币种 / 总额</text>
-                      <view class="supplier-exception-money-row">
-                        <input v-model="supplierExceptionDraft.currency" class="supplier-exception-inline-input" maxlength="12" />
-                        <input
-                          v-if="supplierExceptionDraftSettlementMode === 'total_amount'"
-                          v-model="supplierExceptionDraft.overallAmount"
-                          class="supplier-exception-inline-input"
-                          type="digit"
-                          placeholder="金额"
-                        />
-                        <text v-else class="supplier-exception-calculated-total">{{ supplierExceptionDraftCalculatedAmount }}</text>
-                      </view>
+                      <text><text class="supplier-exception-required">*</text>币种</text>
+                      <input v-model="supplierExceptionDraft.currency" class="supplier-exception-inline-input" maxlength="12" placeholder="CNY" />
+                    </view>
+                    <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
+                      <text><text class="supplier-exception-required">*</text>{{ supplierExceptionDraft.decision === 'refund_return' ? '赔偿/补差金额' : supplierExceptionDraftSettlementMode === 'total_amount' ? '协商总额' : '总计金额' }}</text>
+                      <input
+                        v-if="supplierExceptionDraftSettlementMode === 'total_amount'"
+                        v-model="supplierExceptionDraft.overallAmount"
+                        class="supplier-exception-inline-input"
+                        type="digit"
+                        placeholder="请输入金额"
+                      />
+                      <text v-else class="supplier-exception-calculated-total">{{ supplierExceptionDraftCalculatedAmount }}</text>
                     </view>
                     <view class="supplier-exception-form-row textarea-row">
                       <text>供应商可见说明</text>
@@ -213,7 +252,11 @@
                     v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'archive' && !supplierExceptionReplacementAwaitingShipment(supplierExceptionDetail)"
                     class="supplier-exception-archive-field"
                   >
-                    <text>归档说明</text>
+                    <view class="supplier-exception-archive-guidance">
+                      <text>执行处理结果并归档</text>
+                      <text>确认退款、扣款或其他处理结果已执行，归档后将回到品质进行最终确认。</text>
+                    </view>
+                    <text><text class="supplier-exception-required">*</text>归档说明</text>
                     <textarea
                       v-model="supplierExceptionArchiveReason"
                       maxlength="500"
@@ -2377,6 +2420,7 @@ const supplierExceptionDraft = ref({
   decision: 'replacement',
   decisionLabel: '换货/补料',
   deliveryDate: '',
+  amountNegotiationEnabled: true,
   taxIncluded: true,
   currency: 'CNY',
   overallAmount: '',
@@ -2521,7 +2565,10 @@ const supplierExceptionDetailLines = computed(() => (
     : normalizeList(supplierExceptionDetail.value?.initialLineItems)
 ))
 const supplierExceptionDraftSettlementMode = computed(() => supplierExceptionBuyerSettlementMode(supplierExceptionDetail.value, supplierExceptionDraft.value.decision))
-const supplierExceptionDraftHasFinancialAdjustment = computed(() => ['line_amount', 'total_amount'].includes(supplierExceptionDraftSettlementMode.value))
+const supplierExceptionDraftHasFinancialAdjustment = computed(() => (
+  ['line_amount', 'total_amount'].includes(supplierExceptionDraftSettlementMode.value) &&
+  (supplierExceptionDraft.value.decision !== 'refund_return' || supplierExceptionDraft.value.amountNegotiationEnabled !== false)
+))
 const supplierExceptionDraftShowsQuoteBasis = computed(() => supplierExceptionDraft.value.decision === 'supplement_price')
 const supplierExceptionDraftCalculatedAmount = computed(() => {
   const total = supplierExceptionLineTotal(supplierExceptionDraft.value.lineItems)
@@ -2905,6 +2952,12 @@ function supplierExceptionTitle(item = {}) {
 function supplierExceptionStatus(item = {}) {
   return supplierExceptionBuyerStatusLabel(item)
 }
+function supplierExceptionIsPendingNegotiation(item = {}) {
+  if (item.archived || supplierExceptionIsArchived(item)) return false
+  const status = firstText(item.status, item.processStatus, item.process_status).toLowerCase()
+  return ['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)
+    || supplierExceptionStatus(item) === '待协商'
+}
 function supplierExceptionStatusLabels(item = {}) {
   const status = firstText(item.status, item.processStatus, item.process_status).toLowerCase()
   const decision = firstText(item.handlingDecision, item.buyerConfirmedDecision, item.buyer_confirmed_decision, item.supplierProposedDecision, item.supplier_proposed_decision, item.decision) || 'replacement'
@@ -2926,6 +2979,7 @@ function supplierExceptionMeta(item = {}) {
     { label: '订单', value: firstText(item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no) },
     { label: '模号', value: firstText(item.moldNo, item.mold_no, item.projectNo, item.project_no) },
     { label: '供应商', value: firstText(item.supplierName, item.supplier_name, item.partnerName, item.partner_name) },
+    { label: '发起日期', value: firstText(item.startedAt, item.started_at) ? formatQuoteDate(firstText(item.startedAt, item.started_at)) : '' },
     { label: '影响数量', value: supplierExceptionQuantityText(item) },
     { label: '类型', value: supplierExceptionModeLabel(item) }
   ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
@@ -3024,7 +3078,8 @@ function supplierExceptionActionLabel(item = {}) {
       item.decision
     ) || 'replacement'
     const settlementMode = supplierExceptionBuyerSettlementMode(item, decision)
-    if (['line_amount', 'total_amount'].includes(settlementMode)) return '确认并提交审批'
+    const amountNegotiationEnabled = supplierExceptionAmountNegotiationEnabled(item, decision)
+    if (['line_amount', 'total_amount'].includes(settlementMode) && amountNegotiationEnabled) return '确认并提交审批'
     return decision === 'replacement' ? '确认并生成补货单' : '确认并归档'
   }
   if (kind === 'archive') {
@@ -3036,6 +3091,22 @@ function supplierExceptionActionLabel(item = {}) {
     return '确认执行并归档'
   }
   return ''
+}
+
+function supplierExceptionAmountNegotiationEnabled(item = {}, decision = '') {
+  if (decision !== 'refund_return') return true
+  if (supplierExceptionDetail.value && supplierExceptionKey(item) === supplierExceptionKey(supplierExceptionDetail.value)) {
+    return supplierExceptionDraft.value.amountNegotiationEnabled !== false
+  }
+  const amount = supplierExceptionFirstRecordValue(supplierExceptionSourceRecords(item), [
+    'buyerConfirmedAmount',
+    'buyer_confirmed_amount',
+    'supplierProposedAmount',
+    'supplier_proposed_amount',
+    'settlementAmount',
+    'settlement_amount'
+  ])
+  return amount !== undefined && amount !== null && String(amount).trim() !== ''
 }
 
 function supplierExceptionReplacementAwaitingShipment(item = {}) {
@@ -3080,7 +3151,7 @@ function supplierExceptionFactEntries(item = {}) {
     'supplierProposedDeliveryAt',
     'supplier_proposed_delivery_at'
   ]) || item.initialDeliveryDate
-  return [
+  const entries = [
     { key: 'exceptionNo', label: '异常单号', value: supplierExceptionTitle(item) },
     { key: 'orderNo', label: '采购单号', value: firstText(item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no) },
     { key: 'supplierName', label: '责任供应商', value: firstText(item.supplierName, item.supplier_name, item.partnerName, item.partner_name) },
@@ -3092,6 +3163,58 @@ function supplierExceptionFactEntries(item = {}) {
     { key: 'replacementDeliveryNo', label: '补发单号', value: firstText(item.replacementDeliveryNo, item.replacement_delivery_no) },
     { key: 'archivedAt', label: '归档时间', value: item.archived ? formatQuoteDate(item.archivedAt) : '' }
   ].filter((entry) => firstText(entry.value) && entry.value !== '-')
+  if (supplierExceptionIsPendingNegotiation(item)) {
+    return entries.filter((entry) => !['decision', 'confirmedDeliveryAt'].includes(entry.key))
+  }
+  return entries
+}
+
+function supplierExceptionDecisionOptions(item = {}) {
+  const options = importedSupplierExceptionDecisionOptions(item)
+  const currentDecision = firstText(
+    item.handlingDecision,
+    item.buyerConfirmedDecision,
+    item.buyer_confirmed_decision,
+    item.supplierProposedDecision,
+    item.supplier_proposed_decision,
+    item.decision
+  )
+  if (['refund_return', 'supplement_price'].includes(currentDecision) && !options.some((option) => option.value === currentDecision)) {
+    return importedSupplierExceptionDecisionOptions({ ...item, collaborationMode: 'supplier_choice' })
+  }
+  return options
+}
+
+function supplierExceptionDecisionIndex(item = {}) {
+  const options = supplierExceptionDecisionOptions(item)
+  const index = options.findIndex((option) => option.value === supplierExceptionDraft.value.decision)
+  return Math.max(index, 0)
+}
+
+function supplierExceptionDeliveryDateLabel(item = {}) {
+  return supplierExceptionDraft.value.decision === 'refund_return' ? '确认退货日期' : '确认交期'
+}
+
+function supplierExceptionRequiresDeliveryDate(decision = '') {
+  return ['replacement', 'refund_return'].includes(String(decision || '').trim())
+}
+
+function changeSupplierExceptionDecision(item = {}, event = {}) {
+  const options = supplierExceptionDecisionOptions(item)
+  const option = options[Number(event.detail?.value)]
+  if (!option) return
+  supplierExceptionDraft.value.decision = option.value
+  supplierExceptionDraft.value.decisionLabel = option.label
+  if (option.value === 'refund_return') {
+    supplierExceptionDraft.value.amountNegotiationEnabled = Boolean(String(supplierExceptionDraft.value.overallAmount || '').trim())
+  } else {
+    supplierExceptionDraft.value.amountNegotiationEnabled = true
+  }
+}
+
+function setSupplierExceptionAmountNegotiation(enabled) {
+  supplierExceptionDraft.value.amountNegotiationEnabled = Boolean(enabled)
+  if (!enabled) supplierExceptionDraft.value.overallAmount = ''
 }
 
 function supplierExceptionPendingNote(item = {}) {
@@ -3159,6 +3282,31 @@ function supplierExceptionApprovedDecisionLabel(item = {}) {
   return supplierExceptionDecisionLabel(decision)
 }
 
+function supplierExceptionApprovedAmount(item = {}) {
+  const sources = supplierExceptionSourceRecords(item)
+  const amount = supplierExceptionFirstRecordValue(sources, [
+    'buyerConfirmedAmount',
+    'buyer_confirmed_amount',
+    'supplierProposedAmount',
+    'supplier_proposed_amount',
+    'settlementAmount',
+    'settlement_amount'
+  ]) ?? firstText(
+    item.buyerConfirmedAmount,
+    item.buyer_confirmed_amount,
+    item.supplierProposedAmount,
+    item.supplier_proposed_amount,
+    item.settlementAmount,
+    item.settlement_amount,
+    item.initialAmount
+  )
+  if (amount === undefined || amount === null || String(amount).trim() === '') return ''
+  const numericAmount = numericValue(amount)
+  const amountText = numericAmount === null ? String(amount) : numericAmount.toFixed(2)
+  const currency = firstRecordText(sources, ['currency']) || firstText(item.initialCurrency) || 'CNY'
+  return `${currency} ${amountText}`
+}
+
 function supplierExceptionSupplierRemark(item = {}) {
   return firstRecordText(supplierExceptionSourceRecords(item), [
     'supplierReplyRemark',
@@ -3189,7 +3337,7 @@ function initializeSupplierExceptionDraft(item = {}) {
     'supplier_proposed_decision',
     'decision'
   ]) || firstText(item.handlingDecision) || 'replacement'
-  const options = importedSupplierExceptionDecisionOptions(item)
+  const options = supplierExceptionDecisionOptions(item)
   const option = options.find((entry) => entry.value === decision)
   supplierExceptionDraft.value = {
     decision,
@@ -3204,6 +3352,16 @@ function initializeSupplierExceptionDraft(item = {}) {
       'expectedDeliveryAt',
       'expected_delivery_at'
     ]) || item.initialDeliveryDate),
+    amountNegotiationEnabled: decision === 'refund_return'
+      ? Boolean(String(firstRecordText(sources, [
+        'buyerConfirmedAmount',
+        'buyer_confirmed_amount',
+        'supplierProposedAmount',
+        'supplier_proposed_amount',
+        'settlementAmount',
+        'settlement_amount'
+      ]) || item.initialAmount || '').trim())
+      : true,
     taxIncluded: item.initialTaxIncluded !== false,
     currency: firstRecordText(sources, ['currency']) || item.initialCurrency || 'CNY',
     overallAmount: firstRecordText(sources, [
@@ -9904,13 +10062,22 @@ function supplierExceptionDateOnly(value) {
   return String(value ?? '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || ''
 }
 
-function supplierExceptionSettlementChoiceEnabled(item = {}) {
-  return ['deduction', 'supplier_choice'].includes(firstText(item.collaborationMode))
+function supplierExceptionSettlementChoiceEnabled(item = {}, decision = '') {
+  if (['deduction', 'supplier_choice'].includes(firstText(item.collaborationMode))) return true
+  const selectedDecision = decision || firstText(
+    item.handlingDecision,
+    item.buyerConfirmedDecision,
+    item.buyer_confirmed_decision,
+    item.supplierProposedDecision,
+    item.supplier_proposed_decision,
+    item.decision
+  )
+  return ['refund_return', 'supplement_price'].includes(selectedDecision)
 }
 
 function supplierExceptionBuyerSettlementMode(item = {}, decision = '') {
   const mode = supplierExceptionSettlementMode(decision)
-  if (supplierExceptionSettlementChoiceEnabled(item)) return mode
+  if (supplierExceptionSettlementChoiceEnabled(item, decision)) return mode
   return mode === 'quantity_only' ? 'quantity_only' : 'none'
 }
 
@@ -9991,7 +10158,7 @@ function buildSupplierExceptionConfirmPayload(item = {}, draft = supplierExcepti
     'decision'
   ]) || firstText(item.handlingDecision, 'replacement')
   const settlementMode = supplierExceptionBuyerSettlementMode(item, decision)
-  const hasMoney = ['line_amount', 'total_amount'].includes(settlementMode)
+  const hasMoney = ['line_amount', 'total_amount'].includes(settlementMode) && supplierExceptionAmountNegotiationEnabled(item, decision)
   const lineItems = settlementMode === 'none'
     ? undefined
     : normalizeList(draft.lineItems).length
@@ -10007,12 +10174,14 @@ function buildSupplierExceptionConfirmPayload(item = {}, draft = supplierExcepti
     'expectedDeliveryAt',
     'expected_delivery_at'
   ]) || item.initialDeliveryDate)
-  if (!deliveryDate) throw new Error('缺少确认交期，请先让供应商补充方案或到 web 端编辑后提交。')
+  if (supplierExceptionRequiresDeliveryDate(decision) && !deliveryDate) {
+    throw new Error('缺少确认交期，请先让供应商补充方案或到 web 端编辑后提交。')
+  }
   const payload = supplierExceptionCompact({
     ...binding,
     buyerConfirmedDecision: decision,
     lineItems,
-    buyerConfirmedDeliveryAt: deliveryDate,
+    buyerConfirmedDeliveryAt: deliveryDate || undefined,
     supplierVisibleRemark: firstText(draft.supplierVisibleRemark) || firstRecordText(sources, ['supplierVisibleRemark', 'supplier_visible_remark', 'supplierReplyRemark', 'supplier_reply_remark']) || item.initialRemark,
     internalRemark: firstText(draft.internalRemark) || firstRecordText(sources, ['internalRemark', 'internal_remark']),
     idempotencyKey: `erp-exception:${firstText(item.exceptionId, binding.exceptionId)}:buyer-confirm:${statusVersion}`
@@ -10146,7 +10315,9 @@ async function submitSupplierExceptionAction(item = supplierExceptionDetail.valu
     }
     if (kind === 'confirm') {
       if (!supplierExceptionDraft.value.decision) throw new Error('请选择处理方式')
-      if (!supplierExceptionDateOnly(supplierExceptionDraft.value.deliveryDate)) throw new Error('请选择确认交期')
+      if (supplierExceptionRequiresDeliveryDate(supplierExceptionDraft.value.decision) && !supplierExceptionDateOnly(supplierExceptionDraft.value.deliveryDate)) {
+        throw new Error('请选择确认交期')
+      }
       const lines = normalizeList(supplierExceptionDraft.value.lineItems)
       const settlementMode = supplierExceptionBuyerSettlementMode(item, supplierExceptionDraft.value.decision)
       if (settlementMode !== 'none' && (!lines.length || lines.some((line) => {
@@ -10156,9 +10327,9 @@ async function submitSupplierExceptionAction(item = supplierExceptionDetail.valu
         const price = numericValue(line.unitPrice)
         return price === null || price < 0
       }))) throw new Error(settlementMode === 'line_amount' ? '请填写有效的数量和单价' : '请填写有效的确认数量')
-      if (['line_amount', 'total_amount'].includes(settlementMode) && !String(supplierExceptionDraft.value.currency || '').trim()) throw new Error('请填写币种')
-      if (settlementMode === 'total_amount' && (numericValue(supplierExceptionDraft.value.overallAmount) ?? 0) <= 0) throw new Error('请填写大于 0 的协商总额')
-      if (settlementMode === 'line_amount' && (supplierExceptionLineTotal(lines) ?? 0) <= 0) throw new Error('请填写大于 0 的处理金额')
+      if (supplierExceptionDraftHasFinancialAdjustment.value && !String(supplierExceptionDraft.value.currency || '').trim()) throw new Error('请填写币种')
+      if (supplierExceptionDraftHasFinancialAdjustment.value && settlementMode === 'total_amount' && (numericValue(supplierExceptionDraft.value.overallAmount) ?? 0) <= 0) throw new Error('请填写大于 0 的协商总额')
+      if (supplierExceptionDraftHasFinancialAdjustment.value && settlementMode === 'line_amount' && (supplierExceptionLineTotal(lines) ?? 0) <= 0) throw new Error('请填写大于 0 的处理金额')
       payload = buildSupplierExceptionConfirmPayload(item, supplierExceptionDraft.value)
     }
     if (kind === 'archive') payload = buildSupplierExceptionArchivePayload(item)
@@ -12576,6 +12747,47 @@ onUnload(() => {
   text-align: right;
   box-sizing: border-box;
 }
+.supplier-exception-line-list view.supplier-exception-line-quantity {
+  flex: 0 0 300rpx;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8rpx;
+  color: #475569;
+  font-size: 19rpx;
+  line-height: 1.35;
+  white-space: nowrap;
+  writing-mode: horizontal-tb;
+}
+.supplier-exception-line-list view.supplier-exception-line-quantity > text:first-child {
+  flex: 0 0 auto;
+  display: block;
+  width: auto;
+  min-width: auto;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+.supplier-exception-line-list view.supplier-exception-line-quantity > text:first-child .supplier-exception-required {
+  display: inline;
+  margin-right: 4rpx;
+  color: #b42318;
+}
+.supplier-exception-line-list view.supplier-exception-line-quantity-control {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6rpx;
+}
 .supplier-exception-line-list view .supplier-exception-line-unit {
   flex: 0 0 auto;
   color: #475569;
@@ -12609,6 +12821,10 @@ onUnload(() => {
 }
 .supplier-exception-form-row > text:first-child {
   flex: 0 0 150rpx;
+}
+.supplier-exception-required {
+  margin-right: 4rpx;
+  color: #b42318;
 }
 .supplier-exception-form > textarea,
 .supplier-exception-form-row textarea {
@@ -12673,7 +12889,11 @@ onUnload(() => {
 }
 .supplier-exception-tax-toggle {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 8rpx;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .supplier-exception-tax-toggle button {
   min-height: 52rpx;
@@ -12690,9 +12910,48 @@ onUnload(() => {
   background: #e8f3ef;
   color: #276457;
 }
+.supplier-exception-field-hint {
+  flex: 1 1 100%;
+  max-width: none;
+  color: #276457;
+  font-size: 19rpx;
+  line-height: 1.4;
+  text-align: right;
+}
+.supplier-exception-tax-rate {
+  flex: 0 0 auto;
+  color: #276457;
+  font-size: 20rpx;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.supplier-exception-settlement-note {
+  flex: 1;
+  min-width: 0;
+  color: #276457;
+  font-size: 20rpx;
+  font-weight: 800;
+  text-align: right;
+}
 .supplier-exception-archive-field {
   display: grid;
   gap: 10rpx;
+}
+.supplier-exception-archive-guidance {
+  display: grid;
+  gap: 4rpx;
+  padding-bottom: 10rpx;
+  border-bottom: 1rpx solid #dbe4ef;
+}
+.supplier-exception-archive-guidance text:first-child {
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.supplier-exception-archive-guidance text:last-child {
+  color: #64748b;
+  font-size: 20rpx;
+  line-height: 1.45;
 }
 .supplier-exception-approved-result {
   width: 100%;

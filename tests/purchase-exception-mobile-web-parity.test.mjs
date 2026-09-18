@@ -59,9 +59,18 @@ test('执行阶段展示确认交期、已审批结果和供应商说明', () =>
   assert.match(page, /订单数量 \$\{orderQuantity\} · 涉及数量 \$\{affectedQuantity\} · 单位 \$\{unit\}/)
 })
 
-test('采购异常确认卡仅在补价时展示并提交报价口径', () => {
-  assert.doesNotMatch(page, />处理方式<\/text>/)
-  assert.match(page, />确认交期<\/text>/)
+test('采购异常确认卡支持处理方式与金额协商选择', () => {
+  assert.match(page, /<text><text class="supplier-exception-required">\*<\/text>处理方式<\/text>/)
+  assert.match(page, /:range="supplierExceptionDecisionOptions\(supplierExceptionDetail\)"/)
+  assert.match(page, /是否金额协商/)
+  assert.match(page, /supplierExceptionDraft\.decision === 'refund_return'/)
+  assert.match(page, /supplierExceptionDeliveryDateLabel\(supplierExceptionDetail\)/)
+  assert.match(page, /确认退货日期/)
+  assert.match(page, /仅办理退货，不走金额审批/)
+  assert.match(page, /无赔偿\/补差金额/)
+  assert.match(page, /class="supplier-exception-required">\*<\/text>币种/)
+  assert.match(page, /赔偿\/补差金额/)
+  assert.match(page, /supplierExceptionDraft\.decision === 'refund_return' \? '退货数量' : '处理数量'/)
   assert.match(page, /v-if="supplierExceptionDraftHasFinancialAdjustment && supplierExceptionDraftShowsQuoteBasis"/)
   assert.match(page, /const supplierExceptionDraftShowsQuoteBasis = computed\(\(\) => supplierExceptionDraft\.value\.decision === 'supplement_price'\)/)
   assert.match(page, /if \(decision === 'supplement_price'\) \{[\s\S]*?payload\.buyerConfirmedTaxIncluded/)
@@ -70,6 +79,12 @@ test('采购异常确认卡仅在补价时展示并提交报价口径', () => {
   assert.match(page, /buildSupplierExceptionConfirmPayload\(item, supplierExceptionDraft\.value\)/)
   assert.match(page, /buyerConfirmedDecision: decision/)
   assert.match(page, /buyerConfirmedDeliveryAt: deliveryDate/)
+})
+
+test('退货不协商金额时不提交金额字段', () => {
+  assert.match(page, /const hasMoney = \['line_amount', 'total_amount'\]\.includes\(settlementMode\) && supplierExceptionAmountNegotiationEnabled\(item, decision\)/)
+  assert.match(page, /if \(supplierExceptionDraftHasFinancialAdjustment\.value && settlementMode === 'total_amount'/)
+  assert.match(page, /function setSupplierExceptionAmountNegotiation\(enabled\)/)
 })
 
 test('采购异常审批中卡片在底部显示审批人', () => {
