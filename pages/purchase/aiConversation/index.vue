@@ -1989,6 +1989,7 @@
           v-else
           :inquiry-id="activeOutsourceQuoteRow.inquiryId"
           :project-id="activeOutsourceQuoteRow.projectId"
+          :reference-total-amount="activeOutsourceQuoteRow.referenceTotalAmount"
           :initial-mode="activeOutsourceQuoteRow.mode"
           @close="closeOutsourceQuoteSheet"
           @completed="handleOutsourceQuoteSheetCompleted"

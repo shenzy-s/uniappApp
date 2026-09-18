@@ -2040,12 +2040,13 @@ function isValidPriceApprovalTodoId(value) {
 }
 
 function isGeneralManagerPriceApprovalTodo(row = {}) {
+  const source = record(row)
   if (
-    row.historyMode === true
-    || row.history_mode === true
-    || row.readOnly === true
-    || row.read_only === true
-    || firstText(row.focusSection, row.focus_section).toLowerCase() === 'approval_history'
+    source.historyMode === true
+    || source.history_mode === true
+    || source.readOnly === true
+    || source.read_only === true
+    || firstText(source.focusSection, source.focus_section).toLowerCase() === 'approval_history'
   ) return false
   const todoId = priceApprovalTodoId(row)
   return isGeneralManagerPriceApproval(row)

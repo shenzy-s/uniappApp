@@ -80,28 +80,52 @@ function normalizeQuote(row) {
   }
 }
 
-function normalizePart(row) {
+function normalizePart(row, fallbackTotalAmount = undefined) {
   const source = entrustRecord(row)
   const partNo = entrustText(read(source, 'partNo', 'part_no'))
   if (!partNo) return null
-  const processes = entrustList(source.processes)
+  const processSource = source.processes ?? source.processes_json
+  const processes = entrustList(processSource)
     .map((item) => typeof item === 'object'
       ? entrustText(item.name || item.processName || item.process_name || item.label)
       : entrustText(item))
     .filter(Boolean)
+  const processFallback = entrustText(
+    source.accountingProcessDisplay
+      ?? source.accounting_process_display
+      ?? source.accountingProcess
+      ?? source.accounting_process
+  )
+  const referenceAmount = read(source, 'referenceTotalAmount', 'reference_total_amount')
+  const resolvedReferenceAmount = referenceAmount !== null && referenceAmount !== undefined
+    ? referenceAmount
+    : (fallbackTotalAmount !== undefined ? fallbackTotalAmount : read(source, 'totalAmount', 'total_amount'))
   return {
     partNo,
     partName: entrustText(read(source, 'partName', 'part_name')),
-    moldCode: entrustText(read(source, 'moldCode', 'mold_code')),
+    moldCode: entrustText(read(source, 'moldCode', 'mold_code', read(source, 'moldNo', 'mold_no'))),
     quantity: entrustNumber(read(source, 'quantity', 'order_qty', source.qty)) || 1,
     material: entrustText(source.material),
     spec: entrustText(source.spec),
     lengthVal: entrustNumber(read(source, 'lengthVal', 'length_val')),
     widthVal: entrustNumber(read(source, 'widthVal', 'width_val')),
     thicknessVal: entrustNumber(read(source, 'thicknessVal', 'thickness_val')),
-    processes,
-    referenceTotalAmount: entrustNumber(read(source, 'referenceTotalAmount', 'reference_total_amount')),
+    processes: processes.length ? processes : (processFallback ? [processFallback] : []),
+    referenceTotalAmount: entrustNumber(resolvedReferenceAmount),
   }
+}
+
+function responseRows(payload) {
+  if (Array.isArray(payload)) return payload
+  const root = entrustRecord(payload)
+  if (Array.isArray(root.rows)) return root.rows
+  if (Array.isArray(root.data)) return root.data
+  if (Array.isArray(root.data?.rows)) return root.data.rows
+  return []
+}
+
+export function normalizeBuyerQuoteParts(payload) {
+  return responseRows(payload).map((row) => normalizePart(row)).filter(Boolean)
 }
 
 export function normalizeBuyerQuoteView(payload) {
@@ -124,16 +148,8 @@ export function normalizeBuyerQuoteView(payload) {
     finalDealAmount: entrustNumber(read(source, 'finalDealAmount', 'final_deal_amount')),
     quoteEditable: Boolean(read(source, 'quoteEditable', 'quote_editable')),
     quotes: entrustList(source.quotes).map(normalizeQuote).filter(Boolean),
-    parts: entrustList(source.parts).map(normalizePart).filter(Boolean),
+    parts: entrustList(source.parts).map((part) => normalizePart(part)).filter(Boolean),
   }
-}
-
-function responseRows(payload) {
-  const root = entrustRecord(payload)
-  if (Array.isArray(root.rows)) return root.rows
-  if (Array.isArray(root.data)) return root.data
-  if (Array.isArray(root.data?.rows)) return root.data.rows
-  return []
 }
 
 export function normalizeBuyerQuotePendingRows(payload, mode = 'buyer_quote') {

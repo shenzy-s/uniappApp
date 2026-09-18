@@ -57,6 +57,36 @@ test("design manager mobile tabs match the supplier workbench presentation", () 
   assert.match(pageSource, /\.mode-tab\.active \{ background:#dce8f5; \}/, "selected tab should match the supplier active state");
 });
 
+test("design manager todo refresh controls all show the refresh label", () => {
+  const todoSource = sourceSlice(
+    pageSource,
+    "<view v-if=\"currentMode === 'todo'\"",
+    "<view v-else-if=\"currentMode === 'orderCenter'\""
+  );
+
+  assert.match(
+    todoSource,
+    /<button class=\"small-btn\" :disabled=\"approvalLoading\" @click=\"loadApprovalInbox\">[\s\S]*?<text>刷新<\/text>[\s\S]*?<\/button>/,
+    "approval refresh should include the same visible label as the other todo refresh controls"
+  );
+  assert.doesNotMatch(todoSource, /class=\"icon-refresh\"/, "todo refresh controls should not be icon-only");
+});
+
+test("design manager approval history keeps refresh and expand controls on one row", () => {
+  const historySource = sourceSlice(
+    pageSource,
+    '<view class="approval-history-panel">',
+    '<view v-if="managerRoleKey !== \'mold_manager\''
+  );
+
+  assert.match(historySource, /<view class="panel-actions">[\s\S]*?loadApprovalHistory[\s\S]*?toggleApprovalHistory[\s\S]*?<\/view>/);
+  assert.match(
+    pageSource,
+    /\.panel-head > \.panel-actions \{[^}]*display:flex[^}]*align-items:center[^}]*gap:10rpx/,
+    "approval history actions should use a horizontal flex row"
+  );
+});
+
 test("design manager drawer matches the design user workbench presentation", () => {
   assert.match(pageSource, /<uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">/);
   assert.match(pageSource, /class="icon-btn drawer-session-close"/);

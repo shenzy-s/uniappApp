@@ -1,15 +1,21 @@
 const SUBPACKAGE_ROUTES = [
-  { prefix: '/pages/purchase/', name: 'pages/purchase' }
+  { prefix: '/pages/purchase/', name: 'pages/purchase' },
+  { prefix: '/pages/design/', name: 'pages/design' }
 ]
 
 const preloadStates = new Map()
+const pendingNavigations = new Set()
 
 function normalizedPath(path) {
-  return String(path || '').trim().split('?')[0]
+  return String(path || '').trim()
+}
+
+function routePath(path) {
+  return normalizedPath(path).split('?')[0]
 }
 
 export function subpackageForPath(path) {
-  const target = normalizedPath(path)
+  const target = routePath(path)
   if (!target) return null
   return SUBPACKAGE_ROUTES.find((item) => target.startsWith(item.prefix)) || null
 }
@@ -43,9 +49,16 @@ export function preloadSubpackageForPath(path) {
 export function navigateToWithSubpackagePreload(path, options = {}) {
   const target = normalizedPath(path)
   if (!target) return
+  if (pendingNavigations.has(target)) return
+  pendingNavigations.add(target)
+
   const preloadState = preloadSubpackageForPath(target)
   const { complete, fail, ...navigateOptions } = options
   let retrying = false
+
+  const releaseNavigation = () => {
+    pendingNavigations.delete(target)
+  }
 
   const navigate = (attempt = 0) => {
     uni.navigateTo({
@@ -61,10 +74,13 @@ export function navigateToWithSubpackagePreload(path, options = {}) {
           })
           return
         }
+        releaseNavigation()
         fail?.(error)
       },
       complete: (result) => {
-        if (!retrying) complete?.(result)
+        if (retrying) return
+        releaseNavigation()
+        complete?.(result)
       }
     })
   }

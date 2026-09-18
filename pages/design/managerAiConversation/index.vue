@@ -103,8 +103,9 @@
                 <text class="panel-title">审批工具</text>
                 <text class="panel-subtitle">{{ managerLabel }}审批待处理 {{ approvalToolRows.length }} / {{ approvalTotalText }}</text>
               </view>
-              <button class="icon-refresh" :disabled="approvalLoading" @click="loadApprovalInbox">
+              <button class="small-btn" :disabled="approvalLoading" @click="loadApprovalInbox">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
             <view class="approval-body">
@@ -7934,6 +7935,7 @@ onUnload(() => {
 .approval-panel-primary { margin:0 auto 20rpx; border-color:#dbe4ef; box-shadow:0 8rpx 22rpx rgba(15,23,42,.05); }
 .panel-head,.approval-head,.order-summary,.order-panel-head { min-height:88rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
 .panel-head > view,.approval-head > view,.order-summary > view,.order-panel-head > view { min-width:0; display:grid; gap:4rpx; }
+.panel-head > .panel-actions { flex:0 0 auto; min-width:0; display:flex; align-items:center; justify-content:flex-end; gap:10rpx; }
 .panel-title { display:block; color:#0f172a; font-size:28rpx; font-weight:900; }
 .panel-subtitle { display:block; color:#64748b; font-size:21rpx; line-height:1.4; }
 .state-card { margin:18rpx 22rpx; padding:18rpx 20rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#64748b; font-size:24rpx; line-height:1.45; }

@@ -67,6 +67,7 @@ import { entrustProjectApi } from '@/api/entrust/project'
 import {
   buyerQuoteAmountInputText,
   buyerQuoteDecimalInputText,
+  normalizeBuyerQuoteParts,
   normalizeBuyerQuoteView,
   normalizeInquiryCandidates,
   validateBuyerQuoteValues,
@@ -75,6 +76,7 @@ import {
 const props = defineProps({
   inquiryId: { type: [Number, String], required: true },
   projectId: { type: [Number, String], default: '' },
+  referenceTotalAmount: { type: [Number, String], default: null },
   initialMode: { type: String, default: 'buyer_quote' },
 })
 const emit = defineEmits(['close', 'completed'])
@@ -110,6 +112,17 @@ function handlePriceInput(field, event) {
   form[field] = value
   return value
 }
+function numericAmount(value) {
+  if (value === null || value === undefined || value === '') return null
+  const amount = Number(value)
+  return Number.isFinite(amount) ? amount : null
+}
+function partsReferenceTotal(parts = []) {
+  const amounts = parts
+    .map((part) => numericAmount(part.referenceTotalAmount))
+    .filter((amount) => amount !== null)
+  return amounts.length ? amounts.reduce((total, amount) => total + amount, 0) : null
+}
 async function load() {
   loading.value = true
   error.value = ''
@@ -119,7 +132,23 @@ async function load() {
     const normalized = normalizeBuyerQuoteView(response)
     if (!normalized) throw new Error('未找到该询价单的采购价格信息')
     if (normalized.outsourceType === 'operation') throw new Error('单工序委外不进入询价报价流程')
-    viewData.value = normalized
+    let parts = normalized.parts
+    if (!parts.length && normalized.projectId) {
+      try {
+        const projectPartsResponse = await entrustProjectApi.listParts(normalized.projectId)
+        parts = normalizeBuyerQuoteParts(projectPartsResponse)
+      } catch (_) {
+        // The inquiry total remains available even when the project parts endpoint is unavailable.
+      }
+    }
+    viewData.value = {
+      ...normalized,
+      parts,
+      referenceTotalAmount:
+        normalized.referenceTotalAmount
+        ?? numericAmount(props.referenceTotalAmount)
+        ?? partsReferenceTotal(parts),
+    }
     fillForm()
     step.value = props.initialMode === 'inquiry_send' ? 'send' : 'quote'
     if (step.value === 'send') await loadCandidates()
@@ -158,7 +187,15 @@ async function saveQuote() {
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '保存失败')
     const refresh = await entrustInquiryApi.buyerQuote(viewData.value.inquiryId)
     if (refresh.code !== API_CODE_SUCCESS) throw new Error('报价已保存，但重新加载失败，请关闭后重试')
-    viewData.value = normalizeBuyerQuoteView(refresh) || viewData.value
+    const refreshed = normalizeBuyerQuoteView(refresh)
+    if (refreshed) {
+      viewData.value = {
+        ...viewData.value,
+        ...refreshed,
+        parts: refreshed.parts.length ? refreshed.parts : viewData.value.parts,
+        referenceTotalAmount: refreshed.referenceTotalAmount ?? viewData.value.referenceTotalAmount,
+      }
+    }
     fillForm()
     step.value = 'send'
     await loadCandidates()
