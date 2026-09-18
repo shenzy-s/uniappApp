@@ -46,6 +46,28 @@ test('采购价格归一化兼容蛇形字段且空金额保持 null', async () 
   assert.equal(result.ourQuoteAmount, 120.5)
   assert.equal(result.autoAcceptMinAmount, null)
   assert.equal(result.parts[0].referenceTotalAmount, null)
+  const fallbackParts = adapter.normalizeBuyerQuoteParts({ data: [
+    {
+      part_no: 'B',
+      mold_no: 'M-1',
+      reference_total_amount: null,
+      total_amount: '18.50',
+      processes_json: [{ name: 'CNC' }],
+    },
+  ] })
+  assert.deepEqual(fallbackParts[0], {
+    partNo: 'B',
+    partName: '',
+    moldCode: 'M-1',
+    quantity: 1,
+    material: '',
+    spec: '',
+    lengthVal: null,
+    widthVal: null,
+    thicknessVal: null,
+    processes: ['CNC'],
+    referenceTotalAmount: 18.5,
+  })
   assert.equal(adapter.buyerQuoteAmountInputText('2e-1'), '0.2')
   assert.equal(adapter.buyerQuoteAmountInputText(null), '0')
   assert.equal(adapter.buyerQuoteAmountInputText(''), '0')
