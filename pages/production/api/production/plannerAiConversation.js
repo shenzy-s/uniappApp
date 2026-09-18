@@ -642,6 +642,77 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async listCostSheetDirectoryOptions(sessionId) {
+    if (!sessionId) return { code: -1, message: '会话不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/directory/options`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取核算清单目录失败', { data: {} })
+    }
+  },
+
+  async listCostSheetDirectoryChildren(sessionId, selection = {}) {
+    if (!sessionId) return { code: -1, message: '会话不存在', data: {} }
+    try {
+      const query = buildQuery(cleanQuery({
+        sourceType: selection.sourceType || selection.source_type,
+        year: selection.year,
+        moldPrefix: selection.moldPrefix || selection.mold_prefix,
+        businessDate: selection.businessDate || selection.business_date
+      }))
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/directory/children${query}`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取下一级目录失败', { data: {} })
+    }
+  },
+
+  async listCostSheetDirectoryFiles(sessionId, selection = {}) {
+    if (!sessionId) return { code: -1, message: '会话不存在', data: {} }
+    try {
+      const query = buildQuery(cleanQuery({
+        sourceType: selection.sourceType || selection.source_type,
+        year: selection.year,
+        moldPrefix: selection.moldPrefix || selection.mold_prefix,
+        businessDate: selection.businessDate || selection.business_date,
+        childDirectory: selection.childDirectory || selection.child_directory
+      }))
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/directory/files${query}`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取目录内核算清单失败', { data: {} })
+    }
+  },
+
+  async inspectCostSheetDirectory(sessionId, selection = {}) {
+    if (!sessionId) return { code: -1, message: '会话不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/directory/inspect`,
+        method: 'POST',
+        data: {
+          sourceType: selection.sourceType || selection.source_type,
+          year: selection.year,
+          moldPrefix: selection.moldPrefix || selection.mold_prefix,
+          businessDate: selection.businessDate || selection.business_date,
+          childDirectory: selection.childDirectory || selection.child_directory,
+          fileKeys: Array.isArray(selection.fileKeys) ? selection.fileKeys : []
+        },
+        timeout: 600000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '核算清单目录校验失败')
+    }
+  },
+
   async launchCostSheetPreplan(sessionId, uploadId, options = {}) {
     if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
     try {
