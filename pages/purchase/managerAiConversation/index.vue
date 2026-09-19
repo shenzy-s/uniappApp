@@ -125,7 +125,7 @@
             </view>
           </view>
 
-          <view id="manager-dashboard-workbench" class="panel manager-workbench-panel">
+          <view v-if="showManagerPurchaseWorkbench" id="manager-dashboard-workbench" class="panel manager-workbench-panel">
             <view class="panel-head">
               <view class="panel-heading-copy">
                 <text class="panel-title">模具采购待办</text>
@@ -821,6 +821,7 @@ const purchaseManagerPromptGroups = [
   }
 ]
 const REFRESH_INTERVAL = 60 * 1000
+const showManagerPurchaseWorkbench = false
 const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   pageNum: 1,
   pageSize: 100,
@@ -1005,7 +1006,6 @@ const managerModeItems = computed(() => [
   { key: PAGE_MODE.CHAT, label: '新对话', icon: 'plusempty' }
 ])
 const managerQuickLocateOptions = [
-  { label: '当前待办', value: 'workbench' },
   { label: '主管审批', value: 'approval' },
   { label: '已处理记录', value: 'history' },
   { label: '发起对账', value: 'reconcile' }
@@ -1035,10 +1035,7 @@ const purchaseManagerApprovalCount = computed(() => visibleApprovalRows.value.le
 const purchaseManagerApprovalLoading = computed(() => approvalLoading.value || roleTaskLoading.value)
 const visibleApprovalHistoryDateRows = computed(() => approvalHistoryRows.value.filter((row) => managerDateMatches(row.actionTime || row.action_time)))
 const visibleApprovalHistoryRows = computed(() => visibleApprovalHistoryDateRows.value.filter(approvalHistoryMatches))
-const managerPendingCount = computed(() => visiblePurchaseWorkbenchGroups.value
-  .flatMap((group) => group.rows)
-  .flatMap(workbenchFlattenExecutionRows)
-  .filter((row) => ['pending', 'active', 'accepting', 'danger'].includes(row.tone || orderGroupKey(row))).length + purchaseManagerApprovalCount.value)
+const managerPendingCount = computed(() => purchaseManagerApprovalCount.value)
 const managerDrawingAnomalyCount = computed(() => activeRoleTasks.value.filter((task) => /drawing|图纸/.test(`${roleTaskKind(task)} ${roleTaskTitle(task)} ${roleTaskSummary(task)}`.toLowerCase())).length)
 const managerSummaryCards = computed(() => [
   { key: 'pending', label: '待处理', subtitle: '需要处理的采购任务', count: managerPendingCount.value, tone: 'active' },
@@ -3978,6 +3975,11 @@ async function fetchPurchaseManagerOrderPages(params = {}) {
   return orders
 }
 async function loadPurchaseWorkbenchRows() {
+  if (!showManagerPurchaseWorkbench) {
+    workbenchRows.value = []
+    workbenchError.value = ''
+    return true
+  }
   workbenchLoading.value = true
   workbenchError.value = ''
   try {
@@ -4100,7 +4102,7 @@ async function refreshTodoPage() {
   dashboardRefreshing.value = true
   try {
     await Promise.all([
-      loadPurchaseWorkbenchRows(),
+      showManagerPurchaseWorkbench ? loadPurchaseWorkbenchRows() : Promise.resolve(true),
       loadManagerExceptionTodos(),
       loadApprovalInbox(),
       loadApprovalHistory(),
@@ -4297,7 +4299,13 @@ function changeMode(mode) {
   if (mode === PAGE_MODE.TODO) {
     void loadManagerExceptionTodos({ silent: true })
     startManagerExceptionPolling()
-    void Promise.all([loadPurchaseWorkbenchRows(), loadApprovalInbox(), loadApprovalHistory(), loadRoleTasks(), refreshReconcilePanel()])
+    void Promise.all([
+      showManagerPurchaseWorkbench ? loadPurchaseWorkbenchRows() : Promise.resolve(true),
+      loadApprovalInbox(),
+      loadApprovalHistory(),
+      loadRoleTasks(),
+      refreshReconcilePanel()
+    ])
   } else {
     stopManagerExceptionPolling()
   }

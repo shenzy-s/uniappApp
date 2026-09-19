@@ -57,7 +57,7 @@ test('采购主管新对话仅保留网页端金额与费用查询入口', () =>
   assert.match(page, /ProcurementAmountTreePopup/)
 })
 
-test('采购主管待办使用网页端完整的工作台、审批历史和对账接口', () => {
+test('采购主管待办隐藏重复采购工作台并保留审批、历史、对账和订单中心', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const api = read('api/purchase/managerAiConversation.js')
 
@@ -85,8 +85,11 @@ test('采购主管待办使用网页端完整的工作台、审批历史和对�
   assert.match(api, /semanticCode === 'ERP_APPROVAL_UNAUTHORIZED'/)
   assert.match(api, /redirectTo\(\{[\s\S]*?\/pages\/login\/login/)
   assert.match(page, /loadPurchaseWorkbenchRows\(\)/)
+  assert.match(page, /const showManagerPurchaseWorkbench = false/)
+  assert.match(page, /<view v-if="showManagerPurchaseWorkbench" id="manager-dashboard-workbench"/)
   assert.match(page, /loadApprovalHistory\(\)/)
-  assert.match(page, /Promise\.all\(\[loadPurchaseWorkbenchRows\(\), loadApprovalInbox\(\), loadApprovalHistory\(\), loadRoleTasks\(\), refreshReconcilePanel\(\)\]\)/)
+  assert.match(page, /showManagerPurchaseWorkbench \? loadPurchaseWorkbenchRows\(\) : Promise\.resolve\(true\)/)
+  assert.match(page, /if \(mode === PAGE_MODE\.ORDER && !orderAllRows\.value\.length\) loadOrders\(\)/)
   assert.doesNotMatch(page, /正在同步采购工作台/)
   assert.match(page, /approvalError/)
   assert.match(page, /roleTaskError/)
