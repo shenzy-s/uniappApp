@@ -62,14 +62,14 @@ function collaborationLabel(value) {
 }
 
 function handlingDecisionLabel(value) {
+  const normalizedValue = ['no_adjustment', 'partial_adjustment'].includes(value) ? 'other' : value
   const labels = {
-    refund_return: '退款/退货',
+    refund_return: '退货',
     supplement_price: '补价',
     replacement: '换货/补料',
-    no_adjustment: '无需调整',
-    partial_adjustment: '部分调整'
+    other: '其它'
   }
-  return labels[value] || textId(value) || '-'
+  return labels[normalizedValue] || textId(value) || '-'
 }
 
 export function purchaseManagerExceptionStatusLabel(card = {}) {
