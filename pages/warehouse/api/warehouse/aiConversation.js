@@ -553,7 +553,8 @@ export const warehouseAiConversationApi = {
           task_ids: input.taskIds ?? input.task_ids ?? [],
           logistics_company: input.logisticsCompany ?? input.logistics_company,
           tracking_no: input.trackingNo ?? input.tracking_no,
-          remark: input.remark
+          remark: input.remark,
+          line_weights: input.lineWeights ?? input.line_weights ?? []
         },
         { timeout: 120000 }
       )

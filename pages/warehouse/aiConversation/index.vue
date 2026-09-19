@@ -887,6 +887,9 @@
                 <text>{{ warehouseTaskActionKind(activeWarehouseTask) === 'processorInbound' ? '待入库明细' : (isOutsourceMaterialSupplyTask(activeWarehouseTask) ? (isOperationPrepTask(activeWarehouseTask) ? '待备料明细' : '待发货明细') : '入库明细') }}</text>
                 <text>{{ warehouseTaskDetails(activeWarehouseTask).length }} 条</text>
               </view>
+              <view v-if="requiresOutsourceActualWeight(activeWarehouseTask)" class="outsource-weight-notice">
+                <text>热处理工序备料需填写每个零件的实际重量（kg），确认前请逐项完成称重。</text>
+              </view>
               <view v-if="warehouseTaskHasNoAvailableInbound(activeWarehouseTask)" class="inbound-conflict-note">
                 当前发货单的采购明细已被其他入库单占用，剩余可入库数量为 0。明细仅供核对，不能重复入库。
               </view>
@@ -937,7 +940,34 @@
                   </view>
                 </view>
               </view>
+              <view v-if="requiresOutsourceActualWeight(activeWarehouseTask)" class="outsource-weight-list">
+                <view v-if="!warehouseTaskDetails(activeWarehouseTask).length" class="detail-empty">当前待办没有返回明细。</view>
+                <view
+                  v-for="(row, rowIndex) in warehouseTaskDetails(activeWarehouseTask)"
+                  :key="`outsource-weight-detail-${rowIndex}`"
+                  :class="['outsource-weight-row', { 'is-invalid': outsourceActualWeightInvalidRow(row, rowIndex) }]"
+                >
+                  <view class="outsource-weight-row-head">
+                    <text>{{ rowIndex + 1 }} · {{ detailCode(row) }} {{ detailName(row) }}</text>
+                    <text>{{ detailQuantity(row) }}{{ firstText(row.unit, row.unitName, row.unit_name, '件') }}</text>
+                  </view>
+                  <view class="outsource-weight-row-meta">
+                    <text>规格 {{ firstText(row.specification, row.specificationModel, row.specification_model, row.spec, '-') }}</text>
+                    <text>模具号 {{ firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, '-') }}</text>
+                  </view>
+                  <view class="outsource-weight-input-field">
+                    <text>实际重量(kg)</text>
+                    <input
+                      :value="outsourceActualWeightInput(row, rowIndex)"
+                      type="number"
+                      placeholder="必填且大于 0"
+                      @input="changeOutsourceActualWeight(row, rowIndex, $event)"
+                    />
+                  </view>
+                </view>
+              </view>
               <scroll-view
+                v-else
                 :class="['table-scroll', { 'raw-inbound-table-scroll': isRawMaterialInboundTask(activeWarehouseTask) }]"
                 scroll-x
                 :show-scrollbar="isRawMaterialInboundTask(activeWarehouseTask)"
@@ -1453,6 +1483,7 @@ const shipmentLogisticsCompany = ref('')
 const shipmentTrackingNo = ref('')
 const shipmentRemark = ref('')
 const purchaseArrivalActualWeights = ref({})
+const outsourceActualWeightInputs = ref({})
 const reconcileTaskDetails = ref({})
 const reconcileTaskLoadingState = ref({})
 const reconcileTaskErrors = ref({})
@@ -3623,6 +3654,11 @@ function isOperationPrepTask(task = {}) {
   const sourceType = compactText(payload.sourceType || payload.source_type).toLowerCase()
   return outsourceType === 'operation' && sourceType !== 'purchase_direct'
 }
+function requiresOutsourceActualWeight(task = {}) {
+  if (!isOperationPrepTask(task)) return false
+  const payload = outsourceSupplyPayload(task)
+  return booleanFlag(payload.requiresActualWeight ?? payload.requires_actual_weight) === true
+}
 function toggleWarehousePrimaryGroup() { warehousePrimaryOpen.value = !warehousePrimaryOpen.value }
 function openWarehouseTask(task = {}) {
   if (isWarehouseSupplierReturnTask(task)) {
@@ -3638,11 +3674,13 @@ function openWarehouseTaskDetail(task = {}) {
   shipmentTrackingNo.value = firstText(payload.trackingNo, payload.tracking_no)
   shipmentRemark.value = firstText(payload.remark, payload.note)
   initializePurchaseArrivalWeights(task)
+  initializeOutsourceActualWeights(task)
   nextTick(() => warehouseTaskPopup.value?.open?.())
 }
 function closeWarehouseTaskDetail() {
   warehouseTaskPopup.value?.close?.()
   purchaseArrivalActualWeights.value = {}
+  outsourceActualWeightInputs.value = {}
 }
 function supplierReturnInboundId(task = {}) {
   const payload = taskPayload(task)
@@ -4068,6 +4106,52 @@ function initializePurchaseArrivalWeights(task = {}) {
     })
   )
 }
+function outsourceActualWeightDetailKey(row = {}, index = 0) {
+  return firstText(row.id, row.taskId, row.task_id, index)
+}
+function outsourceActualWeightTaskId(row = {}) {
+  const taskId = firstNumber(row.id, row.taskId, row.task_id)
+  return taskId !== null && taskId > 0 ? taskId : null
+}
+function outsourceActualWeightInput(row = {}, index = 0) {
+  return outsourceActualWeightInputs.value[outsourceActualWeightDetailKey(row, index)] ?? ''
+}
+function changeOutsourceActualWeight(row = {}, index = 0, event = {}) {
+  outsourceActualWeightInputs.value = {
+    ...outsourceActualWeightInputs.value,
+    [outsourceActualWeightDetailKey(row, index)]: compactText(event.detail?.value)
+  }
+}
+function outsourceActualWeightNumber(row = {}, index = 0) {
+  const input = compactText(outsourceActualWeightInput(row, index))
+  return input ? firstNumber(input) : null
+}
+function outsourceActualWeightInvalidRow(row = {}, index = 0) {
+  const input = compactText(outsourceActualWeightInput(row, index))
+  const value = outsourceActualWeightNumber(row, index)
+  return !input || outsourceActualWeightTaskId(row) === null || value === null || !(value > 0)
+}
+function outsourceActualWeightInvalid(task = {}) {
+  if (!requiresOutsourceActualWeight(task)) return false
+  return warehouseTaskDetails(task).some((row, index) => outsourceActualWeightInvalidRow(row, index))
+}
+function outsourceActualWeightRowsForSubmit(task = {}) {
+  return warehouseTaskDetails(task).map((row, index) => ({
+    taskId: Number(outsourceActualWeightTaskId(row)),
+    actualWeight: Number(outsourceActualWeightNumber(row, index))
+  }))
+}
+function initializeOutsourceActualWeights(task = {}) {
+  outsourceActualWeightInputs.value = Object.fromEntries(
+    warehouseTaskDetails(task).map((row, index) => {
+      const actualWeight = firstNumber(row.actualWeight, row.actual_weight)
+      return [
+        outsourceActualWeightDetailKey(row, index),
+        actualWeight === null ? '' : String(actualWeight)
+      ]
+    })
+  )
+}
 function detailRemainingInboundValue(row = {}, task = {}) {
   const explicitRemaining = firstNumber(
     row.remainingQuantity,
@@ -4266,6 +4350,13 @@ async function submitWarehouseTask(task) {
     toast.showErrorToast('实际入库重量必须是大于等于 0 的数字')
     return
   }
+  if (requiresOutsourceActualWeight(task) && outsourceActualWeightInvalid(task)) {
+    const missingParts = warehouseTaskDetails(task)
+      .filter((row, index) => outsourceActualWeightInvalidRow(row, index))
+      .map((row) => detailCode(row) !== '-' ? detailCode(row) : detailName(row))
+    toast.showErrorToast(`热处理工序备料前请填写实际重量：${missingParts.join('、') || '全部零件'}`)
+    return
+  }
   const currentTaskId = taskIdValue(task)
   if (!currentTaskId && warehouseTaskActionKind(task) !== 'shipment') {
     toast.showErrorToast('缺少入库/到货业务ID，无法提交 ERP')
@@ -4308,6 +4399,7 @@ async function submitWarehouseTask(task) {
       }
       res = await warehouseAiConversationApi.confirmOutsourceMaterialShipment({
         taskIds: ids,
+        lineWeights: requiresOutsourceActualWeight(task) ? outsourceActualWeightRowsForSubmit(task) : undefined,
         logisticsCompany: isOperationPrepTask(task) ? null : shipmentLogisticsCompany.value || null,
         trackingNo: isOperationPrepTask(task) ? null : shipmentTrackingNo.value || null,
         remark: shipmentRemark.value || null
@@ -5095,6 +5187,19 @@ onShow(() => {
 .raw-inbound-mobile-fields > view > text:last-child { margin-top:4rpx; color:#172033; font-size:20rpx; line-height:1.35; font-weight:900; }
 .raw-inbound-mobile-fields input { width:100%; height:44rpx; min-height:44rpx; margin-top:4rpx; padding:0 8rpx; border:1rpx solid #cbd5e1; border-radius:7rpx; background:#fff; color:#0f172a; font-size:20rpx; line-height:42rpx; box-sizing:border-box; }
 .raw-inbound-mobile-fields .raw-inbound-weight-state { margin-top:4rpx; text-align:left; }
+.outsource-weight-notice { margin-top: 10rpx; padding: 10rpx 12rpx; border: 1rpx solid #fed7aa; border-radius: 10rpx; background: #fff7ed; color: #9a3412; font-size: 20rpx; line-height: 1.45; }
+.outsource-weight-list { margin-top: 10rpx; display: grid; gap: 10rpx; }
+.outsource-weight-row { padding: 14rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; box-sizing: border-box; }
+.outsource-weight-row.is-invalid { border-color: #fdba74; background: #fffaf5; }
+.outsource-weight-row-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.outsource-weight-row-head text { min-width: 0; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
+.outsource-weight-row-head text:first-child { flex: 1; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.outsource-weight-row-head text:last-child { flex: 0 0 auto; padding: 4rpx 9rpx; border-radius: 8rpx; background: #eff6ff; color: #1d4ed8; font-size: 18rpx; font-weight: 900; }
+.outsource-weight-row-meta { margin-top: 8rpx; display: flex; flex-wrap: wrap; gap: 8rpx 14rpx; }
+.outsource-weight-row-meta text { color: #64748b; font-size: 19rpx; line-height: 1.35; }
+.outsource-weight-input-field { margin-top: 12rpx; padding-top: 10rpx; border-top: 1rpx solid #edf2f7; display: grid; gap: 6rpx; }
+.outsource-weight-input-field > text { color: #64748b; font-size: 19rpx; font-weight: 800; }
+.outsource-weight-input-field input { width: 100%; height: 54rpx; min-height: 54rpx; padding: 0 12rpx; border: 1rpx solid #cbd5e1; border-radius: 8rpx; background: #fff; color: #0f172a; font-size: 22rpx; line-height: 52rpx; box-sizing: border-box; }
 .warehouse-detail-overview.raw-inbound-overview { padding:0; display:flex; flex-wrap:wrap; }
 .warehouse-detail-overview.raw-inbound-overview > view { flex:0 0 50%; width:50%; box-sizing:border-box; }
 .warehouse-detail-overview.raw-inbound-overview > view:nth-child(odd) { border-right:1rpx solid #eef2f7; }

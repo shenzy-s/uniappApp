@@ -51,6 +51,17 @@ test("warehouse outsource supply tasks mirror the web operation-prep title and d
   assert.match(pageSource, /confirmOutsourceMaterialShipment\(\{[\s\S]*?taskIds: ids[\s\S]*?logisticsCompany: isOperationPrepTask\(task\) \? null/);
 });
 
+test("warehouse mobile heat-treatment preparation collects and submits line actual weights", () => {
+  assert.match(pageSource, /function requiresOutsourceActualWeight\(task = \{\}\)/);
+  assert.match(pageSource, /const outsourceActualWeightInputs = ref\(\{\}\)/);
+  assert.match(pageSource, /实际重量\(kg\)/);
+  assert.match(pageSource, /function outsourceActualWeightInvalid\(task = \{\}\)/);
+  assert.match(pageSource, /lineWeights: requiresOutsourceActualWeight\(task\) \? outsourceActualWeightRowsForSubmit\(task\) : undefined/);
+  for (const apiSource of [rootApiSource, packageApiSource]) {
+    assert.match(apiSource, /line_weights: input\.lineWeights \?\? input\.line_weights \?\? \[\]/);
+  }
+});
+
 test("warehouse outsource supply tasks follow the web source-level collapsed groups", () => {
   assert.match(pageSource, /const warehouseOutsourceSupplyGroups = computed\(\(\) => groupWarehouseOutsourceTasks\(warehouseOutsourceSupplyTasks\.value\)\)/);
   assert.match(pageSource, /function groupWarehouseOutsourceTasks\(tasks = \[\]\)/);
