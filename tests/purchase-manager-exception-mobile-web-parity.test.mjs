@@ -112,6 +112,7 @@ test('批准和驳回 payload 对齐 Web 的版本、绑定和幂等契约', () 
 test('主管页面、组件与两份运行时 API 保持静态契约', () => {
   const page = readFileSync(new URL('../pages/purchase/managerAiConversation/index.vue', import.meta.url), 'utf8')
   const component = readFileSync(new URL('../components/purchase-manager-exception-workbench/purchase-manager-exception-workbench.vue', import.meta.url), 'utf8')
+  const purchasePage = readFileSync(new URL('../pages/purchase/aiConversation/index.vue', import.meta.url), 'utf8')
   const apiFiles = [
     readFileSync(new URL('../api/purchase/aiWorkbench.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../pages/purchase/api/purchase/aiWorkbench.js', import.meta.url), 'utf8')
@@ -136,5 +137,12 @@ test('主管页面、组件与两份运行时 API 保持静态契约', () => {
   assert.match(component, /尺寸\/重量证据/)
   assert.match(component, /以服务端判定为准/)
   assert.match(component, /sourceEvidenceRows/)
+  assert.match(component, /function quantityDisplay\(value\)/)
+  assert.match(component, /quantityDisplay\(card\.affectedQty\)/)
+  assert.match(component, /quantityDisplay\(line\.orderQuantity\)/)
+  assert.match(component, /quantityDisplay\(line\.quantity\)/)
+  assert.match(purchasePage, /function quantityDisplay\(value\)/)
+  assert.match(purchasePage, /quantityDisplay\(firstText\(item\.affectedQty, item\.affected_qty\)\)/)
+  assert.match(purchasePage, /if \(field === 'affectedQty'\) return displayValue\(quantityDisplay\(value\)\)/)
   assert.doesNotMatch(component, /\b(?:window|document|localStorage)\b/)
 })

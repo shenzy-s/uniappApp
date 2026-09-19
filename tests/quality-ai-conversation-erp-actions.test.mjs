@@ -89,11 +89,13 @@ test('quality reconciliation preview follows web bizType detail columns', () => 
   assert.match(page, /物料\/零件：\{\{ reconcileMaterialPartLabel\(row\) \}\}/)
 })
 
-test('quality business actions call the existing ERP inspection API directly', () => {
+test('quality claim action uses the Agent proxy while submit keeps the ERP inspection API', () => {
   assert.match(source, /import \{ inspectionApi \} from '\.\/inspection'/)
-  assert.match(source, /return inspectionApi\.claim\(taskId\)/)
+  assert.match(source, /url: '\/api\/quality\/actions\/claim-inspection'/)
+  assert.match(source, /method: 'POST'/)
+  assert.match(source, /data: \{ taskId \}/)
   assert.match(source, /return inspectionApi\.submit\(taskId, payload\)/)
-  assert.doesNotMatch(source, /\/api\/quality\/actions\/(claim|submit)-inspection/)
+  assert.doesNotMatch(source, /return inspectionApi\.claim\(taskId\)/)
 })
 
 test('quality todo cards use ERP part numbers and collapsed summary fields', () => {
