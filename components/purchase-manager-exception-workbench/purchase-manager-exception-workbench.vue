@@ -81,7 +81,7 @@
               <text>异常明细</text>
               <view v-for="(line, lineIndex) in card.lineItems" :key="line.lineKey || line.orderDetailId || lineIndex">
                 <text>{{ lineTitle(line, lineIndex) }}</text>
-                <text>订单数量 {{ displayValue(line.orderQuantity) }} · 涉及数量 {{ displayValue(line.quantity) }} · 单位 {{ line.unit || '-' }}</text>
+                <text>订单数量 {{ quantityDisplay(line.orderQuantity) }} · 涉及数量 {{ quantityDisplay(line.quantity) }} · 单位 {{ line.unit || '-' }}</text>
                 <text v-if="lineHasAmount(line)">单价 {{ card.currency }} {{ formatAmount(line.unitPrice) }} · 小计 {{ card.currency }} {{ lineTotal(line) }}</text>
               </view>
             </view>
@@ -256,6 +256,13 @@ function displayValue(value) {
   return value === undefined || value === null || value === '' ? '-' : String(value)
 }
 
+function quantityDisplay(value) {
+  const text = displayValue(value)
+  if (text === '-') return text
+  const number = Number(text)
+  return Number.isFinite(number) && Number.isInteger(number) ? String(number) : text
+}
+
 function hasAmount(card) {
   return card.approvedAmount !== undefined && card.approvedAmount !== null && String(card.approvedAmount).trim() !== ''
 }
@@ -293,7 +300,7 @@ function hasSourceEvidence(card = {}) {
 }
 
 function quantityText(card) {
-  return `${displayValue(card.affectedQty)}${card.unit ? ` ${card.unit}` : ''}`
+  return `${quantityDisplay(card.affectedQty)}${card.unit ? ` ${card.unit}` : ''}`
 }
 
 function formatDate(value) {

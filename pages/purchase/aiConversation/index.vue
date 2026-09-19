@@ -2904,6 +2904,13 @@ function displayValue(value, fallback = '-') {
   return firstText(value) || fallback
 }
 
+function quantityDisplay(value) {
+  const text = firstText(value)
+  if (!text || text === '-') return text
+  const number = Number(text)
+  return Number.isFinite(number) && Number.isInteger(number) ? String(number) : text
+}
+
 function record(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
@@ -3137,7 +3144,7 @@ function supplierExceptionModeLabel(item = {}) {
 }
 
 function supplierExceptionQuantityText(item = {}) {
-  const quantity = firstText(item.affectedQty, item.affected_qty)
+  const quantity = quantityDisplay(firstText(item.affectedQty, item.affected_qty))
   if (!quantity || quantity === '-') return ''
   return `${quantity}${firstText(item.unit, item.unitName, item.unit_name)}`
 }
@@ -3254,14 +3261,14 @@ function supplierExceptionLineLabel(line = {}, index = 0) {
 }
 
 function supplierExceptionLineQuantity(line = {}) {
-  const quantity = firstText(line.quantity, line.qty, line.buyerConfirmedQuantity, line.buyer_confirmed_quantity, line.supplierProposedQuantity, line.supplier_proposed_quantity, line.orderQuantity, line.order_quantity)
+  const quantity = quantityDisplay(firstText(line.quantity, line.qty, line.buyerConfirmedQuantity, line.buyer_confirmed_quantity, line.supplierProposedQuantity, line.supplier_proposed_quantity, line.orderQuantity, line.order_quantity))
   const unit = firstText(line.unit, line.unitName, line.unit_name)
   return quantity ? `${quantity}${unit}` : '-'
 }
 
 function supplierExceptionArchiveLineSummary(line = {}) {
-  const orderQuantity = firstText(line.orderQuantity, line.order_quantity, line.requestedQuantity, line.requested_quantity) || '-'
-  const affectedQuantity = firstText(line.buyerConfirmedQuantity, line.buyer_confirmed_quantity, line.quantity, line.qty) || '-'
+  const orderQuantity = quantityDisplay(firstText(line.orderQuantity, line.order_quantity, line.requestedQuantity, line.requested_quantity)) || '-'
+  const affectedQuantity = quantityDisplay(firstText(line.buyerConfirmedQuantity, line.buyer_confirmed_quantity, line.quantity, line.qty)) || '-'
   const unit = firstText(line.unit, line.unitName, line.unit_name) || '-'
   return `订单数量 ${orderQuantity} · 涉及数量 ${affectedQuantity} · 单位 ${unit}`
 }
@@ -3548,6 +3555,7 @@ function qualityExceptionField(item, field) {
     reason: ['reason', 'description', 'remark', 'message', 'content']
   }
   const value = firstRecordText(sources, fields[field] || [])
+  if (field === 'affectedQty') return displayValue(quantityDisplay(value))
   if (value) return displayValue(value)
   if (field === 'exceptionNo') {
     const exceptionId = firstRecordText(sources, ['exceptionId', 'exception_id', 'businessId', 'business_id'])
@@ -3643,7 +3651,7 @@ function qualityDispatchLineLabel(line = {}, index = 0) {
   ].filter(Boolean).join(' / '), `明细 ${index + 1}`)
 }
 function qualityDispatchLineQuantity(line = {}) {
-  const quantity = firstText(line.quantity, line.qty, line.affectedQty, line.affected_qty, line.orderQuantity, line.order_quantity)
+  const quantity = quantityDisplay(firstText(line.quantity, line.qty, line.affectedQty, line.affected_qty, line.orderQuantity, line.order_quantity))
   const unit = firstText(line.unit, line.unitName, line.unit_name)
   return quantity ? `${quantity}${unit}` : '数量待确认'
 }
