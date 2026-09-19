@@ -313,18 +313,17 @@
                 </view>
                 <view v-if="showMaterialDrawing(item)" class="material-drawing">
                   <view class="material-drawing-head">
-                    <text class="material-drawing-label">图纸</text>
                     <text :class="drawingStatusClass(item)">{{ drawingStatusLabel(item) }}</text>
-                  </view>
-                  <view v-if="canPreviewDrawing(item) || canDownloadDrawing(item)" class="drawing-actions">
-                    <button v-if="canPreviewDrawing(item)" class="drawing-action preview" @click.stop="previewDrawing(item)">
-                      <uni-icons type="eye" size="15" color="#2563eb" />
-                      <text>预览</text>
-                    </button>
-                    <button v-if="canDownloadDrawing(item)" class="drawing-action download" @click.stop="downloadDrawing(item)">
-                      <uni-icons type="download" size="15" color="#15803d" />
-                      <text>下载</text>
-                    </button>
+                    <view v-if="canPreviewDrawing(item) || canDownloadDrawing(item)" class="drawing-actions">
+                      <button v-if="canPreviewDrawing(item)" class="drawing-action preview" @click.stop="previewDrawing(item)">
+                        <uni-icons type="eye" size="15" color="#2563eb" />
+                        <text>预览</text>
+                      </button>
+                      <button v-if="canDownloadDrawing(item)" class="drawing-action download" @click.stop="downloadDrawing(item)">
+                        <uni-icons type="download" size="15" color="#15803d" />
+                        <text>下载</text>
+                      </button>
+                    </view>
                   </view>
                 </view>
                 <view v-if="hasText(item.modifyReason)" class="modify-reason">
@@ -1924,13 +1923,12 @@ button::after { border:0; }
 .material-meta { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:12rpx; }
 .material-meta text { padding:7rpx 12rpx; border-radius:999rpx; background:#fff; color:#64748b; font-size:21rpx; }
 .material-drawing { margin-top:14rpx; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; }
-.material-drawing-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
-.material-drawing-label { color:#334155; font-size:22rpx; font-weight:900; }
-.drawing-status { padding:6rpx 12rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
+.material-drawing-head { display:flex; align-items:center; gap:10rpx; min-width:0; }
+.drawing-status { flex-shrink:0; padding:6rpx 12rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
 .drawing-status.ready { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
 .drawing-status.empty { border:2rpx solid #e2e8f0; background:#f8fafc; color:#94a3b8; }
 .drawing-status.unavailable { border:2rpx solid #fecaca; background:#fef2f2; color:#b91c1c; }
-.drawing-actions { display:flex; align-items:center; justify-content:flex-end; gap:10rpx; margin-top:12rpx; }
+.drawing-actions { flex:1; min-width:0; display:flex; align-items:center; justify-content:flex-end; gap:10rpx; }
 .drawing-action { width:auto; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:21rpx; font-weight:900; }
 .drawing-action.preview { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
 .drawing-action.download { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
