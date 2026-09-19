@@ -36,6 +36,7 @@ test('主管异常适配器分组、去重并严格限制审批动作', () => {
   assert.equal(active[0].exceptionNo, 'EXC-LATEST')
   assert.equal(active[0].actionable, true)
   assert.equal(active[0].statusLabel, '审批中')
+  assert.equal(active[0].handlingDecisionLabel, '退货')
   assert.equal(active[1].actionable, false)
 
   const archived = utility.normalizePurchaseManagerExceptionCards([
