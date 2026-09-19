@@ -735,6 +735,33 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async launchCostSheetPartOutsource(sessionId, uploadId, options = {}) {
+    if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
+    try {
+      const selectedPartKeys = Array.isArray(options.selectedPartKeys) ? options.selectedPartKeys : []
+      const plannedDueTime = options.plannedDueTime || options.planned_due_time || ''
+      const partOutsourceDueTimes = options.partOutsourceDueTimes || options.part_outsource_due_times || {}
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/part-outsource`,
+        method: 'POST',
+        data: {
+          selectedPartKeys,
+          selected_part_keys: selectedPartKeys,
+          plannedDueTime: plannedDueTime,
+          planned_due_time: plannedDueTime,
+          partOutsourceDueTimes,
+          part_outsource_due_times: partOutsourceDueTimes,
+          partPricing: Array.isArray(options.partPricing) ? options.partPricing : [],
+          part_pricing: Array.isArray(options.partPricing) ? options.partPricing : []
+        },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '提前零件委外失败')
+    }
+  },
+
   async getMoldZipImportTask(sessionId, taskId) {
     if (!sessionId || !taskId) return { code: -1, message: '会话或任务不存在', data: {} }
     try {
