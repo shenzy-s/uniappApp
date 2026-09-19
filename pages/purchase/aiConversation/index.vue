@@ -216,7 +216,7 @@
                       <text>结算信息</text>
                       <text class="supplier-exception-settlement-note">无赔偿/补差金额</text>
                     </view>
-                    <view v-if="supplierExceptionDraftHasFinancialAdjustment && supplierExceptionDraftShowsQuoteBasis" class="supplier-exception-form-row">
+                    <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
                       <text><text class="supplier-exception-required">*</text>报价口径</text>
                       <view class="supplier-exception-tax-toggle">
                         <button :class="{ active: supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = true">含税</button>
@@ -2570,7 +2570,6 @@ const supplierExceptionDraftHasFinancialAdjustment = computed(() => (
   ['line_amount', 'total_amount'].includes(supplierExceptionDraftSettlementMode.value) &&
   (supplierExceptionDraft.value.decision !== 'refund_return' || supplierExceptionDraft.value.amountNegotiationEnabled !== false)
 ))
-const supplierExceptionDraftShowsQuoteBasis = computed(() => supplierExceptionDraft.value.decision === 'supplement_price')
 const supplierExceptionDraftCalculatedAmount = computed(() => {
   const total = supplierExceptionLineTotal(supplierExceptionDraft.value.lineItems)
   return total === undefined ? '填写明细后自动计算' : `${supplierExceptionDraft.value.currency || 'CNY'} ${total.toFixed(2)}`
@@ -10206,16 +10205,15 @@ function buildSupplierExceptionConfirmPayload(item = {}, draft = supplierExcepti
     ]) ?? supplierExceptionLineTotal(lineItems)
     const amountValue = numericValue(amount)
     payload.currency = firstText(draft.currency) || firstRecordText(sources, ['currency']) || item.initialCurrency || 'CNY'
-    if (decision === 'supplement_price') {
-      payload.buyerConfirmedTaxIncluded = draft.taxIncluded !== undefined
-        ? Boolean(draft.taxIncluded)
-        : firstText(supplierExceptionFirstRecordValue(sources, [
-          'buyerConfirmedTaxIncluded',
-          'buyer_confirmed_tax_included',
-          'supplierProposedTaxIncluded',
-          'supplier_proposed_tax_included'
-        ]), item.initialTaxIncluded === false ? '0' : '1') !== '0'
-    }
+    const taxIncluded = draft.taxIncluded !== undefined
+      ? draft.taxIncluded
+      : firstText(supplierExceptionFirstRecordValue(sources, [
+        'buyerConfirmedTaxIncluded',
+        'buyer_confirmed_tax_included',
+        'supplierProposedTaxIncluded',
+        'supplier_proposed_tax_included'
+      ]), item.initialTaxIncluded === false ? '0' : '1')
+    payload.buyerConfirmedTaxIncluded = taxIncluded === false || ['0', 'false', '未税'].includes(String(taxIncluded).trim().toLowerCase()) ? '0' : '1'
     const draftAmount = numericValue(draft.overallAmount)
     if (draftAmount !== null) payload.buyerConfirmedAmount = draftAmount
     else if (amountValue !== null) payload.buyerConfirmedAmount = amountValue
