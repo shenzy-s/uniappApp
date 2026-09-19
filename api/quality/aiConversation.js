@@ -309,7 +309,16 @@ export const qualityAiConversationApi = {
   async claimQualityInspection(input = {}) {
     const taskId = input.taskId ?? input.task_id
     if (!hasText(taskId)) return failure(null, '质检任务缺少 ERP 任务 ID')
-    return inspectionApi.claim(taskId)
+    try {
+      const data = await caigouRequest({
+        url: '/api/quality/actions/claim-inspection',
+        method: 'POST',
+        data: { taskId }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '领取质检任务失败')
+    }
   },
 
   async submitQualityInspection(input = {}) {
