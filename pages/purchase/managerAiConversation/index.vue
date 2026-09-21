@@ -287,43 +287,46 @@
         </view>
 
         <view v-else-if="currentMode === PAGE_MODE.ORDER" class="order-page">
-          <view class="order-search"><uni-icons type="search" size="17" color="#2563eb" /><input v-model="orderQueryDraft" confirm-type="search" placeholder="查询设计单、模号、采购申请、订单、零件、供应商" @confirm="applyOrderQuery" /><button class="query-btn" :disabled="orderLoading" @click="applyOrderQuery">查询</button></view>
-          <view class="trace-filters">
-            <view class="filter-row"><button v-for="item in orderGroupItems" :key="item.key" :class="orderGroup === item.key ? 'filter-chip active' : 'filter-chip'" @click="orderGroup = item.key">{{ item.label }} {{ item.count }}</button></view>
-            <view class="filter-row date-filter-row"><picker mode="date" :value="orderDateFrom" @change="orderDateFrom = $event.detail.value"><view class="date-filter">起始：{{ orderDateFrom || '不限' }}</view></picker><picker mode="date" :value="orderDateTo" @change="orderDateTo = $event.detail.value"><view class="date-filter">截止：{{ orderDateTo || '不限' }}</view></picker><button v-if="orderDateFrom || orderDateTo" @click="clearOrderDates">清除</button></view>
-          </view>
-          <view class="trace-panel">
-            <view class="trace-title-row"><view><text class="panel-title">订单流程追踪</text><text class="panel-subtitle">{{ managerOrderSummaryText }}</text></view><button class="icon-refresh" :disabled="orderLoading" @click="loadOrders"><uni-icons type="refreshempty" size="15" color="#334155" /></button></view>
-            <view class="trace-stats"><view><text>订单记录</text><text>{{ orderRows.length }}</text></view><view><text>模具数</text><text>{{ orderMoldCount }}</text></view><view><text>异常标记</text><text>{{ orderExceptionCount }}</text></view><view><text>当前分组</text><text>{{ orderGroupLabel }}</text></view></view>
+          <view class="order-search"><uni-icons type="search" size="17" color="#2563eb" /><input v-model="orderQueryDraft" confirm-type="search" placeholder="查询模具、对账单位、采购订单、对账单、采购申请或零件" @confirm="applyOrderQuery" /><button class="query-btn" :disabled="orderLoading" @click="applyOrderQuery">查询</button></view>
+          <view class="trace-panel order-center-panel">
+            <view class="trace-title-row order-center-title-row">
+              <view class="order-center-heading"><text class="panel-title">采购与对账进度</text><text class="panel-subtitle">按模具查看采购订单、接单后的交付进度和对账审批。</text></view>
+              <view class="order-center-toolbar">
+                <picker :range="orderNodeFilterItems" range-key="label" :value="orderNodeFilterIndex" @change="changeOrderNodeFilter"><view class="order-center-picker"><text>节点</text><text>{{ selectedOrderNodeFilter.label }}</text><uni-icons type="bottom" size="12" color="#64748b" /></view></picker>
+                <picker :range="orderShipmentFilterItems" range-key="label" :value="orderShipmentFilterIndex" @change="changeOrderShipmentFilter"><view class="order-center-picker"><text>发货</text><text>{{ selectedOrderShipmentFilter.label }}</text><uni-icons type="bottom" size="12" color="#64748b" /></view></picker>
+                <button class="icon-refresh" :disabled="orderLoading" @click="loadOrders"><uni-icons type="refreshempty" size="15" color="#334155" /></button>
+              </view>
+            </view>
+            <view class="order-center-navigation">
+              <view class="order-center-filter"><text>业务分类</text><scroll-view scroll-x :show-scrollbar="false"><view class="filter-row"><button v-for="item in orderBusinessTypeItems" :key="item.key" :class="orderBusinessTypeFilter === item.key ? 'filter-chip active' : 'filter-chip'" @click="orderBusinessTypeFilter = item.key">{{ item.label }}</button></view></scroll-view></view>
+              <view class="order-center-filter"><text>流程状态</text><scroll-view scroll-x :show-scrollbar="false"><view class="filter-row"><button v-for="item in orderViewItems" :key="item.key" :class="orderView === item.key ? 'filter-chip active' : 'filter-chip'" @click="changeOrderView(item.key)">{{ item.label }}</button></view></scroll-view></view>
+            </view>
+            <view class="trace-stats order-center-stats"><view><text>当前结果</text><text>{{ orderRows.length }}</text></view><view><text>采购订单</text><text>{{ orderPurchaseCount }}</text></view><view><text>对账单</text><text>{{ orderReconcileCount }}</text></view></view>
             <view v-if="orderError" class="state-card error"><text>{{ orderError }}</text><button @click="loadOrders">重试</button></view>
-            <view v-else-if="orderLoading && !orderRows.length" class="state-card">正在同步订单流程...</view>
-            <view v-else-if="!orderRows.length" class="state-card">暂无订单流程记录。</view>
-            <view v-else class="trace-body">
-              <scroll-view class="trace-left" scroll-y>
-                <view v-for="group in orderTraceGroups" :key="group.key" class="trace-group">
-                  <button class="trace-group-head" @click="toggleOrderTraceGroup(group.key)"><uni-icons :type="orderTraceGroupExpanded(group.key) ? 'bottom' : 'right'" size="15" color="#334155" /><text>{{ group.moldNo }}</text><text>{{ group.orders.length }} 条订单</text></button>
-                  <view v-if="orderTraceGroupExpanded(group.key)" class="trace-orders">
-                    <view v-for="party in group.partyGroups" :key="party.key" class="trace-party">
-                      <view class="trace-party-head"><text>{{ party.label }}</text><text>{{ party.orders.length }} 条</text></view>
-                      <button v-for="entry in party.orders" :key="entry.key" :class="selectedOrderEntry && selectedOrderEntry.key === entry.key ? 'trace-order active' : 'trace-order'" @click="selectOrder(entry.row, entry.index)">
-                        <view><text>{{ orderNo(entry.row) }}</text><text>{{ orderSecondary(entry.row) }}</text></view>
-                        <text>{{ orderStatus(entry.row) }}</text>
-                      </button>
-                    </view>
+            <view v-else-if="orderLoading && !orderRows.length" class="state-card">正在加载订单中心...</view>
+            <view v-else-if="!orderRows.length" class="state-card">{{ orderEmptyText }}</view>
+            <view v-else class="order-center-groups">
+              <view v-if="orderReconcileRows.length" class="trace-group reconcile-trace-group">
+                <button class="trace-group-head order-center-group-head" @click="reconcileOrderExpanded = !reconcileOrderExpanded"><uni-icons :type="reconcileOrderExpanded ? 'bottom' : 'right'" size="15" color="#334155" /><view><text>对账单</text><text>一张对账单按整单展示，所含多个模具不会拆成多条流程。</text></view><text>{{ orderReconcileRows.length }} 张</text></button>
+                <view v-if="reconcileOrderExpanded" class="order-center-card-list">
+                  <view v-for="(row, index) in orderReconcileRows" :key="orderKey(row, index)" class="order-center-card reconcile-order-card">
+                    <view class="order-center-card-title"><view><text>对账单号：</text><text>{{ orderNo(row) }}</text></view><text class="order-node-badge">{{ orderNodeLabel(row) }}</text></view>
+                    <view class="order-center-card-meta"><text>{{ orderReconcilePeriod(row) }}</text><text>{{ orderSupplier(row) || '待补对账单位' }}</text><text>{{ orderReconcileDetailLabel(row) }}</text></view>
+                    <view class="order-center-card-progress"><view><text>对账范围</text><text>{{ orderReconcileScope(row) }}</text></view><text>{{ formatDate(orderUpdatedAt(row)) }}</text></view>
+                    <view class="order-center-card-actions"><button @click="selectOrder(row, index)">查看审批流</button><button :disabled="orderReconcileLoadingKey === orderKey(row, index)" @click="openOrderReconcileDetail(row, index)">{{ orderReconcileLoadingKey === orderKey(row, index) ? '读取中' : '查看对账明细' }}</button></view>
                   </view>
                 </view>
-              </scroll-view>
-              <view class="trace-detail">
-                <template v-if="selectedOrder">
-                  <text class="trace-detail-label">{{ orderBusinessType(selectedOrder) || '采购订单' }}</text>
-                  <text class="trace-detail-title">{{ orderTitle(selectedOrder) }}</text>
-                  <text class="trace-detail-status">{{ orderStatus(selectedOrder) }} {{ selectedOrderAction(selectedOrder) }}</text>
-                  <view class="trace-detail-grid"><view v-for="entry in orderDetailEntries(selectedOrder)" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view>
-                  <text class="recent-title">订单明细</text>
-                  <view v-for="(detail, detailIndex) in orderDetailRows(selectedOrder).slice(0, 20)" :key="detailIndex" class="recent-row"><text>{{ rowText(detail) }}</text><text>{{ formatDate(detail.updatedAt || detail.updated_at || selectedOrder.updatedAt || selectedOrder.updated_at) }}</text><text>{{ orderStatus(selectedOrder) }}</text></view>
-                  <view v-if="!orderDetailRows(selectedOrder).length" class="state-card empty">当前订单暂未返回明细。</view>
-                  <button v-if="matchingApproval(selectedOrder)" class="link-action" @click.stop="openApprovalFromOrder(selectedOrder)">打开对应 ERP 审批</button>
-                </template>
+              </view>
+              <view v-for="group in orderTraceGroups" :key="group.key" class="trace-group purchase-trace-group">
+                <button class="trace-group-head order-center-group-head" @click="toggleOrderTraceGroup(group.key)"><uni-icons :type="orderTraceGroupExpanded(group.key) ? 'bottom' : 'right'" size="15" color="#334155" /><view><text>{{ group.moldNo }}</text><text>展开查看该模具的采购订单</text></view><text>{{ group.orders.length }} 张采购订单</text></button>
+                <view v-if="orderTraceGroupExpanded(group.key)" class="order-center-card-list">
+                  <button v-for="entry in group.orders" :key="entry.key" :class="selectedOrderEntry && selectedOrderEntry.key === entry.key ? 'order-center-card purchase-order-card active' : 'order-center-card purchase-order-card'" @click="selectOrder(entry.row, entry.index)">
+                    <view class="order-center-card-title"><view><text>采购订单号：</text><text>{{ orderNo(entry.row) }}</text></view><text class="order-node-badge">{{ orderNodeLabel(entry.row) }}</text></view>
+                    <view class="order-center-card-meta"><text v-if="orderRequestNo(entry.row)">申请 {{ orderRequestNo(entry.row) }}</text><text v-if="orderSupplier(entry.row)">{{ orderSupplier(entry.row) }}</text><text v-if="!orderRequestNo(entry.row) && !orderSupplier(entry.row)">{{ orderSecondary(entry.row) }}</text></view>
+                    <view class="order-center-card-progress"><view><text>当前进度</text><text>{{ orderCurrentProgress(entry.row) }}</text></view><text>{{ formatDate(orderUpdatedAt(entry.row)) }}</text></view>
+                    <view class="order-center-card-open"><text>查看进度</text><uni-icons type="right" size="13" color="#2563eb" /></view>
+                  </button>
+                </view>
               </view>
             </view>
           </view>
@@ -634,6 +637,25 @@
 
     <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>{{ isOutsourceApprovalRow(selectedApproval || {}) ? '委外采购明细' : '采购明细' }}</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
 
+    <uni-popup ref="orderDetailPopup" type="bottom">
+      <view class="order-detail-popup">
+        <view class="popup-head">
+          <view><text>{{ selectedOrder ? orderDocumentTypeLabel(selectedOrder) : '订单详情' }}</text><text>{{ selectedOrder ? orderTitle(selectedOrder) : '' }}</text></view>
+          <button @click="closeOrderDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <scroll-view scroll-y class="order-detail-scroll">
+          <template v-if="selectedOrder">
+            <text class="trace-detail-status order-detail-current">当前节点：{{ orderNodeLabel(selectedOrder) }} · {{ orderCurrentProgress(selectedOrder) }}</text>
+            <view class="trace-detail-grid"><view v-for="entry in orderDetailEntries(selectedOrder)" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view>
+            <text class="recent-title">最近记录</text>
+            <view v-for="(detail, detailIndex) in orderDetailRows(selectedOrder).slice(0, 5)" :key="detailIndex" class="recent-row"><text>{{ orderEventLabel(detail) }}</text><text>{{ formatDate(detail.occurred_at || detail.updatedAt || detail.updated_at) }}</text><text>{{ orderEventAction(detail) }}</text></view>
+            <view v-if="!orderDetailRows(selectedOrder).length" class="state-card empty">暂无进度记录。</view>
+            <button v-if="matchingApproval(selectedOrder)" class="link-action" @click.stop="openApprovalFromOrder(selectedOrder)">打开对应 ERP 审批</button>
+          </template>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
     <purchase-approval-history-detail ref="approvalHistoryPopup" @materials="openHistoryPurchaseDetails" />
 
     <uni-popup ref="approvalMaterialPopup" type="bottom">
@@ -933,6 +955,12 @@ const orderQuery = ref('')
 const orderGroup = ref('all')
 const orderDateFrom = ref('')
 const orderDateTo = ref('')
+const orderBusinessTypeFilter = ref('all')
+const orderView = ref('all')
+const orderNodeFilter = ref('all')
+const orderShipmentStatus = ref('all')
+const reconcileOrderExpanded = ref(false)
+const orderReconcileLoadingKey = ref('')
 const expandedOrderKey = ref('')
 const expandedOrderGroups = ref({})
 const selectedOrderKey = ref('')
@@ -946,6 +974,7 @@ const reconcilePopup = ref(null)
 const reconcilePreviewPopup = ref(null)
 const reconcileChainPopup = ref(null)
 const reconcileWorkflowRejectPopup = ref(null)
+const orderDetailPopup = ref(null)
 const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
 const amountTreePopup = ref(null)
@@ -1346,43 +1375,76 @@ const workbenchTrackingCount = computed(() => workbenchExecutionItems.value.filt
 const managerWorkbenchSubtitle = computed(() => workbenchRequestCount.value
   ? `${workbenchRequestCount.value} 项采购待办 · ${workbenchMaterialGroupCount.value} 个物料组`
   : '采购主管统一查看采购申请、订单与报价')
-const orderFilterBaseRows = computed(() => orderAllRows.value.filter(orderMatchesQueryAndDates))
-const orderRows = computed(() => orderFilterBaseRows.value.filter((row) => orderGroup.value === 'all' || orderGroupKey(row) === orderGroup.value))
-const orderMoldCount = computed(() => new Set(orderRows.value.map(orderMoldNo).filter(Boolean)).size)
-const orderExceptionCount = computed(() => orderRows.value.filter((row) => orderGroupKey(row) === 'exception').length)
-const orderGroupItems = computed(() => [
-  { key: 'all', label: '全部', count: orderFilterBaseRows.value.length },
-  { key: 'pending', label: '待处理', count: orderFilterBaseRows.value.filter((row) => orderGroupKey(row) === 'pending').length },
-  { key: 'tracking', label: '跟单中', count: orderFilterBaseRows.value.filter((row) => orderGroupKey(row) === 'tracking').length },
-  { key: 'exception', label: '异常', count: orderFilterBaseRows.value.filter((row) => orderGroupKey(row) === 'exception').length },
-  { key: 'completed', label: '已完成', count: orderFilterBaseRows.value.filter((row) => orderGroupKey(row) === 'completed').length }
+const orderBusinessTypeItems = Object.freeze([
+  { key: 'all', label: '全部业务' },
+  { key: 'purchase', label: '采购订单' },
+  { key: 'reconcile', label: '对账单' }
 ])
-const orderGroupLabel = computed(() => orderGroupItems.value.find((item) => item.key === orderGroup.value)?.label || '全部')
-const managerOrderSummaryText = computed(() => `${orderGroupLabel.value} · ${orderRows.value.length} 条订单，${orderMoldCount.value} 个模具`)
+const orderViewItems = Object.freeze([
+  { key: 'all', label: '全部' },
+  { key: 'active', label: '进行中' },
+  { key: 'archived', label: '已归档' }
+])
+const orderNodeFilterItems = Object.freeze([
+  { key: 'all', label: '全部节点' },
+  { key: 'request', label: '采购申请' },
+  { key: 'inquiry_pending', label: '待报价' },
+  { key: 'inquiry_followup', label: '催报价' },
+  { key: 'quote_submitted', label: '已报价' },
+  { key: 'quote_confirmation', label: '报价确认' },
+  { key: 'accept_pending', label: '待接单' },
+  { key: 'accept_followup', label: '催单中' },
+  { key: 'exception', label: '异常处理' },
+  { key: 'followup', label: '跟单中' },
+  { key: 'shipment', label: '发货 / 在途' },
+  { key: 'receiving', label: '入库待确认' },
+  { key: 'archived', label: '已归档' }
+])
+const orderShipmentFilterItems = Object.freeze([
+  { key: 'all', label: '全部' },
+  { key: 'shipped', label: '已发货' },
+  { key: 'not_shipped', label: '未发货' }
+])
+const orderNodeFilterIndex = computed(() => Math.max(0, orderNodeFilterItems.findIndex((item) => item.key === orderNodeFilter.value)))
+const orderShipmentFilterIndex = computed(() => Math.max(0, orderShipmentFilterItems.findIndex((item) => item.key === orderShipmentStatus.value)))
+const selectedOrderNodeFilter = computed(() => orderNodeFilterItems[orderNodeFilterIndex.value])
+const selectedOrderShipmentFilter = computed(() => orderShipmentFilterItems[orderShipmentFilterIndex.value])
+const orderRows = computed(() => orderAllRows.value.filter((row) => {
+  if (orderBusinessTypeFilter.value !== 'all' && orderTraceKind(row) !== orderBusinessTypeFilter.value) return false
+  if (orderView.value === 'archived' && !orderIsArchived(row)) return false
+  if (orderView.value === 'active' && orderIsArchived(row)) return false
+  return orderNodeFilter.value === 'all' || orderNodeKey(row) === orderNodeFilter.value
+}))
+const orderPurchaseCount = computed(() => orderRows.value.filter((row) => orderTraceKind(row) === 'purchase').length)
+const orderReconcileCount = computed(() => orderRows.value.filter((row) => orderTraceKind(row) === 'reconcile').length)
+const orderEmptyText = computed(() => orderView.value === 'archived' ? '暂无已归档订单。' : orderView.value === 'active' ? '暂无进行中订单流程。' : '暂无订单记录。')
+const orderReconcileRows = computed(() => {
+  const rows = new Map()
+  orderRows.value.filter((row) => orderTraceKind(row) === 'reconcile').forEach((row) => {
+    const key = firstText(orderPayload(row).statementId, orderPayload(row).statement_id, orderPayload(row).statementNo, orderPayload(row).statement_no, orderNo(row))
+    if (!rows.has(key)) rows.set(key, row)
+  })
+  return Array.from(rows.values())
+})
 const orderTraceGroups = computed(() => {
   const groups = new Map()
-  orderRows.value.forEach((row, index) => {
+  orderRows.value.filter((row) => orderTraceKind(row) === 'purchase').forEach((row, index) => {
     const moldNo = orderMoldNo(row) || '未关联模具'
     const groupKey = moldNo
-    if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, moldNo, orders: [], partyMap: new Map() })
+    if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, moldNo, orders: [] })
     const group = groups.get(groupKey)
     const entry = { row, index, key: orderKey(row, index) }
-    const partyLabel = orderSupplier(row) || orderBusinessType(row) || '未指定供应商'
-    const partyKey = partyLabel
     group.orders.push(entry)
-    if (!group.partyMap.has(partyKey)) group.partyMap.set(partyKey, { key: partyKey, label: partyLabel, orders: [] })
-    group.partyMap.get(partyKey).orders.push(entry)
   })
   return Array.from(groups.values()).map((group) => ({
     key: group.key,
     moldNo: group.moldNo,
-    orders: group.orders,
-    partyGroups: Array.from(group.partyMap.values())
+    orders: group.orders
   }))
 })
 const selectedOrderEntry = computed(() => {
   const entries = orderRows.value.map((row, index) => ({ row, index, key: orderKey(row, index) }))
-  return entries.find((entry) => entry.key === selectedOrderKey.value) || entries[0] || null
+  return entries.find((entry) => entry.key === selectedOrderKey.value) || null
 })
 const selectedOrder = computed(() => selectedOrderEntry.value?.row || null)
 const approvalDetailEntries = computed(() => detailEntries(approvalDetail.value))
@@ -1518,10 +1580,33 @@ function hasApprovalAction(action) { return approvalActions(selectedApproval.val
 function taskTitle(task = {}) { return firstText(task.title, task.name, task.businessNo, 'AI业务待办') }
 function taskSummary(task = {}) { return firstText(task.summary, task.subtitle, task.description, task.payload?.summary, '点击在对话中继续处理') }
 function formatDate(value) { if (!value) return '-'; const date = new Date(value); if (Number.isNaN(date.getTime())) return String(value); return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` }
-function orderPayload(row = {}) { return record(record(row).payload) }
+function orderEvents(row = {}) { return normalizeList(record(row).events) }
+function orderPayload(row = {}) {
+  const events = orderEvents(row)
+  return record(events.length ? events[events.length - 1]?.payload : record(row).payload)
+}
+function orderPayloadText(row = {}, ...keys) {
+  const events = orderEvents(row)
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const payload = record(events[index]?.payload)
+    const value = firstText(...keys.map((key) => payload[key]))
+    if (value) return value
+  }
+  const payload = orderPayload(row)
+  return firstText(...keys.map((key) => payload[key]))
+}
+function orderTraceKind(row = {}) {
+  const entryType = orderPayloadText(row, 'entryType', 'entry_type').toLowerCase()
+  return entryType.startsWith('purchase_reconcile') ? 'reconcile' : 'purchase'
+}
 function orderNo(row = {}) {
   const payload = orderPayload(row)
+  const identifiers = record(row.identifiers)
+  if (orderTraceKind(row) === 'reconcile') {
+    return firstText(payload.statementNo, payload.statement_no, row.statementNo, row.statement_no, '未命名对账单')
+  }
   return procurementDocumentLabel([
+    identifiers.orderNo,
     row.orderNo,
     row.order_no,
     row.purchaseOrderNo,
@@ -1536,19 +1621,76 @@ function orderNo(row = {}) {
     row.request_no,
     payload.requestNo,
     payload.request_no,
+    identifiers.requestNo,
     row.businessNo,
     row.business_no
   ], '未命名单据')
 }
-function orderMoldNo(row = {}) { const payload = orderPayload(row); return firstText(purchaseOrderMoldNo(row), row.projectNo, row.project_no, payload.projectNo, payload.project_no) }
-function orderStatus(row = {}) { const payload = orderPayload(row); return firstLocalizedMobileStatus([row.statusLabel, row.status_label, row.currentStatusLabel, row.status, payload.statusLabel, payload.status], '状态未知') }
+function orderMoldNo(row = {}) { const payload = orderPayload(row); const identifiers = record(row.identifiers); return firstText(identifiers.moldNo, purchaseOrderMoldNo(row), row.projectNo, row.project_no, payload.moldNo, payload.mold_no, payload.projectNo, payload.project_no) }
+function orderRequestNo(row = {}) { const payload = orderPayload(row); const identifiers = record(row.identifiers); return firstText(identifiers.requestNo, row.requestNo, row.request_no, payload.requestNo, payload.request_no) }
+function orderStatus(row = {}) { const payload = orderPayload(row); const events = orderEvents(row); const latest = record(events[events.length - 1]); return firstLocalizedMobileStatus([latest.status_label, row.current_status_label, row.statusLabel, row.status_label, row.currentStatusLabel, row.status, payload.statusLabel, payload.status], '状态未知') }
 function orderTitle(row = {}) { return firstText(row.title, row.summary, row.description, orderNo(row)) }
-function orderSupplier(row = {}) { const payload = orderPayload(row); return firstText(row.supplierName, row.supplier_name, payload.supplierName, payload.supplier_name) }
-function orderBusinessType(row = {}) { return firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.business_type, row.orderType) }
+function orderSupplier(row = {}) { const payload = orderPayload(row); return firstText(orderPayloadText(row, 'partnerName', 'partner_name', 'supplierName', 'supplier_name', 'processorName', 'processor_name'), row.supplierName, row.supplier_name, payload.supplierName, payload.supplier_name) }
+function orderBusinessType(row = {}) { return orderTraceKind(row) === 'reconcile' ? '对账单' : firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.business_type, row.orderType, '采购订单') }
 function orderKey(row = {}, index = 0) { return firstText(row.traceKey, row.trace_key, row.id, row.orderId, row.order_id, `${orderNo(row)}-${index}`) }
 function orderGroupKey(row = {}) { return purchaseOrderGroupKey(row) }
-function orderUpdatedAt(row = {}) { return purchaseOrderUpdatedAt(row) }
+function orderUpdatedAt(row = {}) { const events = orderEvents(row); const latest = record(events[events.length - 1]); return firstText(latest.occurred_at, latest.created_at, purchaseOrderUpdatedAt(row)) }
 function orderMatchesQueryAndDates(row = {}) { return purchaseOrderMatchesQueryAndDates(row, { keyword: orderQuery.value, dateFrom: orderDateFrom.value, dateTo: orderDateTo.value }) }
+const ORDER_TRACE_STAGE_LABELS = Object.freeze({
+  purchase_request_generated: '采购申请', buyer_split_pending: '待采购拆单', quote: '询价', quote_published: '询价已发布', quote_pending: '待报价', inquiry_pending: '待报价', quote_collecting: '报价收集中', awaiting_quote_eta: '等待报价承诺', quote_eta_committed: '报价承诺', quote_followup_active: '催报价', quote_followup_requested: '催报价', inquiry_replied: '已回复报价', quote_replied: '已报价', quote_submitted: '已报价', quote_submitted_to_erp: '报价已提交', price_approval: '报价确认', quote_confirmation: '报价确认', accept_pending: '待接单', pending_acceptance: '待接单', supplier_acceptance: '待接单', acceptance_following: '催单中', supplier_timeout: '催单中', supplier_accepted: '已接单', supplier_rejected: '已拒绝', accepted: '跟单中', followup: '跟单中', followup_active: '跟单中', supplier_order_followup_active: '跟单中', exception: '异常处理', exception_active: '异常处理', exception_processing: '异常处理', shipment_pending: '待发货', shipment_recorded: '已发货', shipment_in_transit: '在途', arrival_inbound_pending: '入库待确认', receiving: '入库待确认', generated: '待发起确认', internal_confirming: '内部确认中', internal_confirmed: '待外部确认', internal_rejected: '内部退回', supplier_disputed: '外部有异议', dispute_processing: '异议处理中', reconcile_completed: '已归档', external_confirmed: '已归档', archived: '已归档', completed: '已完成', rejected: '已拒绝', cancelled: '已取消'
+})
+const ORDER_TRACE_NODE_RULES = Object.freeze({
+  request: /采购申请|采购申请生成|purchase[_ -]?request|buyer[_ -]?split/i,
+  inquiry_pending: /待报价|询价中|询价已发布|报价待回复|等待报价承诺|quote[_ -]?(pending|published|collecting)|inquiry[_ -]?pending/i,
+  inquiry_followup: /催报价|报价催办|quote[_ -]?(followup|reminder)/i,
+  quote_submitted: /已报价|报价已提交|quote[_ -]?(replied|submitted)|quoted/i,
+  quote_confirmation: /报价确认|价格审批|price[_ -]?approval|quote[_ -]?confirmation/i,
+  accept_pending: /待接单|接单待确认|accept[_ -]?pending|pending[_ -]?acceptance|supplier[_ -]?acceptance/i,
+  accept_followup: /催单中|接单催办|acceptance[_ -]?following|supplier[_ -]?timeout/i,
+  exception: /异常处理|异常中|exception[_ -]?(active|processing)|supplier[_ -]?exception/i,
+  followup: /跟单中|已接单|回复已收到|callback|followup|supplier[_ -]?accepted|accepted/i,
+  shipment: /发货|在途|shipment|shipping|delivery/i,
+  receiving: /入库待确认|收货|到货|receiving|arrival[_ -]?inbound/i,
+  archived: /已归档|对账完成|reconcile[_ -]?completed|external[_ -]?confirmed|archived/i
+})
+function orderStageLabel(stage, status = '') {
+  const normalized = firstText(stage).toLowerCase().replace(/[ -]+/g, '_')
+  if (ORDER_TRACE_STAGE_LABELS[normalized]) return ORDER_TRACE_STAGE_LABELS[normalized]
+  const statusText = firstText(status)
+  if (/已归档|对账完成|外部已确认/.test(statusText)) return '已归档'
+  if (statusText && !/[a-z]/i.test(statusText)) return statusText
+  return normalized ? '流程进行中' : '状态已更新'
+}
+function orderNodeLabel(row = {}) {
+  const events = orderEvents(row)
+  const latest = record(events[events.length - 1])
+  const payload = orderPayload(row)
+  const currentNode = firstText(payload.currentNodeName, payload.current_node_name)
+  return currentNode && !/[a-z]/i.test(currentNode)
+    ? currentNode
+    : orderStageLabel(currentNode || firstText(latest.stage, row.current_stage), firstText(latest.status_label, row.current_status_label))
+}
+function orderNodeKey(row = {}) {
+  const events = orderEvents(row)
+  const latest = record(events[events.length - 1])
+  const currentText = [latest.stage, latest.status_label, latest.next_action, latest.blocker, row.current_stage, row.current_status_label].filter(Boolean).join(' ')
+  const historyText = [row.current_stage, row.current_status_label, row.next_action, ...events.flatMap((event) => [event.stage, event.status_label, event.next_action, event.blocker])].filter(Boolean).join(' ')
+  const ordered = ['archived', 'exception', 'receiving', 'shipment', 'quote_confirmation', 'quote_submitted', 'inquiry_followup', 'inquiry_pending', 'accept_followup', 'accept_pending', 'followup', 'request']
+  return ordered.find((key) => ORDER_TRACE_NODE_RULES[key].test(currentText)) || ordered.find((key) => ORDER_TRACE_NODE_RULES[key].test(historyText)) || 'followup'
+}
+function orderIsArchived(row = {}) { return orderNodeKey(row) === 'archived' }
+function orderCurrentProgress(row = {}) {
+  const events = orderEvents(row)
+  const latest = record(events[events.length - 1])
+  const value = firstText(latest.blocker, latest.next_action, row.blocker, row.next_action)
+  return value && !/[a-z]/i.test(value) ? value : '等待下一步'
+}
+function orderDocumentTypeLabel(row = {}) { return orderTraceKind(row) === 'reconcile' ? '对账单' : '采购订单' }
+function orderReconcilePeriod(row = {}) { return firstText(orderPayloadText(row, 'statementMonth', 'statement_month'), '待补账期') }
+function orderReconcileDetailLabel(row = {}) { const count = Number(orderPayloadText(row, 'statementLedgerCount', 'statement_ledger_count', 'ledgerCount', 'ledger_count')) || 0; return count > 0 ? `${count} 条对账明细` : '查看整单明细' }
+function orderReconcileScope(row = {}) { const moldNos = orderPayloadText(row, 'moldNo', 'mold_no'); const count = Number(orderPayloadText(row, 'moldCount', 'mold_count')) || 0; return count > 0 ? `${count} 个模具${moldNos ? `（${moldNos}）` : ''}` : moldNos || '整张对账单' }
+function orderEventLabel(event = {}) { return orderStageLabel(event.stage, event.status_label) }
+function orderEventAction(event = {}) { const value = firstText(event.blocker, event.next_action); return value && !/[a-z]/i.test(value) ? value : '' }
 function normalizedProcurementDocumentNo(value) {
   const text = firstText(value)
   if (!text || /^\d+$/.test(text)) return ''
@@ -2091,6 +2233,7 @@ function openWorkbenchOrder(row = {}, execution = null) {
   orderAllRows.value = workbenchExecutionItems.value
   currentMode.value = PAGE_MODE.ORDER
   selectedOrderKey.value = orderKey(target, orderAllRows.value.indexOf(target))
+  nextTick(() => orderDetailPopup.value?.open('bottom'))
 }
 function managerWorkbenchActionPrompt(row = {}, action = '') {
   const documentNo = firstText(row.workbenchDisplayTitle, row.purchaseOrderNoDisplay, workbenchOrderDisplayLabel(row), orderNo(row))
@@ -2109,14 +2252,34 @@ function handleManagerWorkbenchAction(row = {}, action = '') {
 }
 function toggleOrderDetail(row, index) { const key = orderKey(row, index); expandedOrderKey.value = expandedOrderKey.value === key ? '' : key }
 function clearOrderDates() { orderDateFrom.value = ''; orderDateTo.value = '' }
-function orderDetailRows(row = {}) { const payload = orderPayload(row); return normalizeList(row.details || row.items || row.lines || row.assignments || payload.details || payload.items || payload.lines || payload.assignments) }
-function orderDetailEntries(row = {}) { const payload = orderPayload(row); const values = [{ key: 'orderNo', label: '采购单号', value: orderNo(row) }, { key: 'requestNo', label: '申请单号', value: firstText(row.requestNo, row.request_no, payload.requestNo, payload.request_no) }, { key: 'designOrderNo', label: '设计订单号', value: firstText(row.designOrderNo, row.design_order_no, payload.designOrderNo, payload.design_order_no) }, { key: 'moldNo', label: '模号', value: orderMoldNo(row) }, { key: 'supplier', label: '供应商', value: orderSupplier(row) }, { key: 'status', label: '状态', value: orderStatus(row) }]; return values.filter((entry) => entry.value) }
-function matchingApproval(row = {}) { const businessNo = orderNo(row); return approvalRows.value.find((approval) => businessNo && [approvalNo(approval), approvalBusinessKey(approval)].includes(businessNo) && canOpenApproval(approval)) }
+function orderDetailRows(row = {}) { const events = orderEvents(row); if (events.length) return [...events].reverse(); const payload = orderPayload(row); return normalizeList(row.details || row.items || row.lines || row.assignments || payload.details || payload.items || payload.lines || payload.assignments) }
+function orderDetailEntries(row = {}) {
+  if (orderTraceKind(row) === 'reconcile') {
+    return [
+      { key: 'statementNo', label: '对账单号', value: orderNo(row) },
+      { key: 'period', label: '账期', value: orderReconcilePeriod(row) },
+      { key: 'partner', label: '对账单位', value: orderSupplier(row) },
+      { key: 'scope', label: '对账范围', value: orderReconcileScope(row) }
+    ].filter((entry) => entry.value)
+  }
+  const payload = orderPayload(row)
+  const values = [{ key: 'orderNo', label: '采购订单号', value: orderNo(row) }, { key: 'requestNo', label: '申请号', value: orderRequestNo(row) }, { key: 'designOrderNo', label: '设计订单号', value: firstText(row.designOrderNo, row.design_order_no, payload.designOrderNo, payload.design_order_no) }, { key: 'moldNo', label: '模号', value: orderMoldNo(row) }, { key: 'supplier', label: '供应商', value: orderSupplier(row) }, { key: 'status', label: '当前节点', value: orderNodeLabel(row) }]
+  return values.filter((entry) => entry.value)
+}
+function matchingApproval(row = {}) { if (orderTraceKind(row) === 'reconcile') return null; const businessNo = orderNo(row); return approvalRows.value.find((approval) => businessNo && [approvalNo(approval), approvalBusinessKey(approval)].includes(businessNo) && canOpenApproval(approval)) }
 function orderSecondary(row = {}) { return [orderMoldNo(row), orderSupplier(row), orderBusinessType(row)].filter(Boolean).join(' · ') || formatDate(orderUpdatedAt(row)) }
 function selectedOrderAction(row = {}) { return matchingApproval(row) ? '可进入审批' : '查看执行详情' }
-function orderTraceGroupExpanded(key) { return expandedOrderGroups.value[key] !== false }
+function orderTraceGroupExpanded(key) { return expandedOrderGroups.value[key] === true }
 function toggleOrderTraceGroup(key) { expandedOrderGroups.value = { ...expandedOrderGroups.value, [key]: !orderTraceGroupExpanded(key) } }
-function selectOrder(row, index) { selectedOrderKey.value = orderKey(row, index) }
+function selectOrder(row, index) {
+  const key = orderKey(row, index)
+  selectedOrderKey.value = key
+  nextTick(() => orderDetailPopup.value?.open('bottom'))
+}
+function closeOrderDetail() {
+  orderDetailPopup.value?.close()
+  selectedOrderKey.value = ''
+}
 function normalizeMessage(raw = {}) { const role = firstText(raw.role, raw.type, 'assistant'); const meta = record(raw.metadata || raw.meta); return { role: role.includes('user') ? 'user' : 'assistant', content: firstText(raw.content, raw.text, raw.message), createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()), widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets) } }
 function messageKey(message, index) { return `${message.createdAt || index}-${index}` }
 function widgetKey(widget = {}, index = 0) { return `${firstText(widget.id, widget.key, widget.type, widget.title, 'widget')}-${index}` }
@@ -4117,17 +4280,49 @@ async function loadOrders() {
   orderLoading.value = true
   orderError.value = ''
   try {
-    const rows = await fetchPurchaseManagerOrderPages({ keyword: orderQuery.value || undefined, stage: 'all' })
-    orderAllRows.value = rows
+    const result = await purchaseManagerAiConversationApi.listProcurementTraces({
+      q: orderQuery.value || undefined,
+      limit: orderQuery.value ? 80 : 160,
+      include_reconcile: orderView.value !== 'active',
+      reconcile_only: orderView.value === 'archived',
+      shipment_status: orderShipmentStatus.value === 'all' ? undefined : orderShipmentStatus.value
+    })
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '采购与对账进度加载失败')
+    orderAllRows.value = normalizeList(result.data)
+    selectedOrderKey.value = ''
     return true
   } catch (error) {
-    orderError.value = error?.message || '订单中心加载失败，请重试。'
+    orderError.value = error?.message || '采购与对账进度加载失败，请重试。'
+    orderAllRows.value = []
     return false
   } finally {
     orderLoading.value = false
   }
 }
 function applyOrderQuery() { orderQuery.value = orderQueryDraft.value.trim(); loadOrders() }
+function changeOrderView(key) { if (orderView.value === key) return; orderView.value = key; loadOrders() }
+function changeOrderNodeFilter(event) { orderNodeFilter.value = orderNodeFilterItems[Number(event.detail.value)]?.key || 'all'; selectedOrderKey.value = '' }
+function changeOrderShipmentFilter(event) { orderShipmentStatus.value = orderShipmentFilterItems[Number(event.detail.value)]?.key || 'all'; loadOrders() }
+async function openOrderReconcileDetail(row = {}, index = 0) {
+  const key = orderKey(row, index)
+  if (orderReconcileLoadingKey.value) return
+  const reference = {
+    statementId: Number(orderPayloadText(row, 'statementId', 'statement_id')) || 0,
+    statementNo: firstText(orderPayloadText(row, 'statementNo', 'statement_no'), orderNo(row))
+  }
+  orderReconcileLoadingKey.value = key
+  try {
+    const result = await getReconcileStatementByReference(reference)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单明细失败')
+    activeReconcileWorkflowTask.value = null
+    reconcilePreview.value = { ...reconcileResponseData(result.data), resultMode: 'generated' }
+    nextTick(() => reconcilePreviewPopup.value?.open('bottom'))
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取对账单明细失败')
+  } finally {
+    orderReconcileLoadingKey.value = ''
+  }
+}
 
 async function openApprovalDetail(row) {
   if (!canOpenApproval(row)) {
@@ -4295,6 +4490,7 @@ async function submitApproval(action) {
 function openApprovalFromOrder(row) { const approval = matchingApproval(row); if (approval) { currentMode.value = PAGE_MODE.TODO; openApprovalDetail(approval) } }
 function changeMode(mode) {
   if (!Object.values(PAGE_MODE).includes(mode)) return
+  if (mode !== PAGE_MODE.ORDER) orderDetailPopup.value?.close()
   currentMode.value = mode
   if (mode === PAGE_MODE.TODO) {
     void loadManagerExceptionTodos({ silent: true })
@@ -4897,10 +5093,336 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
   padding: 0;
 }
 
+.order-page {
+  max-width: 1120rpx;
+  margin: 0 auto;
+}
+.order-center-panel {
+  border-color: #cbd8e7;
+  border-radius: 12rpx;
+  box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, .04);
+}
+.order-center-title-row {
+  align-items: flex-start;
+  border-bottom: 1rpx solid #edf2f7;
+  background: #fbfdff;
+}
+.order-center-heading {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 5rpx;
+}
+.order-center-heading .panel-title {
+  font-size: 30rpx;
+}
+.order-center-heading .panel-subtitle {
+  max-width: 580rpx;
+  line-height: 1.45;
+}
+.order-center-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+.order-center-picker {
+  min-height: 58rpx;
+  padding: 0 12rpx;
+  border: 1rpx solid #d6e1ee;
+  border-radius: 8rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 7rpx;
+  box-sizing: border-box;
+}
+.order-center-picker text {
+  color: #334155;
+  font-size: 19rpx;
+  white-space: nowrap;
+}
+.order-center-picker text:first-child {
+  color: #94a3b8;
+}
+.order-center-toolbar .icon-refresh {
+  flex: 0 0 58rpx;
+  border: 1rpx solid #d6e1ee;
+  border-radius: 8rpx;
+  background: #fff;
+}
+.order-center-navigation {
+  padding: 16rpx 20rpx 4rpx;
+  display: grid;
+  gap: 13rpx;
+}
+.order-center-filter {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 112rpx minmax(0, 1fr);
+  align-items: center;
+  gap: 10rpx;
+}
+.order-center-filter>text {
+  color: #64748b;
+  font-size: 20rpx;
+  font-weight: 800;
+}
+.order-center-filter scroll-view {
+  min-width: 0;
+  white-space: nowrap;
+}
+.order-center-filter .filter-row {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 7rpx;
+}
+.order-center-filter .filter-chip {
+  min-height: 50rpx;
+  height: 50rpx;
+  padding: 0 14rpx;
+  border-radius: 8rpx;
+  font-size: 20rpx;
+}
+.order-center-filter .filter-chip.active {
+  border-color: #86a9d4;
+  background: #edf5ff;
+  color: #1d4ed8;
+}
+.order-center-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 12rpx;
+}
+.order-center-stats view {
+  min-width: 0;
+  border-color: #e1eaf4;
+  border-radius: 8rpx;
+  background: #fbfdff;
+}
+.order-center-stats text:last-child {
+  color: #1d4ed8;
+}
+.order-center-panel .state-card {
+  margin: 0 20rpx 20rpx;
+}
+.order-center-groups {
+  padding: 0 20rpx 20rpx;
+  display: grid;
+  gap: 12rpx;
+}
+.order-center-groups .trace-group {
+  margin: 0;
+  overflow: hidden;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 8rpx;
+  background: #fff;
+}
+.order-center-group-head {
+  min-height: 82rpx;
+  padding: 13rpx 14rpx;
+  border: 0;
+  border-radius: 0;
+  background: #f8fafc;
+}
+.order-center-group-head>view {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3rpx;
+}
+.order-center-group-head>view text:first-child {
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.order-center-group-head>view text:last-child {
+  color: #64748b;
+  font-size: 18rpx;
+  line-height: 1.35;
+}
+.order-center-group-head>text:last-child {
+  flex: 0 0 auto;
+  padding: 4rpx 9rpx;
+  border-radius: 999rpx;
+  background: #eaf2ff;
+  color: #1d4ed8;
+  font-size: 18rpx;
+  white-space: nowrap;
+}
+.reconcile-trace-group .order-center-group-head>text:last-child {
+  background: #ecfdf5;
+  color: #047857;
+}
+.order-center-card-list {
+  padding: 10rpx;
+  border-top: 1rpx solid #edf2f7;
+  display: grid;
+  gap: 9rpx;
+}
+.order-center-card {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 8rpx;
+  background: #fff;
+  color: #0f172a;
+  text-align: left;
+  display: grid;
+  gap: 10rpx;
+  box-sizing: border-box;
+}
+.purchase-order-card.active {
+  border-color: #86a9d4;
+  background: #f6faff;
+}
+.order-center-card-title {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10rpx;
+}
+.order-center-card-title>view {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5rpx;
+}
+.order-center-card-title>view text:first-child {
+  color: #64748b;
+  font-size: 18rpx;
+}
+.order-center-card-title>view text:last-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+  word-break: break-all;
+}
+.order-node-badge {
+  flex: 0 0 auto;
+  max-width: 180rpx;
+  padding: 4rpx 9rpx;
+  overflow: hidden;
+  border-radius: 999rpx;
+  background: #eef5ff;
+  color: #1d4ed8;
+  font-size: 18rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reconcile-order-card .order-node-badge {
+  background: #ecfdf5;
+  color: #047857;
+}
+.order-center-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7rpx 12rpx;
+}
+.order-center-card-meta text {
+  color: #64748b;
+  font-size: 19rpx;
+}
+.order-center-card-progress {
+  padding-top: 9rpx;
+  border-top: 1rpx solid #edf2f7;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.order-center-card-progress>view {
+  min-width: 0;
+  display: grid;
+  gap: 3rpx;
+}
+.order-center-card-progress>view text:first-child,
+.order-center-card-progress>text {
+  color: #94a3b8;
+  font-size: 17rpx;
+}
+.order-center-card-progress>view text:last-child {
+  color: #334155;
+  font-size: 20rpx;
+  font-weight: 800;
+  word-break: break-word;
+}
+.order-center-card-open {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3rpx;
+  color: #2563eb;
+  font-size: 18rpx;
+}
+.order-center-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8rpx;
+}
+.order-center-card-actions button {
+  width: 100%;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0 8rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 19rpx;
+}
+.order-center-card-actions button:last-child {
+  border-color: #b7dfd0;
+  background: #effaf5;
+  color: #047857;
+}
+.order-detail-popup {
+  height: 78vh;
+  padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: #f4f7fb;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.order-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 18rpx 0;
+}
+.order-detail-current {
+  display: block;
+  margin-bottom: 12rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 10rpx;
+  background: #eaf2ff;
+  color: #334155;
+  line-height: 1.45;
+}
+.order-detail-popup .trace-detail-grid {
+  margin-bottom: 20rpx;
+}
+.order-detail-popup .recent-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10rpx 0;
+  border-bottom: 1rpx solid #e2e8f0;
+}
+.order-detail-popup .recent-row text:last-child {
+  grid-column: 1 / -1;
+  color: #334155;
+}
+
 @media screen and (min-width: 560px) {
   .manager-dashboard-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manager-toolbar-refresh { grid-column: 1 / -1; }
   .manager-workbench-search-row { grid-template-columns: minmax(0, 1fr) 190rpx; }
   .manager-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .order-center-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

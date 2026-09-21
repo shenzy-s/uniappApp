@@ -120,7 +120,15 @@ function normalizeState(response = {}) {
 }
 
 function normalizeList(response = {}) {
-  return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+  if (Array.isArray(response)) return response
+  const payload = response?.data
+  if (Array.isArray(payload)) return payload
+  if (Array.isArray(response?.items)) return response.items
+  if (Array.isArray(response?.tasks)) return response.tasks
+  if (Array.isArray(payload?.items)) return payload.items
+  if (Array.isArray(payload?.tasks)) return payload.tasks
+  if (Array.isArray(payload?.rows)) return payload.rows
+  return Array.isArray(response?.rows) ? response.rows : []
 }
 
 function normalizeApprovalAgentResponse(data = {}) {
@@ -416,6 +424,24 @@ export const purchaseManagerAiConversationApi = {
       return success(normalizeList(data))
     } catch (error) {
       return failure(error, '采购主管订单中心加载失败', { data: [] })
+    }
+  },
+
+  async listProcurementTraces(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/traces${buildQuery({
+          role_key: ROLE_CONTEXT.key,
+          limit: 160,
+          completed_only: true,
+          search_payload: false,
+          include_reconcile: true,
+          ...params
+        })}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '采购与对账进度加载失败', { data: [] })
     }
   },
 
