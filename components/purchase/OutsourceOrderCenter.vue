@@ -1,5 +1,15 @@
 <template>
   <view class="outsource-order-center">
+    <view class="outsource-head">
+      <view>
+        <text class="outsource-title">委外项目进度</text>
+        <text class="outsource-subtitle">按模号、P 批次、委外订单展开查看零件明细；订单内可按零件已发/未发筛选。</text>
+      </view>
+      <button class="outsource-refresh" :disabled="loading" title="刷新委外订单中心" @click="loadOrderCenter">
+        <uni-icons type="refreshempty" size="16" color="#334155" />
+      </button>
+    </view>
+
     <view class="outsource-search">
       <uni-icons type="search" size="17" color="#2563eb" />
       <input
@@ -11,42 +21,50 @@
       <button :disabled="loading" @click="applyQuery">查询</button>
     </view>
 
-    <scroll-view scroll-x class="outsource-filter-scroll" :show-scrollbar="false">
-      <view class="outsource-filter-row">
-        <button
-          v-for="option in businessOptions"
-          :key="option.value"
-          :class="{ active: businessType === option.value }"
-          @click="businessType = option.value"
-        >
-          {{ option.label }}
-        </button>
+    <view class="outsource-navigation">
+      <view class="outsource-filter-group">
+        <text>业务分类</text>
+        <scroll-view scroll-x class="outsource-filter-scroll" :show-scrollbar="false">
+        <view class="outsource-filter-row">
+          <button
+            v-for="option in businessOptions"
+            :key="option.value"
+            :class="{ active: businessType === option.value }"
+            @click="businessType = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </view>
+        </scroll-view>
       </view>
-    </scroll-view>
-    <view class="outsource-view-row">
-      <button
-        v-for="option in viewOptions"
-        :key="option.value"
-        :class="{ active: view === option.value }"
-        @click="setView(option.value)"
-      >
-        {{ option.label }}
-      </button>
+      <view class="outsource-filter-group outsource-status-filter-group">
+        <text>流程状态</text>
+        <view class="outsource-view-row">
+          <button
+            v-for="option in viewOptions"
+            :key="option.value"
+            :class="{ active: view === option.value }"
+            @click="setView(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </view>
+      </view>
     </view>
 
     <view class="outsource-summary">
       <view>
-        <text>{{ metrics.projectCount }}</text>
-        <text>委外项目</text>
+        <text>当前结果</text>
+        <text>{{ metrics.total }}</text>
       </view>
       <view>
-        <text>{{ metrics.orderCount }}</text>
         <text>委外订单</text>
+        <text>{{ metrics.orderCount }}</text>
       </view>
-      <button :disabled="loading" @click="loadOrderCenter">
-        <uni-icons type="refreshempty" size="16" color="#334155" />
-        <text>{{ loading ? '同步中' : '刷新' }}</text>
-      </button>
+      <view>
+        <text>委外项目</text>
+        <text>{{ metrics.projectCount }}</text>
+      </view>
     </view>
 
     <view v-if="error" class="outsource-state error">
@@ -64,16 +82,19 @@
           <uni-icons :type="expandedMolds[group.key] ? 'bottom' : 'right'" size="15" color="#334155" />
           <view>
             <text>{{ group.label }}</text>
-            <text>{{ group.batchCount }} 个批次</text>
+            <text>展开查看 P1 / P2 / P3 等批次</text>
           </view>
-          <text>{{ group.orderCount }} 张订单</text>
+          <text>{{ group.batchCount }} 个批次 · {{ group.orderCount }} 张订单</text>
         </button>
 
         <view v-if="expandedMolds[group.key]" class="outsource-batches">
           <view v-for="batch in group.batches" :key="batch.key" class="outsource-batch">
             <button class="outsource-batch-head" @click="toggleBatch(batch.key)">
               <uni-icons :type="expandedBatches[batch.key] ? 'bottom' : 'right'" size="14" color="#475569" />
-              <text>{{ batch.label }}</text>
+              <view>
+                <text>{{ batch.label }}</text>
+                <text>展开查看该批次下的委外订单与项目</text>
+              </view>
               <text>{{ batch.rows.length }} 张</text>
             </button>
 
@@ -84,26 +105,27 @@
                 class="outsource-order-card"
                 @click="openOrderDetail(row)"
               >
-                <view class="outsource-order-top">
+                <view class="outsource-order-icon">
+                  <uni-icons type="list" size="18" color="#2f735d" />
+                </view>
+                <view class="outsource-order-main">
                   <view class="outsource-order-title">
-                    <text>{{ row.orderNo ? '委外订单' : '委外项目' }}</text>
+                    <text>{{ row.orderNo ? '委外订单号：' : '委外项目：' }}</text>
                     <text>{{ row.orderLabel }}</text>
+                    <text :class="['outsource-status', `tone-${statusTone(row.statusLabel)}`]">{{ row.statusLabel }}</text>
                   </view>
-                  <text :class="['outsource-status', `tone-${statusTone(row.statusLabel)}`]">
-                    {{ row.statusLabel }}
-                  </text>
+                  <view class="outsource-order-meta">
+                    <text>{{ row.batchLabel !== '未分批' ? row.batchLabel : row.moldBase }}</text>
+                    <text v-if="row.processName">工艺 {{ row.processName }}</text>
+                    <text v-if="row.supplierName">{{ row.supplierName }}</text>
+                  </view>
                 </view>
-                <text class="outsource-project-line">
-                  项目 {{ row.projectNo }}{{ row.projectName ? ' · ' + row.projectName : '' }}
-                </text>
-                <view class="outsource-order-meta">
-                  <text>{{ row.outsourceTypeLabel }}</text>
-                  <text>{{ row.supplierName || '加工商待指定' }}</text>
-                </view>
-                <view class="outsource-order-foot">
-                  <text>{{ row.businessStageLabel }}</text>
+                <view class="outsource-order-side">
+                  <view class="outsource-order-type">
+                    <text>委外类型</text>
+                    <text>{{ row.outsourceTypeLabel }}</text>
+                  </view>
                   <text>{{ formatShortTime(row.updatedAt) }}</text>
-                  <text>查看明细 ›</text>
                 </view>
               </button>
             </view>
@@ -422,6 +444,42 @@ onMounted(loadOrderCenter)
   gap: 14rpx;
   color: #0f172a;
 }
+.outsource-head {
+  min-height: 64rpx;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.outsource-head > view {
+  min-width: 0;
+  display: grid;
+  gap: 5rpx;
+}
+.outsource-title {
+  font-size: 31rpx;
+  line-height: 1.25;
+  font-weight: 900;
+}
+.outsource-subtitle {
+  color: #64748b;
+  font-size: 20rpx;
+  line-height: 1.45;
+}
+.outsource-refresh {
+  width: 58rpx;
+  height: 58rpx;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.outsource-refresh::after { border: 0; }
 .outsource-search {
   min-height: 70rpx;
   padding: 0 8rpx 0 18rpx;
@@ -474,7 +532,27 @@ onMounted(loadOrderCenter)
   font-size: 22rpx;
   font-weight: 800;
 }
-.outsource-filter-scroll { width: 100%; white-space: nowrap; }
+.outsource-filter-group {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+.outsource-navigation {
+  display: grid;
+  gap: 10rpx;
+  padding: 12rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+}
+.outsource-filter-group > text {
+  flex: none;
+  color: #64748b;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+.outsource-filter-scroll { flex: 1; min-width: 0; white-space: nowrap; }
 .outsource-filter-row {
   display: inline-flex;
   gap: 10rpx;
@@ -506,8 +584,9 @@ onMounted(loadOrderCenter)
   color: #24594d;
   font-weight: 800;
 }
-.outsource-view-row { display: flex; gap: 10rpx; }
+.outsource-view-row { flex: 1; display: flex; gap: 10rpx; }
 .outsource-view-row button { flex: 1; border-radius: 10rpx; }
+.outsource-status-filter-group { padding-top: 2rpx; }
 .outsource-view-row button.active {
   border-color: #bfdbfe;
   background: #eff6ff;
@@ -515,29 +594,26 @@ onMounted(loadOrderCenter)
 }
 .outsource-summary {
   min-height: 74rpx;
-  padding: 0 12rpx 0 18rpx;
+  padding: 10rpx 12rpx;
   border: 1rpx solid #dbe4ef;
   border-radius: 13rpx;
   background: #f8fafc;
   display: flex;
   align-items: center;
-  gap: 28rpx;
+  gap: 9rpx;
 }
-.outsource-summary > view { display: flex; align-items: baseline; gap: 7rpx; }
-.outsource-summary > view text:first-child { font-size: 29rpx; font-weight: 900; }
-.outsource-summary > view text:last-child { color: #64748b; font-size: 20rpx; }
-.outsource-summary button {
-  width: auto;
-  height: 52rpx;
-  margin-left: auto;
-  padding: 0 10rpx;
-  background: transparent;
-  color: #475569;
-  display: flex;
-  align-items: center;
-  gap: 5rpx;
-  font-size: 20rpx;
+.outsource-summary > view {
+  min-width: 0;
+  flex: 1;
+  padding: 10rpx 12rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 9rpx;
+  background: #fff;
+  display: grid;
+  gap: 3rpx;
 }
+.outsource-summary > view text:first-child { color: #64748b; font-size: 19rpx; }
+.outsource-summary > view text:last-child { font-size: 28rpx; line-height: 1.15; font-weight: 900; }
 .outsource-state {
   padding: 34rpx 22rpx;
   border: 1rpx dashed #cbd5e1;
@@ -583,27 +659,53 @@ onMounted(loadOrderCenter)
 .outsource-batches { padding: 10rpx; border-top: 1rpx solid #e2e8f0; background: #f4f7fb; display: grid; gap: 10rpx; }
 .outsource-batch { overflow: hidden; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; }
 .outsource-batch-head { padding: 14rpx 16rpx; background: #f8fafc; }
-.outsource-batch-head > text:nth-child(2) { font-size: 25rpx; font-weight: 900; }
+.outsource-batch-head > view { min-width: 0; display: grid; gap: 3rpx; }
+.outsource-batch-head > view text:first-child { overflow: hidden; font-size: 23rpx; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.outsource-batch-head > view text:last-child { overflow: hidden; color: #64748b; font-size: 18rpx; text-overflow: ellipsis; white-space: nowrap; }
 .outsource-orders { padding: 10rpx; border-top: 1rpx solid #e2e8f0; display: grid; gap: 10rpx; }
 .outsource-order-card {
   width: 100%;
-  padding: 17rpx;
+  min-height: 116rpx;
+  padding: 14rpx;
   border: 1rpx solid #d7e0ea;
-  border-left: 5rpx solid #3f7866;
-  border-radius: 12rpx;
+  border-radius: 8rpx;
   background: #fff;
+  display: grid;
+  grid-template-columns: 54rpx minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12rpx;
   text-align: left;
   box-sizing: border-box;
 }
-.outsource-order-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
-.outsource-order-title { min-width: 0; display: grid; gap: 5rpx; }
-.outsource-order-title text:first-child { color: #64748b; font-size: 19rpx; }
-.outsource-order-title text:last-child {
-  color: #0f172a;
-  font-size: 25rpx;
-  font-weight: 900;
-  line-height: 1.35;
-  word-break: break-all;
+.outsource-order-card:active { background: #f5faf7; border-color: #8fb9a8; }
+.outsource-order-icon {
+  width: 50rpx;
+  height: 50rpx;
+  border: 1rpx solid #bdd8cd;
+  border-radius: 8rpx;
+  background: #eef7f3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.outsource-order-main,
+.outsource-order-side,
+.outsource-order-type { min-width: 0; }
+.outsource-order-main { display: grid; gap: 7rpx; }
+.outsource-order-title { display: flex; align-items: center; gap: 7rpx; min-width: 0; white-space: nowrap; }
+.outsource-order-title text:first-child { flex: none; color: #64748b; font-size: 19rpx; font-weight: 700; }
+.outsource-order-title text:nth-child(2) { overflow: hidden; color: #0f172a; font-size: 24rpx; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.outsource-order-title .outsource-status { flex: none; }
+.outsource-order-meta { display: flex; align-items: center; gap: 10rpx; overflow: hidden; color: #64748b; font-size: 19rpx; white-space: nowrap; }
+.outsource-order-meta text { overflow: hidden; text-overflow: ellipsis; }
+.outsource-order-meta text + text::before { content: '·'; margin-right: 10rpx; color: #a0acb8; }
+.outsource-order-side { display: grid; justify-items: end; gap: 4rpx; overflow: hidden; color: #2f705b; font-size: 18rpx; white-space: nowrap; }
+.outsource-order-type { display: flex; align-items: baseline; gap: 5rpx; overflow: hidden; }
+.outsource-order-type text:first-child { flex: none; color: #64748b; font-size: 18rpx; }
+.outsource-order-type text:last-child { overflow: hidden; color: #2f705b; font-size: 20rpx; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (min-width: 600px) {
+  .outsource-order-card { grid-template-columns: 54rpx minmax(280rpx, 1fr) auto; }
 }
 .outsource-status {
   flex: none;
@@ -629,18 +731,6 @@ onMounted(loadOrderCenter)
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.outsource-order-meta { margin-top: 11rpx; display: flex; flex-wrap: wrap; gap: 8rpx; }
-.outsource-order-meta text { padding: 5rpx 10rpx; border-radius: 7rpx; background: #f1f5f9; color: #475569; font-size: 19rpx; }
-.outsource-order-foot {
-  margin-top: 13rpx;
-  padding-top: 12rpx;
-  border-top: 1rpx solid #eef2f7;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 12rpx;
-  color: #64748b;
-  font-size: 19rpx;
 }
 .outsource-order-foot text:first-child { color: #285e4e; font-weight: 800; }
 .outsource-order-foot text:last-child { color: #2563eb; font-weight: 800; }
