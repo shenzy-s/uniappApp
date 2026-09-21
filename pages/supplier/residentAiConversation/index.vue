@@ -33,7 +33,7 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">供应商待办事项</text>
-            <button class="small-btn" :disabled="roleQueueLoading || supplierExceptionLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
+            <button class="small-btn app-refresh-button" :disabled="roleQueueLoading || supplierExceptionLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
@@ -59,7 +59,7 @@
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ supplierTodoTotal ? `${supplierTodoTotal} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="roleQueueLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
+              <button class="small-btn app-refresh-button" :disabled="roleQueueLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -260,7 +260,7 @@
                   <text>已归档对账</text>
                   <text>{{ archivedReconcileLoading ? '正在读取' : `${filteredArchivedReconcileRows.length} 张对账单，可预览或下载 Excel` }}</text>
                 </view>
-                <button class="small-btn" :disabled="archivedReconcileLoading" @click="loadArchivedReconcileRows">刷新</button>
+              <button class="small-btn app-refresh-button" :disabled="archivedReconcileLoading" @click="loadArchivedReconcileRows"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
               </view>
               <view class="archived-reconcile-tools">
                 <picker :range="archivedReconcileMonthOptions" :value="archivedReconcileMonthIndex" @change="changeArchivedReconcileMonth">
@@ -313,7 +313,7 @@
               <text class="order-subtitle">待办显示待报价和待接单；待发货订单按模号分组查看。</text>
             </view>
             <view class="order-actions">
-              <button class="small-btn" :disabled="orderLoading" @click="loadSupplierOrders">
+              <button class="small-btn app-refresh-button" :disabled="orderLoading" @click="loadSupplierOrders">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>

@@ -10,7 +10,7 @@
         <text class="dashboard-title">{{ dashboardTitle }}</text>
         <text class="dashboard-subtitle">MULTI-MOLD COLLABORATION CONTROL CENTER</text>
       </view>
-      <button class="header-btn" :disabled="loading" @click="loadDashboard(true)">刷新</button>
+      <button class="header-btn app-refresh-button" :disabled="loading" @click="loadDashboard(true)"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
     </view>
 
     <scroll-view scroll-y class="screen-scroll" refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="handlePullRefresh">

@@ -40,7 +40,7 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">设计人员待办事项</text>
-            <button class="small-btn" :disabled="todoRefreshing" @click="loadTodoData">
+            <button class="small-btn app-refresh-button" :disabled="todoRefreshing" @click="loadTodoData">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
@@ -52,7 +52,7 @@
                 <text class="panel-title">品质分发待办</text>
                 <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchStatusSummary }}</text>
               </view>
-              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+              <button class="small-btn app-refresh-button" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -168,7 +168,7 @@
                 <text class="panel-subtitle">{{ drawingAnomalySubtitle }}</text>
               </view>
               <view class="panel-actions">
-                <button class="small-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+              <button class="small-btn app-refresh-button" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
                 </button>
@@ -225,7 +225,7 @@
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+              <button class="small-btn app-refresh-button" :disabled="roleQueueLoading" @click="loadRoleQueue">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -282,8 +282,9 @@
                 <text class="panel-title">设计人员订单中心</text>
                 <text class="panel-subtitle">{{ designOrderGroups.length }} 个模号分组，{{ orderRows.length }} 个单据</text>
               </view>
-              <button class="icon-refresh" :disabled="orderLoading" @click="loadDesignOrders">
+              <button class="icon-refresh app-refresh-button" :disabled="orderLoading" @click="loadDesignOrders">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 
@@ -805,7 +806,7 @@
           </picker>
           <button class="dialog-primary-btn" :disabled="dialogOrderLoading" @click="applyDialogOrderQuery">查询</button>
           <button class="dialog-light-btn" :disabled="dialogOrderLoading" @click="resetDialogOrderQuery">重置</button>
-          <button class="dialog-icon-btn" :disabled="dialogOrderLoading" @click="loadDialogDesignOrders"><uni-icons type="refreshempty" size="17" color="#334155" /></button>
+          <button class="dialog-icon-btn app-refresh-button" :disabled="dialogOrderLoading" @click="loadDialogDesignOrders"><uni-icons type="refreshempty" size="17" color="#334155" /><text>刷新</text></button>
         </view>
         <scroll-view class="dialog-table-scroll" scroll-x scroll-y>
           <view v-if="dialogOrderError" class="dialog-error">{{ dialogOrderError }}</view>
@@ -852,7 +853,7 @@
           <button class="dialog-primary-btn" :disabled="densityLoading" @click="applyDensityQuery">查询</button>
           <button class="dialog-light-btn" :disabled="densityLoading" @click="resetDensityQuery">重置</button>
           <button class="dialog-outline-btn" @click="startCreateDensity"><uni-icons type="plusempty" size="15" color="#2563eb" /><text>新增</text></button>
-          <button class="dialog-icon-btn" :disabled="densityLoading" @click="loadDensityRows"><uni-icons type="refreshempty" size="17" color="#334155" /></button>
+          <button class="dialog-icon-btn app-refresh-button" :disabled="densityLoading" @click="loadDensityRows"><uni-icons type="refreshempty" size="17" color="#334155" /><text>刷新</text></button>
         </view>
         <view v-if="densityEditing" class="density-form">
           <input v-model="densityForm.material" placeholder="材质" />
@@ -948,7 +949,7 @@
                 <text>审批流程</text>
                 <text>{{ designApprovalProcessCodeLabel(activeDesignApprovalType) }}</text>
               </view>
-              <button class="dialog-light-btn" :disabled="approvalConfigLoading" @click="loadDesignApprovalConfig">{{ approvalConfigLoading ? '读取中' : '刷新流程' }}</button>
+          <button class="dialog-light-btn app-refresh-button" :disabled="approvalConfigLoading" @click="loadDesignApprovalConfig"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ approvalConfigLoading ? '读取中' : '刷新流程' }}</text></button>
             </view>
             <view v-if="approvalConfigError" class="approval-error">{{ approvalConfigError }}</view>
             <view v-else-if="approvalConfigLoading && !approvalNodes.length" class="approval-empty">正在读取审批流程...</view>

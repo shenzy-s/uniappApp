@@ -54,7 +54,7 @@
               <text class="processor-page-title">加工商待办事项</text>
               <text class="processor-page-subtitle">{{ processorTodoSummaryText }}</text>
             </view>
-            <button class="small-action" :disabled="loading || processorTodoLoading" @click="loadTodoPage">刷新</button>
+            <button class="small-action app-refresh-button" :disabled="loading || processorTodoLoading" @click="loadTodoPage"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
           </view>
 
           <view v-if="todoTaskWidgets.length" class="processor-widget-list">
@@ -103,7 +103,7 @@
                 <text>品质分发待办</text>
                 <text>{{ qualityDispatchLoading ? '正在读取' : `${qualityDispatchTodos.length} 条待处理 · 含时间节点` }}</text>
               </view>
-              <button class="small-action" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">刷新</button>
+              <button class="small-action app-refresh-button" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="qualityDispatchError" class="empty-state inline-state">
               <text>{{ qualityDispatchError }}</text>
@@ -193,7 +193,7 @@
               <text class="processor-page-subtitle">进行中的委外工单按模号分组查看，可按发货状态筛选。</text>
             </view>
             <view class="processor-page-actions">
-              <button class="small-action" :disabled="processorOrderLoading" @click="refreshOrderCenter">刷新</button>
+              <button class="small-action app-refresh-button" :disabled="processorOrderLoading" @click="refreshOrderCenter"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
               <button class="primary-action processor-top-ship-action" @click="openProcessorProductShip()">发货</button>
             </view>
           </view>

@@ -8,7 +8,7 @@
           </view></scroll-view>
           <view class="filter-row">
             <uni-data-checkbox v-model="filterStatus" mode="button" :localdata="statusOptions" selected-color="#2563eb" @change="reload" />
-            <button class="refresh-btn" @click="loadAll"><uni-icons type="refresh" size="19" color="#475569" /></button>
+      <button class="refresh-btn app-refresh-button" @click="loadAll"><uni-icons type="refresh" size="19" color="#475569" /><text>刷新</text></button>
           </view>
         </view>
       </template>

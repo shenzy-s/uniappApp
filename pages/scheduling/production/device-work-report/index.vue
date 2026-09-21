@@ -44,8 +44,9 @@
             :styles="inputStyles"
             @confirm="reloadRows"
           />
-          <button class="icon-btn" :disabled="loading" @click="reloadData">
+          <button class="icon-btn app-refresh-button" :disabled="loading" @click="reloadData">
             <uni-icons type="refresh" size="18" color="#2563eb" />
+            <text>刷新</text>
           </button>
         </view>
 
@@ -124,7 +125,7 @@
 
         <view class="date-row">
           <uni-datetime-picker v-model="reportDate" type="date" :clear-icon="false" @change="loadReport" />
-          <button class="date-btn" :disabled="reportLoading" @click="loadReport">刷新</button>
+          <button class="date-btn app-refresh-button" :disabled="reportLoading" @click="loadReport"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
         </view>
 
         <view v-if="reportLoading" class="inline-state">报工记录加载中...</view>

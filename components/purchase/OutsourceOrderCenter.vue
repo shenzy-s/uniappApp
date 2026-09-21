@@ -43,7 +43,7 @@
         <text>{{ metrics.orderCount }}</text>
         <text>委外订单</text>
       </view>
-      <button :disabled="loading" @click="loadOrderCenter">
+      <button class="app-refresh-button" :disabled="loading" @click="loadOrderCenter">
         <uni-icons type="refreshempty" size="16" color="#334155" />
         <text>{{ loading ? '同步中' : '刷新' }}</text>
       </button>
@@ -538,6 +538,8 @@ onMounted(loadOrderCenter)
   gap: 5rpx;
   font-size: 20rpx;
 }
+button.app-refresh-button { font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
+button.app-refresh-button > text { flex: 0 0 auto; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
 .outsource-state {
   padding: 34rpx 22rpx;
   border: 1rpx dashed #cbd5e1;

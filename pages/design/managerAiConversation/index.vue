@@ -48,7 +48,7 @@
                 <text class="panel-title">图纸型号异常待办</text>
                 <text class="panel-subtitle">{{ drawingAnomalySubtitle }}</text>
               </view>
-              <button class="small-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+              <button class="small-btn app-refresh-button" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -103,7 +103,7 @@
                 <text class="panel-title">审批工具</text>
                 <text class="panel-subtitle">{{ managerLabel }}审批待处理 {{ approvalToolRows.length }} / {{ approvalTotalText }}</text>
               </view>
-              <button class="small-btn" :disabled="approvalLoading" @click="loadApprovalInbox">
+              <button class="small-btn app-refresh-button" :disabled="approvalLoading" @click="loadApprovalInbox">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -148,7 +148,7 @@
                 <text class="panel-subtitle">查看本人已处理的审批及处理意见</text>
               </view>
               <view class="panel-actions">
-                <button class="small-btn" :disabled="approvalHistoryLoading" @click="loadApprovalHistory">
+              <button class="small-btn app-refresh-button" :disabled="approvalHistoryLoading" @click="loadApprovalHistory">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
                 </button>
@@ -189,7 +189,7 @@
                 <text class="panel-title">品质分发待办</text>
                 <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchStatusSummary }}</text>
               </view>
-              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+              <button class="small-btn app-refresh-button" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -306,11 +306,11 @@
                   <text class="panel-subtitle">{{ visibleRoleTasks.length ? `${visibleRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
                 </view>
                 <view class="panel-actions">
-                  <button v-if="managerRoleKey !== 'mold_manager'" class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
+              <button v-if="managerRoleKey !== 'mold_manager'" class="small-btn app-refresh-button" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
                     <uni-icons type="refreshempty" size="15" color="#334155" />
                     <text>ERP刷新</text>
                   </button>
-                  <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+              <button class="small-btn app-refresh-button" :disabled="roleQueueLoading" @click="loadRoleQueue">
                     <uni-icons type="refreshempty" size="15" color="#334155" />
                     <text>刷新</text>
                   </button>
@@ -353,8 +353,9 @@
                 <text class="panel-title">设计主管订单中心</text>
                 <text class="panel-subtitle">{{ designOrderGroups.length }} 个模号分组，{{ orderRows.length }} 个单据</text>
               </view>
-              <button class="icon-refresh" :disabled="orderLoading" @click="loadDesignOrders">
+              <button class="icon-refresh app-refresh-button" :disabled="orderLoading" @click="loadDesignOrders">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 
@@ -923,7 +924,7 @@
                 <text>审批流程</text>
                 <text>{{ designApprovalProcessCodeLabel(activeDesignApprovalType) }}</text>
               </view>
-              <button class="small-btn" :disabled="approvalConfigLoading" @click="loadDesignApprovalConfig">{{ approvalConfigLoading ? '读取中' : '刷新流程' }}</button>
+              <button class="small-btn app-refresh-button" :disabled="approvalConfigLoading" @click="loadDesignApprovalConfig"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ approvalConfigLoading ? '读取中' : '刷新流程' }}</text></button>
             </view>
             <view v-if="approvalConfigError" class="design-import-error">{{ approvalConfigError }}</view>
             <view v-else-if="approvalConfigLoading && !approvalNodes.length" class="design-import-empty">正在读取审批流程...</view>
@@ -1455,7 +1456,7 @@
           <button class="dialog-primary-btn" :disabled="densityLoading" @click="applyDensityQuery">查询</button>
           <button class="dialog-light-btn" :disabled="densityLoading" @click="resetDensityQuery">重置</button>
           <button class="dialog-outline-btn" @click="startCreateDensity"><uni-icons type="plusempty" size="15" color="#2563eb" /><text>新增</text></button>
-          <button class="dialog-icon-btn" :disabled="densityLoading" @click="loadDensityRows"><uni-icons type="refreshempty" size="17" color="#334155" /></button>
+          <button class="dialog-icon-btn app-refresh-button" :disabled="densityLoading" @click="loadDensityRows"><uni-icons type="refreshempty" size="17" color="#334155" /><text>刷新</text></button>
         </view>
         <view v-if="densityEditing" class="density-form">
           <input v-model="densityForm.material" placeholder="材质" />

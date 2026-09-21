@@ -146,8 +146,9 @@
               <button class="primary-btn action-btn" :disabled="previewLoading || !selectedOrder" @click="generatePreview">
                 {{ previewLoading ? batchProgressText : generateButtonText }}
               </button>
-              <button class="soft-btn action-btn" :disabled="recommendLoading || !canRecommend" @click="fetchRecommendation">
-                {{ recommendLoading ? '建议中...' : '刷新模式建议' }}
+              <button class="soft-btn action-btn app-refresh-button" :disabled="recommendLoading || !canRecommend" @click="fetchRecommendation">
+                <uni-icons type="refreshempty" size="15" color="#2563eb" />
+                <text>{{ recommendLoading ? '建议中...' : '刷新模式建议' }}</text>
               </button>
             </view>
             <view class="action-row">
@@ -367,9 +368,10 @@
                       <uni-icons type="down" size="13" color="#94a3b8" />
                     </view>
                   </picker>
-                  <button v-if="section.value === 'history'" class="result-refresh-btn" :disabled="loading" @click.stop="refreshSection(section.value)">
-                    刷新
-                  </button>
+                <button v-if="section.value === 'history'" class="result-refresh-btn app-refresh-button" :disabled="loading" @click.stop="refreshSection(section.value)">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
                 </view>
               </view>
               <view v-if="!section.rows.length" class="section-empty">

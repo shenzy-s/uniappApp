@@ -41,7 +41,7 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">排产人员待办事项</text>
-            <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+            <button class="small-btn app-refresh-button" :disabled="roleQueueLoading" @click="loadRoleQueue">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
@@ -117,8 +117,9 @@
                 <text class="panel-title">排产工单中心</text>
                 <text class="panel-subtitle">按排产人员身份读取 ERP 已排产工单和工序明细。</text>
               </view>
-              <button class="icon-refresh" :disabled="orderLoading" @click="loadProductionOrders">
+              <button class="icon-refresh app-refresh-button" :disabled="orderLoading" @click="loadProductionOrders">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 
@@ -681,7 +682,7 @@
               <uni-icons type="search" size="17" color="#64748b" />
               <input v-model="pickerSearch" confirm-type="search" placeholder="搜索工单 / 模具 / 零件 / 设备" @confirm="searchPickerItems" />
               <button v-if="pickerSearch" @click="clearPickerSearch"><uni-icons type="closeempty" size="18" color="#94a3b8" /></button>
-              <button v-else :disabled="orderLoading" @click="searchPickerItems"><uni-icons type="reload" size="18" color="#64748b" /></button>
+                <button v-else class="app-refresh-button" :disabled="orderLoading" @click="searchPickerItems"><uni-icons type="reload" size="18" color="#64748b" /><text>刷新</text></button>
             </view>
             <view class="picker-list-head">
               <text>{{ pickerMode === 'workOrder' ? '工单候选' : '机台候选' }}</text>
@@ -790,8 +791,9 @@
                 <uni-icons type="down" size="12" color="#64748b" />
               </button>
             </view>
-            <button class="gantt-filter-refresh" :disabled="ganttLoading || ganttBarsLoading" @click="reloadGanttView">
+            <button class="gantt-filter-refresh app-refresh-button" :disabled="ganttLoading || ganttBarsLoading" @click="reloadGanttView">
               <uni-icons type="refreshempty" size="15" color="#0f172a" />
+              <text>刷新</text>
             </button>
           </view>
         </view>
@@ -962,7 +964,7 @@
             <uni-icons type="closeempty" size="13" color="#2563eb" />
           </button>
           <text class="readonly-chip">只读查看</text>
-          <button class="machine-reload" :disabled="machineLoading" @click="reloadMachineSchedule"><uni-icons type="reload" size="16" color="#334155" /><text>刷新</text></button>
+          <button class="machine-reload app-refresh-button" :disabled="machineLoading" @click="reloadMachineSchedule"><uni-icons type="reload" size="16" color="#334155" /><text>刷新</text></button>
           <view class="machine-pager">
             <button :disabled="machineLoading || machinePage <= 1" @click="changeMachinePage(machinePage - 1)"><uni-icons type="left" size="13" color="#64748b" /></button>
             <text>{{ machinePage }}</text>
@@ -1132,7 +1134,7 @@
             <text>撤销原因</text>
             <input v-model="undoReason" placeholder="说明为什么撤销" />
           </view>
-          <button class="undo-reload-btn" :disabled="undoLoading || undoSaving" @click="reloadUndoScheduleRows">
+          <button class="undo-reload-btn app-refresh-button" :disabled="undoLoading || undoSaving" @click="reloadUndoScheduleRows">
             <uni-icons type="refreshempty" size="15" color="#334155" />
             <text>刷新</text>
           </button>
@@ -1361,7 +1363,7 @@
               </button>
             </view>
             <button :disabled="routeAdjustInitLoading" @click="initializeRouteAdjust">{{ routeAdjustInitLoading ? '初始化中...' : '初始化路线' }}</button>
-            <button :disabled="routeAdjustDetailLoading || !routeAdjustSelectedWorkId" @click="refreshRouteAdjustDetail">刷新当前</button>
+          <button class="app-refresh-button" :disabled="routeAdjustDetailLoading || !routeAdjustSelectedWorkId" @click="refreshRouteAdjustDetail"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新当前</text></button>
             <button @click="closeRouteAdjustDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
           </view>
         </view>
@@ -1829,9 +1831,10 @@
         <view class="drawer-section">
           <view class="drawer-section-title">
             <view class="drawer-section-title-copy"><uni-icons type="chatbubble" size="17" color="#64748b" /><text>历史记录</text></view>
-            <button class="history-refresh" :disabled="historyRefreshing" @click.stop="refreshHistorySessions">
-              <uni-icons :class="{ 'history-refresh-icon': historyRefreshing }" type="refreshempty" size="17" color="#2563eb" />
-            </button>
+              <button class="history-refresh app-refresh-button" :disabled="historyRefreshing" @click.stop="refreshHistorySessions">
+                <uni-icons :class="{ 'history-refresh-icon': historyRefreshing }" type="refreshempty" size="17" color="#2563eb" />
+                <text>刷新</text>
+              </button>
           </view>
           <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
           <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
@@ -2643,9 +2646,10 @@
         </view>
         <view class="preplan-mini-footer">
           <button :disabled="preplanMoldDueRefreshing" @click="closePreplanMoldDueEditor">取消</button>
-          <button class="active" :disabled="preplanMoldDueRefreshing || !preplanMoldDueEditor.dueDate" @click="refreshPreplanMoldDueSuggestions">
-            {{ preplanMoldDueRefreshing ? '按新交期正排中...' : '确认并刷新建议' }}
-          </button>
+            <button class="active app-refresh-button" :disabled="preplanMoldDueRefreshing || !preplanMoldDueEditor.dueDate" @click="refreshPreplanMoldDueSuggestions">
+              <uni-icons type="refreshempty" size="15" color="#ffffff" />
+              <text>{{ preplanMoldDueRefreshing ? '按新交期正排中...' : '确认并刷新建议' }}</text>
+            </button>
         </view>
       </view>
     </uni-popup>

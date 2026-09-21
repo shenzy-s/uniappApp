@@ -5,7 +5,7 @@ import { test } from 'node:test'
 const source = readFileSync(new URL('../pages/production/aiConversation/index.vue', import.meta.url), 'utf8')
 
 test('planner history drawer can refresh the sidebar session list', () => {
-  assert.match(source, /class="history-refresh"[\s\S]*?@click\.stop="refreshHistorySessions"/)
+  assert.match(source, /class="history-refresh app-refresh-button"[\s\S]*?@click\.stop="refreshHistorySessions"[\s\S]*?<text>刷新<\/text>/)
   assert.match(source, /const historyRefreshing = ref\(false\)/)
   assert.match(source, /async function refreshHistorySessions\(\) \{[\s\S]*?await syncSidebarSummaries\(\)/)
 })

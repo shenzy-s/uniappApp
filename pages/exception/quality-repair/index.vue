@@ -6,7 +6,7 @@
           <text class="page-title">品质异常处理</text>
           <text class="page-subtitle">与 Web 共用同一整修单、状态和操作接口</text>
         </view>
-        <button class="head-btn" :disabled="loading || submitting" @click="refreshPage">刷新</button>
+      <button class="head-btn app-refresh-button" :disabled="loading || submitting" @click="refreshPage"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
       </view>
 
       <view v-if="!repairId" class="content">

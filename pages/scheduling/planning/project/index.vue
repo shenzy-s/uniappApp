@@ -44,8 +44,9 @@
             :styles="inputStyles"
             @confirm="reloadRows"
           />
-          <button class="icon-btn" @click="reloadData">
+          <button class="icon-btn app-refresh-button" @click="reloadData">
             <uni-icons type="refresh" size="18" color="#2563eb" />
+            <text>刷新</text>
           </button>
         </view>
       </view>

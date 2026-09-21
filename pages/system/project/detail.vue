@@ -24,7 +24,7 @@
       </view>
 
       <view class="progress-card">
-        <view class="section-head"><text>项目进度</text><button class="icon-btn" @click="reloadAll"><uni-icons type="refresh" size="19" color="#2563eb" /></button></view>
+        <view class="section-head"><text>项目进度</text><button class="icon-btn app-refresh-button" @click="reloadAll"><uni-icons type="refresh" size="19" color="#2563eb" /><text>刷新</text></button></view>
         <view class="progress-main">
           <view class="progress-ring" :style="{ background: `conic-gradient(#2563eb ${progressValue * 3.6}deg, #e8eef7 0deg)` }">
             <view class="progress-ring-inner"><text>{{ progressValue }}%</text><text>总进度</text></view>
@@ -48,7 +48,7 @@
         <view class="content-actions">
           <button v-if="activeTab === 'nodes' && canNodeAdd" class="text-btn" @click="openNodeForm()">新增节点</button>
           <button v-if="activeTab === 'amounts' && canMoldEdit" class="text-btn" @click="openAmountForm()">新增金额</button>
-          <button class="icon-btn" @click="reloadActive"><uni-icons type="refresh" size="18" color="#2563eb" /></button>
+          <button class="icon-btn app-refresh-button" @click="reloadActive"><uni-icons type="refresh" size="18" color="#2563eb" /><text>刷新</text></button>
         </view>
       </view>
 

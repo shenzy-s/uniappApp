@@ -2,7 +2,7 @@
   <view class="summary-panel">
     <view class="panel-head">
       <view><text>采购工作台</text><text>按模具项目加载，详情按需读取</text></view>
-      <button :disabled="loading" @click="refresh"><uni-icons type="refreshempty" size="17" color="#344054" /></button>
+      <button class="app-refresh-button" :disabled="loading" @click="refresh"><uni-icons type="refreshempty" size="17" color="#344054" /><text>刷新</text></button>
     </view>
     <purchase-todo-metrics :summary="summary" />
     <view class="search">
@@ -186,4 +186,6 @@ void loadSummary()
 
 <style scoped>
 .summary-panel{display:grid;gap:14rpx}.panel-head{display:flex;align-items:center;justify-content:space-between}.panel-head>view{display:grid;gap:4rpx}.panel-head text:first-child{font-size:28rpx;font-weight:850;color:#172033}.panel-head text:last-child{font-size:20rpx;color:#667085}.panel-head button{width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d0d5dd;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center}.search{height:70rpx;padding:0 14rpx;border:1rpx solid #d0d5dd;border-radius:8rpx;background:#fff;display:flex;align-items:center;gap:10rpx}.search input{min-width:0;flex:1;font-size:22rpx}.search button{width:48rpx;height:48rpx;margin:0;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}.projects{display:grid;gap:12rpx}.state{padding:24rpx;border:1rpx dashed #cbd5e1;border-radius:8rpx;background:#fff;color:#667085;display:grid;gap:12rpx}.state.error{color:#b42318}.state button{width:auto;margin:0;padding:0 18rpx;height:56rpx;border:1rpx solid #d0d5dd;background:#fff;color:#344054;font-size:20rpx}.load-more{height:68rpx;margin:0;border:1rpx solid #b7c6dd;border-radius:8rpx;background:#fff;color:#175cd3;font-size:22rpx}.refresh-warning{padding:12rpx;color:#b54708;font-size:20rpx}.sheet-layer{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end}.mask{position:absolute;inset:0;background:rgba(16,24,40,.5)}.sheet-content{position:relative;width:100%;z-index:1}
+button.app-refresh-button { flex: 0 0 auto; width: auto; min-width: 104rpx; padding-right: 16rpx; padding-left: 16rpx; gap: 8rpx; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
+button.app-refresh-button > text { flex: 0 0 auto; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
 </style>

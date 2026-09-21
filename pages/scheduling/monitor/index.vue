@@ -9,8 +9,9 @@
         <text>{{ clockText }}</text>
         <text>{{ dateText }}</text>
       </view>
-      <button class="refresh-button" :disabled="loading" @click="loadData">
+      <button class="refresh-button app-refresh-button" :disabled="loading" @click="loadData">
         <uni-icons type="refresh" size="18" color="#00d4ff" />
+        <text>刷新</text>
       </button>
     </view>
 
