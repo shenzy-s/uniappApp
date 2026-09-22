@@ -44,7 +44,7 @@ test('mobile pages expose only the three standalone categories and two workbench
 test('manager repair uploads force the repair business contract in both API bundles', () => {
   for (const source of managerApis) {
     assert.match(source, /const requestedBusinessType = hasText\(options\.businessType\)/)
-    assert.match(source, /const businessType = sheetType === 'mold_repair' \? 'repair_other' : requestedBusinessType/)
+    assert.match(source, /const businessType = \['mold_repair', 'stock_prepare'\]\.includes\(sheetType\) \? 'repair_other' : requestedBusinessType/)
     assert.match(source, /return \{\s*\.\.\.options,\s*sheetType,\s*businessType,\s*designOrderType,\s*designOrderSubType\s*\}/)
   }
   assert.match(managerPage, /function prepareRepairUpload\(\)\s*\{\s*designBusinessType\.value = 'repair_other'/)
