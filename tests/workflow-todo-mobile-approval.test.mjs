@@ -13,3 +13,18 @@ test("workflow todo approval follows the web generic approval flow", () => {
   assert.match(pageSource, /OutsourcePricingDetail/, "outsource approval should render internal pricing before approval actions");
   assert.match(pageSource, /canSubmitApproval/, "outsource approval should remain disabled until pricing detail is available");
 });
+
+test("attached delivery approval selects and submits the final expected date", () => {
+  assert.match(pageSource, /nodeCode\.toUpperCase\(\)[\s\S]*?ATTACHED_ORDER_DELIVERY_APPROVAL/, "the delivery field should be scoped to the attached delivery node");
+  assert.match(pageSource, /v-if="isAttachedDeliveryApproval"[\s\S]*?最终要求到货日期[\s\S]*?<picker mode="date"/, "the approval form should render a date picker for this node");
+  assert.match(pageSource, /approveForm\.expectedDate = localTodayText\(\)/, "the date picker should default to the local current date whenever the detail opens");
+  assert.match(pageSource, /action === 'approve'[\s\S]*?isAttachedDeliveryApproval\.value[\s\S]*?!approveForm\.expectedDate/, "approval should reject an empty required date before calling the API");
+  assert.match(pageSource, /payload\.expectedDate = approveForm\.expectedDate/, "approval should send expectedDate to the workflow API");
+});
+
+test("attached costing todo opens the ERP-parity mobile costing sheet", () => {
+  assert.match(pageSource, /AttachedOrderCostingPopup/, "workflow todo should mount the costing sheet");
+  assert.match(pageSource, /businessType, row\.business_type\)\.toLowerCase\(\) === 'purchase_attached_order_costing'/, "costing todos should be identified by their business type");
+  assert.match(pageSource, /attachedOrderCostingPopup\.value\?\.open\(todoId \|\| taskId,[\s\S]*?taskId,[\s\S]*?readOnly: mode !== 'approve'/, "view and process actions should open the sheet with the correct access mode");
+  assert.match(pageSource, /function handleAttachedOrderCostingUpdated\(\)[\s\S]*?reload\(\)/, "completed costing tasks should refresh the todo list");
+});
