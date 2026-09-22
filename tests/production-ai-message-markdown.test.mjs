@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const source = readFileSync(new URL('../pages/production/aiConversation/index.vue', import.meta.url), 'utf8')
+const plannerApi = readFileSync(new URL('../pages/production/api/production/plannerAiConversation.js', import.meta.url), 'utf8')
 
 test('planner history drawer can refresh the sidebar session list', () => {
   assert.match(source, /class="history-refresh"[\s\S]*?@click\.stop="refreshHistorySessions"/)
@@ -69,6 +70,36 @@ test('cost sheet preplan due dialog defaults to operation planning on every open
   assert.match(source, /\{ label: '按工序（默认）', value: 'operation' \}/)
   assert.match(source, /function requestCostSheetPreplanOptions\(\)[\s\S]*costSheetPreplanGranularity\.value = 'operation'/)
   assert.match(source, /preplanGranularity: costSheetPreplanGranularity\.value \|\| 'operation'/)
+})
+
+test('mobile cost sheet auto preplan matches web mold due guard and payload', () => {
+  assert.match(source, /function costSheetPreviewMissingMoldDueNos\(preview = \{\}\)/)
+  assert.match(source, /openCostSheetPreview\(preview\)[\s\S]*请先填写模具交期/)
+  assert.match(source, /moldDueOverrides: costSheetPreviewMoldDueTimes\(preview\)/)
+  assert.match(source, /function persistCostSheetMoldDueTimes\(\)[\s\S]*moldDueTimes:/)
+  assert.match(source, /costSheetSetMoldDueDate[\s\S]*persistCostSheetMoldDueTimes\(\)/)
+  assert.match(plannerApi, /moldDueOverrides,\s*mold_due_overrides: moldDueOverrides/)
+  assert.match(plannerApi, /preplanGranularity: options\.preplanGranularity \|\| options\.preplan_granularity \|\| 'operation'/)
+})
+
+test('mobile cost sheet outsource errors stay in the dialog footer like web', () => {
+  assert.match(source, /v-if="costSheetOutsourceError" class="preview-dialog-error"/)
+  const outsourceHandler = source.slice(
+    source.indexOf('async function launchSelectedCostSheetOutsource'),
+    source.indexOf('function costSheetVisibleColumns', source.indexOf('async function launchSelectedCostSheetOutsource'))
+  )
+  assert.match(outsourceHandler, /costSheetOutsourceError\.value = error\?\.message \|\| '提交委外预排产失败'/)
+  assert.doesNotMatch(outsourceHandler, /toast\.error/)
+})
+
+test('mobile cost sheet outsource success appends the backend assistant receipt', () => {
+  const outsourceHandler = source.slice(
+    source.indexOf('async function launchSelectedCostSheetOutsource'),
+    source.indexOf('function costSheetVisibleColumns', source.indexOf('async function launchSelectedCostSheetOutsource'))
+  )
+  assert.match(outsourceHandler, /partOutsourceSubmittedDetails/)
+  assert.match(outsourceHandler, /await persistAssistantMessage\(/)
+  assert.match(outsourceHandler, /responseData\.message[\s\S]*提前委外数据/)
 })
 
 test('production preplan result mirrors web receipt and resource suggestion summaries', () => {
