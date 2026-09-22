@@ -1156,9 +1156,9 @@ test('design AI preview uses the defined row accessor and keeps nested widget ro
 })
 
 test('all design steel reprice callers send mold scope and use shared response parsing', () => {
-  assert.match(uploadSource, /moldCode:\s*designUploadMoldCode\(currentCard\)/)
+  assert.match(uploadSource, /moldCode:\s*(?:stockPrepare\s*\?\s*null\s*:\s*)?designUploadMoldCode\(currentCard\)/)
   for (const source of [aiSource, managerSource]) {
-    assert.match(source, /moldCode:\s*firstText\(authority\.moldNo, values\.moldCode, values\.mold_code, values\.moldNo, values\.mold_no\)/)
+    assert.match(source, /moldCode:\s*(?:sheetType === 'stock_prepare'\s*\?\s*null\s*:\s*)?firstText\(authority\.moldNo, values\.moldCode, values\.mold_code, values\.moldNo, values\.mold_no\)/)
     assert.match(source, /designUploadRepriceResult\(response\)/)
   }
   assert.match(uploadSource, /designUploadRepriceResult\(response\)/)

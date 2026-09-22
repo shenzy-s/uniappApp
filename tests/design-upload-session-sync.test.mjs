@@ -111,6 +111,15 @@ test('standalone upload page guards processing state and clears polling', () => 
   assert.match(uploadPage, /currentCard\.drawingProcessing/)
 })
 
+test('stock prepare uploads stay outside drawing processing and preview actions', () => {
+  assert.match(uploadPage, /!isStockPrepareSheetType\(sheetType\) && canPreviewDrawing\(item\)/)
+  assert.match(uploadPage, /const drawingProcessing = isStockPrepareSheetType\(normalizedSheetType\)\s*\? false\s*:\s*designUploadDrawingProcessing\(rawSource\)/)
+  assert.match(uploadPage, /drawingProcessingStatus: isStockPrepareSheetType\(normalizedSheetType\)\s*\? 'completed'/)
+  assert.match(designerPage, /function designImportIsProcessing\(interaction\) \{\s*if \(isStockPrepareSheetType\(designImportSheetType\(interaction\)\)\) return false/)
+  assert.match(designerPage, /const drawingProcessing = isStockPrepareSheetType\(sheetType\)\s*\? false\s*:\s*designUploadDrawingProcessing\(\{ \.\.\.data, parseResult \}\)/)
+  assert.match(designerPage, /drawingProcessingStatus: isStockPrepareSheetType\(sheetType\)\s*\? 'completed'/)
+})
+
 test('mobile confirm-import payload matches the strict Web request contract', () => {
   const submitImport = uploadPage.match(/async function submitImport\([\s\S]*?\n}\n\nfunction resolveDesignApprovalProcessCode/)?.[0]
   assert.ok(submitImport)
@@ -129,7 +138,7 @@ test('completed drawing uploads restore importability and clear the processing n
   )
   assert.match(
     uploadPage,
-    /if \(parsedCard\.drawingProcessing\) \{\s*applyCard\(parsedCard\)\s*startDrawingStatusPolling\(parsedCard\.sessionId\)/
+    /if \(parsedCard\.drawingProcessing && !isStockPrepareSheetType\(parsedCard\.sheetType\)\) \{\s*applyCard\(parsedCard\)\s*startDrawingStatusPolling\(parsedCard\.sessionId\)/
   )
   assert.match(
     uploadPage,

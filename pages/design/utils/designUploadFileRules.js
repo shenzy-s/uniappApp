@@ -18,6 +18,7 @@ export function designUploadFileValidationReason(sheetType = 'hardware', fileNam
     return ''
   }
   if (!DESIGN_UPLOAD_TABLE_EXTENSIONS.includes(extension)) return 'extension'
+  if (normalizedSheetType === 'stock_prepare') return ''
   return DESIGN_UPLOAD_FILENAME_PATTERN.test(normalizedFileName) ? '' : 'filename'
 }
 
