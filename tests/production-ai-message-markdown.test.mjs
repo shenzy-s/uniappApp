@@ -92,6 +92,16 @@ test('mobile cost sheet outsource errors stay in the dialog footer like web', ()
   assert.doesNotMatch(outsourceHandler, /toast\.error/)
 })
 
+test('mobile cost sheet outsource success appends the backend assistant receipt', () => {
+  const outsourceHandler = source.slice(
+    source.indexOf('async function launchSelectedCostSheetOutsource'),
+    source.indexOf('function costSheetVisibleColumns', source.indexOf('async function launchSelectedCostSheetOutsource'))
+  )
+  assert.match(outsourceHandler, /partOutsourceSubmittedDetails/)
+  assert.match(outsourceHandler, /await persistAssistantMessage\(/)
+  assert.match(outsourceHandler, /responseData\.message[\s\S]*提前委外数据/)
+})
+
 test('production preplan result mirrors web receipt and resource suggestion summaries', () => {
   assert.match(source, /label: '工序占用'/)
   assert.match(source, /label: '影响工单'/)

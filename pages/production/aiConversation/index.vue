@@ -12459,13 +12459,24 @@ async function launchSelectedCostSheetOutsource() {
     const responseData = record(res.data) || {}
     const submittedKeys = normalizeList(responseData.submittedPartKeys || responseData.submitted_part_keys)
       .map((item) => firstText(item).toUpperCase()).filter(Boolean)
+    const submittedDetails = normalizeList(responseData.partOutsourceDetails || responseData.part_outsource_details)
+      .map((item) => record(item))
+      .filter(Boolean)
     const previousPreview = activeCostSheetPreview.value
+    const previousDetails = normalizeList(previousPreview.partOutsourceSubmittedDetails || previousPreview.part_outsource_submitted_details)
+    const detailByKey = new Map()
+    for (const item of [...previousDetails, ...submittedDetails]) {
+      const key = firstText(item.partKey, item.part_key).toUpperCase()
+      if (key) detailByKey.set(key, item)
+    }
     const updatedPreview = {
       ...previousPreview,
       partOutsourceSubmittedKeys: Array.from(new Set([
         ...normalizeList(previousPreview.partOutsourceSubmittedKeys),
         ...(submittedKeys.length ? submittedKeys : costSheetSelectedPartKeys.value)
       ])),
+      partOutsourceSubmittedDetails: Array.from(detailByKey.values()),
+      partOutsourceDueTime: plannedDueTime,
       partOutsourceDueTimes: {
         ...record(previousPreview.partOutsourceDueTimes || previousPreview.part_outsource_due_times),
         ...partOutsourceDueTimes
@@ -12476,6 +12487,10 @@ async function launchSelectedCostSheetOutsource() {
     messages.value = messages.value.map((message) => (
       message.costSheetPreview === previousPreview ? { ...message, costSheetPreview: updatedPreview } : message
     ))
+    await persistAssistantMessage(
+      firstText(responseData.message, responseData.msg, `已发送 ${submittedKeys.length || costSheetSelectedPartKeys.value.length} 个零件的提前委外数据。`),
+      { id: `cost-sheet-part-outsource-${uploadId}-${Date.now()}` }
+    )
     closeCostSheetPreview()
     toast.showSuccessToast('已发送提前零件委外')
     syncSidebarSummaries()
