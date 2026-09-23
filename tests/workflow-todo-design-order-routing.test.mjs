@@ -130,11 +130,13 @@ test('Agent design_order_transfer state key is not treated as ERP workflow busin
   assert.equal(route.url, '')
 })
 
-test('generic todo routes only complete dedicated design tasks and does not duplicate design detail UI', () => {
-  assert.match(pageSource, /const designTarget = resolveDesignOrderApprovalRoute\(item, \{ mode, from: 'workflow-todo' \}\)/)
-  assert.match(pageSource, /if \(designTarget\.canRoute\) \{[\s\S]*?uni\.navigateTo\(\{[\s\S]*?url: designTarget\.url/)
-  assert.match(pageSource, /if \(designTarget\.isDedicatedApproval\) \{[\s\S]*?缺少任务 ID 或业务 ID[\s\S]*?return/)
-  assert.doesNotMatch(pageSource, /designOrderApi|designOrderApprovalDetail|design-material-card/)
+test('design order todo stays in the workflow detail popup instead of opening the manager workbench', () => {
+  assert.match(pageSource, /@click\.stop="openDetail\(item, 'approve'\)"/)
+  assert.match(pageSource, /async function openDetail\(row, mode = 'view'\) \{[\s\S]*?detailPopup\.value\?\.open\(\)[\s\S]*?await loadCurrentDetail\(\)/)
+  assert.match(pageSource, /const context = resolveDesignOrderTodoContext\(item, detailData\.value\)/)
+  assert.doesNotMatch(pageSource, /resolveDesignOrderApprovalRoute/)
+  assert.doesNotMatch(pageSource, /pages\/design\/managerAiConversation\/index/)
+  assert.doesNotMatch(pageSource, /url: designTarget\.url/)
 })
 
 test('generic detail loading failures render an error instead of empty flow records', () => {
@@ -144,9 +146,14 @@ test('generic detail loading failures render an error instead of empty flow reco
   assert.match(pageSource, /!detailLoading && !detailLoadError && detailMode === 'approve'/)
 })
 
-test('detail response rechecks dedicated design routing before generic content is rendered', () => {
+test('detail response keeps the generic approval popup and preserves the workflow task identity', () => {
+  const loadDetailSource = pageSource.slice(
+    pageSource.indexOf('async function loadCurrentDetail()'),
+    pageSource.indexOf('async function retryDetail()'),
+  )
   assert.match(pageSource, /const context = resolveDesignOrderTodoContext\(item, detailData\.value\)/)
-  assert.match(pageSource, /const designTarget = resolveDesignOrderApprovalRoute\(\s*\{ \.\.\.item, \.\.\.detailData\.value, businessType: context\.businessType \}/s)
-  assert.match(pageSource, /if \(designTarget\.canRoute\) \{[\s\S]*?detailPopup\.value\?\.close\(\)[\s\S]*?uni\.navigateTo\(/)
-  assert.match(pageSource, /if \(designTarget\.isDedicatedApproval\) \{[\s\S]*?缺少任务 ID 或业务 ID[\s\S]*?throw new Error/)
+  assert.match(pageSource, /approveForm\.taskId = context\.taskId \|\| approveForm\.taskId/)
+  assert.match(pageSource, /approveForm\.approvalVersion = resolveApprovalVersion\(detailData\.value, item\)/)
+  assert.match(pageSource, /await loadOutsourcePricingDetail\(\)/)
+  assert.doesNotMatch(loadDetailSource, /detailPopup\.value\?\.close\(\)|uni\.navigateTo\(/)
 })
