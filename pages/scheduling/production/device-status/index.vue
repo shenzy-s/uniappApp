@@ -70,8 +70,9 @@
             :styles="inputStyles"
             @confirm="reloadRows"
           />
-          <button class="icon-btn" :disabled="loading" @click="refreshRuntimeStatus">
+          <button class="icon-btn app-refresh-button" :disabled="loading" @click="refreshRuntimeStatus">
             <uni-icons type="refresh" size="18" color="#2563eb" />
+            <text>刷新</text>
           </button>
         </view>
 
@@ -106,7 +107,7 @@
               <text>自动报工</text>
               <text>{{ autoReportStatusText }}</text>
             </view>
-            <button class="small-btn" :disabled="loading" @click="refreshAutoReport">{{ requestSource === 'device_event' ? '执行同步并自动报工' : '刷新自动报工' }}</button>
+          <button class="small-btn app-refresh-button" :disabled="loading" @click="refreshAutoReport"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ requestSource === 'device_event' ? '执行同步并自动报工' : '刷新自动报工' }}</text></button>
           </view>
 
           <view v-if="syncErrorText" class="warning-box">{{ syncErrorText }}</view>
@@ -229,8 +230,9 @@
             :clear-icon="false"
             @change="loadHistory"
           />
-          <button class="history-refresh" :disabled="historyLoading" @click="loadHistory">
+          <button class="history-refresh app-refresh-button" :disabled="historyLoading" @click="loadHistory">
             <uni-icons type="refresh" size="16" color="#2563eb" />
+            <text>刷新</text>
           </button>
         </view>
 

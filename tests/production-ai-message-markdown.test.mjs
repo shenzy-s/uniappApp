@@ -6,7 +6,7 @@ const source = readFileSync(new URL('../pages/production/aiConversation/index.vu
 const plannerApi = readFileSync(new URL('../pages/production/api/production/plannerAiConversation.js', import.meta.url), 'utf8')
 
 test('planner history drawer can refresh the sidebar session list', () => {
-  assert.match(source, /class="history-refresh"[\s\S]*?@click\.stop="refreshHistorySessions"/)
+  assert.match(source, /class="history-refresh app-refresh-button"[\s\S]*?@click\.stop="refreshHistorySessions"[\s\S]*?<text>刷新<\/text>/)
   assert.match(source, /const historyRefreshing = ref\(false\)/)
   assert.match(source, /async function refreshHistorySessions\(\) \{[\s\S]*?await syncSidebarSummaries\(\)/)
 })
@@ -70,6 +70,17 @@ test('cost sheet preplan due dialog defaults to operation planning on every open
   assert.match(source, /\{ label: '按工序（默认）', value: 'operation' \}/)
   assert.match(source, /function requestCostSheetPreplanOptions\(\)[\s\S]*costSheetPreplanGranularity\.value = 'operation'/)
   assert.match(source, /preplanGranularity: costSheetPreplanGranularity\.value \|\| 'operation'/)
+})
+
+test('mobile preplan mode dialog matches web and leaves due dates to the outsource card', () => {
+  const dialog = source.slice(
+    source.indexOf('<uni-popup ref="costSheetDueDialog"'),
+    source.indexOf('<uni-popup ref="preplanDialog"', source.indexOf('<uni-popup ref="costSheetDueDialog"'))
+  )
+  assert.match(dialog, /cost-sheet-due-title">选择预排方式/)
+  assert.doesNotMatch(dialog, /<picker mode="date"/)
+  assert.doesNotMatch(dialog, /<picker mode="time"/)
+  assert.match(source, /plannedDueTime: ''[\s\S]*preplanGranularity: costSheetPreplanGranularity\.value/)
 })
 
 test('mobile cost sheet auto preplan matches web mold due guard and payload', () => {

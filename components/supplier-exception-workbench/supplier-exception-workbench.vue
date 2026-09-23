@@ -8,7 +8,7 @@
         <text>供应商异常协同</text>
         <text>{{ loading ? '正在读取 ERP' : `进行中 ${activeCards.length} 项 · 已归档 ${archivedCards.length} 项` }}</text>
       </view>
-      <button class="exception-small-btn" :disabled="loading" @click="emit('refresh')">
+      <button class="exception-small-btn app-refresh-button" :disabled="loading" @click="emit('refresh')">
         <uni-icons type="refreshempty" size="14" color="#334155" />
         <text>刷新</text>
       </button>
@@ -378,6 +378,8 @@ function hasSourceEvidence(card = {}) {
 .exception-panel-copy text:first-child { font-size:26rpx; font-weight:900; color:#172033; }
 .exception-panel-copy text:last-child { color:#64748b; font-size:20rpx; }
 .exception-small-btn { width:auto; min-width:0; height:52rpx; margin:0; padding:0 10rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; white-space:nowrap; display:flex; align-items:center; gap:5rpx; }
+button.app-refresh-button { font-size:20rpx!important; font-weight:700; line-height:1!important; }
+button.app-refresh-button > text { flex:0 0 auto; font-size:20rpx!important; font-weight:700; line-height:1!important; white-space:nowrap; }
 .exception-small-btn::after,.exception-card-head::after,.exception-filter-tabs button::after,.exception-tax-field button::after,.exception-actions button::after { border:0; }
 .exception-panel-body { padding:0 18rpx 18rpx; border-top:1rpx solid #f8dddd; }
 .exception-filter-tabs { display:flex; gap:12rpx; padding:12rpx 0 14rpx; }

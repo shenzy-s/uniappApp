@@ -1,8 +1,15 @@
-const APP_TOAST_MAX_LENGTH = 18
+// Native icon toasts only leave room for about seven CJK characters.
+const TEXT_TOAST_MAX_LENGTH = 18
+const ICON_TOAST_MAX_LENGTH = 7
 let toastGuardInstalled = false
 
 function normalizeNoticeText(value) {
   return value == null ? '' : String(value).trim()
+}
+
+function shouldUseNoticeModal(text, icon = 'none') {
+  const maxLength = icon === 'none' ? TEXT_TOAST_MAX_LENGTH : ICON_TOAST_MAX_LENGTH
+  return text.length > maxLength || /[\r\n]/.test(text)
 }
 
 export function showPlatformNotice(title, options = {}) {
@@ -12,7 +19,7 @@ export function showPlatformNotice(title, options = {}) {
   const icon = options.icon || 'none'
   const duration = Number(options.duration || 2200)
 
-  if (text.length > APP_TOAST_MAX_LENGTH || /[\r\n]/.test(text)) {
+  if (shouldUseNoticeModal(text, icon)) {
     uni.showModal({
       title: options.modalTitle || (icon === 'error' ? '操作失败' : '提示'),
       content: text,
@@ -30,7 +37,7 @@ export function showPlatformNotice(title, options = {}) {
 }
 
 export function installPlatformNoticeGuard() {
-  // #ifdef APP-PLUS
+  // #ifdef APP-PLUS || MP
   if (toastGuardInstalled || typeof uni === 'undefined' || typeof uni.showToast !== 'function') return
 
   if (typeof uni.showModal !== 'function') return
@@ -39,9 +46,10 @@ export function installPlatformNoticeGuard() {
   try {
     uni.showToast = (options = {}) => {
       const text = normalizeNoticeText(options.title)
-      if (text.length > APP_TOAST_MAX_LENGTH || /[\r\n]/.test(text)) {
+      const icon = options.icon || 'none'
+      if (shouldUseNoticeModal(text, icon)) {
         uni.showModal({
-          title: options.modalTitle || '提示',
+          title: options.modalTitle || (icon === 'error' ? '操作失败' : '提示'),
           content: text,
           showCancel: false,
           confirmText: '知道了',

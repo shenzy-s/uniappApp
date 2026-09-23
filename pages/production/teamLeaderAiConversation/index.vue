@@ -29,7 +29,7 @@
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ queueLoading && taskRows.length ? '正在刷新，当前列表已保留' : todoSubtitle }}</text>
               </view>
-              <button class="small-btn" :disabled="queueLoading" @click="loadRoleQueue">
+            <button class="small-btn app-refresh-button" :disabled="queueLoading" @click="loadRoleQueue">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>{{ queueLoading ? '刷新中' : '刷新' }}</text>
               </button>

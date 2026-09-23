@@ -5,8 +5,9 @@
         <text class="outsource-title">委外项目进度</text>
         <text class="outsource-subtitle">按模号、P 批次、委外订单展开查看零件明细；订单内可按零件已发/未发筛选。</text>
       </view>
-      <button class="outsource-refresh" :disabled="loading" title="刷新委外订单中心" @click="loadOrderCenter">
+      <button class="outsource-refresh app-refresh-button" :disabled="loading" title="刷新委外订单中心" @click="loadOrderCenter">
         <uni-icons type="refreshempty" size="16" color="#334155" />
+        <text>刷新</text>
       </button>
     </view>
 

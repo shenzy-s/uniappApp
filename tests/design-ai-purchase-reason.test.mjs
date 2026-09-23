@@ -27,7 +27,7 @@ test('AI design import requires and submits a purchase reason for repair flows',
     }
     assert.match(
       page,
-      /purchaseReason:\s*designOrderType === 'new_model' \? '' : designImportPurchaseReason\.value\.trim\(\)/,
+      /purchaseReason:\s*(?:stockPrepare \|\| )?designOrderType === 'new_model' \? '' : designImportPurchaseReason\.value\.trim\(\)/,
       'AI confirmation should send the canonical purchaseReason field'
     )
     assert.match(

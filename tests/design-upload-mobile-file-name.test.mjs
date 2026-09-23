@@ -17,7 +17,7 @@ test("design upload mobile preserves the selected file name during upload", () =
       "WeChat multipart filename should keep the selected file name so backend filename validation passes"
     );
   }
-  assert.match(apiSource, /designOrderType:\s*'new_model'/, "parse upload should send the same default design order type as the web flow");
+  assert.match(apiSource, /designOrderType:\s*normalizedSheetType === 'stock_prepare' \? 'repair_other' : 'new_model'/, "parse upload should keep the normal default and use the repair contract for stock prepare");
   assert.match(apiSource, /\/design\/upload\/ai-check/, "mobile design upload should expose the same validation endpoint as the web flow");
   assert.match(apiSource, /ERP 后端服务未连接或正在重启/, "upload failures from a stopped ERP backend should show a clear mobile message");
   assert.match(apiSource, /econnrefused\|proxy request timed out/i, "upload errors should recognize proxy/backend connectivity failures");

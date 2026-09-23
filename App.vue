@@ -7,9 +7,11 @@ import { installPlatformNoticeGuard } from './utils/platformNotice'
 export default {
 	onLaunch() {
 		console.log('App Launch')
+		// #ifdef APP-PLUS || MP
+		installPlatformNoticeGuard()
+		// #endif
 		// 仅在 App 端启动时检查版本更新，避免打扰页面内业务流。
 		// #ifdef APP-PLUS
-		installPlatformNoticeGuard()
 		checkForAppUpdateOnLaunch()
 		syncPushClientId().catch(() => {})
 		// #endif
@@ -78,6 +80,26 @@ button {
 
 button::after {
 	border: none;
+}
+
+button.app-refresh-button {
+	width: auto !important;
+	min-width: 104rpx;
+	padding-right: 16rpx !important;
+	padding-left: 16rpx !important;
+	gap: 8rpx;
+	font-size: 20rpx !important;
+	font-weight: 700;
+	line-height: 1 !important;
+	white-space: nowrap;
+}
+
+button.app-refresh-button > text {
+	flex: 0 0 auto;
+	font-size: 20rpx !important;
+	font-weight: 700;
+	line-height: 1 !important;
+	white-space: nowrap;
 }
 
 input,

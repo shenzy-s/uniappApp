@@ -46,7 +46,7 @@ test('钢料重新核价接口对齐 /design/upload/reprice', () => {
 })
 
 test('核价按行提交并回填后端返回的价格', () => {
-  assert.match(uploadPage, /sheetType: 'steel',\s*previewRows: \[payload\]/)
+  assert.match(uploadPage, /sheetType: (?:stockPrepare \? 'stock_prepare' : )?'steel',\s*previewRows: \[payload\]/)
   assert.match(uploadPage, /data\.previewRows \|\| data\.preview_rows/)
   assert.match(uploadPage, /if \(pricedRow\) Object\.assign\(item, pricedRow\)/)
 })
@@ -86,9 +86,9 @@ test('尺寸与数量变更后向后端重新核价', () => {
 })
 
 test('钢料行展示核算价格与计算过程', () => {
-  assert.match(uploadPage, /sheetType === 'steel'" class="pricing-fields"/)
+  assert.match(uploadPage, /isSteelLikeSheetType\(sheetType\)" class="pricing-fields"/)
   assert.match(uploadPage, /item\._steel_price_loading \? '核算中'/)
-  assert.match(uploadPage, /sheetType === 'steel'" class="calculation-field"/)
+  assert.match(uploadPage, /isSteelLikeSheetType\(sheetType\)" class="calculation-field"/)
 })
 
 test('逐行钢料公差按网页端算法推导', () => {
@@ -120,6 +120,6 @@ test('公差区间由标称值加减公差得出', () => {
 })
 
 test('公差仅在可推导时展示', () => {
-  assert.match(uploadPage, /v-if="sheetType === 'steel' && hasSteelTolerance\(item\)"/)
+  assert.match(uploadPage, /v-if="isSteelLikeSheetType\(sheetType\) && hasSteelTolerance\(item\)"/)
   assert.match(uploadPage, /function hasSteelTolerance\(item = \{\}\)/)
 })

@@ -247,7 +247,7 @@ import { workflowTodoApi } from '../api/workflow/todo'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNavigation'
-import { resolveDesignOrderApprovalRoute, resolveDesignOrderTodoContext } from '../utils/designApprovalNavigation'
+import { resolveDesignOrderTodoContext } from '../utils/designApprovalNavigation'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 import AttachedOrderCostingPopup from '../../design/components/AttachedOrderCostingPopup.vue'
@@ -498,6 +498,7 @@ async function handleAttachedOrderCostingUpdated() {
 
 async function openDetail(row, mode = 'view') {
   const item = normalizeTodo(row)
+
   if (isAttachedOrderCostingTodo(item)) {
     const todoId = attachedOrderCostingTodoId(item)
     const taskId = attachedOrderCostingTaskId(item)
@@ -509,18 +510,6 @@ async function openDetail(row, mode = 'view') {
       taskId,
       readOnly: mode !== 'approve'
     })
-    return
-  }
-  const designTarget = resolveDesignOrderApprovalRoute(item, { mode, from: 'workflow-todo' })
-  if (designTarget.canRoute) {
-    uni.navigateTo({
-      url: designTarget.url,
-      fail: (error) => toast.showErrorToast(error?.errMsg || '打开设计审批详情失败')
-    })
-    return
-  }
-  if (designTarget.isDedicatedApproval) {
-    toast.showErrorToast('设计审批待办缺少任务 ID 或业务 ID，无法打开专用详情')
     return
   }
   currentRow.value = item
@@ -556,21 +545,6 @@ async function loadCurrentDetail() {
       detailData.value = { instance: item, nodes: [], records: [] }
     }
     const context = resolveDesignOrderTodoContext(item, detailData.value)
-    const designTarget = resolveDesignOrderApprovalRoute(
-      { ...item, ...detailData.value, businessType: context.businessType },
-      { mode: detailMode.value, from: 'workflow-todo' },
-    )
-    if (designTarget.canRoute) {
-      detailPopup.value?.close()
-      uni.navigateTo({
-        url: designTarget.url,
-        fail: (error) => toast.showErrorToast(error?.errMsg || '打开设计审批详情失败')
-      })
-      return
-    }
-    if (designTarget.isDedicatedApproval) {
-      throw new Error('设计审批待办缺少任务 ID 或业务 ID，无法打开专用详情')
-    }
     approveForm.taskId = context.taskId || approveForm.taskId
     approveForm.approvalVersion = resolveApprovalVersion(detailData.value, item)
     await loadOutsourcePricingDetail()

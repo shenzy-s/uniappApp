@@ -2,7 +2,7 @@
   <view class="page">
     <view class="page-head">
       <view><text class="page-title">同类设备任务互换</text><text class="page-subtitle">点击两台不同机台上的任务卡片，先形成互换草稿，确认后统一提交。</text></view>
-      <view class="head-actions"><text class="date-label">班次日期</text><uni-datetime-picker v-model="selectedDate" type="date" :clear-icon="false" @change="changeDate" /><button class="refresh-btn" :disabled="loading" @click="loadSchedule"><uni-icons type="refreshempty" size="17" color="#2563eb" />刷新</button></view>
+    <view class="head-actions"><text class="date-label">班次日期</text><uni-datetime-picker v-model="selectedDate" type="date" :clear-icon="false" @change="changeDate" /><button class="refresh-btn app-refresh-button" :disabled="loading" @click="loadSchedule"><uni-icons type="refreshempty" size="17" color="#2563eb" />刷新</button></view>
     </view>
     <scroll-view scroll-x class="type-tabs" :show-scrollbar="false"><view v-for="type in equipmentTypes" :key="type.key" :class="activeType === type.key ? 'type-tab active' : 'type-tab'" @click="activeType = type.key"><text>{{ type.label }}</text><text class="type-count">{{ type.count }}</text><text v-if="pendingCount(type.key)" class="pending-count">{{ pendingCount(type.key) }}</text></view><view v-if="!equipmentTypes.length" class="type-empty">暂无设备排程</view></scroll-view>
     <view class="window-label">{{ windowLabel }}</view>

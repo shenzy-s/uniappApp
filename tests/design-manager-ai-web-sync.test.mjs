@@ -66,7 +66,7 @@ test("design manager todo refresh controls all show the refresh label", () => {
 
   assert.match(
     todoSource,
-    /<button class=\"small-btn\" :disabled=\"approvalLoading\" @click=\"loadApprovalInbox\">[\s\S]*?<text>刷新<\/text>[\s\S]*?<\/button>/,
+    /<button class=\"small-btn app-refresh-button\" :disabled=\"approvalLoading\" @click=\"loadApprovalInbox\">[\s\S]*?<text>刷新<\/text>[\s\S]*?<\/button>/,
     "approval refresh should include the same visible label as the other todo refresh controls"
   );
   assert.doesNotMatch(todoSource, /class=\"icon-refresh\"/, "todo refresh controls should not be icon-only");
@@ -277,7 +277,7 @@ test("mold manager mobile approval inbox reads the same profile state as web", (
   assert.match(pageSource, /nonEmptyRecord\(state\[activeApprovalStateKey\(\)\]\)/, "an empty design-manager state must not hide the current mold-manager inbox");
   assert.match(pageSource, /const visibleRoleTasks = computed\(\(\) => \{[\s\S]*?return roleQueueItems\.value\.filter\(\(task\) => !isApprovalLikeTask\(task\)\)[\s\S]*?\}\)/, "current tasks should match the web role queue instead of appending ERP workflow rows");
   assert.doesNotMatch(sourceSlice(pageSource, "const visibleRoleTasks", "const activeApprovalConfig"), /mergeAttachedOrderCostingTasks\(baseTasks,\s*erpTodoRows\.value,\s*approvalRows\.value\)/, "raw ERP todo rows must not inflate the mold-manager current-task count");
-  assert.match(pageSource, /<button v-if="managerRoleKey !== 'mold_manager'" class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">/, "mold manager current tasks should expose the same single role-queue refresh as web");
+  assert.match(pageSource, /<button v-if="managerRoleKey !== 'mold_manager'" class="small-btn app-refresh-button" :disabled="erpTodoLoading" @click="loadErpRoleTodos">/, "mold manager current tasks should expose the same single role-queue refresh as web");
   assert.match(pageSource, /if \(isMoldManager\) \{[\s\S]*?erpTodoRows\.value = \[\][\s\S]*?await loadApprovalInbox\(\)[\s\S]*?\} else \{[\s\S]*?loadQualityDispatchTodos\(\), loadErpRoleTodos\(\), loadApprovalInbox\(\)/, "mold manager todo home should not load mobile-only ERP workflow rows before the role queue");
   assert.match(pageSource, /if \(managerRoleKey\.value === 'mold_manager'\) \{[\s\S]*?Promise\.all\(\[loadApprovalInbox\(\), loadRoleQueue\(\)\]\)[\s\S]*?\} else \{[\s\S]*?Promise\.all\(\[loadErpRoleTodos\(\), loadApprovalInbox\(\), loadRoleQueue\(\)\]\)/, "mold manager refresh after approval should keep the web role-queue source authoritative");
   assert.match(pageSource, /function isDesignApprovalTodoRow\(row = \{\}\) \{[\s\S]*?if \(isAttachedOrderCostingTask\(row\)\) return false[\s\S]*?managerRoleKey\.value === 'design_manager' \|\| managerRoleKey\.value === 'mold_manager'[\s\S]*?return \['design_pending', 'pending_design'\]\.includes\(status\)/, "the approval tool should not treat attached costing todos as mold-manager approval inbox rows");

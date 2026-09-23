@@ -17,7 +17,7 @@
         <view v-if="currentTab === 'todo'" class="todo-view">
           <view class="title-row">
             <text class="page-title">董事长待办事项</text>
-            <button class="refresh-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
+            <button class="refresh-btn app-refresh-button" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
           </view>
 
           <view class="general-manager-summary-scroll">
@@ -39,9 +39,10 @@
                 <text class="panel-title">审批工具</text>
                 <text class="panel-subtitle">{{ approvalToolSubtitle }}</text>
               </view>
-              <button class="icon-refresh-btn" :disabled="priceApprovalLoading" @click="loadPriceApprovalInbox">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-              </button>
+            <button class="icon-refresh-btn app-refresh-button" :disabled="priceApprovalLoading" @click="loadPriceApprovalInbox">
+              <uni-icons type="refreshempty" size="15" color="#334155" />
+              <text>刷新</text>
+            </button>
             </view>
             <view v-if="priceApprovalError" class="approval-tool-state error-state">
               <uni-icons type="info" size="18" color="#b91c1c" />
@@ -92,7 +93,7 @@
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ todoItems.length ? `${todoItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
+              <button class="small-btn app-refresh-button" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="todoItems.length" class="todo-stats">
               <view>
@@ -389,8 +390,9 @@
                 <text>正式对账会话</text>
                 <text>{{ activeGeneralManagerReconcileConversationTitle }}</text>
               </view>
-              <button :disabled="generalManagerReconcileConversationLoading" @click="loadGeneralManagerReconcileConversation(true)">
+              <button class="app-refresh-button" :disabled="generalManagerReconcileConversationLoading" @click="loadGeneralManagerReconcileConversation(true)">
                 <uni-icons type="refreshempty" size="15" color="#2563eb" />
+                <text>刷新</text>
               </button>
             </view>
             <view v-if="generalManagerReconcileConversationLoading && !generalManagerReconcileConversationDetail" class="gm-reconcile-conversation-state">正在同步正式对账单...</view>

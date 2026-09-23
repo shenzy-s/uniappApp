@@ -297,7 +297,7 @@
     <view class="card">
       <view class="head">
         <text class="head-title">最近单据</text>
-        <button class="ghost" @click="refreshRecords">刷新</button>
+            <button class="ghost app-refresh-button" @click="refreshRecords"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
       </view>
 
       <view v-if="currentLoading" class="empty">单据加载中...</view>

@@ -5,7 +5,7 @@ import { test } from 'node:test'
 const pageSource = readFileSync(new URL('../pages/design/upload/index.vue', import.meta.url), 'utf8')
 
 test('design upload mobile previews hardware drawings like the web page', () => {
-  assert.match(pageSource, /v-if="canPreviewDrawing\(item\)"[\s\S]*?@click\.stop="previewDrawing\(item\)"/, 'rows with drawings should expose a preview action')
+  assert.match(pageSource, /v-if="(?:!isStockPrepareSheetType\(sheetType\) && )?canPreviewDrawing\(item\)"[\s\S]*?@click\.stop="previewDrawing\(item\)"/, 'rows with drawings should expose a preview action')
   assert.match(pageSource, /drawing_preview_url[\s\S]*drawingPreviewUrl/, 'preview should support snake_case and camelCase response fields')
   assert.match(pageSource, /drawing_source[\s\S]*drawingSource/, 'preview should support both drawing source field styles')
   assert.match(pageSource, /source === '附图订购'[\s\S]*\/entrust\/drawing\/preview-file\//, 'attached-order drawings should use the drawing preview endpoint')
@@ -23,9 +23,9 @@ test('design upload mobile keeps the web form and hardware accounting contract',
   assert.match(pageSource, /\{ text: '改模', value: 'repair_other' \}/, 'mobile should submit the canonical web repair order type')
   assert.match(pageSource, /purchaseReason:\s*payloadValue\(rawSource, 'purchaseReason', 'purchase_reason'\) \?\? ''/, 'parse results should retain wrapped purchase reasons')
   assert.match(pageSource, /remark:\s*source\.remark \?\? ''/, 'parse results should retain the request remark')
-  assert.match(pageSource, /purchaseReason:\s*currentCard\.purchaseReason \|\| ''[\s\S]*remark:\s*currentCard\.remark \|\| ''/, 'confirm import should submit purchase reason and remark')
+  assert.match(pageSource, /purchaseReason:\s*isStockPrepare \? '' : \(currentCard\.purchaseReason \|\| ''\)[\s\S]*remark:\s*currentCard\.remark \|\| ''/, 'confirm import should submit purchase reason and remark')
   assert.match(pageSource, /designUploadMoldCode\(currentCard\)[\s\S]*trimText\(currentCard\.expectedDate\)/, 'authoritative mold and expected date should be required before approval')
-  assert.match(pageSource, /currentCard\.designOrderType !== 'repair_other' \|\| trimText\(currentCard\.purchaseReason\)/, 'repair imports should require a purchase reason')
+  assert.match(pageSource, /isStockPrepareSheetType\(currentCard\.sheetType \|\| sheetType\.value\)\s*\|\|\s*currentCard\.designOrderType !== 'repair_other'\s*\|\|\s*trimText\(currentCard\.purchaseReason\)/, 'repair imports should require a purchase reason')
   assert.match(pageSource, /<text class="label">交期[\s\S]*v-model="currentCard\.remark"/, 'the upload form should render expected date and remark controls')
   assert.match(pageSource, /purchaseReasonOptions[\s\S]*customer_change[\s\S]*other_abnormal/, 'purchase reason options should match the web page')
   assert.match(pageSource, /请购数量[\s\S]*闲置匹配[\s\S]*采购数量/, 'hardware rows should show all quantity stages')

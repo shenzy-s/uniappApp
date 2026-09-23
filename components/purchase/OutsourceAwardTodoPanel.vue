@@ -11,8 +11,9 @@
           <text>{{ loading ? '正在读取待定标询价...' : rows.length ? `待定标 ${rows.length} 项` : '暂无待定标询价' }}</text>
         </view>
       </view>
-      <button class="award-refresh" :disabled="loading" @click="load">
+      <button class="award-refresh app-refresh-button" :disabled="loading" @click="load">
         <uni-icons type="refreshempty" size="16" color="#475569" />
+        <text>刷新</text>
       </button>
     </view>
 
@@ -594,6 +595,27 @@ defineExpose({ load, openRow })
 .delivery-warning button::after,
 .award-dialog-actions button::after {
   border: 0;
+}
+
+button.app-refresh-button {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 104rpx;
+  padding-right: 16rpx;
+  padding-left: 16rpx;
+  gap: 8rpx;
+  font-size: 20rpx !important;
+  font-weight: 700;
+  line-height: 1 !important;
+  white-space: nowrap;
+}
+
+button.app-refresh-button > text {
+  flex: 0 0 auto;
+  font-size: 20rpx !important;
+  font-weight: 700;
+  line-height: 1 !important;
+  white-space: nowrap;
 }
 
 .award-group {

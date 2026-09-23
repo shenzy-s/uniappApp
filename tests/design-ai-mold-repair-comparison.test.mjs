@@ -27,7 +27,7 @@ function assertOrdered(source, fragments, message) {
 test('design AI DXF uploads always use the mold repair business contract', () => {
   assertIncludes(
     apiSource,
-    "const businessType = sheetType === 'mold_repair' ? 'repair_other' : requestedBusinessType",
+    "const businessType = ['mold_repair', 'stock_prepare'].includes(sheetType) ? 'repair_other' : requestedBusinessType",
     'DXF uploads should not inherit the default new-model business type'
   )
   assertOrdered(

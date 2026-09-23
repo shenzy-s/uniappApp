@@ -15,7 +15,7 @@
     <scroll-view :class="['content-scroll', { 'chat-content': mode === 'chat' && !messages.length && !sending, 'is-static': mode === 'chat' && !messages.length && !sending }]" :scroll-y="mode !== 'chat' || messages.length > 0 || sending" :scroll-into-view="scrollIntoView" :show-scrollbar="false">
       <view class="content-inner">
       <view v-if="mode === 'todo'" class="agent-task-panel">
-        <view class="panel-head"><view><text class="panel-title">当前待办任务</text><text class="panel-subtitle">{{ loading && todoRows.length ? '正在刷新，当前列表已保留' : `${todoCount} 项需要处理` }}</text></view><button class="small-btn" :disabled="loading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#2563eb" /><text>{{ loading ? '刷新中' : '刷新' }}</text></button></view>
+        <view class="panel-head"><view><text class="panel-title">当前待办任务</text><text class="panel-subtitle">{{ loading && todoRows.length ? '正在刷新，当前列表已保留' : `${todoCount} 项需要处理` }}</text></view><button class="small-btn app-refresh-button" :disabled="loading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#2563eb" /><text>{{ loading ? '刷新中' : '刷新' }}</text></button></view>
         <view v-if="todoError && !todoRows.length" class="error">{{ todoError }}</view><view v-else-if="loading && !todoRows.length" class="empty">正在加载待办...</view><view v-else-if="!todoRows.length" class="empty">暂无物料待办</view>
         <view v-else class="task-list">
           <view class="todo-group-head" @click="currentTodoOpen = !currentTodoOpen">

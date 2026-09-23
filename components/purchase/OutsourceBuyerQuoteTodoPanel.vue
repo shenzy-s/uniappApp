@@ -3,7 +3,7 @@
     <template v-if="!collector">
     <view class="panel-head">
       <view><text>委外采购价格待办</text><text>填价、发询价及超区间成交价</text></view>
-      <button :disabled="loading" @click="loadAll"><uni-icons type="refreshempty" size="16" color="#334155" /></button>
+      <button class="app-refresh-button" :disabled="loading" @click="loadAll"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
     </view>
     <view v-if="!enabled" class="state">当前账号未启用委外采购操作。</view>
     <template v-else>
@@ -137,4 +137,6 @@ defineExpose({ reload: loadAll, openAction })
 
 <style scoped>
 .todo-panel{margin:0 0 20rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;overflow:hidden}.todo-panel.collector{margin:0;border:0;background:transparent;overflow:visible}.panel-head{padding:18rpx 22rpx;border-bottom:1rpx solid #eef2f7;display:flex;justify-content:space-between;align-items:center}.panel-head>view{display:grid;gap:4rpx}.panel-head>view text:first-child{font-size:27rpx;font-weight:900}.panel-head>view text:last-child{font-size:20rpx;color:#64748b}.panel-head button{width:54rpx;height:54rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff}.todo-group{padding:16rpx 20rpx;border-bottom:1rpx solid #eef2f7}.todo-group:last-child{border-bottom:0}.group-head{display:flex;justify-content:space-between;margin-bottom:12rpx}.group-head text:first-child{font-size:24rpx;font-weight:900}.group-head text:last-child{font-size:20rpx;color:#64748b}.state{padding:18rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;color:#64748b;font-size:21rpx;display:flex;justify-content:space-between;align-items:center;gap:12rpx}.state.compact{padding:14rpx}.state.error{color:#b91c1c;background:#fff1f2}.state button{width:auto;height:52rpx;margin:0;padding:0 14rpx;border:1rpx solid #cbd5e1;background:#fff;color:#334155;font-size:20rpx}.todo-card{width:100%;margin:0 0 12rpx;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;text-align:left;display:grid;gap:11rpx}.todo-card:last-child{margin-bottom:0}.card-head{display:flex;justify-content:space-between;gap:12rpx}.card-head>view{min-width:0;display:grid;gap:3rpx}.card-head>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.card-head>view text:last-child{font-size:20rpx;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card-head>text{flex-shrink:0;padding:5rpx 10rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:19rpx;font-weight:900}.meta,.range-meta{display:flex;gap:10rpx 16rpx;flex-wrap:wrap;color:#475569;font-size:20rpx}.range-meta{padding-top:10rpx;border-top:1rpx solid #eef2f7;color:#b45309}
+button.app-refresh-button { flex: 0 0 auto; width: auto; min-width: 104rpx; padding-right: 16rpx; padding-left: 16rpx; gap: 8rpx; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
+button.app-refresh-button > text { flex: 0 0 auto; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
 </style>

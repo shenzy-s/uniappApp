@@ -10,6 +10,7 @@ const pages = [
   read("pages/design/aiConversation/index.vue"),
   read("pages/design/managerAiConversation/index.vue"),
 ];
+const standalonePage = read("pages/design/upload/index.vue");
 
 const expectedHardwareColumns = [
   ["rowIndex", "NO."],
@@ -107,7 +108,7 @@ test("design AI upload previews use the Web hardware column contract", () => {
       page,
       /designImportRowValue\(row,[\s\S]*?calculation_process[\s\S]*?accounting_process[\s\S]*?'计算过程'\)/,
     );
-    assert.match(page, /const idleColumns = \[\{ key: 'idle_quantity', label: '闲置匹配' \}, \{ key: 'purchase_quantity', label: '采购数量' \}\]/)
+    assert.match(page, /const idleColumns = (?:stockPrepare\s*\?\s*\[\]\s*:\s*)?\[\{ key: 'idle_quantity', label: '闲置匹配' \}, \{ key: 'purchase_quantity', label: '采购数量' \}\]/)
     assert.match(page, /const insertAt = quantityIndex >= 0 \? quantityIndex \+ 1 : columns.length/)
     assert.match(page, /cache\.columns = \[\.\.\.columns\.slice\(0, insertAt\), \.\.\.idleColumns, \.\.\.columns\.slice\(insertAt\)\]/)
     assert.match(page, /return cache\.columns/)
@@ -131,7 +132,12 @@ test("design AI upload previews keep the complete Web steel column contract", ()
       /steel_price_id|steel_base_unit_price|steel_surcharge|steel_aging|steel_long_fee|steel_split_weight|final_price_source/,
     );
     assert.match(page, /column\.key === 'scrap_match_summary'/);
-    assert.match(page, /\)\.filter\(\(column\) => column\.key !== 'scrap_match_summary'\)/);
+    if (page.includes('stock_prepare')) {
+      assert.match(page, /const stockPrepare = isStockPrepareSheetType\(sheetType\)/)
+      assert.match(page, /\.filter\(\(column\) => !stockPrepare \|\| column\.key !== 'scrap_match_summary'\)/);
+    } else {
+      assert.match(page, /\.filter\(\(column\) => column\.key !== 'scrap_match_summary'\)/);
+    }
     assert.match(page, /designImportSteelIdleMatchText\(row\)/);
     assert.match(page, /const value = designImportRowValue\(row, column\.key\)/);
     assert.match(page, /designImportRowValue\(row, 'scrap_match_candidates'/);
@@ -142,6 +148,16 @@ test("design AI upload previews keep the complete Web steel column contract", ()
     assert.match(page, /diagonalToleranceValue/);
   }
 });
+
+test('standalone stock prepare hides idle matching and purchase quantity fields', () => {
+  for (const label of ['闲置匹配', '采购数量']) {
+    const matches = standalonePage.match(new RegExp(
+      `<view v-if="!isStockPrepareSheetType\\(sheetType\\)" class="field-cell">\\s*<text>${label}<\\/text>`,
+      'g',
+    )) || []
+    assert.equal(matches.length, 2, `${label} should be hidden in both quantity blocks`)
+  }
+})
 
 test("design AI upload type inference avoids using dimensions as a steel-only marker", () => {
   for (const page of pages) {

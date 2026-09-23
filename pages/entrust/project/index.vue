@@ -238,7 +238,7 @@
 
           <view v-else-if="activeDetailTab === 'parts'" class="detail-list">
             <view class="detail-action-row">
-              <button class="head-btn" :disabled="partLoading" @click="refreshPartPrices">{{ partLoading ? '刷新中...' : '刷新成本核算价格' }}</button>
+          <button class="head-btn app-refresh-button" :disabled="partLoading" @click="refreshPartPrices"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ partLoading ? '刷新中...' : '刷新成本核算价格' }}</text></button>
             </view>
             <view v-if="partLoading" class="loading-text">正在加载零件...</view>
             <view v-else-if="!parts.length" class="mini-empty">暂无零件明细</view>

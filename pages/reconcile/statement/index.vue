@@ -81,7 +81,7 @@
                 <text>待发起对账单位</text>
                 <text>数据来自 ERP 发起入口</text>
               </view>
-              <button @click="loadLaunchCandidateOverview">刷新</button>
+            <button class="app-refresh-button" @click="loadLaunchCandidateOverview"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="launchCandidateOverviewLoading" class="loading-text">正在读取 ERP 候选...</view>
             <view v-else-if="!launchCandidateGroups.length" class="mini-empty">当前没有可发起的对账单位</view>

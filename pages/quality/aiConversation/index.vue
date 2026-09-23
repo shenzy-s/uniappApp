@@ -43,7 +43,7 @@
                 <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchStatusSummary }}</text>
               </view>
               <view class="quality-dispatch-panel-actions">
-                <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+              <button class="small-btn app-refresh-button" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
                 </button>
@@ -167,7 +167,7 @@
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ roleQueueItems.length > 0 ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="todoLoading" @click="loadTodoPage">
+              <button class="small-btn app-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -285,7 +285,7 @@
                       <uni-icons type="list" size="15" color="#334155" />
                       <text>查看明细</text>
                     </button>
-                    <button class="task-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
+                    <button class="task-refresh-button app-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
                       <uni-icons type="refreshempty" size="15" color="#334155" />
                       <text>{{ todoLoading ? '刷新中' : '刷新' }}</text>
                     </button>

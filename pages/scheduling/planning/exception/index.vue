@@ -174,8 +174,9 @@
             <text class="field-label required">工单</text>
             <view class="select-row">
               <uni-data-select v-model="form.work_id" :localdata="workOrderOptions" placeholder="选择工单" @change="onWorkOrderChange" />
-              <button class="icon-btn" @click="loadPartLinks">
+              <button class="icon-btn app-refresh-button" @click="loadPartLinks">
                 <uni-icons type="refresh" size="18" color="#2563eb" />
+                <text>刷新</text>
               </button>
             </view>
             <text class="field-label required">零件</text>
