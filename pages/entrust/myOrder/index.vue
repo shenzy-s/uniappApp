@@ -60,8 +60,9 @@
               <text class="section-title">工单列表</text>
               <text class="section-tip">{{ listTipText }}</text>
             </view>
-            <button class="refresh-btn" @click="refreshList">
+            <button class="refresh-btn app-refresh-button" @click="refreshList">
               <uni-icons type="refreshempty" size="18" color="#334155" />
+              <text>刷新</text>
             </button>
           </view>
         </view>

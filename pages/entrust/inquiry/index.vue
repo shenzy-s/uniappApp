@@ -51,8 +51,9 @@
               <text class="section-title">询价项目</text>
               <text class="section-tip">{{ listTipText }}</text>
             </view>
-            <button class="refresh-btn" @click="refreshList">
+            <button class="refresh-btn app-refresh-button" @click="refreshList">
               <uni-icons type="refreshempty" size="18" color="#334155" />
+              <text>刷新</text>
             </button>
           </view>
         </view>
@@ -105,7 +106,7 @@
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">查看</button>
               <button v-if="canAward && !item.hasOrder" class="primary-soft-btn mini-btn" @click.stop="openDetail(item)">比价</button>
-              <button class="primary-soft-btn mini-btn" @click.stop="refreshGroup">刷新</button>
+              <button class="primary-soft-btn mini-btn app-refresh-button" @click.stop="refreshGroup"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
               <button class="warning-btn mini-btn" @click.stop="openDrawing(item)">图纸</button>
             </view>
           </view>

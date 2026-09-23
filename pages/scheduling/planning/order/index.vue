@@ -50,9 +50,10 @@
 
           <view class="search-row">
             <uni-easyinput v-model="orderSearch" placeholder="搜索订单号 / 项目号 / 模具号" :input-border="false" :styles="inputStyles" @confirm="handleSearchConfirm" />
-            <button class="soft-btn refresh-btn" @click="reloadAll">
-              <uni-icons type="refresh" size="17" color="#2563eb" />
-            </button>
+          <button class="soft-btn refresh-btn app-refresh-button" @click="reloadAll">
+            <uni-icons type="refresh" size="17" color="#2563eb" />
+            <text>刷新</text>
+          </button>
           </view>
 
           <scroll-view scroll-x class="status-scroll">

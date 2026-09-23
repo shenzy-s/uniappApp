@@ -9,6 +9,10 @@ export const DESIGN_UPLOAD_EDITOR_HEAT_TREATMENT_OPTIONS = ['未选择', '普通
 export const DESIGN_UPLOAD_EDITOR_AGING_OPTIONS = ['是', '否']
 const DESIGN_UPLOAD_HARDWARE_SYSTEM_PRICE_SOURCE_PREFIXES = ['hardware_price:', 'procure_hardware_price:']
 
+function isSteelLikeSheetType(sheetType = '') {
+  return ['steel', 'stock_prepare'].includes(String(sheetType || '').trim().toLowerCase())
+}
+
 // Upload responses use both the original CSV headers and the normalized API
 // names. Keep the fallback rules here so pricing, editing, and rendering use
 // the same value when a response mixes those two shapes.
@@ -1729,7 +1733,7 @@ export function designUploadCalculationProcessRows(row = {}, sheetType = 'hardwa
     'supplierSource',
     '价格来源',
   ])
-  if (sheetType === 'steel') {
+  if (isSteelLikeSheetType(sheetType)) {
     return steelCalculationRowsFromValue(explicitProcess || explicitFormula, row)
   }
   if (sheetType !== 'hardware') {
@@ -1873,7 +1877,7 @@ export function designUploadCurrentShape(row = {}, sheetType = 'steel') {
     : ''
   const explicit = designUploadNormalizeShape(attachedShape
     || designUploadPreviewRowValue(row, 'material_shape', 'materialShape')
-    || (sheetType === 'steel' ? designUploadPreviewRowValue(row, 'material_type', 'materialType') : ''))
+    || (isSteelLikeSheetType(sheetType) ? designUploadPreviewRowValue(row, 'material_type', 'materialType') : ''))
   if (explicit) return explicit
   if (designUploadEditorNumber(designUploadPreviewRowValue(row, 'length')) !== null
     && designUploadEditorNumber(designUploadPreviewRowValue(row, 'width')) !== null) return '方料'
@@ -1946,7 +1950,7 @@ function setNumericField(row, field, value) {
 export function designUploadPreviewEditorKind(columnKey, sheetType = 'steel', row = {}) {
   const field = COLUMN_FIELDS[columnKey]
   if (!field) return ''
-  if (field === 'shape') return sheetType === 'steel' || designUploadIsAttachedOrderRow(row) ? 'shape' : ''
+  if (field === 'shape') return isSteelLikeSheetType(sheetType) || designUploadIsAttachedOrderRow(row) ? 'shape' : ''
   if (field === 'quantity') return 'quantity'
   if (['outer_diameter', 'inner_diameter', 'length', 'width', 'height', 'density'].includes(field)) return 'number'
   if (field === 'heat_treatment' || field === 'post_treatment') return 'select-text'
@@ -1967,12 +1971,12 @@ export function applyDesignUploadPreviewFieldEdit(rows = [], rowIndex = -1, colu
   const row = cloneRow(source)
   if (field === 'shape') {
     const shape = designUploadNormalizeShape(value)
-    if (designUploadIsAttachedOrderRow(row) && sheetType !== 'steel') {
+    if (designUploadIsAttachedOrderRow(row) && !isSteelLikeSheetType(sheetType)) {
       setAlias(row, 'attached_order_material_shape', 'attachedOrderMaterialShape', shape)
       row.attachedOrderShapeManuallyEdited = true
     } else {
       setAlias(row, 'material_shape', 'materialShape', shape)
-      if (sheetType === 'steel') setAlias(row, 'material_type', 'materialType', shape)
+      if (isSteelLikeSheetType(sheetType)) setAlias(row, 'material_type', 'materialType', shape)
     }
     clearIncompatibleDimensions(row, shape)
   } else if (field === 'quantity') {
@@ -1990,7 +1994,7 @@ export function applyDesignUploadPreviewFieldEdit(rows = [], rowIndex = -1, colu
     setAlias(row, 'brand', 'brand', text(value))
   }
   syncDrawingMatchFlags(row, sheetType)
-  if (sheetType === 'steel') recalculateSteelPreviewRow(row)
+  if (isSteelLikeSheetType(sheetType)) recalculateSteelPreviewRow(row)
   return rows.map((item, index) => index === rowIndex ? row : item)
 }
 

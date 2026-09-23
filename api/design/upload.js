@@ -128,6 +128,7 @@ async function uploadFile({ url, filePath, fileName = '', formData = {}, timeout
 export const designUploadApi = {
   async parse(filePath, sheetType, fileName = '') {
     try {
+      const normalizedSheetType = String(sheetType || '').trim().toLowerCase()
       const response = await uploadFile({
         url: '/design/upload/parse',
         filePath,
@@ -136,7 +137,7 @@ export const designUploadApi = {
         formData: {
           sheetType,
           originalFilename: fileName,
-          designOrderType: 'new_model',
+          designOrderType: normalizedSheetType === 'stock_prepare' ? 'repair_other' : 'new_model',
           designOrderSubType: '',
         },
       })

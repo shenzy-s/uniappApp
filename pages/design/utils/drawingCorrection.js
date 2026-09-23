@@ -75,6 +75,10 @@ export function drawingExpectedQuantity(row = {}) {
   return parsed === null ? null : parsed
 }
 
+function isSteelLikeSheetType(sheetType = '') {
+  return ['steel', 'stock_prepare'].includes(String(sheetType || '').trim().toLowerCase())
+}
+
 export function materialShape(row = {}, sheetType = 'steel') {
   const value = normalizeShape(firstPresent(
     row,
@@ -82,7 +86,7 @@ export function materialShape(row = {}, sheetType = 'steel') {
     'attachedOrderMaterialShape',
     'material_shape',
     'materialShape',
-    ...(sheetType === 'steel' ? ['material_type', 'materialType'] : [])
+    ...(isSteelLikeSheetType(sheetType) ? ['material_type', 'materialType'] : [])
   ))
   if (value) return value
   if (firstPresent(row, 'length', 'width') != null

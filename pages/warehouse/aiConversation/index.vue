@@ -33,7 +33,7 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">仓库人员待办事项</text>
-            <button class="small-btn" :disabled="todoLoading" @click="loadTodoPage">
+            <button class="small-btn app-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
@@ -274,7 +274,7 @@
                   <view class="handoff-action-footer">
                     <text>已选择 {{ warehouseHandoffSelectedCount }} 项待办</text>
                     <view>
-                      <button class="small-btn" :disabled="warehouseHandoffSubmitting" @click="loadTodoPage">
+              <button class="small-btn app-refresh-button" :disabled="warehouseHandoffSubmitting" @click="loadTodoPage">
                         <uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text>
                       </button>
                       <button class="handoff-process-btn" :disabled="!warehouseHandoffSelectedCount || warehouseHandoffSubmitting" @click="submitWarehouseHandoffTasks">
@@ -463,8 +463,9 @@
                 <picker :range="orderTraceShipmentOptions" range-key="label" :value="orderTraceShipmentIndex" @change="changeOrderTraceShipment">
                   <view class="picker-value">{{ orderTraceShipmentOptions[orderTraceShipmentIndex]?.label || '全部' }}</view>
                 </picker>
-                <button class="icon-refresh" :disabled="orderTraceLoading" @click="refreshOrderCenter">
+                <button class="icon-refresh app-refresh-button" :disabled="orderTraceLoading" @click="refreshOrderCenter">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
                 </button>
               </view>
             </view>

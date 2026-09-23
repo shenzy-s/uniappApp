@@ -215,7 +215,9 @@ export function designApprovalFixedUserText(node = {}) {
 const DESIGN_CODE_LABELS = {
   hardware: '五金',
   steel: '钢料',
+  stock_prepare: '备料',
   mold_repair: '修改图纸',
+  design_stock_prepare_approval: '设计备料审批',
   new_model: '新模',
   repair_other: '修模改模',
   repair_model: '返修',

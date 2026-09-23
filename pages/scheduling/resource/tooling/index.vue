@@ -23,8 +23,9 @@
             <text class="page-title">刀具中心</text>
             <text class="page-subtitle">同步配刀规则、设备刀具档案、换刀执行和刀库信息</text>
           </view>
-          <button class="refresh-btn" :disabled="loading" @click="reloadData">
+          <button class="refresh-btn app-refresh-button" :disabled="loading" @click="reloadData">
             <uni-icons type="refresh" size="18" color="#2563eb" />
+            <text>刷新</text>
           </button>
         </view>
 

@@ -168,7 +168,7 @@
           <text class="section-title">最近单据</text>
           <text class="section-tip">最近提交的出库单记录</text>
         </view>
-        <button class="ghost" @click="refreshRecords">刷新</button>
+            <button class="ghost app-refresh-button" @click="refreshRecords"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
       </view>
 
       <view v-if="currentLoading" class="empty">单据加载中...</view>

@@ -28,7 +28,7 @@
         <view v-if="currentTab === 'todo'" class="todo-view">
           <view class="title-row">
             <text class="page-title">财务人员待办事项</text>
-            <button class="refresh-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
+            <button class="refresh-btn app-refresh-button" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="16" color="#334155" /><text>刷新</text></button>
           </view>
 
           <view class="panel">
@@ -37,7 +37,7 @@
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ todoItems.length ? `${todoItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
+              <button class="small-btn app-refresh-button" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="todoError" class="finance-reconcile-message error">{{ todoError }}，请点击刷新重试。</view>
             <view v-if="todoItems.length" class="todo-list">
@@ -268,8 +268,9 @@
                 <text>正式对账会话</text>
                 <text>{{ activeFinanceReconcileConversationTitle }}</text>
               </view>
-              <button :disabled="financeReconcileConversationLoading" @click="loadFinanceReconcileConversation(true)">
+              <button class="app-refresh-button" :disabled="financeReconcileConversationLoading" @click="loadFinanceReconcileConversation(true)">
                 <uni-icons type="refreshempty" size="15" color="#2563eb" />
+                <text>刷新</text>
               </button>
             </view>
             <view v-if="financeReconcileConversationLoading && !financeReconcileConversationDetail" class="finance-reconcile-conversation-state">正在同步正式对账单...</view>

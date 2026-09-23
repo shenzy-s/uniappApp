@@ -45,7 +45,7 @@
             <button :disabled="busy" @click="downloadPackage">下载原始订单信息和图纸</button>
             <button :disabled="busy" @click="downloadTemplate">下载核算模板</button>
             <button :disabled="busy || !canEdit" @click="chooseCostingFile">上传核算附件</button>
-            <button :disabled="busy" @click="load">刷新</button>
+            <button class="app-refresh-button" :disabled="busy" @click="load"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
           </view>
 
           <view class="section-card">
@@ -935,4 +935,6 @@ defineExpose({ open, close, load })
 .popup-footer .secondary { border-color:#cbd5e1; background:#f8fafc; color:#334155; }
 .popup-footer .danger-btn { border-color:#fecdd3; background:#fff1f2; color:#dc2626; }
 .popup-footer .primary { border-color:#2f6f5f; background:#2f6f5f; color:#fff; }
+button.app-refresh-button { flex: 0 0 auto; width: auto; min-width: 104rpx; padding-right: 16rpx; padding-left: 16rpx; gap: 8rpx; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
+button.app-refresh-button > text { flex: 0 0 auto; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
 </style>

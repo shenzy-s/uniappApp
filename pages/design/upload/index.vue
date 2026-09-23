@@ -6,7 +6,7 @@
         <view class="hero-panel">
           <view class="hero-copy">
             <text class="page-title">设计上传</text>
-            <text class="page-subtitle">同步电脑端设计管理，上传钢料、五金清单或修图改图图纸</text>
+            <text class="page-subtitle">同步电脑端设计管理，上传钢料、五金、备料清单或修图改图图纸</text>
           </view>
           <view class="hero-count">
             <text>{{ summaryCount }}</text>
@@ -59,7 +59,7 @@
             </view>
 
             <view v-if="sheetType !== 'mold_repair'" class="metric-grid">
-              <view class="metric-item">
+              <view v-if="!isStockPrepareSheetType(sheetType)" class="metric-item">
                 <text class="metric-value">{{ displayText(currentCard.moldCode) }}</text>
                 <text class="metric-label">模具号</text>
               </view>
@@ -193,7 +193,7 @@
                 <text>提交前可调整关键信息</text>
               </view>
               <view class="form-grid">
-                <view class="field-block">
+                <view v-if="!isStockPrepareSheetType(sheetType)" class="field-block">
                   <text class="label">模具号</text>
                   <input
                     v-model="currentCard.moldCode"
@@ -228,7 +228,7 @@
               <view class="choice-grid">
                 <view v-if="!isChangeSubmit" class="field-block">
                   <text class="label">类型 <text class="required-mark">*</text></text>
-                  <picker :range="orderTypeOptions" range-key="text" :value="orderTypeIndex" @change="handleOrderTypeChange">
+                  <picker :range="orderTypeOptions" range-key="text" :value="orderTypeIndex" :disabled="isStockPrepareSheetType(sheetType)" @change="handleOrderTypeChange">
                     <view class="form-input select-input">
                       <text class="select-input-value">{{ orderTypeLabel }}</text>
                       <uni-icons class="select-input-icon" type="down" size="16" color="#64748b" />
@@ -253,7 +253,7 @@
                     </view>
                   </picker>
                 </view>
-                <view v-if="!isChangeSubmit && currentCard.designOrderType === 'repair_other'" class="field-block full-width">
+                <view v-if="!isChangeSubmit && currentCard.designOrderType === 'repair_other' && !isStockPrepareSheetType(sheetType)" class="field-block full-width">
                   <text class="label">请购原因 <text class="required-mark">*</text></text>
                   <picker :range="purchaseReasonOptions" range-key="text" :value="purchaseReasonIndex" @change="handlePurchaseReasonChange">
                     <view class="form-input select-input">
@@ -454,7 +454,7 @@
                 </view>
               </view>
 
-              <button v-if="canPreviewDrawing(item)" class="drawing-preview-button" @click.stop="previewDrawing(item)">
+              <button v-if="!isStockPrepareSheetType(sheetType) && canPreviewDrawing(item)" class="drawing-preview-button" @click.stop="previewDrawing(item)">
                 <uni-icons type="eye" size="18" color="#2563eb" />
                 <text>查看图纸</text>
               </button>
@@ -471,11 +471,11 @@
                   />
                   <text class="field-unit">{{ displayText(rowValue(item, 'unit'), '') }}</text>
                 </view>
-                <view class="field-cell">
+                <view v-if="!isStockPrepareSheetType(sheetType)" class="field-cell">
                   <text>闲置匹配</text>
                   <text>{{ numberText(idleQuantity(item)) }}</text>
                 </view>
-                <view class="field-cell">
+                <view v-if="!isStockPrepareSheetType(sheetType)" class="field-cell">
                   <text>采购数量</text>
                   <text>{{ numberText(purchaseQuantity(item)) }}</text>
                 </view>
@@ -491,17 +491,17 @@
                     @blur="handleSteelQuantityChange(item)"
                   />
                 </view>
-                <view class="field-cell">
+                <view v-if="!isStockPrepareSheetType(sheetType)" class="field-cell">
                   <text>闲置匹配</text>
                   <text>{{ numberText(idleQuantity(item)) }}</text>
                 </view>
-                <view class="field-cell">
+                <view v-if="!isStockPrepareSheetType(sheetType)" class="field-cell">
                   <text>采购数量</text>
                   <text>{{ numberText(purchaseQuantity(item)) }}</text>
                 </view>
               </view>
 
-              <view v-if="sheetType === 'steel'" class="steel-editor">
+              <view v-if="isSteelLikeSheetType(sheetType)" class="steel-editor">
                 <view class="steel-control-grid">
                   <view class="steel-control-field">
                     <text>材料类型</text>
@@ -621,7 +621,7 @@
                 </view>
               </view>
 
-              <view v-if="sheetType === 'steel'" class="pricing-fields">
+              <view v-if="isSteelLikeSheetType(sheetType)" class="pricing-fields">
                 <view class="pricing-field">
                   <text>核算单价(元/KG)</text>
                   <text>{{ item._steel_price_loading ? '核算中' : steelPriceText(item, 'unit_price', 4) }}</text>
@@ -648,7 +648,7 @@
                 </view>
               </view>
 
-              <view v-if="sheetType === 'steel' && hasSteelTolerance(item)" class="row-tolerance">
+              <view v-if="isSteelLikeSheetType(sheetType) && hasSteelTolerance(item)" class="row-tolerance">
                 <view class="row-tolerance-head">
                   <text>允许公差</text>
                   <text>{{ steelToleranceValue(item, 'tier') }}</text>
@@ -661,7 +661,7 @@
                 </view>
               </view>
 
-              <view v-if="sheetType === 'steel'" class="calculation-field">
+              <view v-if="isSteelLikeSheetType(sheetType)" class="calculation-field">
                 <text>计算过程</text>
                 <view v-if="calculationProcessRows(item).length" class="calculation-process-rows">
                   <view v-for="(line, lineIndex) in calculationProcessRows(item)" :key="`${lineIndex}-${line.label}-${line.formula}`" class="calculation-process-row">
@@ -773,7 +773,7 @@
             </view>
           </view>
 
-          <view v-if="sheetType === 'steel' && hasUploadResult" class="steel-technical-footer">
+          <view v-if="isSteelLikeSheetType(sheetType) && hasUploadResult" class="steel-technical-footer">
             <text class="accounting-rules-title">技术要求</text>
             <view class="rule-list">
               <view v-for="(rule, index) in steelTechnicalRequirementLines" :key="index" class="rule-row">
@@ -830,7 +830,7 @@
           <view class="approval-hero-card">
             <view>
               <text class="approval-eyebrow">设计订单</text>
-              <text class="approval-main-title">{{ displayText(currentCard.moldCode) }} {{ designApprovalProcessLabel }}</text>
+                <text class="approval-main-title">{{ isStockPrepareSheetType(currentCard.sheetType || sheetType) ? sheetTypeLabel : displayText(currentCard.moldCode) }} {{ designApprovalProcessLabel }}</text>
               <text class="approval-desc">按业务类型确认审批流，再为角色审批节点添加人员。</text>
             </view>
             <view class="approval-type-badge">
@@ -1134,6 +1134,7 @@ const hardwareExtraProcessingFees = computed(() => {
 const sheetTypeOptions = [
   { text: '五金清单', tabText: '五金', value: 'hardware', short: '五', desc: '标准件、外购件清单', accept: 'Excel/CSV' },
   { text: '钢料清单', tabText: '钢料', value: 'steel', short: '钢', desc: '钢料明细与重量预览', accept: 'Excel/CSV' },
+  { text: '备料清单', tabText: '备料', value: 'stock_prepare', short: '备', desc: '备料明细与重量预览', accept: 'Excel/CSV' },
   { text: '修图改图', tabText: '修图改图', value: 'mold_repair', short: '修', desc: '图纸识别并创建异常', accept: 'DXF' },
 ]
 const orderTypeOptions = [
@@ -1235,11 +1236,13 @@ const isChangeSubmit = computed(() => currentCard.importMode === 'change_submit'
 const canConfirmImport = computed(() => Boolean(currentCard.sessionId && currentCard.canImport && !currentCard.errors.length
   && !currentCard.drawingProcessing && currentCard.drawingProcessingStatus !== 'failed'
   && !currentCard.requestNo
-  && designUploadMoldCode(currentCard)
+  && (isStockPrepareSheetType(currentCard.sheetType || sheetType.value) || designUploadMoldCode(currentCard))
   && (isChangeSubmit.value
     ? trimText(currentCard.changeType) && trimText(currentCard.changeReason)
     : trimText(currentCard.expectedDate)
-      && (currentCard.designOrderType !== 'repair_other' || trimText(currentCard.purchaseReason)))))
+      && (isStockPrepareSheetType(currentCard.sheetType || sheetType.value)
+        || currentCard.designOrderType !== 'repair_other'
+        || trimText(currentCard.purchaseReason)))))
 const showFloatingActions = computed(() => hasUploadResult.value && sheetType.value !== 'mold_repair')
 const canEditCurrentPreview = computed(() => Boolean(
   currentCard.sessionId
@@ -1314,6 +1317,7 @@ const previewTipText = computed(() => {
 const resultTitle = computed(() => sheetType.value === 'mold_repair' ? displayText(repairCard.fileName, '修图改图结果') : displayText(currentCard.fileName, '设计上传结果'))
 const resultSubtitle = computed(() => {
   if (sheetType.value === 'mold_repair') return `${displayText(repairCard.factoryModel)} · ${displayText(repairCard.statusText, '已处理')}`
+  if (isStockPrepareSheetType(sheetType.value)) return `${sheetTypeLabel.value} · ${currentCard.previewRows.length} 条`
   return `${displayText(currentCard.moldCode)} · ${sheetTypeLabel.value} · ${currentCard.previewRows.length} 条`
 })
 const resultStatusText = computed(() => {
@@ -1396,7 +1400,9 @@ const approvalRenderNodes = computed(() => {
     { terminal: true, node: { nodeCode: 'END', nodeName: '结束', nodeType: 'end' } },
   ]
 })
-const designApprovalProcessLabel = computed(() => String(currentCard.designOrderType || 'new_model') === 'new_model' ? '设计新模审批' : '修改模审批')
+const designApprovalProcessLabel = computed(() => isStockPrepareSheetType(currentCard.sheetType || sheetType.value)
+  ? '设计备料审批'
+  : String(currentCard.designOrderType || 'new_model') === 'new_model' ? '设计新模审批' : '修改模审批')
 const launchProcessName = computed(() => {
   const process = approvalLaunchConfig.value?.process || {}
   return process.processName || process.process_name || designApprovalProcessLabel.value
@@ -1754,16 +1760,33 @@ function normalizeDesignOrderType(value) {
   return String(value || 'new_model') === 'new_model' ? 'new_model' : 'repair_other'
 }
 
+function normalizeDesignUploadSheetType(value) {
+  const normalized = String(value || '').trim().toLowerCase()
+  if (['stock_prepare', 'stock-prepare', '备料', '备料清单'].includes(normalized)) return 'stock_prepare'
+  if (['steel', '钢料', 'steel_plate'].includes(normalized)) return 'steel'
+  if (['mold_repair', '修改图纸'].includes(normalized)) return 'mold_repair'
+  if (['hardware', '五金', '五金清单'].includes(normalized)) return 'hardware'
+  return normalized
+}
+
+function isStockPrepareSheetType(value = '') {
+  return normalizeDesignUploadSheetType(value) === 'stock_prepare'
+}
+
+function isSteelLikeSheetType(value = '') {
+  return ['steel', 'stock_prepare'].includes(normalizeDesignUploadSheetType(value))
+}
+
 function normalizeCard(rawSource = {}) {
   const source = resolveDesignPayload(rawSource)
   const authority = extractDesignUploadAuthority(rawSource)
   const sourceRows = resolvePreviewRows(rawSource)
   const importableRows = filterImportablePreviewRows(sourceRows)
-  const normalizedSheetType = payloadValue(rawSource, 'sheetType', 'sheet_type') ?? sheetType.value
+  const normalizedSheetType = normalizeDesignUploadSheetType(payloadValue(rawSource, 'sheetType', 'sheet_type') ?? sheetType.value) || sheetType.value
   importableRows.forEach((row) => {
     row.brand = normalizeBrand(rowValue(row, 'brand', 'brandOrigin', 'brand_origin', 'originalFactory', 'original_factory'))
   })
-  if (normalizedSheetType === 'steel') importableRows.forEach(normalizeSteelPreviewRow)
+  if (isSteelLikeSheetType(normalizedSheetType)) importableRows.forEach(normalizeSteelPreviewRow)
   const technicalRequirements = normalizeList(
     source.technicalRequirements ?? source.technical_requirements
   )
@@ -1775,15 +1798,17 @@ function normalizeCard(rawSource = {}) {
     importableRows,
     technicalRequirements
   )
-  const techRequirements = normalizedSheetType === 'steel'
+  const techRequirements = isSteelLikeSheetType(normalizedSheetType)
     ? (resolvedTechRequirements || cloneSteelTechRequirements())
     : resolvedTechRequirements
-  if (normalizedSheetType === 'steel' && techRequirements) {
+  if (isSteelLikeSheetType(normalizedSheetType) && techRequirements) {
     importableRows.forEach((row) => {
       row.tech_requirements = cloneSteelTechRequirements(techRequirements)
     })
   }
-  const drawingProcessing = designUploadDrawingProcessing(rawSource)
+  const drawingProcessing = isStockPrepareSheetType(normalizedSheetType)
+    ? false
+    : designUploadDrawingProcessing(rawSource)
   const quantityErrors = quantityValidationMessages(importableRows)
   const card = {
     ...createEmptyCard(),
@@ -1810,9 +1835,13 @@ function normalizeCard(rawSource = {}) {
     read_only: source.read_only === true,
     duplicateUpload: Boolean(source.duplicateUpload ?? source.duplicate_upload),
     duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
-    drawingProcessing: designUploadDrawingProcessing(source),
-    drawingProcessingStatus: source.drawingProcessingStatus ?? source.drawing_processing_status ?? (drawingProcessing ? 'processing' : 'completed'),
-    drawingProcessingMessage: source.drawingProcessingMessage ?? source.drawing_processing_message ?? '',
+    drawingProcessing,
+    drawingProcessingStatus: isStockPrepareSheetType(normalizedSheetType)
+      ? 'completed'
+      : (source.drawingProcessingStatus ?? source.drawing_processing_status ?? (drawingProcessing ? 'processing' : 'completed')),
+    drawingProcessingMessage: isStockPrepareSheetType(normalizedSheetType)
+      ? ''
+      : (source.drawingProcessingMessage ?? source.drawing_processing_message ?? ''),
     processingPhase: source.processingPhase ?? source.processing_phase ?? source.phase ?? '',
     progressPercent: source.progressPercent ?? source.progress_percent ?? null,
     drawingRematching: Boolean(source.drawingRematching ?? source.drawing_rematching),
@@ -1835,6 +1864,17 @@ function normalizeCard(rawSource = {}) {
     requestNo: source.requestNo ?? source.request_no ?? '',
     statusText: source.statusText ?? source.status_text ?? '',
     ...authority,
+  }
+  if (isStockPrepareSheetType(card.sheetType)) {
+    card.moldCode = ''
+    card.moldCodeMatched = false
+    card.designOrderType = 'repair_other'
+    card.designOrderSubType = ''
+    card.purchaseReason = ''
+    card.projectId = null
+    card.projectNo = ''
+    card.moldId = null
+    card.moldNo = ''
   }
   if (card.designOrderType === 'new_model') card.purchaseReason = ''
   if (!card.expectedDate) card.expectedDate = buildDefaultExpectedDate(card)
@@ -1940,6 +1980,7 @@ function normalizeRepairCard(source = {}, fileName = '') {
 
 function applyCard(source, options = {}) {
   Object.assign(currentCard, normalizeCard(source))
+  if (currentCard.sheetType) sheetType.value = currentCard.sheetType
   Object.assign(repairCard, createEmptyRepairCard())
   previewRows.value = [...currentCard.previewRows]
   listExpanded.value = false
@@ -2108,7 +2149,7 @@ function validatePayloadFromCard(card = currentCard) {
   return {
     sessionId: card.sessionId,
     sheetType: card.sheetType || sheetType.value,
-    moldCode: designUploadMoldCode(card),
+    moldCode: isStockPrepareSheetType(card.sheetType || sheetType.value) ? '' : designUploadMoldCode(card),
     previewRows: card.previewRows,
     pricingAlreadyEnriched: true,
   }
@@ -2196,6 +2237,13 @@ function handleExpectedDateChange(event) {
 }
 
 function handleOrderTypeChange(event) {
+  if (isStockPrepareSheetType(sheetType.value)) {
+    currentCard.designOrderType = 'repair_other'
+    currentCard.designOrderSubType = ''
+    currentCard.purchaseReason = ''
+    currentCard.expectedDate = buildDefaultExpectedDate(currentCard)
+    return
+  }
   const index = Number(event?.detail?.value ?? 0)
   currentCard.designOrderType = orderTypeOptions[index]?.value || 'new_model'
   currentCard.designOrderSubType = ''
@@ -2227,8 +2275,9 @@ function buildDefaultExpectedDate(card = currentCard) {
 function calculateDefaultExpectedDays(card = currentCard) {
   const lineCount = Array.isArray(card.previewRows) ? card.previewRows.length : 0
   const isNewModel = card.designOrderType === 'new_model'
+  if (isStockPrepareSheetType(card.sheetType || sheetType.value)) return lineCount >= 10 ? 3 : 1
   if (card.sheetType === 'hardware') return isNewModel && lineCount >= 10 ? 15 : null
-  if (card.sheetType === 'steel') {
+  if (isSteelLikeSheetType(card.sheetType || sheetType.value)) {
     if (isNewModel) return lineCount >= 10 ? 3 : 2
     return lineCount >= 10 ? 3 : 1
   }
@@ -2294,7 +2343,7 @@ async function uploadSelectedFile(file) {
         toast.showErrorToast(designUploadFailureMessage(response, '设计上传解析失败'))
         return
       }
-      if (parsedCard.drawingProcessing) {
+      if (parsedCard.drawingProcessing && !isStockPrepareSheetType(parsedCard.sheetType)) {
         applyCard(parsedCard)
         startDrawingStatusPolling(parsedCard.sessionId)
         toast.showSuccessToast(designUploadUploadFeedback({
@@ -2410,6 +2459,7 @@ async function submitApprovalPicker() {
 }
 
 function designUploadMoldCode(card = currentCard) {
+  if (isStockPrepareSheetType(card?.sheetType || sheetType.value)) return ''
   return trimText(card?.moldNo) || trimText(card?.moldCode)
 }
 
@@ -2425,6 +2475,15 @@ function handleChangeSubTypeChange(event) {
 }
 
 async function submitImport({ allowDuplicate = false } = {}) {
+  const isStockPrepare = isStockPrepareSheetType(currentCard.sheetType || sheetType.value)
+  if (isStockPrepare) {
+    currentCard.moldCode = ''
+    currentCard.moldNo = ''
+    currentCard.moldId = null
+    currentCard.designOrderType = 'repair_other'
+    currentCard.designOrderSubType = ''
+    currentCard.purchaseReason = ''
+  }
   const quantityErrors = quantityValidationMessages(currentCard.previewRows)
   if (quantityErrors.length) {
     currentCard.errors = uniqueMessages([...(currentCard.errors || []), ...quantityErrors])
@@ -2455,12 +2514,12 @@ async function submitImport({ allowDuplicate = false } = {}) {
       : await designUploadApi.confirmImport({
           sessionId: currentCard.sessionId,
           sheetType: currentCard.sheetType || sheetType.value,
-          moldCode: designUploadMoldCode(currentCard),
-          designOrderType: currentCard.designOrderType || 'new_model',
-          designOrderSubType: currentCard.designOrderSubType || '',
+          moldCode: isStockPrepare ? '' : designUploadMoldCode(currentCard),
+          designOrderType: isStockPrepare ? 'repair_other' : (currentCard.designOrderType || 'new_model'),
+          designOrderSubType: isStockPrepare ? '' : (currentCard.designOrderSubType || ''),
           urgencyLevel: currentCard.urgencyLevel || 'normal',
           expectedDate: currentCard.expectedDate || '',
-          purchaseReason: currentCard.purchaseReason || '',
+          purchaseReason: isStockPrepare ? '' : (currentCard.purchaseReason || ''),
           remark: currentCard.remark || '',
           allowDuplicate,
           previewRows: currentCard.previewRows,
@@ -2471,6 +2530,14 @@ async function submitImport({ allowDuplicate = false } = {}) {
     }
     const data = response.data || response
     applyDesignUploadAuthority(currentCard, response)
+    if (isStockPrepare) {
+      currentCard.moldCode = ''
+      currentCard.moldNo = ''
+      currentCard.moldId = null
+      currentCard.designOrderType = 'repair_other'
+      currentCard.designOrderSubType = ''
+      currentCard.purchaseReason = ''
+    }
     currentCard.requestNo = data.draftNo ?? data.draft_no ?? data.requestNo ?? data.request_no ?? ''
     currentCard.statusText = data.message || (isChangeSubmit.value ? '设计变更已提交' : '已确认导入')
     toast.showSuccessToast(currentCard.statusText)
@@ -2480,7 +2547,8 @@ async function submitImport({ allowDuplicate = false } = {}) {
   }
 }
 
-function resolveDesignApprovalProcessCode(designOrderType) {
+function resolveDesignApprovalProcessCode(designOrderType, sheetTypeValue = sheetType.value) {
+  if (isStockPrepareSheetType(sheetTypeValue)) return 'design_stock_prepare_approval'
   return String(designOrderType || 'new_model') === 'new_model'
     ? 'design_new_model_approval'
     : 'design_modify_model_approval'
@@ -3016,6 +3084,7 @@ async function rematchNoDrawing() {
 }
 
 function handleDrawingCorrection(message) {
+  if (isStockPrepareSheetType(currentCard.sheetType || sheetType.value)) return
   const result = applyDrawingCorrectionByMessage(currentCard.previewRows, message, {
     sheetType: currentCard.sheetType || sheetType.value
   })
@@ -3029,7 +3098,7 @@ function handleDrawingCorrection(message) {
       0
     )
   }
-  if (currentCard.sheetType === 'steel') {
+  if (isSteelLikeSheetType(currentCard.sheetType || sheetType.value)) {
     recalculateSteelRow(result.row)
   }
   currentCard.warnings = currentCard.warnings.filter((item) => item !== message)
@@ -3356,7 +3425,7 @@ function clearFailedSteelPrice(item) {
 const repriceTokens = new WeakMap()
 
 function requestSteelReprice(item) {
-  if (!item || sheetType.value !== 'steel') return
+  if (!item || !isSteelLikeSheetType(sheetType.value)) return
   clearSteelPricing(item)
   const treatment = trimText(rowValue(item, 'post_treatment', 'postTreatment'))
   if (!['是', '否'].includes(treatment)) {
@@ -3374,10 +3443,11 @@ async function repriceSteelRow(item) {
   try {
     const payload = { ...item }
     delete payload._steel_price_loading
+    const stockPrepare = isStockPrepareSheetType(sheetType.value)
     const response = await designUploadApi.reprice({
-      sheetType: 'steel',
+      sheetType: stockPrepare ? 'stock_prepare' : 'steel',
       previewRows: [payload],
-      moldCode: designUploadMoldCode(currentCard),
+      moldCode: stockPrepare ? null : designUploadMoldCode(currentCard),
     })
     if (repriceTokens.get(item) !== token) return
     if (response.code !== API_CODE_SUCCESS) {
@@ -3400,7 +3470,7 @@ async function repriceSteelRow(item) {
 // Steel rows arriving without a valid 时效处理 are defaulted and repriced, so the
 // list never shows a price that predates the default.
 function repriceDefaultedAgingRows() {
-  if (sheetType.value !== 'steel') return
+  if (!isSteelLikeSheetType(sheetType.value)) return
   currentCard.previewRows.forEach((row) => {
     if (!row || !row._requires_default_aging_reprice) return
     delete row._requires_default_aging_reprice

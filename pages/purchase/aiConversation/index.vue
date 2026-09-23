@@ -67,7 +67,7 @@
                 <text class="panel-subtitle">进行中 {{ arrayLength(supplierExceptionRows) }} 项 · 已归档 {{ arrayLength(supplierExceptionArchivedRows) }} 项</text>
               </view>
               <view class="panel-actions">
-                <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
+              <button class="small-outline-btn app-refresh-button" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
                 </button>
@@ -305,7 +305,7 @@
                 <text class="panel-title">品质分发待办</text>
                 <text class="panel-subtitle">{{ arrayLength(qualityDispatchRows) }} 条待处理 · 含时间节点</text>
               </view>
-              <button class="small-outline-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+              <button class="small-outline-btn app-refresh-button" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -374,7 +374,7 @@
                 <text class="panel-subtitle">{{ arrayLength(drawingAnomalyRows) ? `${arrayLength(drawingAnomalyRows)} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
               </view>
               <view class="panel-actions">
-                <button class="small-outline-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+              <button class="small-outline-btn app-refresh-button" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
                 </button>
@@ -408,8 +408,9 @@
                 <text class="manager-approval-title">审批待办</text>
                 <text class="manager-approval-subtitle">{{ arrayLength(approvalRows) }} 项待审批，审批结果将提交至 ERP</text>
               </view>
-              <button class="manager-approval-refresh" :disabled="approvalLoading" @click="loadApprovalInbox">
+              <button class="manager-approval-refresh app-refresh-button" :disabled="approvalLoading" @click="loadApprovalInbox">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
             <view v-if="approvalError" class="manager-approval-state error">{{ approvalError }}</view>
@@ -451,8 +452,9 @@
                   <text class="panel-subtitle">我处理 {{ normalPurchaseTodoMineCount }} 项 · 异常 {{ normalPurchaseTodoExceptionCount }} 项</text>
                 </view>
               </view>
-              <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
+              <button class="icon-refresh app-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 
@@ -522,8 +524,9 @@
                   <text class="panel-subtitle">我处理 {{ outsourcePurchaseTodoMineCount }} 项 · 异常 {{ outsourcePurchaseTodoExceptionCount }} 项</text>
                 </view>
               </view>
-              <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
+              <button class="icon-refresh app-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 
@@ -599,8 +602,9 @@
                   <text class="panel-subtitle">{{ workbenchPanelSubtitle }}</text>
                 </view>
               </view>
-              <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
+              <button class="icon-refresh app-refresh-button" :disabled="todoLoading" @click="loadTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 
@@ -1309,8 +1313,9 @@
                 <text class="panel-title">{{ isOutsourceOnlyBuyer ? '委外流程追踪' : '订单流程追踪' }}</text>
                 <text class="panel-subtitle">{{ traceSummaryText }}</text>
               </view>
-              <button class="icon-refresh" :disabled="traceLoading" @click="loadTraces">
+              <button class="icon-refresh app-refresh-button" :disabled="traceLoading" @click="loadTraces">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 

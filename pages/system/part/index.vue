@@ -351,7 +351,7 @@
                 <text class="detail-section-title">NC附件</text>
                 <text class="detail-section-tip">同步电脑端NC程序附件</text>
               </view>
-              <button class="section-action-btn" :disabled="ncLoading" @click="loadNcAttachments(true)">刷新</button>
+              <button class="section-action-btn app-refresh-button" :disabled="ncLoading" @click="loadNcAttachments(true)"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="ncLoading" class="detail-empty">NC附件加载中...</view>
             <view v-else-if="!ncRows.length" class="detail-empty">当前零件暂无NC程序附件</view>

@@ -7,7 +7,7 @@
           <text class="section-title">报工记录</text>
           <text class="section-tip">保留最近 20 条，便于重复报工</text>
         </view>
-        <button class="ghost-btn" :disabled="loadingReports" @click="loadReports">{{ loadingReports ? '刷新中...' : '刷新' }}</button>
+      <button class="ghost-btn app-refresh-button" :disabled="loadingReports" @click="loadReports"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ loadingReports ? '刷新中...' : '刷新' }}</text></button>
       </view>
 
       <view v-if="loadingReports && reportRows.length === 0" class="empty-box"><text class="empty-text">报工记录加载中...</text></view>

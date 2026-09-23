@@ -16,6 +16,12 @@ function pageConfig(path) {
   return [...mainPages, ...subPackagePages].find((page) => page.fullPath === path)
 }
 
+test('purchase manager panel refresh labels stay compact beside their icons', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(page, /\.panel-refresh\.app-refresh-button\s*\{[^}]*flex:\s*0 0 auto;[^}]*font-size:\s*20rpx;[^}]*line-height:\s*1;/)
+})
+
 test('采购主管使用独立页面和统一正式名称', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const index = read('pages/index/index.vue')

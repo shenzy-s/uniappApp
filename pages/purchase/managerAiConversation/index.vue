@@ -42,7 +42,7 @@
               </picker>
               <button v-if="managerDateFrom || managerDateTo" class="manager-date-range-clear" @click="clearManagerDates"><uni-icons type="clear" size="14" color="#64748b" /></button>
             </view>
-            <button class="manager-toolbar-refresh" :disabled="dashboardRefreshing" @click="refreshTodoPage"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ dashboardRefreshing ? '刷新中' : '刷新数据' }}</text></button>
+            <button class="manager-toolbar-refresh app-refresh-button" :disabled="dashboardRefreshing" @click="refreshTodoPage"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ dashboardRefreshing ? '刷新中' : '刷新数据' }}</text></button>
           </view>
 
           <scroll-view class="manager-summary-scroll" scroll-x :show-scrollbar="false">
@@ -58,7 +58,7 @@
           <view id="manager-dashboard-approval" class="panel web-todo-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">采购主管审批</text><text class="panel-subtitle">{{ purchaseManagerApprovalCount ? `采购主管审批待处理 ${purchaseManagerApprovalCount} / ${purchaseManagerApprovalCount}` : '采购主管审批暂无待处理审批' }}</text></view>
-              <button class="panel-refresh" :disabled="purchaseManagerApprovalLoading" @click="refreshPurchaseManagerApprovals"><uni-icons type="refreshempty" size="15" color="#334155" /></button>
+              <button class="panel-refresh app-refresh-button" :disabled="purchaseManagerApprovalLoading" @click="refreshPurchaseManagerApprovals"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="approvalError" class="state-card error"><text>{{ approvalError }}</text><button @click="loadApprovalInbox">重试</button></view>
             <view v-else-if="approvalLoading && !approvalRows.length" class="state-card">正在读取 ERP 审批任务...</view>
@@ -131,8 +131,9 @@
                 <text class="panel-title">模具采购待办</text>
                 <text class="panel-subtitle">{{ managerWorkbenchSubtitle }}</text>
               </view>
-              <button class="panel-refresh" :disabled="workbenchLoading" @click="loadPurchaseWorkbenchRows">
+              <button class="panel-refresh app-refresh-button" :disabled="workbenchLoading" @click="loadPurchaseWorkbenchRows">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
             <view class="manager-workbench-search-row">
@@ -185,7 +186,7 @@
           <view id="manager-dashboard-history" class="panel approval-history-panel-mobile">
             <view class="panel-head">
               <view class="panel-heading-copy"><view class="panel-title-with-icon"><view class="panel-title-icon history"><uni-icons type="reload" size="16" color="#2563eb" /></view><view class="panel-title-copy"><text class="panel-title">已处理记录</text><text class="panel-subtitle">本人已处理的审批及处理意见</text></view></view></view>
-              <button class="small-outline-btn" :disabled="approvalHistoryLoading" @click="loadApprovalHistory"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
+              <button class="small-outline-btn app-refresh-button" :disabled="approvalHistoryLoading" @click="loadApprovalHistory"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="approvalHistoryRows.length" class="approval-history-search"><uni-icons type="search" size="15" color="#64748b" /><input v-model="approvalHistoryKeyword" class="approval-history-search-input" confirm-type="search" placeholder="搜索单号、标题、节点或审批意见" /><button v-if="approvalHistoryKeyword" class="approval-history-search-clear" @click="approvalHistoryKeyword = ''"><uni-icons type="clear" size="14" color="#64748b" /></button></view>
             <view v-if="approvalHistoryError" class="state-card error"><text>{{ approvalHistoryError }}</text><button @click="loadApprovalHistory">重试</button></view>
@@ -208,7 +209,7 @@
           <view v-if="purchaseManagerOtherTasks.length" class="panel web-todo-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">当前待办任务</text><text class="panel-subtitle">{{ `${purchaseManagerOtherTasks.length} 项需要处理` }}</text></view>
-              <button class="small-outline-btn" :disabled="roleTaskLoading" @click="loadRoleTasks"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
+              <button class="small-outline-btn app-refresh-button" :disabled="roleTaskLoading" @click="loadRoleTasks"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="roleTaskStats.total" class="role-task-stats">
               <view class="role-task-stat"><text>待处理</text><text>{{ roleTaskStats.pending }}</text></view>
@@ -238,7 +239,7 @@
                 </view>
               </view>
               <view class="reconcile-head-actions">
-                <button class="small-outline-btn" :disabled="reconcileLoading" @click="refreshReconcilePanel"><uni-icons type="refreshempty" size="15" color="#2f6f5f" /><text>刷新</text></button>
+                <button class="small-outline-btn app-refresh-button" :disabled="reconcileLoading" @click="refreshReconcilePanel"><uni-icons type="refreshempty" size="15" color="#2f6f5f" /><text>刷新</text></button>
               </view>
             </view>
             <view class="reconcile-filter-grid">
@@ -294,7 +295,7 @@
               <view class="order-center-toolbar">
                 <picker :range="orderNodeFilterItems" range-key="label" :value="orderNodeFilterIndex" @change="changeOrderNodeFilter"><view class="order-center-picker"><text>节点</text><text>{{ selectedOrderNodeFilter.label }}</text><uni-icons type="bottom" size="12" color="#64748b" /></view></picker>
                 <picker :range="orderShipmentFilterItems" range-key="label" :value="orderShipmentFilterIndex" @change="changeOrderShipmentFilter"><view class="order-center-picker"><text>发货</text><text>{{ selectedOrderShipmentFilter.label }}</text><uni-icons type="bottom" size="12" color="#64748b" /></view></picker>
-                <button class="icon-refresh" :disabled="orderLoading" @click="loadOrders"><uni-icons type="refreshempty" size="15" color="#334155" /></button>
+                <button class="icon-refresh app-refresh-button" :disabled="orderLoading" @click="loadOrders"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
               </view>
             </view>
             <view class="order-center-navigation">
@@ -338,7 +339,7 @@
           <view v-else-if="activeReconcileConversation" class="reconcile-conversation-card">
             <view class="reconcile-conversation-head">
               <view><text>对账流程会话</text><text>{{ activeReconcileConversationTitle }}</text></view>
-              <button :disabled="reconcileConversationLoading" @click="loadActiveReconcileConversation(true)"><uni-icons type="refreshempty" size="15" color="#475569" /></button>
+              <button class="app-refresh-button" :disabled="reconcileConversationLoading" @click="loadActiveReconcileConversation(true)"><uni-icons type="refreshempty" size="15" color="#475569" /><text>刷新</text></button>
             </view>
             <view v-if="reconcileConversationLoading && !reconcileConversationDetail" class="state-card">正在同步正式对账单...</view>
             <view v-else-if="reconcileConversationError" class="state-card error"><text>{{ reconcileConversationError }}</text><button @click="loadActiveReconcileConversation(true)">重试</button></view>
@@ -430,7 +431,7 @@
         <scroll-view scroll-y class="reconcile-detail-scroll">
           <view class="reconcile-step-tip">第 1 步勾选流水，第 2 步预览核对，第 3 步生成对账单。</view>
           <view class="reconcile-detail-toolbar">
-            <button :disabled="!!reconcileBusy" @click="refreshReconcileCandidateDetail">
+            <button class="app-refresh-button" :disabled="!!reconcileBusy" @click="refreshReconcileCandidateDetail">
               <uni-icons type="refreshempty" size="15" color="#475569" />
               <text>{{ reconcileBusy === 'load' ? '刷新中' : '刷新明细' }}</text>
             </button>
@@ -5150,6 +5151,10 @@ onUnload(() => pausePurchaseManagerReconcileConversationPolling())
   border: 1rpx solid #d6e1ee;
   border-radius: 8rpx;
   background: #fff;
+}
+.order-center-toolbar .icon-refresh.app-refresh-button {
+  flex: 0 0 auto;
+  width: auto;
 }
 .order-center-navigation {
   padding: 16rpx 20rpx 4rpx;

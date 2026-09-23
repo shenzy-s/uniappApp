@@ -22,8 +22,9 @@
             >
               <uni-icons type="trash" size="16" color="#475569" />
             </button>
-            <button class="icon-action" :class="{ 'is-disabled': loading }" :disabled="loading" @click="refreshNotifications">
+            <button class="icon-action app-refresh-button" :class="{ 'is-disabled': loading }" :disabled="loading" @click="refreshNotifications">
               <uni-icons type="refreshempty" size="17" color="#2563eb" />
+              <text>刷新</text>
             </button>
             <button class="icon-action" @click="closePanel">
               <uni-icons type="closeempty" size="20" color="#64748b" />
@@ -417,4 +418,6 @@ defineExpose({ refresh: refreshNotifications, markRead })
 .read-button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 .read-button::after { border: 0; }
 .icon-action.is-disabled,.read-button.is-disabled { opacity: .55; }
+button.app-refresh-button { flex: 0 0 auto; width: auto; min-width: 104rpx; padding-right: 16rpx; padding-left: 16rpx; gap: 8rpx; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
+button.app-refresh-button > text { flex: 0 0 auto; font-size: 20rpx !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; }
 </style>

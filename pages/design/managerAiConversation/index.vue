@@ -48,7 +48,7 @@
                 <text class="panel-title">图纸型号异常待办</text>
                 <text class="panel-subtitle">{{ drawingAnomalySubtitle }}</text>
               </view>
-              <button class="small-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+              <button class="small-btn app-refresh-button" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -103,7 +103,7 @@
                 <text class="panel-title">审批工具</text>
                 <text class="panel-subtitle">{{ managerLabel }}审批待处理 {{ approvalToolRows.length }} / {{ approvalTotalText }}</text>
               </view>
-              <button class="small-btn" :disabled="approvalLoading" @click="loadApprovalInbox">
+              <button class="small-btn app-refresh-button" :disabled="approvalLoading" @click="loadApprovalInbox">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -148,7 +148,7 @@
                 <text class="panel-subtitle">查看本人已处理的审批及处理意见</text>
               </view>
               <view class="panel-actions">
-                <button class="small-btn" :disabled="approvalHistoryLoading" @click="loadApprovalHistory">
+              <button class="small-btn app-refresh-button" :disabled="approvalHistoryLoading" @click="loadApprovalHistory">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
                 </button>
@@ -189,7 +189,7 @@
                 <text class="panel-title">品质分发待办</text>
                 <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchStatusSummary }}</text>
               </view>
-              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+              <button class="small-btn app-refresh-button" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -306,11 +306,11 @@
                   <text class="panel-subtitle">{{ visibleRoleTasks.length ? `${visibleRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
                 </view>
                 <view class="panel-actions">
-                  <button v-if="managerRoleKey !== 'mold_manager'" class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
+              <button v-if="managerRoleKey !== 'mold_manager'" class="small-btn app-refresh-button" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
                     <uni-icons type="refreshempty" size="15" color="#334155" />
                     <text>ERP刷新</text>
                   </button>
-                  <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+              <button class="small-btn app-refresh-button" :disabled="roleQueueLoading" @click="loadRoleQueue">
                     <uni-icons type="refreshempty" size="15" color="#334155" />
                     <text>刷新</text>
                   </button>
@@ -353,8 +353,9 @@
                 <text class="panel-title">设计主管订单中心</text>
                 <text class="panel-subtitle">{{ designOrderGroups.length }} 个模号分组，{{ orderRows.length }} 个单据</text>
               </view>
-              <button class="icon-refresh" :disabled="orderLoading" @click="loadDesignOrders">
+              <button class="icon-refresh app-refresh-button" :disabled="orderLoading" @click="loadDesignOrders">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
             </view>
 
@@ -521,10 +522,11 @@
                 <view class="sheet-toggle">
                   <button :class="designSheetType === 'hardware' ? 'active' : ''" @click="changeDesignSheetType('hardware')">五金</button>
                   <button :class="designSheetType === 'steel' ? 'active' : ''" @click="changeDesignSheetType('steel')">钢料</button>
+                  <button :class="designSheetType === 'stock_prepare' ? 'active' : ''" @click="changeDesignSheetType('stock_prepare')">备料</button>
                 </view>
                 <view class="business-toggle">
-                  <button :class="designBusinessType === 'new_model' ? 'active' : ''" @click="changeDesignBusinessType('new_model')">新模</button>
-                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修图改图</button>
+                  <button :class="designBusinessType === 'new_model' ? 'active' : ''" :disabled="isStockPrepareSheetType(designSheetType)" @click="changeDesignBusinessType('new_model')">新模</button>
+                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" :disabled="isStockPrepareSheetType(designSheetType)" @click="changeDesignBusinessType('repair_other')">修图改图</button>
                 </view>
                 <button class="attach-btn" :disabled="sending" @click="chooseDesignFile()">
                   <uni-icons type="paperclip" size="17" color="#2563eb" />
@@ -647,10 +649,10 @@
                        </view>
                      </scroll-view>
                    </view>
-                    <view v-if="designImportSheetType(message.interaction) === 'steel' && designImportPreviewRows(message.interaction).length" class="design-import-steel-editor">
+                    <view v-if="isSteelLikeSheetType(designImportSheetType(message.interaction)) && designImportPreviewRows(message.interaction).length" class="design-import-steel-editor">
                       <view class="design-import-steel-editor-head">
                         <view>
-                          <text>钢料明细修正</text>
+                          <text>{{ isStockPrepareSheetType(designImportSheetType(message.interaction)) ? '备料明细修正' : '钢料明细修正' }}</text>
                           <text>修改尺寸或数量后自动重新核价</text>
                         </view>
                         <text>{{ designImportPreviewRows(message.interaction).length }} 行</text>
@@ -661,7 +663,7 @@
                             <text>第 {{ designImportRowNumber(row, rowIndex) }} 行 · {{ displayValue(designImportRowValue(row, 'item_name', 'itemName', 'material_name', 'materialName'), `明细 ${rowIndex + 1}`) }}</text>
                             <text>{{ displayValue(designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo'), '') }} {{ displayValue(designImportRowValue(row, 'spec_raw', 'specRaw', 'specification'), '') }}</text>
                           </view>
-                          <button v-if="designImportCanPreviewDrawing(designImportPreviewRow(row, message.interaction, designImportPreviewPageStart(message.interaction) + rowIndex))" @click.stop="previewDesignImportDrawing(designImportPreviewRow(row, message.interaction, designImportPreviewPageStart(message.interaction) + rowIndex), { key: 'drawing_flag' })">查看图纸</button>
+                          <button v-if="!isStockPrepareSheetType(designImportSheetType(message.interaction)) && designImportCanPreviewDrawing(designImportPreviewRow(row, message.interaction, designImportPreviewPageStart(message.interaction) + rowIndex))" @click.stop="previewDesignImportDrawing(designImportPreviewRow(row, message.interaction, designImportPreviewPageStart(message.interaction) + rowIndex), { key: 'drawing_flag' })">查看图纸</button>
                         </view>
                         <view class="design-import-steel-control-grid">
                           <view class="design-import-steel-field">
@@ -821,10 +823,11 @@
         <view class="sheet-toggle compact">
           <button :class="designSheetType === 'hardware' ? 'active' : ''" @click="changeDesignSheetType('hardware')">五金</button>
           <button :class="designSheetType === 'steel' ? 'active' : ''" @click="changeDesignSheetType('steel')">钢料</button>
+          <button :class="designSheetType === 'stock_prepare' ? 'active' : ''" @click="changeDesignSheetType('stock_prepare')">备料</button>
         </view>
         <view class="business-toggle compact">
-          <button :class="designBusinessType === 'new_model' ? 'active' : ''" @click="changeDesignBusinessType('new_model')">新模</button>
-          <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修图改图</button>
+          <button :class="designBusinessType === 'new_model' ? 'active' : ''" :disabled="isStockPrepareSheetType(designSheetType)" @click="changeDesignBusinessType('new_model')">新模</button>
+          <button :class="designBusinessType === 'repair_other' ? 'active' : ''" :disabled="isStockPrepareSheetType(designSheetType)" @click="changeDesignBusinessType('repair_other')">修图改图</button>
         </view>
         <button class="attach-btn compact" :disabled="sending" @click="chooseDesignFile()">
           <uni-icons type="paperclip" size="17" color="#2563eb" />
@@ -887,7 +890,7 @@
               <text>{{ item.description }}</text>
             </button>
           </view>
-          <view v-if="activeDesignApprovalType !== 'new_model'" class="design-import-delivery design-import-purchase-reason">
+          <view v-if="activeDesignApprovalType !== 'new_model' && !isStockPrepareSheetType(designImportSheetType(activeDesignImportInteraction))" class="design-import-delivery design-import-purchase-reason">
             <view class="design-import-delivery-head">
               <text>请购原因</text>
               <text>*</text>
@@ -921,9 +924,9 @@
             <view class="design-import-flow-head">
               <view>
                 <text>审批流程</text>
-                <text>{{ designApprovalProcessCodeLabel(activeDesignApprovalType) }}</text>
+                <text>{{ designApprovalProcessCodeLabel(activeDesignApprovalType, activeDesignImportInteraction) }}</text>
               </view>
-              <button class="small-btn" :disabled="approvalConfigLoading" @click="loadDesignApprovalConfig">{{ approvalConfigLoading ? '读取中' : '刷新流程' }}</button>
+              <button class="small-btn app-refresh-button" :disabled="approvalConfigLoading" @click="loadDesignApprovalConfig"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ approvalConfigLoading ? '读取中' : '刷新流程' }}</text></button>
             </view>
             <view v-if="approvalConfigError" class="design-import-error">{{ approvalConfigError }}</view>
             <view v-else-if="approvalConfigLoading && !approvalNodes.length" class="design-import-empty">正在读取审批流程...</view>
@@ -1455,7 +1458,7 @@
           <button class="dialog-primary-btn" :disabled="densityLoading" @click="applyDensityQuery">查询</button>
           <button class="dialog-light-btn" :disabled="densityLoading" @click="resetDensityQuery">重置</button>
           <button class="dialog-outline-btn" @click="startCreateDensity"><uni-icons type="plusempty" size="15" color="#2563eb" /><text>新增</text></button>
-          <button class="dialog-icon-btn" :disabled="densityLoading" @click="loadDensityRows"><uni-icons type="refreshempty" size="17" color="#334155" /></button>
+          <button class="dialog-icon-btn app-refresh-button" :disabled="densityLoading" @click="loadDensityRows"><uni-icons type="refreshempty" size="17" color="#334155" /><text>刷新</text></button>
         </view>
         <view v-if="densityEditing" class="density-form">
           <input v-model="densityForm.material" placeholder="材质" />
@@ -2077,7 +2080,7 @@ const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeI
 const visibleRoleTasks = computed(() => {
   return roleQueueItems.value.filter((task) => !isApprovalLikeTask(task))
 })
-const activeApprovalConfig = computed(() => record(approvalConfigs.value[effectiveDesignImportErpType(activeDesignImportInteraction.value)]))
+const activeApprovalConfig = computed(() => record(approvalConfigs.value[designImportApprovalConfigKey(activeDesignImportInteraction.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
 const approvalRejectSupported = computed(() => {
   const source = { ...record(activeApprovalSelected.value), ...record(activeApprovalDetail.value) }
@@ -2104,14 +2107,14 @@ const filteredApprovalHistoryRows = computed(() => {
   ].map((value) => firstText(value).toLowerCase()).join(' ').includes(keyword))
 })
 const sheetTypeLabel = computed(() => {
-  const map = { hardware: '五金', steel: '钢料', mold_repair: '修改图纸' }
+  const map = { hardware: '五金', steel: '钢料', stock_prepare: '备料', mold_repair: '修改图纸' }
   return map[designSheetType.value] || '五金'
 })
 const businessTypeLabel = computed(() => {
   const map = { new_model: '新模', repair_other: '修图改图', repair_model: '返修', change_model: '改模' }
   return map[designBusinessType.value] || '新模'
 })
-const selectedFileChipText = computed(() => designSheetType.value === 'mold_repair' ? sheetTypeLabel.value : `${sheetTypeLabel.value} / ${businessTypeLabel.value}`)
+const selectedFileChipText = computed(() => ['mold_repair', 'stock_prepare'].includes(designSheetType.value) ? sheetTypeLabel.value : `${sheetTypeLabel.value} / ${businessTypeLabel.value}`)
 const designOrderGroups = computed(() => {
   const groups = new Map()
   orderRows.value.forEach((row) => {
@@ -4830,6 +4833,7 @@ async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
   const isMoldRepairUpload = Boolean(file && designSheetType.value === 'mold_repair')
+  const isStockPrepareUpload = Boolean(file && isStockPrepareSheetType(designSheetType.value))
   if ((!content && !file) || sending.value) return
   const uploadLabel = selectedFileChipText.value
   const userText = file ? `${uploadLabel}：${file.name || '设计文件'}${content ? `\n${content}` : ''}` : content
@@ -4855,7 +4859,7 @@ async function sendMessage() {
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
       uploadingFile = false
       const uploadSessionId = extractDesignUploadSessionId(uploadRes)
-      if (uploadSessionId && !isMoldRepairUpload) {
+      if (uploadSessionId && !isMoldRepairUpload && !isStockPrepareUpload) {
         await waitForDesignUploadCompletion(designManagerAiConversationApi, uploadSessionId, {
           onStatus: (status) => updateOptimisticDesignImportStatus(uploadSessionId, status),
           onResult: (result) => updateOptimisticDesignImportResult(uploadSessionId, result)
@@ -4867,7 +4871,7 @@ async function sendMessage() {
       if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
     }
     const refreshed = await refreshCurrentSessionMessages(id, assistantCountBefore)
-    if (file) {
+    if (file && !isStockPrepareUpload) {
       startDesignImportSessionPolling(id, isMoldRepairUpload
         ? { startedAfterEventSeq: designUploadProgress.value?.startedAfterEventSeq }
         : {})
@@ -4908,6 +4912,17 @@ function updateOptimisticDesignImportResult(uploadSessionId, result = {}) {
 function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
 function designImportSessionIsProcessing(state = {}) {
   const current = record(state.procurement_design_import || state.procurementDesignImport)
+  const sheetType = firstText(
+    current.sheetType,
+    current.sheet_type,
+    current.sheetTypeLabel,
+    current.sheet_type_label,
+    state.sheetType,
+    state.sheet_type,
+    state.sheetTypeLabel,
+    state.sheet_type_label
+  )
+  if (isStockPrepareSheetType(sheetType)) return false
   return designUploadDrawingProcessing(current)
     || firstText(current.importStatus, current.import_status, current.status).toLowerCase() === 'drawing_processing'
 }
@@ -4998,8 +5013,18 @@ function buildDesignUploadOptions(fileName = '') {
     fileName
   })
 }
-function changeDesignSheetType(value) { designSheetType.value = value; selectedFile.value = null }
-function changeDesignBusinessType(value) { designBusinessType.value = value }
+function changeDesignSheetType(value) {
+  designSheetType.value = value
+  if (isStockPrepareSheetType(value)) designBusinessType.value = 'repair_other'
+  selectedFile.value = null
+}
+function changeDesignBusinessType(value) {
+  if (isStockPrepareSheetType(designSheetType.value)) {
+    designBusinessType.value = 'repair_other'
+    return
+  }
+  designBusinessType.value = value
+}
 function prepareRepairUpload() {
   designBusinessType.value = 'repair_other'
   chooseDesignFile('mold_repair')
@@ -5831,6 +5856,7 @@ function showDesignImportApprovalCard(interaction) {
   return isDesignImportInteraction(interaction) && !isDesignImportSubmitted(interaction)
 }
 function designImportIsProcessing(interaction) {
+  if (isStockPrepareSheetType(designImportSheetType(interaction))) return false
   const values = designImportValues(interaction)
   return designUploadDrawingProcessing(values)
 }
@@ -5948,7 +5974,7 @@ function designImportCalculationProcessRows(row, interaction) {
   return rows
 }
 function designImportCellShapeOptions(interaction, row) {
-  return designImportSheetType(interaction) === 'steel'
+  return isSteelLikeSheetType(designImportSheetType(interaction))
     ? DESIGN_IMPORT_STEEL_SHAPES
     : DESIGN_IMPORT_HARDWARE_SHAPES
 }
@@ -6003,7 +6029,7 @@ function handleDesignImportPreviewCellChange(interaction, row, column, event = {
   setDesignImportPreviewRows(interaction, nextRows)
   if (column.key === 'qty') updateDesignImportTotalQuantity(interaction)
   const nextRow = nextRows[rowIndex]
-  if (designImportSheetType(interaction) === 'steel' && editorKind) designImportRecalculateSteelRow(nextRow, interaction)
+  if (isSteelLikeSheetType(designImportSheetType(interaction)) && editorKind) designImportRecalculateSteelRow(nextRow, interaction)
   syncDesignImportQuantityErrors(interaction)
 }
 function syncDesignImportQuantityErrors(interaction) {
@@ -6030,7 +6056,7 @@ function handleDesignImportDrawingCorrection(interaction, message) {
   const values = designImportValues(interaction)
   if (result.quantityChanged) updateDesignImportTotalQuantity(interaction)
   persistDesignImportPreviewRow(interaction, result.row)
-  if (designImportSheetType(interaction) === 'steel') designImportRecalculateSteelRow(result.row, interaction)
+  if (isSteelLikeSheetType(designImportSheetType(interaction))) designImportRecalculateSteelRow(result.row, interaction)
   if (Array.isArray(values.warnings)) values.warnings = values.warnings.filter((item) => item !== message)
   toast.showSuccessToast('已按图纸修正对应行')
 }
@@ -6176,7 +6202,7 @@ function designImportRecalculateSteelRow(row, interaction = null) {
   const unitWeight = Math.max(0, volume * density / 1_000_000)
   designImportSteelSetAlias(row, 'unit_weight', 'unitWeight', Number(unitWeight.toFixed(4)))
   row.weight = Number((unitWeight * numberValue(designImportRowValue(row, 'qty', 'quantity'), 0)).toFixed(4))
-  syncDrawingMatchFlags(row, 'steel')
+  syncDrawingMatchFlags(row, designImportSheetType(interaction) || 'steel')
   designImportRecalculateSteelPricing(row)
   designImportRequestSteelReprice(row, interaction)
 }
@@ -6193,9 +6219,10 @@ function designImportRequestSteelReprice(row, interaction = null) {
   const targetInteraction = interaction || activeDesignImportInteraction.value
   const values = designImportRawValues(targetInteraction)
   const authority = extractDesignUploadAuthority(values)
+  const sheetType = isStockPrepareSheetType(designImportSheetType(targetInteraction)) ? 'stock_prepare' : 'steel'
   void designUploadApi.reprice({
-    sheetType: 'steel',
-    moldCode: firstText(authority.moldNo, values.moldCode, values.mold_code, values.moldNo, values.mold_no),
+    sheetType,
+    moldCode: sheetType === 'stock_prepare' ? null : firstText(authority.moldNo, values.moldCode, values.mold_code, values.moldNo, values.mold_no),
     previewRows: [{ ...row, _steel_price_loading: undefined }]
   }).then((response) => {
     if (designImportSteelRepriceTokens.get(row) !== token) return
@@ -6269,7 +6296,10 @@ function normalizeDesignImportPreview(source) {
   )
   const key = firstText(data.idempotencyKey, data.idempotency_key, parseResult.idempotencyKey, parseResult.idempotency_key)
   const uploadSessionId = extractDesignUploadSessionId({ ...data, parseResult })
-  const drawingProcessing = designUploadDrawingProcessing({ ...data, parseResult })
+  const sheetType = firstText(data.sheetType, data.sheet_type, parseResult.sheetType, parseResult.sheet_type)
+  const drawingProcessing = isStockPrepareSheetType(sheetType)
+    ? false
+    : designUploadDrawingProcessing({ ...data, parseResult })
   if (!key && !rows.length && !firstText(data.fileName, data.file_name, parseResult.fileName, parseResult.file_name)) return null
   return {
     id: key || uploadSessionId || firstText(data.id, data.parseSessionId, data.parse_session_id, data.fileName, data.file_name),
@@ -6277,8 +6307,8 @@ function normalizeDesignImportPreview(source) {
     uploadSessionId,
     sessionId: uploadSessionId,
     fileName: firstText(data.displayFileName, data.display_file_name, data.originalFilename, data.original_filename, data.fileName, data.file_name, parseResult.displayFileName, parseResult.display_file_name, parseResult.originalFilename, parseResult.original_filename, parseResult.fileName, parseResult.file_name),
-    sheetType: firstText(data.sheetType, data.sheet_type, parseResult.sheetType, parseResult.sheet_type),
-    moldCode: firstText(authority.moldNo, data.moldCode, data.mold_code, parseResult.moldCode, parseResult.mold_code),
+    sheetType,
+    moldCode: isStockPrepareSheetType(sheetType) ? '' : firstText(authority.moldNo, data.moldCode, data.mold_code, parseResult.moldCode, parseResult.mold_code),
     ...(hasImportMode ? { importMode: firstText(data.importMode, data.import_mode, parseResult.importMode, parseResult.import_mode) } : {}),
     projectId: authority.projectId,
     projectNo: authority.projectNo,
@@ -6287,8 +6317,12 @@ function normalizeDesignImportPreview(source) {
     totalQuantity: firstText(data.totalQuantity, data.total_quantity, parseResult.totalQuantity, parseResult.total_quantity),
     statusLabel: firstText(data.statusLabel, data.status_label, data.importStatus, data.import_status, data.status, 'parsed'),
     drawingProcessing,
-    drawingProcessingStatus: firstText(data.drawingProcessingStatus, data.drawing_processing_status, parseResult.drawingProcessingStatus, parseResult.drawing_processing_status, drawingProcessing ? 'processing' : 'completed'),
-    drawingProcessingMessage: firstText(data.drawingProcessingMessage, data.drawing_processing_message, parseResult.drawingProcessingMessage, parseResult.drawing_processing_message),
+    drawingProcessingStatus: isStockPrepareSheetType(sheetType)
+      ? 'completed'
+      : firstText(data.drawingProcessingStatus, data.drawing_processing_status, parseResult.drawingProcessingStatus, parseResult.drawing_processing_status, drawingProcessing ? 'processing' : 'completed'),
+    drawingProcessingMessage: isStockPrepareSheetType(sheetType)
+      ? ''
+      : firstText(data.drawingProcessingMessage, data.drawing_processing_message, parseResult.drawingProcessingMessage, parseResult.drawing_processing_message),
     duplicateUpload: Boolean(data.duplicateUpload ?? data.duplicate_upload ?? parseResult.duplicateUpload ?? parseResult.duplicate_upload),
     duplicateRequestNo: firstText(data.duplicateRequestNo, data.duplicate_request_no, parseResult.duplicateRequestNo, parseResult.duplicate_request_no),
     ...(hasDesignOrderType ? { designOrderType: firstText(data.designOrderType, data.design_order_type, parseResult.designOrderType, parseResult.design_order_type) } : {}),
@@ -6360,10 +6394,14 @@ function designImportSubtitle(interaction) {
   const type = designImportSheetTypeLabel(interaction)
   const previewRows = designImportPreviewRows(interaction)
   const count = firstText(values.lineCount, values.line_count, values.previewRowCount, values.preview_row_count, values.totalRows, values.total_rows, previewRows.length || '')
-  const directMold = firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no)
-  const mold = directMold
-    || findFirstDeep(values, ['moldCode', 'mold_code', 'moldNo', 'mold_no'])
-    || findFirstDeep(interaction, ['moldCode', 'mold_code', 'moldNo', 'mold_no'])
+  const directMold = isStockPrepareSheetType(designImportSheetType(interaction))
+    ? ''
+    : firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no)
+  const mold = isStockPrepareSheetType(designImportSheetType(interaction))
+    ? ''
+    : (directMold
+      || findFirstDeep(values, ['moldCode', 'mold_code', 'moldNo', 'mold_no'])
+      || findFirstDeep(interaction, ['moldCode', 'mold_code', 'moldNo', 'mold_no']))
   return [type, count ? `${count} 条明细` : '', mold ? `模号 ${mold}` : ''].filter(Boolean).join(' · ')
 }
 function designImportPreviewKey(interaction) {
@@ -6552,9 +6590,16 @@ const DESIGN_IMPORT_WORKBENCH_COLUMN_WIDTHS = {
 }
 function normalizeDesignImportSheetType(value) {
   const text = firstText(value).toLowerCase()
+  if (['stock_prepare', 'stock-prepare', '备料', '备料清单'].includes(text)) return 'stock_prepare'
   if (['steel', '钢料', 'steel_plate'].includes(text)) return 'steel'
   if (['mold_repair', '修改图纸'].includes(text)) return 'mold_repair'
   return text ? 'hardware' : ''
+}
+function isStockPrepareSheetType(value = '') {
+  return normalizeDesignImportSheetType(value) === 'stock_prepare'
+}
+function isSteelLikeSheetType(value = '') {
+  return ['steel', 'stock_prepare'].includes(normalizeDesignImportSheetType(value))
 }
 function designImportRowSource(row = {}) {
   return row && typeof row === 'object' && !Array.isArray(row) ? row : {}
@@ -6822,16 +6867,19 @@ function designImportPreviewColumns(interaction) {
   if (!cache) return []
   if (cache.columns !== null) return cache.columns
   const sheetType = designImportSheetType(interaction)
-  const fullColumns = (sheetType === 'steel'
+  const stockPrepare = isStockPrepareSheetType(sheetType)
+  const fullColumns = (isSteelLikeSheetType(sheetType)
     ? DESIGN_IMPORT_STEEL_COLUMNS.filter((column) => designImportSteelColumnHasValue(
       cache.rows,
       column,
-    )).filter((column) => column.key !== 'scrap_match_summary')
+    )).filter((column) => !stockPrepare || column.key !== 'scrap_match_summary')
     : DESIGN_IMPORT_HARDWARE_COLUMNS
   )
   const columns = [...fullColumns]
   const quantityIndex = columns.findIndex((column) => column.key === 'qty')
-  const idleColumns = [{ key: 'idle_quantity', label: '闲置匹配' }, { key: 'purchase_quantity', label: '采购数量' }]
+  const idleColumns = stockPrepare
+    ? []
+    : [{ key: 'idle_quantity', label: '闲置匹配' }, { key: 'purchase_quantity', label: '采购数量' }]
   const insertAt = quantityIndex >= 0 ? quantityIndex + 1 : columns.length
   cache.columns = [...columns.slice(0, insertAt), ...idleColumns, ...columns.slice(insertAt)]
   return cache.columns
@@ -7032,7 +7080,7 @@ function invalidateDesignImportPreviewCache(interaction) {
 function designImportPreviewRows(interaction) {
   return designImportPreviewCacheEntry(interaction)?.rows || []
 }
-function designImportSheetTypeLabel(interaction) { return ({ hardware: '五金', steel: '钢料', mold_repair: '修改图纸' })[designImportSheetType(interaction)] || '五金' }
+function designImportSheetTypeLabel(interaction) { return ({ hardware: '五金', steel: '钢料', stock_prepare: '备料', mold_repair: '修改图纸' })[designImportSheetType(interaction)] || '五金' }
 function designImportTotalQuantity(interaction) {
   const cache = designImportPreviewCacheEntry(interaction)
   const values = designImportValues(interaction)
@@ -7120,15 +7168,27 @@ function designImportTechRequirements(interaction) {
   if (cache) cache.techRequirements = result
   return result
 }
-function resolveDesignApprovalProcessCode(designOrderType) {
-  return String(designOrderType || 'new_model') === 'new_model' ? 'design_new_model_approval' : 'design_modify_model_approval'
+function resolveDesignApprovalProcessCode(designOrderType, sheetTypeValue = '') {
+  if (isStockPrepareSheetType(sheetTypeValue)) return 'design_stock_prepare_approval'
+  return String(designOrderType || 'new_model') === 'new_model'
+    ? 'design_new_model_approval'
+    : 'design_modify_model_approval'
 }
 function designApprovalErpType(type) { return type === 'new_model' ? 'new_model' : 'repair_other' }
-function designApprovalProcessCodeLabel(type) { return designApprovalErpType(type) === 'new_model' ? '新模设计审批' : '修模/改模设计审批' }
+function designApprovalProcessCodeLabel(type, interaction = null) {
+  if (isStockPrepareSheetType(designImportSheetType(interaction))) return '设计备料审批'
+  return designApprovalErpType(type) === 'new_model' ? '新模设计审批' : '修模/改模设计审批'
+}
 function effectiveDesignImportErpType(interaction, selectedType = activeDesignApprovalType.value) {
   return effectiveDesignImportOrderType(designImportRawValues(interaction), selectedType)
 }
+function designImportApprovalConfigKey(interaction, selectedType = activeDesignApprovalType.value) {
+  return isStockPrepareSheetType(designImportSheetType(interaction))
+    ? 'stock_prepare'
+    : effectiveDesignImportErpType(interaction, selectedType)
+}
 function designImportApprovalTypeDisabled(interaction, type) {
+  if (isStockPrepareSheetType(designImportSheetType(interaction))) return designApprovalErpType(type) !== 'repair_other'
   return designApprovalTypeConflictsWithParsed(designImportRawValues(interaction), type)
 }
 function initialDesignApprovalType(interaction) {
@@ -7141,7 +7201,7 @@ function normalizeDesignImportDate(value) {
 }
 function initialDesignImportExpectedDate(interaction) {
   const values = designImportRawValues(interaction)
-  return normalizeDesignImportDate(firstText(
+  const explicit = normalizeDesignImportDate(firstText(
     values.expectedDate,
     values.expected_date,
     values.deliveryDate,
@@ -7149,9 +7209,15 @@ function initialDesignImportExpectedDate(interaction) {
     values.requiredDeliveryDate,
     values.required_delivery_date
   ))
+  if (explicit) return explicit
+  if (!isStockPrepareSheetType(designImportSheetType(interaction))) return ''
+  const date = new Date()
+  date.setDate(date.getDate() + (designImportPreviewRows(interaction).length >= 10 ? 3 : 1))
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 function initialDesignImportPurchaseReason(interaction) {
   const values = designImportRawValues(interaction)
+  if (isStockPrepareSheetType(designImportSheetType(interaction))) return ''
   return firstText(values.purchaseReason, values.purchase_reason)
 }
 const designImportPurchaseReasonIndex = computed(() => Math.max(
@@ -7170,6 +7236,7 @@ function changeDesignImportExpectedDate(event) {
 }
 function resolveDesignImportOrderType(interaction) {
   const values = designImportRawValues(interaction)
+  if (isStockPrepareSheetType(designImportSheetType(interaction))) return 'repair_other'
   const explicit = firstText(values.designOrderType, values.design_order_type)
   if (explicit) return explicit
   const businessType = firstText(values.businessType, values.business_type)
@@ -7177,6 +7244,7 @@ function resolveDesignImportOrderType(interaction) {
 }
 function resolveDesignImportOrderSubType(interaction) {
   const values = designImportRawValues(interaction)
+  if (isStockPrepareSheetType(designImportSheetType(interaction))) return ''
   const explicit = firstText(values.designOrderSubType, values.design_order_sub_type)
   if (explicit) return explicit
   const businessType = firstText(values.businessType, values.business_type)
@@ -7195,7 +7263,7 @@ function cacheApprovalConfigsFromInteraction(interaction) {
   })
   const direct = unwrapApprovalConfig(values.launchConfig || values.launch_config)
   if (Object.keys(direct).length) {
-    const type = effectiveDesignImportErpType(interaction)
+    const type = designImportApprovalConfigKey(interaction)
     next[type] = direct
   }
   approvalConfigs.value = next
@@ -7237,7 +7305,7 @@ function changeApprovalNodeUser(node, event) {
 }
 async function loadDesignApprovalConfig() {
   const interaction = activeDesignImportInteraction.value
-  const configKey = effectiveDesignImportErpType(interaction)
+  const configKey = designImportApprovalConfigKey(interaction)
   if (designImportIsChangeSubmit(interaction)) {
     approvalConfigs.value = {}
     approvalConfigError.value = ''
@@ -7254,8 +7322,8 @@ async function loadDesignApprovalConfig() {
   if (uploadSessionId) approvalConfigs.value = { ...approvalConfigs.value, [configKey]: {} }
   try {
     const res = uploadSessionId
-      ? await designManagerAiConversationApi.getDesignUploadApprovalLaunchConfig(uploadSessionId, configKey)
-      : await designManagerAiConversationApi.getWorkflowLaunchConfig(resolveDesignApprovalProcessCode(configKey))
+      ? await designManagerAiConversationApi.getDesignUploadApprovalLaunchConfig(uploadSessionId, isStockPrepareSheetType(designImportSheetType(interaction)) ? 'repair_other' : configKey)
+      : await designManagerAiConversationApi.getWorkflowLaunchConfig(resolveDesignApprovalProcessCode(configKey, designImportSheetType(interaction)))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批流程配置读取失败')
     const config = unwrapApprovalConfig(res.data)
     const unnamedNode = normalizeApprovalNodes(config).find((node) => approvalNodeCanSelectUser(node) && !approvalNodeCandidates(node).length)
@@ -7269,6 +7337,11 @@ async function loadDesignApprovalConfig() {
 }
 async function changeDesignApprovalType(type) {
   const interaction = activeDesignImportInteraction.value
+  if (isStockPrepareSheetType(designImportSheetType(interaction))) {
+    activeDesignApprovalType.value = 'repair_other'
+    designImportPurchaseReason.value = ''
+    return
+  }
   if (designImportApprovalTypeDisabled(interaction, type)) return
   if (type === activeDesignApprovalType.value) return
   activeDesignApprovalType.value = type
@@ -7298,7 +7371,7 @@ function openDesignImportConfirm(interaction) {
     ? firstText(importValues.reason, importValues.changeReason, importValues.change_reason)
     : ''
   designImportExpectedDate.value = initialDesignImportExpectedDate(interaction)
-  designImportPurchaseReason.value = activeDesignApprovalType.value === 'new_model'
+  designImportPurchaseReason.value = isStockPrepareSheetType(designImportSheetType(interaction)) || activeDesignApprovalType.value === 'new_model'
     ? ''
     : initialDesignImportPurchaseReason(interaction)
   approvalSelectedUsers.value = {}
@@ -7343,11 +7416,16 @@ function closeDesignImportConfirm() { designImportConfirmPopup.value?.close?.() 
 function buildDesignImportConfirmPayload(interaction) {
   const values = designImportRawValues(interaction)
   const authority = extractDesignUploadAuthority(values)
+  const stockPrepare = isStockPrepareSheetType(designImportSheetType(interaction))
   const parsedDesignOrderType = firstText(values.designOrderType, values.design_order_type)
   const hasParsedDesignOrderSubType = Object.prototype.hasOwnProperty.call(values, 'designOrderSubType')
     || Object.prototype.hasOwnProperty.call(values, 'design_order_sub_type')
-  const designOrderType = parsedDesignOrderType || designApprovalErpType(activeDesignApprovalType.value) || resolveDesignImportOrderType(interaction)
-  const designOrderSubType = hasParsedDesignOrderSubType
+  const designOrderType = stockPrepare
+    ? 'repair_other'
+    : parsedDesignOrderType || designApprovalErpType(activeDesignApprovalType.value) || resolveDesignImportOrderType(interaction)
+  const designOrderSubType = stockPrepare
+    ? ''
+    : hasParsedDesignOrderSubType
     ? firstText(values.designOrderSubType, values.design_order_sub_type)
     : resolveDesignImportOrderSubType(interaction)
   const approverOverrides = approvalNodes.value
@@ -7374,14 +7452,16 @@ function buildDesignImportConfirmPayload(interaction) {
   return {
     accepted: true,
     idempotencyKey: firstText(values.idempotencyKey, values.idempotency_key, designImportInteractionKey(interaction)),
-    sheetType: firstText(values.sheetType, values.sheet_type),
-    moldCode: firstText(authority.moldNo, values.moldNo, values.mold_no, values.moldCode, values.mold_code),
+    sheetType: stockPrepare ? 'stock_prepare' : firstText(values.sheetType, values.sheet_type),
+    moldCode: stockPrepare ? '' : firstText(authority.moldNo, values.moldNo, values.mold_no, values.moldCode, values.mold_code),
     designOrderType,
     designOrderSubType,
-    purchaseReason: designOrderType === 'new_model' ? '' : designImportPurchaseReason.value.trim(),
+    purchaseReason: stockPrepare || designOrderType === 'new_model' ? '' : designImportPurchaseReason.value.trim(),
     expectedDate: designImportExpectedDate.value,
     deliveryDate: designImportExpectedDate.value,
-    processCode: firstText(values.processCode, values.process_code, resolveDesignApprovalProcessCode(designOrderType)),
+    processCode: stockPrepare
+      ? resolveDesignApprovalProcessCode(designOrderType, 'stock_prepare')
+      : firstText(values.processCode, values.process_code, resolveDesignApprovalProcessCode(designOrderType, designImportSheetType(interaction))),
     approvers: normalizeList(values.approvers),
     approverOverrides,
     selectedApprovers,
@@ -7440,7 +7520,10 @@ async function submitDesignImportConfirm() {
     toast.showErrorToast('请选择交付日期后再提交')
     return
   }
-  if (!changeSubmit && effectiveDesignImportErpType(interaction) === 'repair_other' && !designImportPurchaseReason.value.trim()) {
+  if (!changeSubmit
+    && !isStockPrepareSheetType(designImportSheetType(interaction))
+    && effectiveDesignImportErpType(interaction) === 'repair_other'
+    && !designImportPurchaseReason.value.trim()) {
     toast.showErrorToast('请先选择请购原因')
     return
   }
