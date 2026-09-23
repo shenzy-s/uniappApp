@@ -1892,7 +1892,7 @@
             <view class="cost-sheet-inspection-head">
               <view>
                 <text>项目零件</text>
-                <text>本批 {{ activeCostSheetPreview.fileCount || 1 }} 份清单 · 共 {{ activeInspectionItems.length }} 个零件 · 可选 {{ costSheetSelectableItemCount }} 个 · 已发送 {{ costSheetSubmittedPartKeys.length }} 个 · 已选 {{ costSheetSelectedPartKeys.length }} 个</text>
+                <text>本批 {{ activeCostSheetPreview.fileCount || 1 }} 份清单 · {{ activeInspectionProjectCount }} 个项目 · {{ activeInspectionMoldCount }} 个模具 · 共 {{ activeInspectionItems.length }} 个零件（含子板） · 可选 {{ costSheetSelectableItemCount }} 个 · 已发送 {{ costSheetSubmittedPartKeys.length }} 个 · 已选 {{ costSheetSelectedPartKeys.length }} 个</text>
               </view>
               <text>全部项目、模具和零件均在当前清单中展示</text>
             </view>
@@ -1908,7 +1908,7 @@
                   <text>项目号</text>
                   <text>{{ group.projectNo || '-' }}</text>
                   <view>
-                    <text>{{ group.totalMoldCount }} 个模具 · {{ group.totalItemCount }} 个零件</text>
+                    <text>{{ group.totalMoldCount }} 个模具 · {{ group.totalItemCount }} 个零件（含子板）</text>
                     <text>已选 {{ costSheetSelectedCountForItems(group.items) }} 个零件</text>
                   </view>
                 </view>
@@ -1924,6 +1924,7 @@
                       <view>
                         <text>{{ mold.totalItemCount }} 个零件（含子板）</text>
                         <text>已选 {{ costSheetSelectedCountForItems(mold.items) }}</text>
+                        <text>本页核算价 {{ costSheetMoldReferenceTotal(mold) }}</text>
                       </view>
                     </view>
                     <view class="cost-sheet-mold-due" @click.stop>
@@ -1934,7 +1935,7 @@
                       <picker mode="date" :value="costSheetDueDatePart(costSheetMoldDueValue(mold))" @change="costSheetSetMoldDueDate(mold, $event)"><view>{{ costSheetDueDatePart(costSheetMoldDueValue(mold)) || '年/月/日' }}</view></picker>
                       <picker mode="time" :value="costSheetDueTimePart(costSheetMoldDueValue(mold))" @change="costSheetSetMoldDueTime(mold, $event)"><view>{{ costSheetDueTimePart(costSheetMoldDueValue(mold)) || '--:--' }}</view></picker>
                     </view>
-                    <scroll-view v-if="!costSheetInspectionMoldCollapsed(mold.key)" class="cost-sheet-inspection-table-scroll" scroll-x :show-scrollbar="true">
+                    <scroll-view v-if="!costSheetInspectionMoldCollapsed(mold.key)" class="cost-sheet-inspection-table-scroll" scroll-x :scroll-left="costSheetInspectionScrollLeft" :show-scrollbar="true">
                       <view class="cost-sheet-inspection-table">
                         <view class="cost-sheet-inspection-row head">
                           <text>选择</text>
@@ -1952,19 +1953,23 @@
                         <text>拼料子件</text>
                       </view>
                       <block v-for="item in mold.items" :key="item.key">
-                        <view class="cost-sheet-inspection-row">
+                        <view :class="['cost-sheet-inspection-row', costSheetPartSelected(item) ? 'selected' : '']">
                             <view class="cost-sheet-check-cell" @click="toggleCostSheetPart(item)">
                               <view :class="costSheetPartSelected(item) ? 'cost-sheet-check active' : 'cost-sheet-check'"></view>
+                              <text v-if="costSheetItemDefaultsToPartOutsource(item) && !costSheetSubmittedPartKeySet.has(costSheetPartKey(item))" class="cost-sheet-default-outsource-label">无有效工时，默认委外</text>
                             </view>
                             <text>{{ item.displaySequence }}</text>
                             <text>{{ item.partNo || '-' }}</text>
                             <text>{{ item.partName || '-' }}</text>
                             <text>{{ item.material || '-' }}</text>
-                            <text>{{ item.specification || '-' }}</text>
+                            <text class="cost-sheet-specification-cell">{{ item.specification || '-' }}</text>
                             <text>{{ item.quantity || '-' }}</text>
                             <text>{{ item.weight || '-' }}</text>
                             <text>{{ item.processRoute || '-' }}</text>
-                            <button @click="toggleCostSheetPartOperations(item)">{{ item.operationCount || '-' }}</button>
+                            <button class="cost-sheet-operation-count-button" @click="toggleCostSheetPartOperations(item)">
+                              <text>{{ item.operationCount || '-' }}</text>
+                              <uni-icons :type="expandedCostSheetPartKey === item.key ? 'up' : 'down'" size="13" color="#2563eb" />
+                            </button>
                             <text>{{ item.accountingHours || '未提供' }}</text>
                             <text>{{ item.referenceTotalAmount || '-' }}</text>
                             <button v-if="costSheetInspectionSharedChildCount(item)" @click="toggleCostSheetInspectionSharedBoard(item)">
@@ -1978,8 +1983,8 @@
                             <text>工序序号</text>
                             <text>工序中文名称</text>
                             <text>英文编码</text>
-                            <text>核算工时</text>
-                            <text>参考金额</text>
+                            <text>工序工时</text>
+                            <text>工序参考价格</text>
                           </view>
                           <view v-for="(operation, opIndex) in item.operations" :key="`${item.key}-op-${opIndex}`" class="cost-sheet-operation-row">
                             <text>{{ operation.sequence || opIndex + 1 }}</text>
@@ -1992,19 +1997,23 @@
                           </view>
                           <template v-if="costSheetInspectionSharedBoardExpanded(item)">
                             <block v-for="child in costSheetInspectionSharedChildren(item)" :key="child.key">
-                              <view class="cost-sheet-inspection-row shared-child">
+                              <view :class="['cost-sheet-inspection-row', 'shared-child', costSheetPartSelected(child) ? 'selected' : '']">
                                 <view class="cost-sheet-check-cell" @click="toggleCostSheetPart(child)">
                                   <view :class="costSheetPartSelected(child) ? 'cost-sheet-check active' : 'cost-sheet-check'"></view>
+                                  <text v-if="costSheetItemDefaultsToPartOutsource(child) && !costSheetSubmittedPartKeySet.has(costSheetPartKey(child))" class="cost-sheet-default-outsource-label">无有效工时，默认委外</text>
                                 </view>
                                 <text>{{ child.displaySequence }}</text>
                                 <text>{{ child.partNo || '-' }}</text>
                                 <text>{{ child.partName || '-' }}</text>
                                 <text>{{ child.material || '-' }}</text>
-                                <text>{{ child.specification || '-' }}</text>
+                                <text class="cost-sheet-specification-cell">{{ child.specification || '-' }}</text>
                                 <text>{{ child.quantity || '-' }}</text>
                                 <text>{{ child.weight || '-' }}</text>
                                 <text>{{ child.processRoute || '-' }}</text>
-                                <button @click="toggleCostSheetPartOperations(child)">{{ child.operationCount || '-' }}</button>
+                                <button class="cost-sheet-operation-count-button" @click="toggleCostSheetPartOperations(child)">
+                                  <text>{{ child.operationCount || '-' }}</text>
+                                  <uni-icons :type="expandedCostSheetPartKey === child.key ? 'up' : 'down'" size="13" color="#2563eb" />
+                                </button>
                                 <text>{{ child.accountingHours || '未提供' }}</text>
                                 <text>{{ child.referenceTotalAmount || '-' }}</text>
                                 <text>子板（随主板）</text>
@@ -2015,8 +2024,8 @@
                                   <text>工序序号</text>
                                   <text>工序中文名称</text>
                                   <text>英文编码</text>
-                                  <text>核算工时</text>
-                                  <text>参考金额</text>
+                                  <text>工序工时</text>
+                                  <text>工序参考价格</text>
                                 </view>
                                 <view v-for="(operation, opIndex) in child.operations" :key="`${child.key}-op-${opIndex}`" class="cost-sheet-operation-row">
                                   <text>{{ operation.sequence || opIndex + 1 }}</text>
@@ -2055,13 +2064,16 @@
           </view>
         </scroll-view>
         <view class="preview-dialog-foot">
-          <view class="preview-dialog-workflow-summary">
-            <text>委外交期与模具交期按模具设置</text>
-            <text>已选 {{ costSheetSelectedPartKeys.length }} 个零件 · 涉及 {{ costSheetSelectedMoldNos.length }} 个模具 · {{ costSheetDueSummary }}</text>
-          </view>
-          <view class="preview-dialog-actions">
-            <button :disabled="costSheetLaunching || !costSheetCanLaunchPreplan(activeCostSheetPreview)" @click="launchCostSheetAutoPreplan(activeCostSheetPreview)">自动预排产</button>
-            <button class="primary" :disabled="!costSheetSelectedPartKeys.length || costSheetLaunching" @click="launchSelectedCostSheetOutsource">委外</button>
+          <view v-if="costSheetOutsourceError" class="preview-dialog-error">{{ costSheetOutsourceError }}</view>
+          <view class="preview-dialog-foot-main">
+            <view class="preview-dialog-workflow-summary">
+              <text>委外交期与模具交期按模具设置</text>
+              <text>已选 {{ costSheetSelectedPartKeys.length }} 个零件 · 涉及 {{ costSheetSelectedMoldNos.length }} 个模具 · {{ costSheetDueSummary }}</text>
+            </view>
+            <view class="preview-dialog-actions">
+              <button :disabled="costSheetLaunching || !costSheetCanLaunchPreplan(activeCostSheetPreview)" @click="launchCostSheetAutoPreplan(activeCostSheetPreview)">自动预排产</button>
+              <button class="primary" :disabled="!costSheetSelectedPartKeys.length || costSheetLaunching" @click="launchSelectedCostSheetOutsource">委外</button>
+            </view>
           </view>
         </view>
       </view>
@@ -3236,6 +3248,7 @@ const costSheetSelectedPartKeys = ref([])
 const collapsedCostSheetProjectKeys = ref([])
 const collapsedCostSheetMoldKeys = ref([])
 const expandedCostSheetPartKey = ref('')
+const costSheetInspectionScrollLeft = ref(0)
 const expandedCostSheetSharedPartKeys = ref([])
 const costSheetOutsourceSearch = ref({ projectNo: '', moldNo: '', part: '' })
 const costSheetPartOutsourceDueTimes = ref({})
@@ -3245,6 +3258,7 @@ const costSheetDueDate = ref(todayDateText())
 const costSheetDueTime = ref(currentTimeText())
 const costSheetPreplanGranularity = ref('operation')
 const costSheetLaunching = ref(false)
+const costSheetOutsourceError = ref('')
 const costSheetPreplanGranularityOptions = [
   { label: '按面别', value: 'face' },
   { label: '按工序（默认）', value: 'operation' }
@@ -3789,6 +3803,8 @@ const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.v
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
 const activePreviewRows = computed(() => normalizeList(activePreviewSheet.value?.rows))
 const activeInspectionItems = computed(() => normalizeCostSheetInspectionItems(activeCostSheetPreview.value?.inspectionItems))
+const activeInspectionProjectCount = computed(() => new Set(activeInspectionItems.value.map((item) => firstText(item.projectNo)).filter(Boolean)).size)
+const activeInspectionMoldCount = computed(() => new Set(activeInspectionItems.value.map((item) => `${firstText(item.projectNo)}::${firstText(item.moldNo)}`).filter((key) => key !== '::')).size)
 const costSheetDirectoryList = computed(() => {
   const options = costSheetDirectoryOptions.value || {}
   return [
@@ -3810,7 +3826,7 @@ const costSheetDirectorySelectedEntries = computed(() => costSheetDirectorySelec
 const costSheetDirectorySelectedFileCount = computed(() => costSheetDirectorySelectedEntries.value.reduce((total, entry) => total + Number(entry.files.fileCount || normalizeList(entry.files.files).length || 0), 0))
 const activeInspectionTopLevelItems = computed(() => activeInspectionItems.value.filter((item) => !costSheetInspectionIsSharedChild(item)))
 const costSheetSubmittedPartKeys = computed(() => Array.from(new Set([
-  ...normalizeList(activeCostSheetPreview.value?.partOutsourceSubmittedKeys),
+  ...normalizeList(activeCostSheetPreview.value?.partOutsourceSubmittedKeys || activeCostSheetPreview.value?.part_outsource_submitted_keys),
   ...activeInspectionItems.value.filter((item) => item.partOutsourceSubmitted).map((item) => item.key)
 ].map((item) => firstText(item).toUpperCase()).filter(Boolean))))
 const costSheetSubmittedPartKeySet = computed(() => new Set(costSheetSubmittedPartKeys.value))
@@ -3835,7 +3851,7 @@ const filteredInspectionTopLevelItems = computed(() => {
   const matches = (item) => {
     const projectText = String(item.projectNo || '').toLowerCase()
     const moldText = String(item.moldNo || '').toLowerCase()
-    const partText = [item.partNo, item.partName, item.material, item.specification]
+    const partText = [item.partNo, item.partName, item.material, item.specification, item.partType, item.part_type, item.partCategory, item.part_category, item.category, item['零件种类'], item['种类']]
       .filter(Boolean).join(' ').toLowerCase()
     return (!projectNo || projectText.includes(projectNo))
       && (!moldNo || moldText.includes(moldNo))
@@ -11776,6 +11792,10 @@ function normalizeCostSheetPreview(response = {}, fallbackFileName = '核算清�
     fileCount: numberValue(workflow.fileCount ?? workflow.file_count ?? source.fileCount ?? source.file_count, fileSources.length || (sheets.length ? 1 : 0)),
     files: fileSources,
     inspectionItems: normalizeList(workflow.inspectionItems || workflow.inspection_items || source.inspectionItems || source.inspection_items),
+    partOutsourceSubmittedKeys: normalizeList(workflow.partOutsourceSubmittedKeys || workflow.part_outsource_submitted_keys || source.partOutsourceSubmittedKeys || source.part_outsource_submitted_keys),
+    partOutsourceSubmittedDetails: normalizeList(workflow.partOutsourceSubmittedDetails || workflow.part_outsource_submitted_details || source.partOutsourceSubmittedDetails || source.part_outsource_submitted_details),
+    partOutsourceDueTimes: record(workflow.partOutsourceDueTimes || workflow.part_outsource_due_times || source.partOutsourceDueTimes || source.part_outsource_due_times) || {},
+    moldDueTimes: record(workflow.moldDueTimes || workflow.mold_due_times || source.moldDueTimes || source.mold_due_times) || {},
     summary: record(source.summary) || record(source.totals) || record(sheets[0]?.summary) || {},
     sheets
   }
@@ -11861,8 +11881,19 @@ function normalizeCostSheetInspectionItem(item = {}, index = 0) {
       referencePrice: formatCostSheetMoney(firstText(raw.referencePrice, raw.reference_price, raw.referenceAmount, raw.reference_amount, raw.price, raw.amount))
     }
   })
-  const projectNo = firstText(source.projectNo, source.project_no, source.projectCode, source.project_code, project.projectNo, project.project_no, project.code, project.name)
   const moldNo = firstText(source.moldNo, source.mold_no, source.mouldNo, source.mould_no, source.moldCode, source.mold_code, mold.moldNo, mold.mold_no, mold.code, mold.name)
+  const projectNo = firstText(
+    source.projectNo,
+    source.project_no,
+    source.projectCode,
+    source.project_code,
+    project.projectNo,
+    project.project_no,
+    project.code,
+    project.name,
+    moldNo.match(/^M\d+/i)?.[0],
+    moldNo
+  )
   const partNo = firstText(source.partNo, source.part_no, source.partCode, source.part_code, source.itemNo, source.item_no, source.code, part.partNo, part.part_no, part.code)
   const partName = firstText(source.partName, source.part_name, source.itemName, source.item_name, source.name, part.partName, part.part_name, part.name)
   const sequence = firstText(source.sourceSequence, source.source_sequence, source.sequence, source.seq, source.rowIndex, source.row_index, source.rowNo, source.row_no, source.index, index + 1)
@@ -11997,9 +12028,67 @@ function formatCostSheetMoney(value) {
   if (!text && text !== 0) return ''
   return text
 }
+function costSheetNumericValue(value) {
+  if (value === undefined || value === null || value === '') return null
+  const number = Number(typeof value === 'number' ? value : String(value).replace(/[^0-9.+-]/g, ''))
+  return Number.isFinite(number) ? number : null
+}
+function costSheetItemHasPositiveProcessHours(item = {}) {
+  const explicit = item.hasPositiveProcessHours ?? item.has_positive_process_hours
+  if (typeof explicit === 'boolean') return explicit
+  if (typeof explicit === 'string' && ['true', 'false', '1', '0'].includes(explicit.trim().toLowerCase())) {
+    return ['true', '1'].includes(explicit.trim().toLowerCase())
+  }
+  const totalHours = costSheetNumericValue(firstText(item.totalHours, item.total_hours, item.accountingHours, item.accounting_hours))
+  if (totalHours !== null && totalHours > 0) return true
+  return normalizeList(item.operations || item.operationDetails || item.operation_details).some((operation) => {
+    const raw = record(operation) || {}
+    const hours = costSheetNumericValue(firstText(raw.accountingHours, raw.accounting_hours, raw.standardHours, raw.standard_hours, raw.workHours, raw.work_hours, raw.hours, raw.duration))
+    return hours !== null && hours > 0
+  })
+}
+function costSheetItemHasSchedulableOperations(item = {}) {
+  const operationCount = costSheetNumericValue(firstText(item.operationCount, item.operation_count, item.processCount, item.process_count)) || 0
+  if (operationCount > 0 || normalizeList(item.operations || item.operationDetails || item.operation_details).length > 0) return true
+  return Boolean(firstText(item.processRoute, item.process_route, item.individualProcessRoute, item.individual_process_route))
+}
+function costSheetItemDefaultsToPartOutsource(item = {}) {
+  if (costSheetInspectionIsSharedChild(item) && !costSheetItemHasSchedulableOperations(item)) return false
+  const explicit = item.defaultPartOutsourceSelected ?? item.default_part_outsource_selected
+  if (typeof explicit === 'boolean') return explicit
+  if (typeof explicit === 'string' && ['true', 'false', '1', '0'].includes(explicit.trim().toLowerCase())) {
+    return ['true', '1'].includes(explicit.trim().toLowerCase())
+  }
+  return !costSheetItemHasPositiveProcessHours(item)
+}
+function costSheetDefaultPartOutsourceSelectionKeys(items = [], submittedKeys = []) {
+  const submitted = new Set(normalizeList(submittedKeys).map((key) => firstText(key).toUpperCase()).filter(Boolean))
+  items.forEach((item) => {
+    if (item.partOutsourceSubmitted) submitted.add(costSheetPartKey(item))
+  })
+  const selected = new Set(items.filter(costSheetItemDefaultsToPartOutsource).map(costSheetPartKey).filter(Boolean))
+  const groupKeys = new Set()
+  items.forEach((item) => {
+    const key = costSheetPartKey(item)
+    const groupKey = costSheetInspectionSharedGroupKey(item)
+    if (key && groupKey && selected.has(key)) groupKeys.add(groupKey)
+  })
+  items.forEach((item) => {
+    const key = costSheetPartKey(item)
+    const groupKey = costSheetInspectionSharedGroupKey(item)
+    if (key && groupKey && groupKeys.has(groupKey)) selected.add(key)
+  })
+  return Array.from(selected).filter((key) => !submitted.has(key))
+}
 function openCostSheetPreview(preview = {}) {
   activeCostSheetPreview.value = preview
-  costSheetSelectedPartKeys.value = []
+  costSheetOutsourceError.value = ''
+  const normalizedItems = normalizeCostSheetInspectionItems(preview.inspectionItems)
+  const submittedKeys = [
+    ...normalizeList(preview.partOutsourceSubmittedKeys || preview.part_outsource_submitted_keys),
+    ...normalizedItems.filter((item) => item.partOutsourceSubmitted).map((item) => item.key)
+  ]
+  costSheetSelectedPartKeys.value = costSheetDefaultPartOutsourceSelectionKeys(normalizedItems, submittedKeys)
   collapsedCostSheetProjectKeys.value = []
   collapsedCostSheetMoldKeys.value = []
   expandedCostSheetPartKey.value = ''
@@ -12194,9 +12283,18 @@ function toggleCostSheetPart(item = {}) {
 function toggleCostSheetPartOperations(item = {}) {
   const key = costSheetPartKey(item)
   expandedCostSheetPartKey.value = expandedCostSheetPartKey.value === key ? '' : key
+  if (expandedCostSheetPartKey.value) {
+    costSheetInspectionScrollLeft.value = 1
+    nextTick(() => { costSheetInspectionScrollLeft.value = 0 })
+  }
 }
 function costSheetSelectedCountForItems(items = []) {
   return costSheetInspectionItemsIncludingSharedChildren(items).filter((item) => costSheetPartSelected(item)).length
+}
+function costSheetMoldReferenceTotal(mold = {}) {
+  const total = costSheetInspectionItemsIncludingSharedChildren(mold.items)
+    .reduce((sum, item) => sum + (costSheetNumericValue(item.referenceTotalAmount) || 0), 0)
+  return total > 0 ? `¥${total.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '-'
 }
 function costSheetMoldDueValue(mold = {}) {
   return firstText(costSheetMoldDueTimes.value[firstText(mold.moldNo)], '')
@@ -12224,6 +12322,7 @@ function costSheetSetMoldDueDate(mold = {}, event = {}) {
   const current = costSheetMoldDueValue(mold)
   const time = costSheetDueTimePart(current) || '23:59'
   costSheetMoldDueTimes.value = { ...costSheetMoldDueTimes.value, [key]: date ? `${date} ${time}:00` : '' }
+  persistCostSheetMoldDueTimes()
 }
 function costSheetSetMoldDueTime(mold = {}, event = {}) {
   const key = firstText(mold.moldNo)
@@ -12232,6 +12331,19 @@ function costSheetSetMoldDueTime(mold = {}, event = {}) {
   const current = costSheetMoldDueValue(mold)
   const date = costSheetDueDatePart(current) || todayDateText()
   costSheetMoldDueTimes.value = { ...costSheetMoldDueTimes.value, [key]: time ? `${date} ${time}:00` : '' }
+  persistCostSheetMoldDueTimes()
+}
+function persistCostSheetMoldDueTimes() {
+  const previousPreview = activeCostSheetPreview.value
+  if (!previousPreview) return
+  const updatedPreview = {
+    ...previousPreview,
+    moldDueTimes: { ...record(previousPreview.moldDueTimes || previousPreview.mold_due_times), ...costSheetMoldDueTimes.value }
+  }
+  activeCostSheetPreview.value = updatedPreview
+  messages.value = messages.value.map((message) => (
+    message.costSheetPreview === previousPreview ? { ...message, costSheetPreview: updatedPreview } : message
+  ))
 }
 function costSheetSetOutsourceDueDate(mold = {}, event = {}) {
   const key = firstText(mold.moldNo)
@@ -12291,17 +12403,18 @@ function toggleCostSheetInspectionMold(key) {
   expandedCostSheetPartKey.value = ''
 }
 async function launchSelectedCostSheetOutsource() {
+  costSheetOutsourceError.value = ''
   const uploadId = firstText(activeCostSheetPreview.value.uploadId, activeCostSheetPreview.value.upload_id, activeCostSheetPreview.value.id)
   if (!uploadId) {
-    toast.error('当前核算清单缺少上传标识，请重新上传')
+    costSheetOutsourceError.value = '当前核算清单缺少上传标识，请重新上传'
     return
   }
   if (!sessionId.value) {
-    toast.error('当前会话不存在，请重新进入会话')
+    costSheetOutsourceError.value = '当前会话不存在，请重新进入会话'
     return
   }
   if (!costSheetSelectedPartKeys.value.length) {
-    toast.error('请先选择需要委外的零件')
+    costSheetOutsourceError.value = '请先选择需要委外的零件'
     return
   }
   const selectedItems = activeInspectionItems.value.filter((item) => costSheetSelectedPartKeys.value.includes(costSheetPartKey(item)))
@@ -12310,7 +12423,7 @@ async function launchSelectedCostSheetOutsource() {
   const selectedMoldNos = Array.from(new Set(selectedItems.map((item) => firstText(item.moldNo)).filter(Boolean)))
   const missingMoldDue = selectedMoldNos.filter((moldNo) => !firstText(costSheetMoldDueTimes.value[moldNo]))
   if (missingMoldDue.length) {
-    toast.error(`请先填写模具交期：${missingMoldDue.slice(0, 3).join('、')}`)
+    costSheetOutsourceError.value = `请先填写模具交期：${missingMoldDue.slice(0, 3).join('、')}`
     return
   }
   selectedItems.forEach((item) => {
@@ -12318,7 +12431,7 @@ async function launchSelectedCostSheetOutsource() {
     if (moldDue) partOutsourceDueTimes[costSheetPartKey(item)] = moldDue
   })
   if (!plannedDueTime && !Object.keys(partOutsourceDueTimes).length) {
-    toast.error('请先填写委外交期')
+    costSheetOutsourceError.value = '请先填写委外交期'
     return
   }
   const invalidDueMold = selectedMoldNos.find((moldNo) => {
@@ -12327,7 +12440,7 @@ async function launchSelectedCostSheetOutsource() {
     return outsourceDue && moldDue && outsourceDue > moldDue
   })
   if (invalidDueMold) {
-    toast.error(`委外交期不能晚于模具交期：${invalidDueMold}`)
+    costSheetOutsourceError.value = `委外交期不能晚于模具交期：${invalidDueMold}`
     return
   }
   if (costSheetLaunching.value) return
@@ -12350,13 +12463,24 @@ async function launchSelectedCostSheetOutsource() {
     const responseData = record(res.data) || {}
     const submittedKeys = normalizeList(responseData.submittedPartKeys || responseData.submitted_part_keys)
       .map((item) => firstText(item).toUpperCase()).filter(Boolean)
+    const submittedDetails = normalizeList(responseData.partOutsourceDetails || responseData.part_outsource_details)
+      .map((item) => record(item))
+      .filter(Boolean)
     const previousPreview = activeCostSheetPreview.value
+    const previousDetails = normalizeList(previousPreview.partOutsourceSubmittedDetails || previousPreview.part_outsource_submitted_details)
+    const detailByKey = new Map()
+    for (const item of [...previousDetails, ...submittedDetails]) {
+      const key = firstText(item.partKey, item.part_key).toUpperCase()
+      if (key) detailByKey.set(key, item)
+    }
     const updatedPreview = {
       ...previousPreview,
       partOutsourceSubmittedKeys: Array.from(new Set([
         ...normalizeList(previousPreview.partOutsourceSubmittedKeys),
         ...(submittedKeys.length ? submittedKeys : costSheetSelectedPartKeys.value)
       ])),
+      partOutsourceSubmittedDetails: Array.from(detailByKey.values()),
+      partOutsourceDueTime: plannedDueTime,
       partOutsourceDueTimes: {
         ...record(previousPreview.partOutsourceDueTimes || previousPreview.part_outsource_due_times),
         ...partOutsourceDueTimes
@@ -12367,11 +12491,15 @@ async function launchSelectedCostSheetOutsource() {
     messages.value = messages.value.map((message) => (
       message.costSheetPreview === previousPreview ? { ...message, costSheetPreview: updatedPreview } : message
     ))
+    await persistAssistantMessage(
+      firstText(responseData.message, responseData.msg, `已发送 ${submittedKeys.length || costSheetSelectedPartKeys.value.length} 个零件的提前委外数据。`),
+      { id: `cost-sheet-part-outsource-${uploadId}-${Date.now()}` }
+    )
     closeCostSheetPreview()
     toast.showSuccessToast('已发送提前零件委外')
     syncSidebarSummaries()
   } catch (error) {
-    toast.error(error?.message || '提交委外预排产失败')
+    costSheetOutsourceError.value = error?.message || '提交委外预排产失败'
   } finally {
     costSheetLaunching.value = false
   }
@@ -12394,6 +12522,42 @@ function costSheetCardRows(preview = {}) {
 function costSheetCanLaunchPreplan(preview = {}) {
   return Boolean(firstText(preview.uploadId, preview.upload_id, preview.id))
 }
+function costSheetPreviewMoldDueTimes(preview = {}) {
+  const explicit = record(preview.moldDueTimes || preview.mold_due_times) || {}
+  const explicitByNormalizedMold = new Map(
+    Object.entries(explicit)
+      .map(([moldNo, dueTime]) => [String(moldNo).trim().toUpperCase(), firstText(dueTime)])
+      .filter(([moldNo, dueTime]) => moldNo && dueTime)
+  )
+  const dueKeys = [
+    'moldDueTime', 'mold_due_time', 'moldDueDate', 'mold_due_date',
+    'projectDueTime', 'project_due_time', 'projectDueDate', 'project_due_date',
+    'plannedDueTime', 'planned_due_time', 'plannedDueDate', 'planned_due_date'
+  ]
+  const rowsByMold = new Map()
+  normalizeList(preview.inspectionItems || preview.inspection_items).forEach((item) => {
+    const moldNo = firstText(item?.moldNo, item?.mold_no, item?.mold, item?.moldCode, item?.mold_code)
+    if (!moldNo) return
+    const rows = rowsByMold.get(moldNo) || []
+    rows.push(item)
+    rowsByMold.set(moldNo, rows)
+  })
+  return Array.from(rowsByMold.entries()).reduce((result, [moldNo, rows]) => {
+    const dueTime = explicitByNormalizedMold.get(String(moldNo).trim().toUpperCase())
+      || rows.map((row) => firstText(...dueKeys.map((key) => row?.[key]))).find(Boolean)
+    if (dueTime) result[moldNo] = dueTime
+    return result
+  }, {})
+}
+function costSheetPreviewMissingMoldDueNos(preview = {}) {
+  const moldNos = new Set(
+    normalizeList(preview.inspectionItems || preview.inspection_items)
+      .map((item) => firstText(item?.moldNo, item?.mold_no, item?.mold, item?.moldCode, item?.mold_code))
+      .filter(Boolean)
+  )
+  const dueTimes = costSheetPreviewMoldDueTimes(preview)
+  return Array.from(moldNos).filter((moldNo) => !firstText(dueTimes[moldNo]))
+}
 async function launchCostSheetAutoPreplan(preview = {}) {
   const uploadId = firstText(preview.uploadId, preview.upload_id, preview.id)
   if (!uploadId) {
@@ -12404,13 +12568,22 @@ async function launchCostSheetAutoPreplan(preview = {}) {
     toast.error('当前会话不存在，请重新进入会话')
     return
   }
+  const missingMoldDueNos = costSheetPreviewMissingMoldDueNos(preview)
+  if (missingMoldDueNos.length) {
+    openCostSheetPreview(preview)
+    toast.error(`请先填写模具交期：${missingMoldDueNos.slice(0, 8).join('、')}${missingMoldDueNos.length > 8 ? '等' : ''}`)
+    return
+  }
   if (costSheetLaunching.value) return
   const options = await requestCostSheetPreplanOptions()
   if (!options) return
   costSheetLaunching.value = true
   const fileName = firstText(preview.fileName, preview.file_name, '核算清单')
   try {
-    const res = await productionPlannerAiConversationApi.launchCostSheetPreplan(sessionId.value, uploadId, options)
+    const res = await productionPlannerAiConversationApi.launchCostSheetPreplan(sessionId.value, uploadId, {
+      ...options,
+      moldDueOverrides: costSheetPreviewMoldDueTimes(preview)
+    })
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '启动核算清单自动预排产失败')
     await finishCostSheetUpload(res, fileName, sessionId.value)
     syncSidebarSummaries()
@@ -15811,22 +15984,29 @@ onUnload(() => {
 .cost-sheet-mold-due > text { color:#64748b; font-size:18rpx; font-weight:800; white-space:nowrap; }
 .cost-sheet-mold-due picker view { height:46rpx; padding:0 10rpx; border:1rpx solid #c8d9e8; border-radius:7rpx; background:#fff; color:#31506f; font-size:18rpx; line-height:44rpx; text-align:center; }
 .cost-sheet-inspection-table-scroll { width:100%; background:#fff; }
-.cost-sheet-inspection-table { min-width:2060rpx; }
-.cost-sheet-inspection-row { min-height:64rpx; display:grid; grid-template-columns:78rpx 86rpx 190rpx 220rpx 140rpx 160rpx 110rpx 150rpx 250rpx 120rpx 150rpx 170rpx 190rpx; border-top:1rpx solid #e2e8f0; }
+.cost-sheet-inspection-table { min-width:2140rpx; }
+.cost-sheet-inspection-row { min-height:64rpx; display:grid; grid-template-columns:78rpx 86rpx 190rpx 220rpx 140rpx 240rpx 110rpx 150rpx 250rpx 120rpx 150rpx 170rpx 190rpx; border-top:1rpx solid #e2e8f0; }
 .cost-sheet-inspection-row.head { min-height:58rpx; background:#f1f7fd; border-top:0; }
 .cost-sheet-inspection-row.shared-child { background:#f8fbff; }
+.cost-sheet-inspection-row.selected { background:#e4f0ff; }
 .cost-sheet-inspection-row.shared-child > text:nth-child(3) { padding-left:30rpx; color:#31506f; }
 .cost-sheet-inspection-row > text,.cost-sheet-inspection-row > button,.cost-sheet-check-cell { min-width:0; padding:0 14rpx; border-right:1rpx solid #e2e8f0; color:#0f2d52; font-size:20rpx; line-height:64rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
 .cost-sheet-inspection-row.head > text { color:#345371; font-size:19rpx; font-weight:900; line-height:58rpx; }
 .cost-sheet-inspection-row > button { width:auto; height:42rpx; min-height:42rpx; margin:11rpx auto 0; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; line-height:40rpx; font-weight:900; }
-.cost-sheet-check-cell { display:flex; align-items:center; justify-content:center; padding:0; }
+.cost-sheet-inspection-row > .cost-sheet-specification-cell { display:flex; align-items:center; white-space:normal; overflow:visible; text-overflow:clip; word-break:break-all; line-height:1.25; }
+.cost-sheet-operation-count-button { display:flex; align-items:center; justify-content:center; gap:4rpx; }
+.cost-sheet-operation-count-button text { color:#1d4ed8; font-size:20rpx; line-height:1; }
+.cost-sheet-check-cell { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3rpx; padding:5rpx 4rpx; line-height:1.1; }
 .cost-sheet-check { width:28rpx; height:28rpx; border:2rpx solid #94a3b8; border-radius:5rpx; background:#fff; box-sizing:border-box; }
 .cost-sheet-check.active { border-color:#2563eb; background:#2563eb; box-shadow:inset 0 0 0 6rpx #fff; }
-.cost-sheet-operation-detail { margin:18rpx 18rpx 18rpx 210rpx; border:1rpx solid #cfe0f1; border-radius:12rpx; background:#eef6ff; overflow:hidden; }
+.cost-sheet-default-outsource-label { display:block; max-width:76rpx; color:#315b86; font-size:17rpx; line-height:1.15; text-align:center; white-space:normal; }
+.cost-sheet-operation-detail { width:710rpx; min-width:710rpx; margin:18rpx 18rpx 18rpx 210rpx; border:1rpx solid #cfe0f1; border-radius:12rpx; background:#eef6ff; overflow:hidden; box-sizing:border-box; }
 .cost-sheet-operation-title { height:56rpx; padding:0 18rpx; color:#0f2d52; font-size:22rpx; font-weight:900; line-height:56rpx; }
 .cost-sheet-operation-row { min-height:54rpx; display:grid; grid-template-columns:150rpx 1fr 1fr 170rpx 170rpx; border-top:1rpx solid #d6e5f3; background:#fff; }
+.cost-sheet-operation-detail > .cost-sheet-operation-row { grid-template-columns:120rpx 180rpx 120rpx 140rpx 150rpx; }
 .cost-sheet-operation-row.head { background:#f1f7fd; }
 .cost-sheet-operation-row text { min-width:0; padding:0 18rpx; border-right:1rpx solid #d6e5f3; color:#0f2d52; font-size:20rpx; line-height:54rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.cost-sheet-operation-detail > .cost-sheet-operation-row text { padding-left:10rpx; padding-right:10rpx; }
 .cost-sheet-operation-row.head text { color:#345371; font-weight:900; }
 .cost-sheet-operation-empty { padding:26rpx 18rpx; border-top:1rpx solid #d6e5f3; background:#fff; color:#64748b; font-size:20rpx; text-align:center; }
 .cost-sheet-operation-details .cost-sheet-operation-empty { display:block; padding:12rpx 10rpx; border-top:0; font-size:19rpx; line-height:1.4; text-align:left; }
@@ -15840,7 +16020,8 @@ onUnload(() => {
 .preview-row text { min-width:0; padding:12rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preview-head { background:#f8fafc; }
 .preview-head text { color:#64748b; font-weight:900; }
-.preview-dialog-foot { flex:0 0 auto; padding:14rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.preview-dialog-foot { flex:0 0 auto; padding:14rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:flex; flex-direction:column; align-items:stretch; gap:10rpx; box-sizing:border-box; }
+.preview-dialog-foot-main { display:flex; align-items:center; justify-content:space-between; gap:18rpx; min-width:0; }
 .preview-dialog-foot text { color:#64748b; font-size:20rpx; }
 .preview-dialog-workflow-summary { min-width:0; display:grid; gap:5rpx; }
 .preview-dialog-workflow-summary text:first-child { color:#0f2d52; font-size:20rpx; font-weight:900; }
@@ -15851,6 +16032,7 @@ onUnload(() => {
 .preview-dialog-pages text { min-width:116rpx; color:#475569; font-weight:800; text-align:center; }
 .preview-dialog-actions { margin-left:auto; justify-content:flex-end; }
 .preview-dialog-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.preview-dialog-error { width:100%; padding:10rpx 14rpx; border:1rpx solid #fecaca; border-radius:8rpx; background:#fff1f2; color:#dc2626; font-size:19rpx; line-height:1.45; font-weight:800; box-sizing:border-box; word-break:break-word; }
 .preview-dialog-due { min-width:0; }
 .preview-dialog-due > text { flex:0 0 auto; color:#334155; font-weight:900; }
 .preview-dialog-due picker { min-width:0; }
@@ -16806,11 +16988,11 @@ button::after { border:0; }
   .cost-sheet-inspection-group-head,.cost-sheet-inspection-mold-head { min-height:60rpx; padding:0 12rpx; gap:8rpx; }
   .cost-sheet-inspection-group-head > view,.cost-sheet-inspection-mold-head > view { display:none; }
   .cost-sheet-inspection-mold-head .cost-sheet-mold-select { display:flex !important; }
-  .cost-sheet-mold-due { padding:10rpx 12rpx 12rpx 42rpx; grid-template-columns:auto 1fr 1fr; }
-  .cost-sheet-mold-due > text:nth-of-type(2) { grid-column:1 / -1; margin-top:3rpx; }
-  .cost-sheet-inspection-table { min-width:1940rpx; }
+  .cost-sheet-mold-due { padding:10rpx 12rpx 12rpx 42rpx; grid-template-columns:auto minmax(0, 1fr) minmax(0, 1fr); }
+  .cost-sheet-inspection-table { min-width:2220rpx; }
   .cost-sheet-operation-detail { margin:12rpx; }
   .preview-dialog-foot { align-items:stretch; display:flex; flex-direction:column; gap:12rpx; padding:12rpx 22rpx calc(16rpx + env(safe-area-inset-bottom)); }
+  .preview-dialog-foot-main { align-items:stretch; flex-direction:column; gap:12rpx; }
   .preview-dialog-workflow-summary { width:100%; }
   .preview-dialog-pages,.preview-dialog-actions { width:100%; justify-content:flex-end; }
   .preview-dialog-actions { align-self:flex-end; flex-wrap:wrap; width:auto; margin-left:auto; justify-content:flex-end; }

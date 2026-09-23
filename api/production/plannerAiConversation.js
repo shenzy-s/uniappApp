@@ -630,6 +630,9 @@ export const productionPlannerAiConversationApi = {
   async launchCostSheetPreplan(sessionId, uploadId, options = {}) {
     if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
     try {
+      const moldDueOverrides = options.moldDueOverrides && typeof options.moldDueOverrides === 'object' && !Array.isArray(options.moldDueOverrides)
+        ? options.moldDueOverrides
+        : (options.mold_due_overrides && typeof options.mold_due_overrides === 'object' && !Array.isArray(options.mold_due_overrides) ? options.mold_due_overrides : {})
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/preplan`,
         method: 'POST',
@@ -638,8 +641,10 @@ export const productionPlannerAiConversationApi = {
           part_outsource_keys: Array.isArray(options.partOutsourceKeys) ? options.partOutsourceKeys : [],
           plannedDueTime: options.plannedDueTime || options.planned_due_time || '',
           planned_due_time: options.plannedDueTime || options.planned_due_time || '',
-          preplanGranularity: options.preplanGranularity || options.preplan_granularity || 'face',
-          preplan_granularity: options.preplanGranularity || options.preplan_granularity || 'face'
+          moldDueOverrides,
+          mold_due_overrides: moldDueOverrides,
+          preplanGranularity: options.preplanGranularity || options.preplan_granularity || 'operation',
+          preplan_granularity: options.preplanGranularity || options.preplan_granularity || 'operation'
         },
         timeout: 120000
       })

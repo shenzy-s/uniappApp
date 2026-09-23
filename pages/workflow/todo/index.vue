@@ -216,6 +216,15 @@
               <text>审批处理</text>
               <text>当前任务</text>
             </view>
+            <view v-if="isAttachedDeliveryApproval" class="approval-date-field">
+              <text class="approval-date-label">最终要求到货日期</text>
+              <picker mode="date" :value="approveForm.expectedDate" @change="handleExpectedDateChange">
+                <view class="approval-date-picker">
+                  <text>{{ approveForm.expectedDate || '请选择最终要求到货日期' }}</text>
+                  <uni-icons type="calendar" size="18" color="#64748b" />
+                </view>
+              </picker>
+            </view>
             <uni-easyinput v-model="approveForm.comment" type="textarea" placeholder="请输入审批意见" :input-border="false" :styles="inputStyles" />
           </view>
         </scroll-view>
@@ -227,6 +236,7 @@
         </view>
       </view>
     </uni-popup>
+    <AttachedOrderCostingPopup ref="attachedOrderCostingPopup" @updated="handleAttachedOrderCostingUpdated" />
   </view>
 </template>
 
@@ -240,11 +250,13 @@ import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNaviga
 import { resolveDesignOrderTodoContext } from '../utils/designApprovalNavigation'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
+import AttachedOrderCostingPopup from '../../design/components/AttachedOrderCostingPopup.vue'
 
 const ACCESS_PERMISSIONS = ['workflow:todo:list', 'workflow:myTodo:list', 'workflow:list', 'workflow:process:query']
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const attachedOrderCostingPopup = ref(null)
 const rows = ref([])
 const total = ref(0)
 const keyword = ref('')
@@ -260,7 +272,7 @@ const outsourceApprovalDetail = ref(null)
 const outsourcePricingLoading = ref(false)
 const outsourcePricingError = ref('')
 const detailMode = ref('view')
-const approveForm = reactive({ taskId: null, action: '', comment: '', approvalVersion: '' })
+const approveForm = reactive({ taskId: null, action: '', comment: '', approvalVersion: '', expectedDate: '' })
 const queryForm = reactive({ keyword: '', businessType: '' })
 const toast = useToast()
 
@@ -292,6 +304,10 @@ const detailInstance = computed(() => detailData.value.instance || detailData.va
 const timelineNodes = computed(() => detailData.value.nodes || detailData.value.nodeList || [])
 const records = computed(() => detailData.value.records || detailData.value.recordList || [])
 const detailTitle = computed(() => displayText(detailInstance.value.title || currentRow.value.title || detailInstance.value.processName, '待办详情'))
+const isAttachedDeliveryApproval = computed(() => (
+  resolveDesignOrderTodoContext(currentRow.value, detailData.value).nodeCode.toUpperCase()
+  === 'ATTACHED_ORDER_DELIVERY_APPROVAL'
+))
 const repairBusinessContext = computed(() => ({ ...currentRow.value, ...detailInstance.value }))
 const outsourceBusinessContext = computed(() => {
   const data = detailData.value.data || {}
@@ -325,6 +341,18 @@ function firstText(...values) {
     if (text) return text
   }
   return ''
+}
+
+function localTodayText() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function handleExpectedDateChange(event) {
+  approveForm.expectedDate = event?.detail?.value || ''
 }
 
 function resolveApprovalVersion(detail = {}, row = {}) {
@@ -452,8 +480,38 @@ function resetFilter() {
   reload()
 }
 
+function isAttachedOrderCostingTodo(row = {}) {
+  return firstText(row.businessType, row.business_type).toLowerCase() === 'purchase_attached_order_costing'
+}
+
+function attachedOrderCostingTodoId(row = {}) {
+  return firstText(row.id, row.taskId, row.task_id, row.todoId, row.todo_id)
+}
+
+function attachedOrderCostingTaskId(row = {}) {
+  return firstText(row.businessId, row.business_id, row.taskBusinessId, row.task_business_id)
+}
+
+async function handleAttachedOrderCostingUpdated() {
+  reload()
+}
+
 async function openDetail(row, mode = 'view') {
   const item = normalizeTodo(row)
+
+  if (isAttachedOrderCostingTodo(item)) {
+    const todoId = attachedOrderCostingTodoId(item)
+    const taskId = attachedOrderCostingTaskId(item)
+    if (!todoId && !taskId) {
+      toast.showErrorToast('缺少核价待办 ID，请刷新后重试')
+      return
+    }
+    attachedOrderCostingPopup.value?.open(todoId || taskId, {
+      taskId,
+      readOnly: mode !== 'approve'
+    })
+    return
+  }
   currentRow.value = item
   detailMode.value = mode
   detailData.value = { instance: item, nodes: [], records: [] }
@@ -462,6 +520,7 @@ async function openDetail(row, mode = 'view') {
   approveForm.action = ''
   approveForm.comment = ''
   approveForm.approvalVersion = ''
+  approveForm.expectedDate = localTodayText()
   detailLoading.value = false
   detailLoadError.value = ''
   outsourceApprovalDetail.value = null
@@ -530,6 +589,9 @@ function closeDetail() {
 function submitApprove(action) {
   if (!approveForm.taskId) return toast.showToast('未获取到待办任务')
   if (!canSubmitApproval.value) return toast.showErrorToast('委外价格明细未加载，暂不能审批')
+  if (action === 'approve' && isAttachedDeliveryApproval.value && !approveForm.expectedDate) {
+    return toast.showErrorToast('请选择最终要求到货日期后再通过审批')
+  }
   uni.showModal({
     title: action === 'approve' ? '确认通过' : '确认驳回',
     content: action === 'approve' ? '确认通过当前待办吗？' : '确认驳回当前待办吗？',
@@ -544,6 +606,7 @@ function submitApprove(action) {
           comment: approveForm.comment
         }
         if (approveForm.approvalVersion) payload.approvalVersion = approveForm.approvalVersion
+        if (action === 'approve' && isAttachedDeliveryApproval.value) payload.expectedDate = approveForm.expectedDate
         await workflowTodoApi.approve(payload)
         toast.showSuccessToast('处理成功')
         closeDetail()
@@ -741,6 +804,9 @@ onShow(() => {
 .record-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; }
 .record-subtitle,.record-comment { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
 .action-section { padding-bottom:24rpx; }
+.approval-date-field { margin:18rpx 0; display:grid; gap:10rpx; }
+.approval-date-label { font-size:24rpx; font-weight:700; color:#334155; }
+.approval-date-picker { min-height:78rpx; padding:0 22rpx; border:1rpx solid #dbe5f1; border-radius:14rpx; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; color:#0f172a; font-size:25rpx; }
 /* Keep z-paging inside the usable viewport on native and mini-program shells. */
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
 .page-paging { height:100%; min-height:0; }

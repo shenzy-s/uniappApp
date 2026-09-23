@@ -93,8 +93,16 @@
           </view>
 
           <view class="card-actions">
-            <button class="primary-btn action-btn" @click="openDetail(item)">
-              {{ displayText(item.actionLabel, '拆单处理') }}
+            <button
+              v-if="item.canClaim"
+              class="primary-btn action-btn"
+              :disabled="claimingRequestId === item.requestId"
+              @click="claimRequest(item)"
+            >
+              {{ claimingRequestId === item.requestId ? '领取中...' : '领取任务' }}
+            </button>
+            <button v-if="item.canProcess" class="primary-btn action-btn" @click="openDetail(item)">
+              拆单处理
             </button>
           </view>
         </view>
@@ -227,6 +235,7 @@ const initialized = ref(false)
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 const confirming = ref(false)
+const claimingRequestId = ref(null)
 const activeRow = reactive({})
 const drawerData = ref(null)
 
@@ -277,7 +286,7 @@ function splitKey(item = {}, index = 0) {
 
 function statusClass(actionType) {
   if (actionType === 'order') return 'status-pill status-success'
-  if (actionType === 'inquiry') return 'status-pill status-warning'
+  if (actionType === 'inquiry' || actionType === 'claim') return 'status-pill status-warning'
   return 'status-pill status-primary'
 }
 
@@ -317,6 +326,19 @@ function normalizeSplitRow(item = {}) {
     processSummary: item.processSummary ?? item.process_summary ?? '',
     actionType: item.actionType ?? item.action_type ?? 'split',
     actionLabel: item.actionLabel ?? item.action_label ?? '拆单处理',
+    claimStatus: item.claimStatus ?? item.claim_status ?? 'not_required',
+    claimVersion: Number(item.claimVersion ?? item.claim_version ?? 0),
+    buyerId: item.buyerId ?? item.buyer_id ?? null,
+    buyerName: item.buyerName ?? item.buyer_name ?? '',
+    claimedAt: item.claimedAt ?? item.claimed_at ?? null,
+    canClaim: Boolean(item.canClaim ?? item.can_claim ?? false),
+    canProcess: Boolean(item.canProcess ?? item.can_process ?? false),
+    materialCategory: item.materialCategory ?? item.material_category ?? '',
+    sourceType: item.sourceType ?? item.source_type ?? '',
+    allStockPrepare: Boolean(item.allStockPrepare ?? item.all_stock_prepare ?? false),
+    splitMode: item.splitMode ?? item.split_mode ?? null,
+    splitModeVersion: Number(item.splitModeVersion ?? item.split_mode_version ?? 0),
+    splitModeLabel: item.splitModeLabel ?? item.split_mode_label ?? '',
   }
 }
 
@@ -500,6 +522,37 @@ function applyReceiveSiteToGroup(group = {}, receiveSiteId) {
   group.receiveSiteName = matched.siteName || ''
   group.receiveSiteType = matched.siteType || ''
   group.receiveAddressSnapshot = matched.address || ''
+}
+
+function claimRequest(row = {}) {
+  if (!row.requestId || !row.canClaim || claimingRequestId.value) return
+  uni.showModal({
+    title: '领取任务',
+    content: `确认领取采购申请 ${displayText(row.requestNo, row.requestId)}？领取后进入拆单处理。`,
+    confirmText: '确认领取',
+    cancelText: '取消',
+    confirmColor: '#2563eb',
+    success: async (result) => {
+      if (!result.confirm) return
+      claimingRequestId.value = row.requestId
+      try {
+        const response = await purchaseSplitGroupApi.claim(row.requestId, row.claimVersion)
+        if (response.code !== API_CODE_SUCCESS) {
+          toast.showErrorToast(response.message || response.msg || '领取采购申请失败')
+          return
+        }
+        row.canClaim = false
+        row.canProcess = true
+        row.claimStatus = 'claimed'
+        toast.showSuccessToast(response.message || '领取成功')
+        refreshList()
+      } catch (error) {
+        toast.showErrorToast(error?.message || '领取采购申请失败')
+      } finally {
+        claimingRequestId.value = null
+      }
+    },
+  })
 }
 
 function confirmSplit() {

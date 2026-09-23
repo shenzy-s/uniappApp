@@ -61,6 +61,15 @@ export const purchaseSplitGroupApi = {
     )
   },
 
+  claim(requestId, expectedVersion = 0) {
+    return executeRequest(
+      () => http.post(`/purchase/workbench/requests/${encodeURIComponent(requestId)}/claim`, {
+        expectedVersion: Number(expectedVersion) || 0,
+      }),
+      '领取采购申请失败'
+    )
+  },
+
   confirm(data = {}) {
     return executeRequest(
       () => http.post('/purchase/workbench/split/confirm', data),

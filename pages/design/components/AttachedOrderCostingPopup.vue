@@ -160,6 +160,7 @@ const DRAWING_ALBUM_SAVE_FAILED_MESSAGE = '图纸无法保存到相册，请到w
 const DRAWING_CAD_WEB_MESSAGE = '当前图纸为 CAD 源文件，小程序无法保存到相册，请前往 Web 端下载原文件。'
 const DRAWING_NON_IMAGE_WEB_MESSAGE = '当前图纸不是图片格式，无法保存到相册，请前往 Web 端下载原文件。'
 const visible = ref(false)
+const readOnly = ref(false)
 const todoId = ref('')
 const activeTaskId = ref('')
 const detail = ref({})
@@ -193,7 +194,7 @@ const attachment = computed(() => detail.value.attachment || null)
 const targetDetails = computed(() => Array.isArray(detail.value.targetDetails) ? detail.value.targetDetails : [])
 const lineResults = computed(() => Array.isArray(detail.value.lineResults) ? detail.value.lineResults : [])
 const missingDetailCount = computed(() => Number(detail.value.missingDetailCount || 0) || 0)
-const canEdit = computed(() => ['pending', 'uploaded', 'awaiting_supplement'].includes(String(task.value.status || '')))
+const canEdit = computed(() => !readOnly.value && ['pending', 'uploaded', 'awaiting_supplement'].includes(String(task.value.status || '')))
 const popupStyle = computed(() => ({ height: popupHeight.value, maxHeight: popupHeight.value }))
 
 watch(returnReason, (value) => {
@@ -362,6 +363,7 @@ function onScrollTouchMove(event = {}) {
 async function open(id, options = {}) {
   todoId.value = display(id, '')
   activeTaskId.value = display(options.taskId || options.task_id, '')
+  readOnly.value = Boolean(options.readOnly)
   detail.value = {}
   priceInputs.value = {}
   savingDetailId.value = ''

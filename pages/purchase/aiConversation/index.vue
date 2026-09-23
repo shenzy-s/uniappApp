@@ -1270,6 +1270,9 @@
         </view>
 
         <view v-else-if="currentMode === 'orderCenter'" class="order-page">
+          <outsource-order-center v-if="isOutsourceOnlyBuyer" :role-key="roleKey" />
+
+          <template v-else>
           <view class="order-search">
             <uni-icons type="search" size="17" color="#2563eb" />
             <input
@@ -1406,6 +1409,7 @@
               </view>
             </view>
           </view>
+          </template>
         </view>
 
         <view v-else class="chat-page">
@@ -2050,6 +2054,7 @@ import {
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
+import OutsourceOrderCenter from '../../../components/purchase/OutsourceOrderCenter.vue'
 import OutsourceBuyerQuoteSheet from '../../../components/entrust/OutsourceBuyerQuoteSheet.vue'
 import OutsourceFinalPriceSheet from '../../../components/entrust/OutsourceFinalPriceSheet.vue'
 import RoleAiWorkbenchHeader from '../../../components/ai/RoleAiWorkbenchHeader.vue'
