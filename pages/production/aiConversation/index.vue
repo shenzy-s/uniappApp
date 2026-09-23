@@ -2081,28 +2081,13 @@
         <view class="cost-sheet-due-head">
           <view>
             <text class="cost-sheet-due-kicker">核算清单统一预排产</text>
-            <text class="cost-sheet-due-title">填写本批预排产交期</text>
+            <text class="cost-sheet-due-title">选择预排方式</text>
           </view>
           <button @click="cancelCostSheetPreplanOptions">
             <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
         <view class="cost-sheet-due-body">
-          <view class="cost-sheet-due-field">
-            <text>预排产交期（必填）</text>
-            <view class="cost-sheet-due-picker-row">
-              <picker mode="date" :value="costSheetDueDate" @change="changeCostSheetDueDate">
-                <view :class="costSheetDueDate ? 'cost-sheet-due-picker' : 'cost-sheet-due-picker placeholder'">
-                  {{ costSheetDueDate || '年/月/日' }}
-                </view>
-              </picker>
-              <picker mode="time" :value="costSheetDueTime" @change="changeCostSheetDueTime">
-                <view :class="costSheetDueTime ? 'cost-sheet-due-picker' : 'cost-sheet-due-picker placeholder'">
-                  {{ costSheetDueTime || '--:--' }}
-                </view>
-              </picker>
-            </view>
-          </view>
           <view class="cost-sheet-due-field">
             <text>预排方式</text>
             <view class="cost-sheet-mode-options">
@@ -2117,11 +2102,11 @@
               </button>
             </view>
           </view>
-          <text class="cost-sheet-due-tip">本次填写的时间和预排方式将应用于整批核算清单；按工序会生成工序级预排建议。</text>
+          <text class="cost-sheet-due-tip">本批 {{ activeCostSheetPreview.fileCount || 1 }} 份核算清单将使用提前零件委外卡片中设置的各模具交期；按工序会为每道工序生成预排产工单，确认审批并批量排程时再转正式工单并执行 APS 排程。</text>
         </view>
         <view class="cost-sheet-due-foot">
           <button @click="cancelCostSheetPreplanOptions">取消</button>
-          <button class="primary" :disabled="!canConfirmCostSheetDue" @click="confirmCostSheetPreplanOptions">开始统一预排产</button>
+          <button class="primary" @click="confirmCostSheetPreplanOptions">开始统一预排产</button>
         </view>
       </view>
     </uni-popup>
@@ -2306,12 +2291,10 @@
                 <view class="preplan-due-progress-fill" :style="{ width: `${preplanDueTaskBarPercent(preplanDueTask)}%` }"></view>
               </view>
               <view class="preplan-due-progress-meta">
-                <text>{{ preplanDueTaskStageDisplay(preplanDueTask).label }} {{ preplanDueTaskStageDisplay(preplanDueTask).count }}/{{ preplanDueTaskTotal(preplanDueTask) }}</text>
-                <text>转正式 {{ preplanDueTaskNumber(preplanDueTask, 'convertedCount', 'converted_count') }}</text>
-                <text>排产 {{ preplanDueTaskNumber(preplanDueTask, 'scheduledCount', 'scheduled_count') }}</text>
-                <text>未到料（开工门禁） {{ preplanDueTaskNumber(preplanDueTask, 'materialWaitingCount', 'material_waiting_count') }}</text>
+                <text>正式工单排程处理 {{ preplanDueTaskFormalProgressValue(preplanDueTask) }}</text>
+                <text>已排定 {{ preplanDueTaskScheduledProgressValue(preplanDueTask) }}</text>
+                <text>未排定 {{ preplanDueTaskUnscheduledCount(preplanDueTask) }}</text>
                 <text>失败 {{ preplanDueTaskNumber(preplanDueTask, 'failedCount', 'failed_count') }}</text>
-                <text>部分排产 {{ preplanDueTaskNumber(preplanDueTask, 'partialScheduledCount', 'partial_scheduled_count') }}</text>
               </view>
             </view>
             <view v-if="preplanAddOpen" class="preplan-add-selector">
@@ -3259,7 +3242,6 @@ const costSheetPreplanGranularityOptions = [
   { label: '按面别', value: 'face' },
   { label: '按工序（默认）', value: 'operation' }
 ]
-const canConfirmCostSheetDue = computed(() => Boolean(costSheetDueDate.value && costSheetDueTime.value))
 const preplanDialog = ref(null)
 const preplanMoldDueDialog = ref(null)
 const preplanMaterialReminderDialog = ref(null)
@@ -4890,15 +4872,11 @@ function cancelCostSheetPreplanOptions() {
   resolve?.(null)
 }
 function confirmCostSheetPreplanOptions() {
-  if (!canConfirmCostSheetDue.value) {
-    uni.showToast({ title: '请先填写预排产交期', icon: 'none' })
-    return
-  }
   const resolve = costSheetDueResolver
   costSheetDueResolver = null
   closeCostSheetDueDialog()
   resolve?.({
-    plannedDueTime: costSheetPlannedDueTimeText(),
+    plannedDueTime: '',
     preplanGranularity: costSheetPreplanGranularity.value || 'operation'
   })
 }
@@ -12076,6 +12054,20 @@ function costSheetDefaultPartOutsourceSelectionKeys(items = [], submittedKeys = 
   })
   return Array.from(selected).filter((key) => !submitted.has(key))
 }
+function costSheetInspectionDefaultCollapsedKeys(items = []) {
+  const projectKeys = new Set()
+  const moldKeys = new Set()
+  normalizeList(items).forEach((item) => {
+    if (costSheetInspectionIsSharedChild(item)) return
+    const projectKey = firstText(item.projectNo, '-')
+    projectKeys.add(projectKey)
+    moldKeys.add(`${projectKey}::${firstText(item.moldNo, '-')}`)
+  })
+  return {
+    projectKeys: Array.from(projectKeys),
+    moldKeys: Array.from(moldKeys)
+  }
+}
 function openCostSheetPreview(preview = {}) {
   activeCostSheetPreview.value = preview
   costSheetOutsourceError.value = ''
@@ -12085,8 +12077,9 @@ function openCostSheetPreview(preview = {}) {
     ...normalizedItems.filter((item) => item.partOutsourceSubmitted).map((item) => item.key)
   ]
   costSheetSelectedPartKeys.value = costSheetDefaultPartOutsourceSelectionKeys(normalizedItems, submittedKeys)
-  collapsedCostSheetProjectKeys.value = []
-  collapsedCostSheetMoldKeys.value = []
+  const defaultCollapsedKeys = costSheetInspectionDefaultCollapsedKeys(normalizedItems)
+  collapsedCostSheetProjectKeys.value = defaultCollapsedKeys.projectKeys
+  collapsedCostSheetMoldKeys.value = defaultCollapsedKeys.moldKeys
   expandedCostSheetPartKey.value = ''
   expandedCostSheetSharedPartKeys.value = []
   costSheetOutsourceSearch.value = { projectNo: '', moldNo: '', part: '' }
@@ -14160,9 +14153,12 @@ const PREPLAN_DUE_TASK_STAGE_RANK = {
   approving: 4,
   converting: 5,
   syncing: 6,
+  materializing: 6,
   scheduling: 7,
   awaiting_formal_schedule: 7,
   promoting: 7,
+  writing_back: 8,
+  postprocessing: 8,
   completed: 8,
   partial_failed: 8,
   failed: 8
@@ -14176,9 +14172,12 @@ const PREPLAN_DUE_TASK_STAGE_MIN_PERCENT = {
   approving: 32,
   converting: 48,
   syncing: 72,
+  materializing: 72,
   scheduling: 80,
   awaiting_formal_schedule: 82,
   promoting: 90,
+  writing_back: 94,
+  postprocessing: 94,
   completed: 100,
   partial_failed: 100,
   failed: 100
@@ -14311,11 +14310,11 @@ function preplanDueTaskText(task = {}) {
     pending: '等待确认...',
     scheduled: '等待预约排程时间...',
     running: '审批排程中...',
-    confirming_due: '审批排程中...',
+    confirming_due: '正在确认批次审批范围',
     approving: '转正式中...',
     converting: '转正式中...',
-    syncing: '同步工单中...',
-    scheduling: '批量排程中...',
+    syncing: '正在同步工单到排产系统',
+    scheduling: '正在批量排程',
     completed: '确认完成',
     partial_failed: '部分完成',
     failed: '确认失败'
@@ -14333,11 +14332,11 @@ function preplanDueTaskStageText(task = {}) {
     pending: '等待后台审批任务启动',
     scheduled: '等待预约排程时间',
     running: '后台审批处理中',
-    confirming_due: '正在执行审批排程',
+    confirming_due: '正在确认批次审批范围',
     approving: '正在写入审批并转正式排产',
     converting: '正在生成正式工单',
-    syncing: '正在同步正式工单',
-    scheduling: '正在执行 APS 排程',
+    syncing: '正在同步工单到排产系统',
+    scheduling: '正在批量排程',
     awaiting_formal_schedule: '正式工单已生成，等待预约排产时间',
     promoting: '正在检查物料并转正式排程',
     completed: '审批排程完成',
@@ -14384,19 +14383,65 @@ function preplanDueTaskStageDisplay(task = {}) {
   if (stage === 'scheduling') return { label: 'APS 处理', count: preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count') }
   return { label: '已处理', count: preplanDueTaskProcessed(task) }
 }
+const PREPLAN_DUE_TASK_STAGE_PROGRESS_RANGE = {
+  confirming_due: [16, 28],
+  approving: [32, 44],
+  converting: [48, 64],
+  syncing: [68, 76],
+  materializing: [68, 76],
+  scheduling: [80, 94],
+  writing_back: [94, 98],
+  postprocessing: [94, 98]
+}
+function preplanDueTaskFormalProgress(task = {}) {
+  const processed = preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count')
+  const scheduled = preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count')
+  const total = Math.max(processed, scheduled)
+  return { processed: Math.min(Math.max(processed, scheduled), total), scheduled: Math.min(scheduled, total), total }
+}
+function preplanDueTaskFormalProgressValue(task = {}) {
+  const progress = preplanDueTaskFormalProgress(task)
+  return progress.total > 0 ? `${progress.processed}/${progress.total}` : `${progress.processed}`
+}
+function preplanDueTaskScheduledProgressValue(task = {}) {
+  const progress = preplanDueTaskFormalProgress(task)
+  return progress.total > 0 ? `${progress.scheduled}/${progress.total}` : `${progress.scheduled}`
+}
+function preplanDueTaskUnscheduledCount(task = {}) {
+  const progress = preplanDueTaskFormalProgress(task)
+  return Math.max(progress.total - progress.scheduled, 0)
+}
 function preplanDueTaskPercent(task = {}) {
   const status = preplanDueTaskStatus(task)
   if (isUploadTaskDone(status) || isUploadTaskFailed(status)) return 100
-  const direct = preplanDueTaskDirectPercent(task)
   const stageFloor = preplanDueTaskStageFloor(task)
-  if (Number.isFinite(direct)) return Math.max(stageFloor, Math.min(99, direct))
-  const total = Math.max(preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count'), 1)
+  const total = preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count')
+  if (total <= 0) return stageFloor
   const approved = preplanDueTaskNumber(task, 'approvedCount', 'approved_count')
   const converted = preplanDueTaskNumber(task, 'convertedCount', 'converted_count')
   const scheduled = preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count')
-  const unitsDone = Math.min(approved, total) + Math.min(converted, total) + Math.min(scheduled, total)
-  const countPercent = Math.floor((unitsDone / (total * 3)) * 100)
-  return Math.min(99, Math.max(stageFloor, countPercent))
+  const processed = preplanDueTaskNumber(task, 'processedPreplanCount', 'processed_preplan_count')
+  const scheduleProcessed = Math.max(
+    preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count'),
+    scheduled
+  )
+  const stage = preplanDueTaskStage(task)
+  const stageCount = stage === 'confirming_due'
+    ? processed
+    : stage === 'approving'
+      ? approved
+      : stage === 'converting' || stage === 'syncing' || stage === 'materializing'
+        ? converted
+        : stage === 'scheduling'
+          ? scheduleProcessed
+          : stage === 'writing_back' || stage === 'postprocessing'
+            ? Math.max(scheduleProcessed, scheduled, processed, approved)
+            : 0
+  const range = PREPLAN_DUE_TASK_STAGE_PROGRESS_RANGE[stage]
+  if (!range) return stageFloor
+  const ratio = Math.max(0, Math.min(1, stageCount / Math.max(total, 1)))
+  const stagePercent = Math.floor(range[0] + (range[1] - range[0]) * ratio)
+  return Math.min(99, Math.max(stageFloor, stagePercent))
 }
 function preplanDueTaskBarPercent(task = {}) {
   return Math.max(preplanDueTaskPercent(task), preplanDueSubmitting.value ? 4 : 0)
