@@ -55,5 +55,29 @@ export const purchaseDecisionApi = {
       '加载采购决策详情失败',
       { data: {} }
     )
+  },
+
+  getQuoteApprovalPreview(groupId) {
+    return requestSafe(
+      () => http.get(`/purchase/decision/${encodeURIComponent(groupId)}/quote-approval-preview`),
+      'load quote approval preview failed',
+      { data: {} }
+    )
+  },
+
+  submitHardwareQuoteApproval(groupId, data = {}) {
+    return requestSafe(
+      () => http.post(`/purchase/decision/${encodeURIComponent(groupId)}/hardware-quote`, data),
+      'submit hardware quote approval failed',
+      { data: {} }
+    )
+  },
+
+  sendGroupInquiry(groupId, data = {}) {
+    return requestSafe(
+      () => http.post(`/purchase/decision/${encodeURIComponent(groupId)}/inquiry`, data),
+      'send purchase inquiry failed',
+      { data: {} }
+    )
   }
 }
