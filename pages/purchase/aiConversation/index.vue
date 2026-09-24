@@ -3097,7 +3097,11 @@ function supplierExceptionActionLabel(item = {}) {
     const settlementMode = supplierExceptionBuyerSettlementMode(item, decision)
     const amountNegotiationEnabled = supplierExceptionAmountNegotiationEnabled(item, decision)
     if (['line_amount', 'total_amount'].includes(settlementMode) && amountNegotiationEnabled) return '确认并提交审批'
-    return decision === 'replacement' ? '确认并生成补货单' : '确认并归档'
+    return decision === 'replacement'
+      ? '确认并生成补货单'
+      : decision === 'refund_return'
+        ? '确认退货方案'
+        : '确认并归档'
   }
   if (kind === 'archive') {
     if (supplierExceptionReplacementAwaitingShipment(item)) return ''

@@ -32,7 +32,7 @@ test('供应商异常展开区的详情、明细和表单不会撑出卡片', ()
 
 test('采购异常确认按钮按 Web 端处理结果动态显示', () => {
   assert.match(page, /确认并提交审批/)
-  assert.match(page, /decision === 'replacement' \? '确认并生成补货单' : '确认并归档'/)
+  assert.match(page, /decision === 'replacement'[\s\S]*?确认并生成补货单[\s\S]*?decision === 'refund_return'[\s\S]*?确认退货方案[\s\S]*?确认并归档/)
   assert.match(page, /return firstText\(item\.replacementDeliveryNo, item\.replacement_delivery_no\) \? '核对并归档' : '生成退货单'/)
 })
 

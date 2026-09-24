@@ -72,6 +72,17 @@ test('cost sheet preplan due dialog defaults to operation planning on every open
   assert.match(source, /preplanGranularity: costSheetPreplanGranularity\.value \|\| 'operation'/)
 })
 
+test('mobile preplan mode dialog matches web and leaves due dates to the outsource card', () => {
+  const dialog = source.slice(
+    source.indexOf('<uni-popup ref="costSheetDueDialog"'),
+    source.indexOf('<uni-popup ref="preplanDialog"', source.indexOf('<uni-popup ref="costSheetDueDialog"'))
+  )
+  assert.match(dialog, /cost-sheet-due-title">选择预排方式/)
+  assert.doesNotMatch(dialog, /<picker mode="date"/)
+  assert.doesNotMatch(dialog, /<picker mode="time"/)
+  assert.match(source, /plannedDueTime: ''[\s\S]*preplanGranularity: costSheetPreplanGranularity\.value/)
+})
+
 test('mobile cost sheet auto preplan matches web mold due guard and payload', () => {
   assert.match(source, /function costSheetPreviewMissingMoldDueNos\(preview = \{\}\)/)
   assert.match(source, /openCostSheetPreview\(preview\)[\s\S]*请先填写模具交期/)

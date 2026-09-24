@@ -120,6 +120,27 @@
           </view>
           <view class="bottom-space" />
         </scroll-view>
+        <view v-if="!detailLoading" class="detail-actions">
+          <button v-if="canSendGroupInquiry(detail)" class="action-btn inquiry-btn" :disabled="inquirySending" @click="openInquiryPopup">发起询价</button>
+          <button v-if="canSubmitHardwareQuote(detail)" class="action-btn approval-btn" :disabled="quoteSubmitting" @click="openQuoteApprovalPopup">提交报价审批</button>
+        </view>
+      </view>
+    </uni-popup>
+    <uni-popup ref="inquiryPopup" type="bottom" background-color="#ffffff">
+      <view class="action-sheet">
+        <view class="sheet-head"><view><text class="sheet-title">发起询价</text><text class="sheet-subtitle">报价截止时间只用于供应商提交报价</text></view><button class="close-btn" @click="inquiryPopup.close()"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
+        <view class="field-block"><text class="field-label">报价截止时间</text><input v-model="inquiryDeadline" class="field-input" type="datetime-local" /><text class="field-hint">截止时间必须晚于当前时间，不能使用要求交期代替。</text></view>
+        <button class="primary-action" :disabled="inquirySending" @click="submitGroupInquiry">{{ inquirySending ? '发布中...' : '发起询价' }}</button>
+      </view>
+    </uni-popup>
+    <uni-popup ref="quoteApprovalPopup" type="bottom" background-color="#ffffff">
+      <view class="action-sheet quote-sheet">
+        <view class="sheet-head"><view><text class="sheet-title">提交报价审批</text><text class="sheet-subtitle">ERP 正式报价按含税口径展示</text></view><button class="close-btn" @click="quoteApprovalPopup.close()"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
+        <view class="quote-summary"><text>已报价 {{ quotePreview.quotedSupplierCount || 0 }} 家</text><text>明细 {{ quotePreview.detailCount || 0 }} 条</text></view>
+        <view class="supplier-quotes"><view v-for="supplier in (quotePreview.suppliers || [])" :key="supplier.supplierId" class="supplier-quote-row"><text class="supplier-quote-name">{{ display(supplier.supplierName) }}</text><text>{{ money(supplier.totalAmount) }} · 交期 {{ dateText(supplier.deliveryDate) }}</text></view><text v-if="!(quotePreview.suppliers || []).length" class="inline-empty">暂无可提交的正式报价</text></view>
+        <view class="field-block"><text class="field-label">审批人</text><picker :range="quoteApproverLabels" @change="onApproverChange"><view class="picker-input">{{ display(selectedApproverLabel, '请选择价格审批人') }}</view></picker></view>
+        <view class="field-block"><text class="field-label">备注</text><textarea v-model="quoteRemark" class="remark-input" maxlength="500" placeholder="请输入报价说明" /></view>
+        <button class="primary-action" :disabled="quoteSubmitting" @click="submitQuoteApproval">{{ quoteSubmitting ? '提交中...' : '提交报价审批' }}</button>
       </view>
     </uni-popup>
   </view>
@@ -128,7 +149,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { purchaseDecisionApi } from '../api/purchase/decision'
@@ -137,15 +158,29 @@ const ACCESS_PERMISSIONS = ['purchase:workbench:list', 'ai:procurementConversati
 const toast = useToast()
 const paging = ref(null)
 const detailPopup = ref(null)
+const inquiryPopup = ref(null)
+const quoteApprovalPopup = ref(null)
 const rows = ref([])
 const moldNo = ref('')
 const total = ref(0)
 const loaded = ref(false)
 const detailLoading = ref(false)
+const inquirySending = ref(false)
+const quoteSubmitting = ref(false)
+const inquiryDeadline = ref('')
+const quoteRemark = ref('')
+const selectedApproverId = ref(null)
 const activeRow = reactive({})
 const detail = reactive({})
+const quotePreview = reactive({})
 const candidates = computed(() => detail.candidates || [])
 const details = computed(() => detail.details || [])
+const quoteApprovers = computed(() => quotePreview.approvers || [])
+const quoteApproverLabels = computed(() => quoteApprovers.value.map((item) => `${display(item.nickName || item.userName)}${item.userName && item.nickName ? `（${item.userName}）` : ''}`))
+const selectedApproverLabel = computed(() => {
+  const item = quoteApprovers.value.find((approver) => String(approver.userId) === String(selectedApproverId.value))
+  return item ? `${display(item.nickName || item.userName)}${item.userName && item.nickName ? `（${item.userName}）` : ''}` : ''
+})
 
 function display(value, fallback = '-') {
   const text = value == null ? '' : String(value).trim()
@@ -199,15 +234,142 @@ function refreshList() {
 async function openDetail(row) {
   Object.assign(activeRow, row)
   Object.keys(detail).forEach((key) => delete detail[key])
+  Object.keys(quotePreview).forEach((key) => delete quotePreview[key])
   detailLoading.value = true
   detailPopup.value?.open()
-  const response = await purchaseDecisionApi.getDetail(row.groupId)
+  const [response, previewResponse] = await Promise.all([
+    purchaseDecisionApi.getDetail(row.groupId),
+    purchaseDecisionApi.getQuoteApprovalPreview(row.groupId),
+  ])
   detailLoading.value = false
   if (response.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(response.message)
     return
   }
   Object.assign(detail, response.data || {})
+  if (previewResponse.code === API_CODE_SUCCESS) {
+    Object.assign(quotePreview, normalizeQuoteApprovalPreview(previewResponse.data || {}))
+  }
+}
+
+function normalizeQuoteApprovalPreview(source = {}) {
+  return {
+    groupId: Number(source.groupId ?? source.group_id ?? 0),
+    status: source.status || 'unquoted',
+    statusLabel: source.statusLabel ?? source.status_label ?? '',
+    quotedSupplierCount: Number(source.quotedSupplierCount ?? source.quoted_supplier_count ?? 0),
+    detailCount: Number(source.detailCount ?? source.detail_count ?? 0),
+    canSubmitPriceApproval: Boolean(source.canSubmitPriceApproval ?? source.can_submit_price_approval),
+    canConfirmDecision: Boolean(source.canConfirmDecision ?? source.can_confirm_decision),
+    blockReason: source.blockReason ?? source.block_reason ?? '',
+    approvers: (source.approvers || []).map((item) => ({
+      userId: Number(item.userId ?? item.user_id ?? 0),
+      userName: item.userName ?? item.user_name ?? '',
+      nickName: item.nickName ?? item.nick_name ?? '',
+    })),
+    suppliers: (source.suppliers || []).map((item) => ({
+      supplierId: Number(item.supplierId ?? item.supplier_id ?? 0),
+      supplierName: item.supplierName ?? item.supplier_name ?? '',
+      totalAmount: item.totalAmount ?? item.total_amount,
+      deliveryDate: item.deliveryDate ?? item.delivery_date,
+    })),
+  }
+}
+
+function hasPermission(permission) {
+  const user = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
+  const permissions = Array.isArray(user.permissions) ? user.permissions : []
+  return permissions.includes('*:*:*') || permissions.includes(permission)
+}
+
+function isFinalized(status) {
+  return ['completed', 'ordered', 'decision_completed', 'finalized'].includes(String(status || '').toLowerCase())
+}
+
+function isHardwareGroup(row = {}) {
+  return String(row.bizType || row.biz_type || '').trim().toLowerCase().startsWith('hardware')
+}
+
+function canSendGroupInquiry(row = {}) {
+  if (!row?.groupId || isFinalized(row.groupStatus) || !hasPermission('purchase:workbench:list')) return false
+  return (row.candidates || []).some((item) => !['quoted', 'late_quote'].includes(String(item.quoteStatus || '').toLowerCase()))
+}
+
+function canSubmitHardwareQuote(row = {}) {
+  return isHardwareGroup(row)
+    && hasPermission('purchase:decision:quoteApproval:submit')
+    && !isFinalized(row.groupStatus)
+    && Boolean(quotePreview.canSubmitPriceApproval)
+}
+
+function localDateTimeInput(date) {
+  const value = date instanceof Date ? date : new Date(date)
+  if (Number.isNaN(value.getTime())) return ''
+  const pad = (part) => String(part).padStart(2, '0')
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}`
+}
+
+function openInquiryPopup() {
+  inquiryDeadline.value = localDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000))
+  inquiryPopup.value?.open()
+}
+
+async function submitGroupInquiry() {
+  if (!detail.groupId) return
+  const deadline = new Date(inquiryDeadline.value)
+  if (!inquiryDeadline.value || Number.isNaN(deadline.getTime()) || deadline.getTime() <= Date.now()) {
+    toast.showToast('请填写晚于当前时间的报价截止时间')
+    return
+  }
+  inquirySending.value = true
+  try {
+    const response = await purchaseDecisionApi.sendGroupInquiry(detail.groupId, {
+      quoteDeadline: deadline.toISOString(),
+    })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message)
+      return
+    }
+    toast.showSuccessToast(response.message || '询价已发布给候选供应商')
+    inquiryPopup.value?.close()
+    await openDetail({ ...activeRow })
+  } finally {
+    inquirySending.value = false
+  }
+}
+
+function openQuoteApprovalPopup() {
+  quoteRemark.value = ''
+  selectedApproverId.value = null
+  quoteApprovalPopup.value?.open()
+}
+
+function onApproverChange(event) {
+  selectedApproverId.value = quoteApprovers.value[Number(event.detail?.value)]?.userId || null
+}
+
+async function submitQuoteApproval() {
+  if (!detail.groupId) return
+  if (!selectedApproverId.value) {
+    toast.showToast('请选择价格审批人')
+    return
+  }
+  quoteSubmitting.value = true
+  try {
+    const response = await purchaseDecisionApi.submitHardwareQuoteApproval(detail.groupId, {
+      approverId: selectedApproverId.value,
+      remark: quoteRemark.value,
+    })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message)
+      return
+    }
+    toast.showSuccessToast(response.message || '报价已提交审批')
+    quoteApprovalPopup.value?.close()
+    await openDetail({ ...activeRow })
+  } finally {
+    quoteSubmitting.value = false
+  }
 }
 
 onLoad(() => {

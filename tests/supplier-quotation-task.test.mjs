@@ -20,6 +20,8 @@ test('供应商报价管理读取 ERP 权威报价任务并保留旧委外邀请
   assert.match(api, /Math\.min\(Math\.max\(Number\(query\.pageSize\) \|\| 10, 1\), 100\)/)
   assert.match(api, /async listAllTasks\(query = \{\}\)/)
   assert.match(page, /entrustQuotationApi\.listInvitations\(\)/)
+  assert.doesNotMatch(page, /listSupplierBusinessTasks/)
+  assert.match(page, /rows\.value = \[\.\.\.erpRows, \.\.\.legacyRows\]/)
   assert.match(page, /normalizeErpQuoteTask/)
   assert.match(page, /sourceNo/)
 })
