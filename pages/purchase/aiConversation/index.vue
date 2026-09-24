@@ -812,11 +812,7 @@
                         :error="purchaseQuoteDetailError(row)"
                         :detail-count="arrayLength(workbenchDetailRows(row))"
                         :approval-required="todoNeedsPriceApprovalSubmission(row)"
-                        :compare-visible="todoCompareButtonState(row).visible"
-                        :compare-enabled="todoCompareButtonState(row).enabled"
-                        :compare-label="todoCompareButtonState(row).label"
                         :reminding-key="normalPurchaseQuoteRemindingKey"
-                        @compare="openPriceApprovalPopup(row, $event, row)"
                         @detail="openNormalPurchaseQuoteSupplier($event, row)"
                         @remind="remindNormalPurchaseQuote($event, row)"
                         @retry="loadPurchaseQuoteDetail(row, { force: true })"
@@ -1064,11 +1060,7 @@
                  :error="purchaseQuoteDetailError(activeNormalPurchaseOrderOrder)"
                  :detail-count="arrayLength(workbenchDetailRows(activeNormalPurchaseOrderOrder))"
                  :approval-required="todoNeedsPriceApprovalSubmission(activeNormalPurchaseOrderOrder)"
-                 :compare-visible="todoCompareButtonState(activeNormalPurchaseOrderOrder).visible"
-                 :compare-label="todoCompareButtonState(activeNormalPurchaseOrderOrder).label"
-                 :compare-enabled="todoCompareButtonState(activeNormalPurchaseOrderOrder).enabled"
                  :reminding-key="normalPurchaseQuoteRemindingKey"
-                 @compare="openNormalPurchaseOrderPriceApproval"
                  @detail="openNormalPurchaseQuoteSupplier($event, activeNormalPurchaseOrderOrder)"
                  @remind="remindNormalPurchaseQuote($event, activeNormalPurchaseOrderOrder)"
                  @retry="retryNormalPurchaseOrder"
@@ -1777,8 +1769,8 @@
           </button>
         </view>
         <view class="approval-target" v-if="priceApprovalTarget">
-          <text>{{ priceApprovalIsSubmissionMode ? '价格比价审批' : '报价审批已提交' }}</text>
-          <text>{{ priceApprovalIsSubmissionMode ? '报价价格需要提交审批后才能下单。' : '当前报价审批已提交，等待审批结果。' }}</text>
+          <text>{{ priceApprovalIsSubmissionMode ? '正式报价送审' : '报价审批已提交' }}</text>
+          <text>{{ priceApprovalIsSubmissionMode ? priceApprovalSubmissionGuidance : '当前报价审批已提交，等待审批结果。' }}</text>
         </view>
         <view v-if="priceApprovalPreviewLoading" class="price-approval-read-state loading">正在读取 ERP 最新报价和明细...</view>
         <view v-else-if="priceApprovalPreviewError" class="price-approval-read-state error">{{ priceApprovalPreviewError }}</view>
@@ -2640,7 +2632,7 @@ const activeNormalPurchaseOrderAction = computed(() => activeNormalPurchaseOrder
 const normalPurchaseOrderSheetTitle = computed(() => workbenchPurchaseOrderLabel(activeNormalPurchaseOrderOrder.value))
 const normalPurchaseOrderSheetType = computed(() => workbenchRowType(activeNormalPurchaseOrderOrder.value))
 const normalPurchaseOrderSheetDeliveryDate = computed(() => workbenchRowDeliveryDate(activeNormalPurchaseOrderOrder.value))
-const normalPurchaseOrderSheetStatus = computed(() => workbenchStatusFromRow(activeNormalPurchaseOrderOrder.value))
+const normalPurchaseOrderSheetStatus = computed(() => workbenchDisplayStatus(activeNormalPurchaseOrderOrder.value))
 const normalPurchaseDeliveryInstructionOrderId = computed(() => normalPurchaseDeliveryOrderId(activeNormalPurchaseOrderOrder.value))
 const normalPurchaseDeliveryInstructionVisible = computed(() => {
   const receiveMode = firstRecordText(workbenchSourceRecords(activeNormalPurchaseOrderOrder.value), [
@@ -2769,6 +2761,16 @@ const priceApprovalIsSubmissionMode = computed(() => {
   const target = priceApprovalTarget.value || {}
   const owner = priceApprovalOwner.value || {}
   return !todoAwaitingPriceApproval(target) && !todoAwaitingPriceApproval(owner)
+})
+const priceApprovalSubmissionGuidance = computed(() => {
+  const preview = record(priceApprovalPreview.value)
+  const statusMessage = firstText(preview.statusMessage, preview.status_message)
+  if (statusMessage) return statusMessage
+  if (!priceApprovalPreviewCanSubmit(preview)) {
+    const blockReason = firstText(preview.blockReason, preview.block_reason)
+    if (blockReason) return blockReason
+  }
+  return '采购仅提交 ERP 正式报价，总经理审批时确定接单供应商和价格。'
 })
 const publishRefreshTaskId = computed(() => todoBuyerTaskId(publishInquiryTarget.value))
 const publishInquiryIsSplitHandling = computed(() => isPendingSplitTodo(publishInquiryTarget.value))
@@ -5073,24 +5075,27 @@ function workbenchStatusFromRow(row = {}) {
   if (hasPendingAcceptanceEvidence(row)) {
     return { label: '待接单', tone: 'accepting' }
   }
+  if (['pending_pricing_confirm', 'pending_internal_costing'].includes(normalized)) {
+    return { label: '待报价', tone: 'active' }
+  }
   if (normalized === 'price_approval_required' || priceStatus === 'price_approval_required') {
     return { label: '待提交价格审批', tone: 'active' }
   }
   if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批') || exactValues.includes('待董事长审批')) {
-    return { label: '待董事长审批', tone: 'active' }
+    return { label: '待审批', tone: 'active' }
   }
   if (['pending_supplier_confirm', 'pending_supplier_decision', 'supplier_decision'].includes(normalized)) {
     return { label: '待确认供应商', tone: 'active' }
   }
   if (exactValues.some((value) => value.includes('已报价'))) {
-    return { label: '报价已齐，待确认报价', tone: 'active' }
+    return { label: '已报价/待比价', tone: 'active' }
   }
   if (
     ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(normalized) ||
     priceStatus === 'quote_replied' ||
     hasStateValue(['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'])
   ) {
-    return { label: '报价已齐，待确认报价', tone: 'active' }
+    return { label: '已报价/待比价', tone: 'active' }
   }
   if (
     ['price_approval'].includes(normalized) ||
@@ -5104,7 +5109,7 @@ function workbenchStatusFromRow(row = {}) {
     ['quote_pending'].includes(priceStatus) ||
     hasAssignmentStatus(['published', 'quote_pending'])
   ) {
-    return { label: '已询价', tone: 'active' }
+    return { label: '待报价', tone: 'active' }
   }
   if (
     ['requires_quote', '询价中', '待询价'].includes(normalized) ||
@@ -5145,7 +5150,7 @@ function workbenchStatusFromRow(row = {}) {
     return { label: '待拆单', tone: 'pending' }
   }
   if (pricingModes.includes('hardware_quote') && ['pending_pricing_confirm'].includes(normalized)) {
-    return { label: '待审批', tone: 'active' }
+    return { label: '待报价', tone: 'active' }
   }
   return { label: purchaseStatusDisplayLabel(status), tone: 'muted' }
 }
@@ -5164,15 +5169,14 @@ function aggregateWorkbenchStatus(rows = []) {
   if (statuses.some((item) => item.tone === 'pending')) return { label: '待拆单', tone: 'pending' }
   if (statuses.some((item) => item.tone === 'active')) {
     const active = statuses.filter((item) => item.tone === 'active')
-    return active.find((item) => item.label === '待董事长审批') ||
+    return active.find((item) => item.label === '待提交价格审批') ||
       active.find((item) => item.label === '待审批') ||
       active.find((item) => item.label === '退回修改') ||
       active.find((item) => item.label === '正在落单') ||
       active.find((item) => item.label === '待人工处理') ||
-      active.find((item) => item.label === '待提交价格审批') ||
       active.find((item) => item.label === '待确认供应商') ||
-      active.find((item) => item.label === '报价已齐，待确认报价') ||
-      active.find((item) => item.label === '已询价') ||
+      active.find((item) => item.label === '已报价/待比价') ||
+      active.find((item) => item.label === '待报价') ||
       { label: '待询价', tone: 'active' }
   }
   if (statuses.some((item) => item.tone === 'success')) return { label: '待下单', tone: 'success' }
@@ -5191,11 +5195,28 @@ function workbenchProgressLabel(completedCount, totalCount, tone = 'done') {
 }
 
 function workbenchRowStatus(row = {}) {
-  return workbenchStatusFromRow(row).label
+  return workbenchDisplayStatus(row).label
 }
 
 function workbenchRowTone(row = {}) {
   return workbenchStatusFromRow(row).tone
+}
+
+function workbenchHasPendingCompare(row = {}) {
+  const compareState = todoCompareButtonState(row)
+  return compareState.visible && compareState.label === '比价'
+}
+
+function appendPendingCompareStatus(status = {}) {
+  const label = firstText(status.label)
+  return label && !label.includes('待比价')
+    ? { ...status, label: `${label}/待比价` }
+    : status
+}
+
+function workbenchDisplayStatus(row = {}) {
+  const status = workbenchStatusFromRow(row)
+  return workbenchHasPendingCompare(row) ? appendPendingCompareStatus(status) : status
 }
 
 function workbenchRowProgress(row = {}) {
@@ -5959,7 +5980,7 @@ function purchaseTodoNormalNextAction(statusLabel = '') {
   if (/待领单/.test(statusLabel)) return '领取采购申请后核对拆单分组'
   if (/待拆单/.test(statusLabel)) return '确认拆单分组、收货点和候选供应商'
   if (/待询价/.test(statusLabel)) return '确认供应商并发布询价'
-  if (/报价已齐|待确认报价/.test(statusLabel)) return '核对报价并进行比价决策'
+  if (/已报价|待比价|报价已齐|待确认报价/.test(statusLabel)) return '核对报价并进行比价决策'
   if (/价格|审批/.test(statusLabel)) return '核对价格并跟进审批'
   if (/已询价|待报价/.test(statusLabel)) return '等待供应商报价并跟进未报价对象'
   if (/待下单/.test(statusLabel)) return '确认供应商、价格和交期后生成订单'
@@ -6051,7 +6072,7 @@ function purchaseTodoCardFromWorkbenchRow(row = {}, index = 0) {
       raw: row
     })
   }
-  const status = workbenchStatusFromRow(row)
+  const status = workbenchDisplayStatus(row)
   const statusLabel = purchaseTodoSafeStatusLabel(status.label)
   const responsibility = purchaseResponsibilityPresentation(statusLabel, status.tone)
   return createPurchaseTodoCard({
@@ -6537,7 +6558,11 @@ function groupPurchaseWorkbenchRows(rows = []) {
 }
 
 function workbenchGroupStatus(group = {}) {
-  return aggregateWorkbenchStatus(group.rows || []).label
+  const rows = group.rows || []
+  const status = aggregateWorkbenchStatus(rows)
+  return rows.some((row) => workbenchHasPendingCompare(row))
+    ? appendPendingCompareStatus(status).label
+    : status.label
 }
 
 function workbenchGroupTone(group = {}) {
@@ -15685,7 +15710,7 @@ onUnload(() => {
   font-weight: 900;
 }
 .approval-target text:last-child {
-  color: #64748b;
+  color: #b45309;
   font-size: 21rpx;
 }
 .form-section-title {

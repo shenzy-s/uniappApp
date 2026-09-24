@@ -122,7 +122,8 @@
         </scroll-view>
         <view v-if="!detailLoading" class="detail-actions">
           <button v-if="canSendGroupInquiry(detail)" class="action-btn inquiry-btn" :disabled="inquirySending" @click="openInquiryPopup">发起询价</button>
-          <button v-if="canSubmitHardwareQuote(detail)" class="action-btn approval-btn" :disabled="quoteSubmitting" @click="openQuoteApprovalPopup">提交报价审批</button>
+          <button v-if="canSubmitHardwareQuote(detail)" class="action-btn approval-btn" :disabled="quoteSubmitting" @click="openQuoteApprovalPopup">{{ quoteApprovalActionLabel }}</button>
+          <button v-else-if="isPriceApprovalPending()" class="action-btn approval-btn disabled-action" disabled>审批中（{{ display(quotePreview.assigneeName, '待分配') }}）</button>
         </view>
       </view>
     </uni-popup>
@@ -135,7 +136,7 @@
     </uni-popup>
     <uni-popup ref="quoteApprovalPopup" type="bottom" background-color="#ffffff">
       <view class="action-sheet quote-sheet">
-        <view class="sheet-head"><view><text class="sheet-title">提交报价审批</text><text class="sheet-subtitle">ERP 正式报价按含税口径展示</text></view><button class="close-btn" @click="quoteApprovalPopup.close()"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
+        <view class="sheet-head"><view><text class="sheet-title">{{ quoteApprovalActionLabel }}</text><text class="sheet-subtitle">ERP 正式报价按含税口径展示</text></view><button class="close-btn" @click="quoteApprovalPopup.close()"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
         <view class="quote-summary"><text>已报价 {{ quotePreview.quotedSupplierCount || 0 }} 家</text><text>明细 {{ quotePreview.detailCount || 0 }} 条</text></view>
         <view class="supplier-quotes"><view v-for="supplier in (quotePreview.suppliers || [])" :key="supplier.supplierId" class="supplier-quote-row"><text class="supplier-quote-name">{{ display(supplier.supplierName) }}</text><text>{{ money(supplier.totalAmount) }} · 交期 {{ dateText(supplier.deliveryDate) }}</text></view><text v-if="!(quotePreview.suppliers || []).length" class="inline-empty">暂无可提交的正式报价</text></view>
         <view class="field-block"><text class="field-label">审批人</text><picker :range="quoteApproverLabels" @change="onApproverChange"><view class="picker-input">{{ display(selectedApproverLabel, '请选择价格审批人') }}</view></picker></view>
@@ -152,6 +153,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
+import { resolveUserPermissionKeys } from '../../../utils/userRole'
 import { purchaseDecisionApi } from '../api/purchase/decision'
 
 const ACCESS_PERMISSIONS = ['purchase:workbench:list', 'ai:procurementConversation:purchaseUser']
@@ -173,9 +175,17 @@ const selectedApproverId = ref(null)
 const activeRow = reactive({})
 const detail = reactive({})
 const quotePreview = reactive({})
-const candidates = computed(() => detail.candidates || [])
+const candidates = computed(() => (detail.candidates || detail.supplierCandidates || []).map((item) => ({
+  ...item,
+  partnerId: item.partnerId ?? item.partner_id ?? item.supplierId ?? item.supplier_id,
+  partnerName: item.partnerName ?? item.partner_name ?? item.supplierName ?? item.supplier_name,
+  quoteStatus: item.quoteStatus ?? item.quote_status ?? item.inquiryStatus ?? item.inquiry_status,
+  quoteStatusLabel: item.quoteStatusLabel ?? item.quote_status_label ?? item.inquiryStatusLabel ?? item.inquiry_status_label,
+  price: item.price ?? item.totalAmount ?? item.total_amount,
+})))
 const details = computed(() => detail.details || [])
 const quoteApprovers = computed(() => quotePreview.approvers || [])
+const quoteApprovalActionLabel = computed(() => String(quotePreview.status || '').toLowerCase() === 'rejected' ? '重新提交报价审批' : '提交报价审批')
 const quoteApproverLabels = computed(() => quoteApprovers.value.map((item) => `${display(item.nickName || item.userName)}${item.userName && item.nickName ? `（${item.userName}）` : ''}`))
 const selectedApproverLabel = computed(() => {
   const item = quoteApprovers.value.find((approver) => String(approver.userId) === String(selectedApproverId.value))
@@ -261,7 +271,9 @@ function normalizeQuoteApprovalPreview(source = {}) {
     detailCount: Number(source.detailCount ?? source.detail_count ?? 0),
     canSubmitPriceApproval: Boolean(source.canSubmitPriceApproval ?? source.can_submit_price_approval),
     canConfirmDecision: Boolean(source.canConfirmDecision ?? source.can_confirm_decision),
+    statusMessage: source.statusMessage ?? source.status_message ?? '',
     blockReason: source.blockReason ?? source.block_reason ?? '',
+    assigneeName: source.assigneeName ?? source.assignee_name ?? '',
     approvers: (source.approvers || []).map((item) => ({
       userId: Number(item.userId ?? item.user_id ?? 0),
       userName: item.userName ?? item.user_name ?? '',
@@ -278,7 +290,7 @@ function normalizeQuoteApprovalPreview(source = {}) {
 
 function hasPermission(permission) {
   const user = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
-  const permissions = Array.isArray(user.permissions) ? user.permissions : []
+  const permissions = resolveUserPermissionKeys(user)
   return permissions.includes('*:*:*') || permissions.includes(permission)
 }
 
@@ -291,8 +303,12 @@ function isHardwareGroup(row = {}) {
 }
 
 function canSendGroupInquiry(row = {}) {
-  if (!row?.groupId || isFinalized(row.groupStatus) || !hasPermission('purchase:workbench:list')) return false
-  return (row.candidates || []).some((item) => !['quoted', 'late_quote'].includes(String(item.quoteStatus || '').toLowerCase()))
+  if (!row?.groupId || isFinalized(row.groupStatus)) return false
+  return candidates.value.some((item) => !['quoted', 'late_quote'].includes(String(item.quoteStatus || '').toLowerCase()))
+}
+
+function isPriceApprovalPending() {
+  return String(quotePreview.status || '').toLowerCase() === 'pending'
 }
 
 function canSubmitHardwareQuote(row = {}) {
@@ -324,7 +340,7 @@ async function submitGroupInquiry() {
   inquirySending.value = true
   try {
     const response = await purchaseDecisionApi.sendGroupInquiry(detail.groupId, {
-      quoteDeadline: deadline.toISOString(),
+      quoteDeadline: inquiryDeadline.value.length === 16 ? `${inquiryDeadline.value}:00` : inquiryDeadline.value,
     })
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message)
@@ -332,14 +348,26 @@ async function submitGroupInquiry() {
     }
     toast.showSuccessToast(response.message || '询价已发布给候选供应商')
     inquiryPopup.value?.close()
+    refreshList()
     await openDetail({ ...activeRow })
   } finally {
     inquirySending.value = false
   }
 }
 
-function openQuoteApprovalPopup() {
-  quoteRemark.value = ''
+async function openQuoteApprovalPopup() {
+  const response = await purchaseDecisionApi.getQuoteApprovalPreview(detail.groupId)
+  if (response.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(response.message)
+    return
+  }
+  Object.keys(quotePreview).forEach((key) => delete quotePreview[key])
+  Object.assign(quotePreview, normalizeQuoteApprovalPreview(response.data || {}))
+  if (!quotePreview.canSubmitPriceApproval) {
+    toast.showToast(quotePreview.blockReason || '当前状态不能提交价格审批')
+    return
+  }
+  quoteRemark.value = detail.pricingRemark || detail.pricing_remark || ''
   selectedApproverId.value = null
   quoteApprovalPopup.value?.open()
 }
@@ -366,6 +394,7 @@ async function submitQuoteApproval() {
     }
     toast.showSuccessToast(response.message || '报价已提交审批')
     quoteApprovalPopup.value?.close()
+    refreshList()
     await openDetail({ ...activeRow })
   } finally {
     quoteSubmitting.value = false
@@ -408,11 +437,11 @@ onLoad(() => {
 .card-foot { display: flex; justify-content: flex-end; align-items: center; gap: 6rpx; margin-top: 20rpx; color: #2563eb; font-size: 23rpx; }
 .state-card { margin: 20rpx 24rpx; display: flex; flex-direction: column; align-items: center; color: #64748b; }
 .empty-title { margin-top: 12rpx; font-weight: 600; }.empty-desc { margin-top: 8rpx; font-size: 23rpx; }
-.detail-panel { height: 84vh; border-radius: 24rpx 24rpx 0 0; overflow: hidden; }
+.detail-panel { height: 84vh; border-radius: 24rpx 24rpx 0 0; overflow: hidden; display:flex; flex-direction:column; }
 .popup-head { padding: 26rpx 28rpx; border-bottom: 1rpx solid #e2e8f0; }
 .popup-title, .popup-subtitle { display: block; }.popup-title { font-size: 32rpx; font-weight: 700; }.popup-subtitle { margin-top: 5rpx; color: #64748b; font-size: 23rpx; }
 .close-btn { width: 64rpx; height: 64rpx; padding: 0; line-height: 64rpx; background: transparent; }.close-btn::after { border: 0; }
-.detail-scroll { height: calc(84vh - 118rpx); background: #f4f7fb; }
+.detail-scroll { flex:1; min-height:0; height:auto; background: #f4f7fb; }
 .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 24rpx; }
 .section-card { margin: 0 24rpx 20rpx; padding: 26rpx; background: #fff; border-radius: 14rpx; }
 .section-title { display: block; margin-bottom: 16rpx; font-size: 28rpx; font-weight: 700; }
@@ -420,6 +449,30 @@ onLoad(() => {
 .candidate-row { padding: 18rpx 0; border-bottom: 1rpx solid #f1f5f9; }.candidate-name { display: block; font-size: 25rpx; font-weight: 600; }.candidate-price { color: #d97706; font-weight: 700; }
 .material-row { padding: 18rpx 0; border-bottom: 1rpx solid #f1f5f9; }.material-name, .material-meta { display: block; }.material-name { font-weight: 600; }.material-row view { display: flex; justify-content: space-between; margin-top: 12rpx; color: #475569; font-size: 23rpx; }
 .inline-empty, .loading-card { padding: 34rpx 0; text-align: center; color: #94a3b8; font-size: 24rpx; }.bottom-space { height: 40rpx; }
+.detail-actions { display:flex; gap:14rpx; padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:2rpx solid #eef2f7; background:#fff; }
+.action-btn { flex:1; min-width:0; height:72rpx; margin:0; padding:0 16rpx; border-radius:8rpx; font-size:24rpx; }
+.action-btn::after { border:0; }
+.inquiry-btn { border:1rpx solid #f59e0b; background:#fff7ed; color:#b45309; }
+.approval-btn { border:1rpx solid #2563eb; background:#2563eb; color:#fff; }
+.disabled-action { border-color:#cbd5e1; background:#f1f5f9; color:#94a3b8; }
+.action-sheet { padding:26rpx 28rpx calc(28rpx + env(safe-area-inset-bottom)); background:#fff; }
+.sheet-head { display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
+.sheet-head > view { flex:1; min-width:0; }
+.sheet-title { display:block; font-size:30rpx; font-weight:700; }
+.sheet-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:22rpx; line-height:1.4; }
+.field-block { margin-top:22rpx; }
+.field-label { display:block; margin-bottom:10rpx; color:#334155; font-size:24rpx; font-weight:600; }
+.field-input, .picker-input, .remark-input { width:100%; box-sizing:border-box; border:1rpx solid #dbe3ef; border-radius:8rpx; background:#f8fafc; color:#172033; font-size:24rpx; }
+.field-input, .picker-input { min-height:72rpx; padding:0 16rpx; line-height:72rpx; }
+.remark-input { min-height:150rpx; padding:14rpx 16rpx; }
+.field-hint { display:block; margin-top:8rpx; color:#94a3b8; font-size:20rpx; line-height:1.4; }
+.primary-action { width:100%; height:72rpx; margin-top:26rpx; border:0; border-radius:8rpx; background:#2563eb; color:#fff; font-size:25rpx; }
+.primary-action::after { border:0; }
+.quote-summary { display:flex; justify-content:space-between; margin-top:20rpx; color:#475569; font-size:23rpx; }
+.supplier-quotes { margin-top:14rpx; padding:14rpx 16rpx; border-radius:8rpx; background:#f8fafc; }
+.supplier-quote-row { display:flex; justify-content:space-between; gap:12rpx; padding:12rpx 0; border-bottom:1rpx solid #e2e8f0; color:#64748b; font-size:21rpx; }
+.supplier-quote-row:last-child { border-bottom:0; }
+.supplier-quote-name { color:#172033; font-weight:600; }
 
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
 .page-paging { height:100%; min-height:0; }

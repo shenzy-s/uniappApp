@@ -238,11 +238,11 @@ test('采购类移动端支持 Web 零件状态流程富消息', () => {
 })
 
 test('采购人员移动端报价卡片透传审批与比价操作状态', () => {
-  assert.equal((purchasePage.match(/:compare-visible="todoCompareButtonState\((?:purchaseOrder|row)\)\.visible"/g) || []).length, 2)
-  assert.equal((purchasePage.match(/:compare-enabled="todoCompareButtonState\((?:purchaseOrder|row)\)\.enabled"/g) || []).length, 2)
-  assert.equal((purchasePage.match(/:compare-label="todoCompareButtonState\((?:purchaseOrder|row)\)\.label"/g) || []).length, 2)
-  assert.match(purchasePage, /@compare="openPriceApprovalPopup\(purchaseOrder, \$event, row\)"/)
-  assert.match(purchasePage, /@compare="openPriceApprovalPopup\(row, \$event, row\)"/)
+  assert.doesNotMatch(purchasePage, /:compare-visible=/)
+  assert.doesNotMatch(purchasePage, /:compare-enabled=/)
+  assert.doesNotMatch(purchasePage, /:compare-label=/)
+  assert.doesNotMatch(purchasePage, /@compare="openPriceApprovalPopup/)
+  assert.doesNotMatch(purchasePage, /@compare="openNormalPurchaseOrderPriceApproval/)
 })
 
 test('采购人员移动端报价状态同步 Web 工作台供应商任务来源', () => {
@@ -301,8 +301,7 @@ test('采购人员移动端报价状态同步 Web 工作台供应商任务来源
   assert.match(purchasePage, /getPurchaseOrder\(previewPurchaseOrderId\)/)
   assert.doesNotMatch(purchasePage, /请展开到价格待审批订单后再提交审批/)
   assert.match(purchasePage, /v-if="priceApprovalIsSubmissionMode" class="form-field price-approval-approver-field"/)
-  assert.match(purchasePage, /:compare-visible="todoCompareButtonState\(purchaseOrder\)\.visible"/)
-  assert.match(purchasePage, /:compare-visible="todoCompareButtonState\(row\)\.visible"/)
+  assert.doesNotMatch(purchasePage, /:compare-visible=/)
   assert.match(quoteStatusComponent, /compareVisible: \{ type: Boolean, default: false \}/)
   assert.match(quoteStatusComponent, /compareEnabled: \{ type: Boolean, default: true \}/)
   assert.match(quoteStatusComponent, /compareLabel: \{ type: String, default: '' \}/)
