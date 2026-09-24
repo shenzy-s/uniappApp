@@ -104,6 +104,21 @@
     "mp-weixin" : {
         "appid" : "wx5abdcb6e7a7a25c7",
         "__usePrivacyCheck__" : true,
+        "plugins" : {
+            "WechatSI" : {
+                "version" : "0.3.6",
+                "provider" : "wx069ba97219f66d99"
+            }
+        },
+        "permission" : {
+            "scope.record" : {
+                "desc" : "Microphone access for voice to text"
+            },
+            "scope.userLocation" : {
+                "desc" : "Location access for attendance"
+            }
+        },
+        "requiredPrivateInfos" : [ "getLocation", "chooseLocation" ],
         "setting" : {
             "urlCheck" : false,
             "minified" : true,

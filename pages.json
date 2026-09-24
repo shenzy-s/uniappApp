@@ -21,12 +21,6 @@
       }
     },
     {
-      "path": "pages/dashboard/visualScreen",
-      "style": {
-        "navigationBarTitleText": "工单运营看板"
-      }
-    },
-    {
       "path": "pages/profile/index",
       "style": {
         "navigationBarTitleText": "我的"
@@ -287,6 +281,12 @@
             "app-plus": {
               "softinputMode": "adjustResize"
             }
+          }
+        },
+        {
+          "path": "visualScreen/index",
+          "style": {
+            "navigationBarTitleText": "工单运营看板"
           }
         }
       ]
@@ -1233,6 +1233,41 @@
             "backgroundColor": "#f3f4f6"
           }
         }
+      ]
+    },
+    {
+      "root": "agent",
+      "pages": [
+        { "path": "pages/login/login", "style": { "navigationBarTitleText": "登录" } },
+        { "path": "pages/chat/chat", "style": { "navigationStyle": "custom", "navigationBarTitleText": "组装线Agent" } },
+        { "path": "pages/me/me", "style": { "navigationBarTitleText": "我的" } },
+        { "path": "pages/profile-edit/profile-edit", "style": { "navigationBarTitleText": "编辑我的资料" } },
+        { "path": "pages/base-data/base-data", "style": { "navigationBarTitleText": "基础数据" } },
+        { "path": "pages/attendance/attendance", "style": { "navigationBarTitleText": "签到" } },
+        { "path": "pages/checkin-settings/checkin-settings", "style": { "navigationBarTitleText": "签到设置" } },
+        { "path": "pages/inactivity-settings/inactivity-settings", "style": { "navigationBarTitleText": "系统设置" } },
+        { "path": "pages/wage-settings/wage-settings", "style": { "navigationBarTitleText": "工资系数管理" } },
+        { "path": "pages/production-plan/production-plan", "style": { "navigationBarTitleText": "排产计划" } },
+        { "path": "pages/defects/defects", "style": { "navigationBarTitleText": "不良品管理" } },
+        { "path": "pages/shift-settlement/shift-settlement", "style": { "navigationBarTitleText": "班次结算" } },
+        { "path": "pages/line-settings/line-settings", "style": { "navigationBarTitleText": "工位管理" } },
+        { "path": "pages/product-management/product-management", "style": { "navigationBarTitleText": "产品管理" } },
+        { "path": "pages/product-import/product-import", "style": { "navigationBarTitleText": "产品信息导入" } },
+        { "path": "pages/person-entry/person-entry", "style": { "navigationBarTitleText": "人员资料" } },
+        { "path": "pages/production-batch/production-batch", "style": { "navigationBarTitleText": "排产计划管理" } },
+        { "path": "pages/payroll-report/payroll-report", "style": { "navigationBarTitleText": "工资报表" } },
+        { "path": "pages/production-report/production-report", "style": { "navigationBarTitleText": "产量报表" } },
+        { "path": "pages/common-reports/common-reports", "style": { "navigationBarTitleText": "常用统计报表" } },
+        { "path": "pages/material-issues/material-issues", "style": { "navigationBarTitleText": "领料查询" } },
+        { "path": "pages/warehouse-receipts/warehouse-receipts", "style": { "navigationBarTitleText": "入库查询" } },
+        { "path": "pages/product-receipts/product-receipts", "style": { "navigationBarTitleText": "产品入库" } },
+        { "path": "pages/quick-prompts/quick-prompts", "style": { "navigationBarTitleText": "快捷提问" } },
+        { "path": "pages/report-more/report-more", "style": { "navigationBarTitleText": "更多" } },
+        { "path": "pages/feedback/feedback", "style": { "navigationBarTitleText": "问题反馈" } },
+        { "path": "pages/audit-logs/audit-logs", "style": { "navigationBarTitleText": "基础数据变更记录" } },
+        { "path": "pages/api-settings/api-settings", "style": { "navigationBarTitleText": "接口地址设置" } },
+        { "path": "pages/register/register", "style": { "navigationBarTitleText": "人员注册" } },
+        { "path": "pages/users/users", "style": { "navigationBarTitleText": "人员管理" } }
       ]
     }
   ]

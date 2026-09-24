@@ -123,6 +123,9 @@
                     <text>{{ loading ? "登录中..." : "登录" }}</text>
                 </button>
             </uni-forms>
+            <button class="agent-entry-button" @tap="openAgentModule">
+                <text>进入组装线 Agent</text>
+            </button>
         </view>
     </view>
 </template>
@@ -402,6 +405,10 @@ export default {
             });
         };
 
+        const openAgentModule = () => {
+            uni.navigateTo({ url: "/agent/pages/login/login" });
+        };
+
         onMounted(async () => {
             if (await redirectIfLoggedIn()) {
                 return;
@@ -430,6 +437,7 @@ export default {
             openLegalPage,
             refreshCaptcha,
             handleLogin,
+            openAgentModule,
         };
     },
 };
@@ -669,6 +677,18 @@ export default {
 .login-button.disabled {
     opacity: 0.7;
     box-shadow: none;
+}
+
+.agent-entry-button {
+    margin-top: 22rpx;
+    width: 100%;
+    height: 88rpx;
+    border: 1px solid var(--app-border);
+    border-radius: 24rpx;
+    background: #fff;
+    color: var(--app-text);
+    font-size: 28rpx;
+    font-weight: 500;
 }
 
 .placeholder {
