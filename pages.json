@@ -21,12 +21,6 @@
       }
     },
     {
-      "path": "pages/dashboard/visualScreen",
-      "style": {
-        "navigationBarTitleText": "工单运营看板"
-      }
-    },
-    {
       "path": "pages/profile/index",
       "style": {
         "navigationBarTitleText": "我的"
@@ -287,6 +281,12 @@
             "app-plus": {
               "softinputMode": "adjustResize"
             }
+          }
+        },
+        {
+          "path": "visualScreen/index",
+          "style": {
+            "navigationBarTitleText": "工单运营看板"
           }
         }
       ]

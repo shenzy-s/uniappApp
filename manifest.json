@@ -118,10 +118,7 @@
                 "desc" : "Location access for attendance"
             }
         },
-        "requiredPrivateInfos" : [
-            "getLocation",
-            "chooseLocation"
-        ],
+        "requiredPrivateInfos" : [ "getLocation", "chooseLocation" ],
         "setting" : {
             "urlCheck" : false,
             "minified" : true,

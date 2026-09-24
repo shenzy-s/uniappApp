@@ -471,7 +471,7 @@ const actionModeLabels = computed(() => [`待办(${visibleTodoRows.value.length}
 
 const defaultQuickSource = [
   { key: 'workOrder', group: 'production', label: '工单管理', desc: '生产工单任务', icon: '单', bg: '#eef4ff', color: '#2563eb', path: '/pages/production/workOrder/index', permissions: ['production:workOrder:list'] },
-  { key: 'visualScreen', group: 'production', label: '运营看板', desc: '工单运营数据', icon: '看', bg: '#ecfeff', color: '#0891b2', path: '/pages/dashboard/visualScreen', permissions: ['production:visualScreen:list'] },
+  { key: 'visualScreen', group: 'production', label: '运营看板', desc: '工单运营数据', icon: '看', bg: '#ecfeff', color: '#0891b2', path: '/pages/production/visualScreen/index', permissions: ['production:visualScreen:list'] },
   { key: 'preplan', group: 'production', label: '预排产工单', desc: '查看预排结果', icon: '预', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/production/preplanOrder/index', permissions: ['production:preplanOrder:list'] },
   { key: 'procedureReport', group: 'production', label: '工序报工', desc: '移动端快速报工', icon: '序', bg: '#f0fdf4', color: '#16a34a', path: '/pages/work-report/index', permissions: ['production:procedureWorkReport:list'] },
   { key: 'workReport', group: 'production', label: '工单报工', desc: '工单报工记录', icon: '报', bg: '#eef4ff', color: '#3a7afe', path: '/pages/work-order-report/index', permissions: ['production:workReport:list'] },
@@ -523,7 +523,7 @@ const quickConfigGroupMeta = [
 
 const quickRouteMappings = [
   routeMapping(['production/workorder', '/production/workorder', '生产工单'], '/pages/production/workOrder/index', '生产工单任务', ['production:workOrder:list'], '#eef4ff', '#2563eb'),
-  routeMapping(['visualscreen', '运营看板'], '/pages/dashboard/visualScreen', '工单运营数据', ['production:visualScreen:list'], '#ecfeff', '#0891b2'),
+  routeMapping(['visualscreen', '运营看板'], '/pages/production/visualScreen/index', '工单运营数据', ['production:visualScreen:list'], '#ecfeff', '#0891b2'),
   routeMapping(['preplanorder', '预排产工单'], '/pages/production/preplanOrder/index', '查看预排结果', ['production:preplanOrder:list'], '#f5f3ff', '#7c3aed'),
   routeMapping(['procedureworkreport', '工序报工'], '/pages/work-report/index', '移动端快速报工', ['production:procedureWorkReport:list'], '#f0fdf4', '#16a34a'),
   routeMapping(['workorderreport', '工单报工'], '/pages/work-order-report/index', '工单报工记录', ['production:workReport:list'], '#eef4ff', '#3a7afe'),
