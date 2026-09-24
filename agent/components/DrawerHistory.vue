@@ -189,7 +189,7 @@ function logoutCurrent() {
     if (!res.confirm) return
     logout()
     emit('close')
-    uni.reLaunch({ url: '/agent/pages/login/login' })
+    uni.reLaunch({ url: '/pages/login/login' })
   } })
 }
 

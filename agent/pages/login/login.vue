@@ -1,5 +1,10 @@
 <template>
   <view class="login-page">
+    <view class="back-home" @tap="goMainLogin">
+      <uni-icons type="arrow-left" size="18" color="#4d6bfe" />
+      <text>返回主登录</text>
+    </view>
+
     <view class="brand">
       <view class="brand-name">组装线agent</view>
     </view>
@@ -134,149 +139,224 @@ async function doLogin() {
 function goRegister() {
   uni.navigateTo({ url: '/agent/pages/register/register' })
 }
+
+function goMainLogin() {
+  uni.reLaunch({ url: '/pages/login/login' })
+}
 </script>
 
 <style>
 .login-page {
+  position: relative;
   min-height: 100vh;
+  box-sizing: border-box;
   background: #f7f8fa;
-  padding: 0 40rpx;
+  padding: calc(24rpx + env(safe-area-inset-top)) 32rpx calc(48rpx + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
+}
+
+.back-home {
+  align-self: flex-start;
+  min-height: 68rpx;
+  padding: 0 18rpx 0 12rpx;
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  border: 1rpx solid #d9e4ff;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 8rpx 20rpx rgba(55, 84, 150, 0.06);
+  color: #4d6bfe;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.back-home:active {
+  background: #edf2ff;
+  transform: scale(0.98);
 }
 
 .brand {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 180rpx;
-  padding-bottom: 64rpx;
+  padding: 72rpx 0 44rpx;
 }
 
 .brand::before {
   content: 'AI';
-  width: 88rpx;
-  height: 88rpx;
+  width: 96rpx;
+  height: 96rpx;
   border-radius: 28rpx;
-  background: #1f2329;
+  background: #1f2937;
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 30rpx;
   font-weight: 700;
-  margin-bottom: 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 16rpx 28rpx rgba(31, 41, 55, 0.16);
 }
 
 .brand-name {
-  font-size: 42rpx;
+  font-size: 40rpx;
+  line-height: 1.25;
   font-weight: 700;
-  color: #1a1a1a;
-  letter-spacing: 2rpx;
+  color: #111827;
+  letter-spacing: 1rpx;
 }
 
 .form {
+  width: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   background: #ffffff;
-  border-radius: 16rpx;
-  padding: 28rpx 24rpx 32rpx;
-  box-shadow: 0 8rpx 26rpx rgba(31, 35, 41, 0.04);
+  border: 1rpx solid #e7edf5;
+  border-radius: 24rpx;
+  padding: 34rpx 28rpx 32rpx;
+  box-shadow: 0 18rpx 40rpx rgba(31, 41, 55, 0.07);
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  margin-bottom: 28rpx;
+  margin-bottom: 24rpx;
 }
 
 .field-label {
-  font-size: 28rpx;
-  color: #333333;
-  margin-bottom: 16rpx;
+  display: block;
+  margin-bottom: 12rpx;
+  color: #374151;
+  font-size: 26rpx;
+  font-weight: 600;
 }
 
 .field-input {
+  width: 100%;
+  box-sizing: border-box;
   height: 88rpx;
-  background: #f5f6f7;
-  border-radius: 12rpx;
+  border: 1rpx solid #e5eaf2;
+  border-radius: 14rpx;
+  background: #f8fafc;
   padding: 0 24rpx;
-  font-size: 30rpx;
-  color: #1a1a1a;
+  color: #111827;
+  font-size: 29rpx;
+  line-height: 88rpx;
+}
+
+.field-input:focus {
+  border-color: #a9bfff;
+  background: #ffffff;
 }
 
 .ph {
-  color: #b0b3ba;
+  color: #9aa5b5;
 }
 
 .pwd-row {
   position: relative;
+  width: 100%;
   display: flex;
   align-items: center;
 }
 
 .pwd-input {
   flex: 1;
-  padding-right: 130rpx;
+  padding-right: 94rpx;
 }
 
 .pwd-toggle {
   position: absolute;
-  right: 22rpx;
-  width: 56rpx;
-  height: 56rpx;
+  right: 14rpx;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 12rpx;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.pwd-toggle:active {
+  background: #edf2ff;
 }
 
 .eye-icon {
-  width: 40rpx;
-  height: 40rpx;
+  width: 36rpx;
+  height: 36rpx;
+  opacity: 0.72;
 }
 
 .login-btn {
+  width: 100%;
+  box-sizing: border-box;
   height: 88rpx;
-  background: #1f2329;
-  border-radius: 12rpx;
+  margin-top: 18rpx;
+  border-radius: 16rpx;
+  background: #1f2937;
   color: #ffffff;
-  font-size: 32rpx;
+  font-size: 30rpx;
   font-weight: 600;
+  letter-spacing: 2rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 20rpx;
+  box-shadow: 0 14rpx 24rpx rgba(31, 41, 55, 0.16);
+}
+
+.login-btn:active {
+  background: #111827;
+  transform: translateY(1rpx);
+  box-shadow: 0 8rpx 16rpx rgba(31, 41, 55, 0.14);
 }
 
 .memory-section {
-  margin-top: -8rpx;
-  margin-bottom: 4rpx;
+  margin-top: 2rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #eef1f6;
 }
 
 .memory-title {
-  color: #8c8c8c;
+  display: block;
+  margin-bottom: 12rpx;
+  color: #7c8799;
   font-size: 23rpx;
-  margin-bottom: 10rpx;
+  font-weight: 600;
 }
 
 .memory-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 10rpx;
+  gap: 12rpx;
 }
 
 .memory-item {
-  min-width: 150rpx;
-  height: 54rpx;
+  flex: 1 1 220rpx;
+  min-width: 0;
+  height: 62rpx;
   padding: 0 16rpx;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border: 1rpx solid #e5e7eb;
-  border-radius: 8rpx;
+  border: 1rpx solid #dfe7f7;
+  border-radius: 12rpx;
+  background: #f8faff;
   color: #4d6bfe;
   font-size: 24rpx;
+}
+
+.memory-item:active {
+  background: #edf2ff;
+}
+
+.memory-item > text:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .memory-arrow {
@@ -288,17 +368,40 @@ function goRegister() {
 .reg-row {
   display: flex;
   justify-content: center;
-  margin-top: 32rpx;
+  align-items: center;
+  margin-top: 26rpx;
 }
 
 .reg-text {
-  font-size: 28rpx;
-  color: #8c8c8c;
+  color: #8994a6;
+  font-size: 25rpx;
 }
 
 .reg-link {
-  font-size: 28rpx;
-  color: #4d6bfe;
+  margin-left: 10rpx;
+  padding: 6rpx;
+  color: #3f5ed7;
+  font-size: 25rpx;
   font-weight: 600;
+}
+
+.reg-link:active {
+  color: #2946b6;
+}
+
+@media (max-width: 360px) {
+  .login-page {
+    padding-left: 24rpx;
+    padding-right: 24rpx;
+  }
+
+  .brand {
+    padding-top: 56rpx;
+  }
+
+  .form {
+    padding-left: 22rpx;
+    padding-right: 22rpx;
+  }
 }
 </style>

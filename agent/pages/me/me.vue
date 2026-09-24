@@ -214,7 +214,7 @@ function doLogout() {
     success: (res) => {
       if (res.confirm) {
         logout()
-        uni.reLaunch({ url: '/agent/pages/login/login' })
+        uni.reLaunch({ url: '/pages/login/login' })
       }
     }
   })
