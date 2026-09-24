@@ -1,5 +1,5 @@
 ﻿<template>
-  <view class="reg-page">
+  <view class="reg-page" :style="safeAreaStyle">
     <view class="head">
       <view class="head-title">人员注册</view>
       <view class="head-sub">填写信息申请账号，审核通过后可登录</view>
@@ -66,7 +66,9 @@
 import { computed, ref } from 'vue'
 import { initUserStore } from '../../store/userStore'
 import { authRegister, authSendSmsCode } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 
 const account = ref('')
@@ -181,7 +183,11 @@ function goLogin() {
 .reg-page {
   min-height: 100vh;
   background: #ffffff;
-  padding: 0 40rpx 60rpx;
+  padding: 16rpx 40rpx 60rpx;
+  padding-top: calc(16rpx + env(safe-area-inset-top));
+  padding-top: calc(16rpx + var(--agent-safe-area-top, 0px));
+  padding-bottom: calc(60rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(60rpx + var(--agent-safe-area-bottom, 0px));
 }
 
 .head {

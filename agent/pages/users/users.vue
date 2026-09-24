@@ -1,5 +1,5 @@
 <template>
-  <view class="users-page">
+  <view class="users-page" :style="safeAreaStyle">
     <!-- 当前用户信息 -->
     <view class="me-card">
       <image v-if="me && me.avatar" class="me-avatar me-avatar-image" :src="me.avatar" mode="aspectFill"></image>
@@ -79,7 +79,9 @@ import {
   getManagementOverview,
   updateBackendPerson
 } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const me = ref(getCurrentUser())
 const allUsers = ref([])
@@ -274,7 +276,11 @@ onShow(refresh)
 .users-page {
   min-height: 100vh;
   background: #f7f8fa;
-  padding: 24rpx 20rpx 48rpx;
+  padding: 32rpx 20rpx 48rpx;
+  padding-top: calc(32rpx + env(safe-area-inset-top));
+  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px));
   box-sizing: border-box;
 }
 

@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess">
+  <view class="page" v-if="canAccess" :style="safeAreaStyle">
     <view class="head">
       <view class="title">快捷提问</view>
       <view class="sub">保存后会同步到 Web 与所有在线小程序</view>
@@ -38,7 +38,9 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { getBackendUiConfig, updateBackendQuickPrompts } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
 const canAccess = computed(() => !!(user && (user.role === 'admin' || user.role === 'manager')))
@@ -118,7 +120,7 @@ async function save() {
 </script>
 
 <style>
-.page { min-height: 100vh; box-sizing: border-box; padding: 24rpx 20rpx 48rpx; background: #f5f6f8; }
+.page { min-height: 100vh; box-sizing: border-box; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); background: #f5f6f8; }
 .head { margin: 4rpx 4rpx 20rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .sub { margin-top: 8rpx; color: #8c959f; font-size: 23rpx; }

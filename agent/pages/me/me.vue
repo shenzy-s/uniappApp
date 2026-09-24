@@ -1,5 +1,5 @@
 <template>
-  <view class="me-page">
+  <view class="me-page" :style="safeAreaStyle">
     <!-- 当前用户信息 -->
     <view class="profile" v-if="me" @tap="goMyProfile">
       <view class="avatar-wrap" @tap.stop="changeAvatar">
@@ -81,7 +81,9 @@ import {
   statusLabel,
   lineLabel
 } from '../../store/userStore'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 const me = ref(getCurrentUser())
 
 const isAdminOrManager = computed(() => !!(
@@ -225,7 +227,11 @@ function doLogout() {
 .me-page {
   min-height: 100vh;
   background: #f7f8fa;
-  padding: 28rpx 24rpx 48rpx;
+  padding: 32rpx 24rpx 48rpx;
+  padding-top: calc(32rpx + env(safe-area-inset-top));
+  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px));
   box-sizing: border-box;
 }
 

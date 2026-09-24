@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :style="safeAreaStyle">
     <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
       <view class="nav-side" @tap="openDrawer">
         <view class="burger">
@@ -168,10 +168,11 @@ import {
 } from '../../api/agentback'
 import { initUserStore, getCurrentUser, syncCurrentWorkAssignment } from '../../store/userStore'
 import { isVoiceSupported, getVoiceSupportMessage, createVoiceRecognizer } from '../../utils/voice'
+import { useAgentSafeArea } from '../../utils/safeArea'
 import MessageItem from '../../components/MessageItem.vue'
 import DrawerHistory from '../../components/DrawerHistory.vue'
 
-const statusBarHeight = ref(0)
+const { statusBarHeight, safeAreaStyle, updateSafeArea } = useAgentSafeArea()
 const drawerVisible = ref(false)
 const settlementNotices = ref([])
 const autoSettlementNotice = ref(null)
@@ -267,12 +268,6 @@ onLoad((options = {}) => {
 onMounted(() => {
   initStore()
   scheduleBackendConversationSync()
-  try {
-    const info = uni.getSystemInfoSync()
-    statusBarHeight.value = info.statusBarHeight || 0
-  } catch (e) {
-    statusBarHeight.value = 0
-  }
   if (voiceSupported) {
     recognizer = createVoiceRecognizer({
       onResult: (text, isFinal) => {
@@ -371,6 +366,7 @@ function resetVoiceState() {
 }
 
 onShow(() => {
+  updateSafeArea()
   void refreshQuickPrompts()
   startQuickPromptSync()
   scheduleBackendConversationSync(1200)
@@ -1385,6 +1381,7 @@ function stopRecord() {
 }
 
 .nav {
+  box-sizing: content-box;
   background: #ffffff;
   border-bottom: 1rpx solid #f0f1f3;
   display: flex;
@@ -1581,6 +1578,7 @@ function stopRecord() {
   border-top: 1rpx solid #f0f1f3;
   padding: 18rpx 24rpx;
   padding-bottom: calc(env(safe-area-inset-bottom) + 22rpx);
+  padding-bottom: calc(var(--agent-safe-area-bottom, 0px) + 22rpx);
   flex-shrink: 0;
 }
 

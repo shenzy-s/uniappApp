@@ -1,5 +1,5 @@
 <template>
-  <view class="settings-page" v-if="canAccess">
+  <view class="settings-page" v-if="canAccess" :style="safeAreaStyle">
     <view class="page-head wage-head">
       <view>
         <view class="page-title">工资系数管理</view>
@@ -53,7 +53,9 @@ import {
   getBackendPeople,
   updateBackendPersonCoefficients
 } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 
 const user = getCurrentUser()
@@ -182,7 +184,11 @@ async function save(employee) {
 .settings-page {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 28rpx 20rpx 56rpx;
+  padding: 32rpx 20rpx 56rpx;
+  padding-top: calc(32rpx + env(safe-area-inset-top));
+  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
+  padding-bottom: calc(56rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(56rpx + var(--agent-safe-area-bottom, 0px));
   background: #f7f8fa;
 }
 

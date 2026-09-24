@@ -1,5 +1,5 @@
 <template>
-  <view class="attendance-page">
+  <view class="attendance-page" :style="safeAreaStyle">
     <view class="page-head">
       <view class="page-title">签到</view>
       <view class="head-actions">
@@ -45,7 +45,9 @@ import { computed, ref } from 'vue'
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { getCurrentBackendAttendance, checkInToBackend, checkOutFromBackend } from '../../api/agentback'
 import { getCurrentUser, initUserStore, roleLabel } from '../../store/userStore'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const me = ref(getCurrentUser())
 const today = ref(null)
@@ -166,7 +168,7 @@ onUnload(stopDayWatcher)
 </script>
 
 <style>
-.attendance-page { min-height: 100vh; padding: 30rpx 24rpx 60rpx; box-sizing: border-box; background: #f5f6f7; }
+.attendance-page { min-height: 100vh; padding: 34rpx 24rpx 60rpx; padding-top: calc(34rpx + env(safe-area-inset-top)); padding-top: calc(34rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(60rpx + env(safe-area-inset-bottom)); padding-bottom: calc(60rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; background: #f5f6f7; }
 .page-head { display: flex; align-items: center; justify-content: space-between; padding: 8rpx 8rpx 24rpx; }.head-actions { display: flex; align-items: center; gap: 18rpx; }.settings-icon { width: 52rpx; height: 52rpx; display: flex; align-items: center; justify-content: center; color: #1f2329; font-size: 34rpx; }
 .page-title { color: #1f2329; font-size: 38rpx; font-weight: 700; }
 .page-date { color: #8c959f; font-size: 24rpx; }

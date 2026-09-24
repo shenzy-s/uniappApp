@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="me">
+  <view class="page" v-if="me" :style="safeAreaStyle">
     <view class="section">
       <view class="section-title">基本信息</view>
       <view class="readonly-row">
@@ -56,7 +56,9 @@ import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { checkInToBackend, checkOutFromBackend, getBackendLines, getBackendWorkstations, getCurrentBackendAttendance, updateMyBackendProfile } from '../../api/agentback'
 import { getCurrentUser, setBackendUser } from '../../store/userStore'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 const me = ref(getCurrentUser())
 const saving = ref(false)
 const attendance = ref(null)
@@ -242,7 +244,7 @@ async function save() {
 </script>
 
 <style>
-.page { min-height: 100vh; box-sizing: border-box; padding: 24rpx 20rpx 48rpx; background: #f5f6f8; }
+.page { min-height: 100vh; box-sizing: border-box; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); background: #f5f6f8; }
 .section { margin-bottom: 18rpx; padding: 24rpx; border-radius: 12rpx; background: #fff; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; }
 .section-heading .section-title { margin-bottom: 18rpx; }

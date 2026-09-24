@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess">
+  <view class="page" v-if="canAccess" :style="safeAreaStyle">
     <view class="head">
       <view>
         <view class="title">工位管理</view>
@@ -87,7 +87,9 @@ import {
   deleteBackendWorkstation
 } from '../../api/agentback'
 import { getBackendApiBaseUrl } from '../../api/config'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
 const canAccess = computed(() => !!(user && ['admin', 'administrator', 'system_admin', 'manager'].includes(user.role)))
@@ -285,7 +287,7 @@ function saveCodeImage(payload, name) {
 </script>
 
 <style>
-.page { min-height: 100vh; background: #f5f6f8; padding: 24rpx 20rpx 48rpx; box-sizing: border-box; }
+.page { min-height: 100vh; background: #f5f6f8; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; }
 .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .section { background: #fff; border-radius: 14rpx; padding: 24rpx; margin-bottom: 18rpx; }

@@ -1,5 +1,5 @@
 <template>
-  <view class="login-page">
+  <view class="login-page" :style="safeAreaStyle">
     <view class="back-home" @tap="goMainLogin">
       <uni-icons type="arrow-left" size="18" color="#4d6bfe" />
       <text>返回主登录</text>
@@ -65,7 +65,9 @@ import { ref } from 'vue'
 import { initUserStore, isLoggedIn, markCurrentUserDisabled, setBackendUser } from '../../store/userStore'
 import { reloadForUser } from '../../store/chatStore'
 import { authLogin, getCurrentBackendAttendance } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 const account = ref('')
 const password = ref('')
 const showPwd = ref(false)
@@ -151,7 +153,11 @@ function goMainLogin() {
   min-height: 100vh;
   box-sizing: border-box;
   background: #f7f8fa;
-  padding: calc(24rpx + env(safe-area-inset-top)) 32rpx calc(48rpx + env(safe-area-inset-bottom));
+  padding: 24rpx 32rpx 48rpx;
+  padding-top: calc(24rpx + env(safe-area-inset-top));
+  padding-top: calc(24rpx + var(--agent-safe-area-top, 0px));
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px));
   display: flex;
   flex-direction: column;
 }

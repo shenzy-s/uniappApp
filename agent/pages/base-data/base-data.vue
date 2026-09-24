@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess">
+  <view class="page" v-if="canAccess" :style="safeAreaStyle">
     <view class="head">
       <view class="title">基础数据</view>
       <view class="sub">集中管理工位、产品和人员信息</view>
@@ -25,7 +25,9 @@
 <script setup>
 import { computed } from 'vue'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
 const canAccess = computed(() => !!(user && ['admin', 'administrator', 'manager', 'system_admin'].includes(user.role)))
@@ -33,7 +35,7 @@ function open(url) { uni.navigateTo({ url }) }
 </script>
 
 <style>
-.page { min-height: 100vh; padding: 24rpx 20rpx 48rpx; box-sizing: border-box; background: #f5f6f8; }
+.page { min-height: 100vh; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; background: #f5f6f8; }
 .head { margin: 4rpx 4rpx 20rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .sub { margin-top: 8rpx; color: #8c959f; font-size: 23rpx; }

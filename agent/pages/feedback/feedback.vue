@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :style="safeAreaStyle">
     <view class="head">
       <view class="title">问题反馈</view>
       <view class="sub">请描述遇到的问题，提交后由管理人员处理</view>
@@ -34,7 +34,9 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { listBackendFeedback, submitBackendFeedback, updateBackendFeedback } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const content = ref('')
 const submitting = ref(false)
@@ -100,7 +102,7 @@ function formatTime(value) {
 </script>
 
 <style>
-.page { min-height: 100vh; box-sizing: border-box; padding: 32rpx 24rpx; background: #f5f6f8; }
+.page { min-height: 100vh; box-sizing: border-box; padding: 40rpx 24rpx 48rpx; padding-top: calc(40rpx + env(safe-area-inset-top)); padding-top: calc(40rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); background: #f5f6f8; }
 .head { margin-bottom: 24rpx; }
 .title { color: #1f2329; font-size: 38rpx; font-weight: 700; }
 .sub { margin-top: 10rpx; color: #8c959f; font-size: 24rpx; }

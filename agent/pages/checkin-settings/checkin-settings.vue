@@ -1,5 +1,5 @@
 <template>
-  <view class="settings-page" v-if="canAccess">
+  <view class="settings-page" v-if="canAccess" :style="safeAreaStyle">
     <view class="page-head">
       <view class="page-title">签到设置</view>
       <view class="page-sub">用户可设置签到地点与有效范围</view>
@@ -33,7 +33,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { getBackendAttendanceRule, updateBackendAttendanceRule } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 
 const user = getCurrentUser()
@@ -112,7 +114,11 @@ async function save() {
 .settings-page {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 28rpx 24rpx 56rpx;
+  padding: 32rpx 24rpx 56rpx;
+  padding-top: calc(32rpx + env(safe-area-inset-top));
+  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
+  padding-bottom: calc(56rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(56rpx + var(--agent-safe-area-bottom, 0px));
   background: #f7f8fa;
 }
 

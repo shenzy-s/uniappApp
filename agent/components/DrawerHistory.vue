@@ -1,6 +1,6 @@
 <template>
   <view class="mask" @tap="$emit('close')">
-    <view class="panel" @tap.stop>
+    <view class="panel" :style="safeAreaStyle" @tap.stop>
       <view class="panel-header">
         <text class="panel-title">组装线agent</text>
         <view class="close" @tap="$emit('close')"><image src="/static/agent/icons/x.svg" mode="aspectFit"></image></view>
@@ -76,8 +76,9 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref } from 'vue'
 import { formatRelative } from '../utils/time'
+import { useAgentSafeArea } from '../utils/safeArea'
 import { initUserStore, getCurrentUser, roleLabel, lineLabel, logout } from '../store/userStore'
 import { clearAll } from '../store/chatStore'
 import {
@@ -121,6 +122,7 @@ const showCheckin = ref(false)
 const checkinSuccess = ref(false)
 const checkinLoading = ref(false)
 const backendAttendanceId = ref(null)
+const { safeAreaStyle } = useAgentSafeArea()
 
 function isToday(ts) {
   if (!ts) return false
@@ -327,6 +329,10 @@ function transferWorkstation(workstation) {
   width: 600rpx;
   max-width: 92vw;
   box-sizing: border-box;
+  padding-top: env(safe-area-inset-top);
+  padding-top: var(--agent-safe-area-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--agent-safe-area-bottom, 0px);
   background: #ffffff;
   border-radius: 0 24rpx 24rpx 0;
   display: flex;

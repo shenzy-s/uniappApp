@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess">
+  <view class="page" v-if="canAccess" :style="safeAreaStyle">
     <view class="head"><view class="title">基础数据变更记录</view><view class="sub">记录新增、修改、删除及系统自动处理</view></view>
     <view class="filters">
       <picker mode="date" :value="workDate" @change="onDateChange"><view class="picker">日期：{{ workDate }}<text>›</text></view></picker>
@@ -22,7 +22,9 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { getBackendAuditLogs } from '../../api/agentback'
+import { useAgentSafeArea } from '../../utils/safeArea'
 
+const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
 const canAccess = computed(() => !!(user && ['admin', 'manager'].includes(user.role)))
@@ -46,7 +48,7 @@ function compact(value) { try { return JSON.stringify(value, null, 0) } catch (e
 </script>
 
 <style>
-.page { min-height: 100vh; padding: 24rpx 20rpx 48rpx; box-sizing: border-box; background: #f5f6f8; }
+.page { min-height: 100vh; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; background: #f5f6f8; }
 .head { margin: 4rpx 4rpx 20rpx; }.title { color: #1f2329; font-size: 34rpx; font-weight: 700; }.sub { margin-top: 8rpx; color: #8c959f; font-size: 22rpx; }
 .filters { display: flex; gap: 12rpx; margin-bottom: 18rpx; }.picker, .search { height: 72rpx; box-sizing: border-box; padding: 0 16rpx; border-radius: 10rpx; background: #fff; color: #333; font-size: 24rpx; }.picker { display: flex; align-items: center; justify-content: space-between; width: 260rpx; }.picker text { color: #aaa; font-size: 32rpx; }.search { min-width: 0; flex: 1; }.refresh { width: 112rpx; height: 72rpx; line-height: 72rpx; padding: 0; border: 0; border-radius: 10rpx; background: #1f2329; color: #fff; font-size: 24rpx; }.refresh::after { border: 0; }
 .record { margin-bottom: 12rpx; padding: 20rpx; border-radius: 10rpx; background: #fff; }.record-head { display: flex; justify-content: space-between; color: #8c959f; font-size: 21rpx; }.record-title { margin-top: 12rpx; color: #1f2329; font-size: 26rpx; font-weight: 600; }.record-detail { margin-top: 8rpx; color: #66707a; font-size: 21rpx; word-break: break-all; }.empty { padding: 60rpx 0; color: #9aa0a6; text-align: center; font-size: 24rpx; }
