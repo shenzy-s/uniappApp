@@ -28,3 +28,21 @@ test("attached costing todo opens the ERP-parity mobile costing sheet", () => {
   assert.match(pageSource, /attachedOrderCostingPopup\.value\?\.open\(todoId \|\| taskId,[\s\S]*?taskId,[\s\S]*?readOnly: mode !== 'approve'/, "view and process actions should open the sheet with the correct access mode");
   assert.match(pageSource, /function handleAttachedOrderCostingUpdated\(\)[\s\S]*?reload\(\)/, "completed costing tasks should refresh the todo list");
 });
+
+test("outsource workflow todos open the mobile outsource order page directly", () => {
+  assert.match(
+    pageSource,
+    /function isOutsourceOrderTodo\(row = \{\}\)[\s\S]*?outsource_order_approval/,
+    "outsource order business types should be recognized before opening workflow detail"
+  );
+  assert.match(
+    pageSource,
+    /function openOutsourceOrder\(row = \{\}\)[\s\S]*?\/pages\/entrust\/myOrder\/index/,
+    "outsource todos should target the mobile outsource order page"
+  );
+  assert.match(
+    pageSource,
+    /async function openDetail\(row, mode = 'view'\)[\s\S]*?if \(isOutsourceOrderTodo\(item\)\) \{[\s\S]*?openOutsourceOrder\(item\)[\s\S]*?return/,
+    "both view and process actions should bypass the workflow detail popup"
+  );
+});

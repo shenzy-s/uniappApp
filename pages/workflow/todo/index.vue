@@ -288,6 +288,7 @@ const businessTypeOptions = [
   { text: '设计订单', value: 'design_order' },
   { text: '采购申请', value: 'purchase_request' },
   { text: '交期变更', value: 'delivery_change' },
+  { text: '委外下单', value: 'outsource_order' },
   { text: '设变申请', value: 'design_change' },
   { text: '委外发料', value: 'entrust_material_supply_task' },
   { text: '委外发料组', value: 'entrust_material_supply_group' }
@@ -480,6 +481,24 @@ function resetFilter() {
   reload()
 }
 
+function isOutsourceOrderTodo(row = {}) {
+  const businessType = firstText(row.businessType, row.business_type).toLowerCase()
+  const processCode = firstText(
+    row.processCode,
+    row.process_code,
+    row.templateCode,
+    row.template_code
+  ).toLowerCase()
+  return ['outsource_order', 'outsource_order_approval'].includes(businessType)
+    || processCode === 'outsource_order_approval'
+}
+
+function openOutsourceOrder(row = {}) {
+  const orderNo = firstText(row.businessNo, row.business_no, row.orderNo, row.order_no)
+  const query = orderNo ? `?orderNo=${encodeURIComponent(orderNo)}` : ''
+  uni.navigateTo({ url: `/pages/entrust/myOrder/index${query}` })
+}
+
 function isAttachedOrderCostingTodo(row = {}) {
   return firstText(row.businessType, row.business_type).toLowerCase() === 'purchase_attached_order_costing'
 }
@@ -498,6 +517,11 @@ async function handleAttachedOrderCostingUpdated() {
 
 async function openDetail(row, mode = 'view') {
   const item = normalizeTodo(row)
+
+  if (isOutsourceOrderTodo(item)) {
+    openOutsourceOrder(item)
+    return
+  }
 
   if (isAttachedOrderCostingTodo(item)) {
     const todoId = attachedOrderCostingTodoId(item)
