@@ -169,6 +169,41 @@
             <view class="detail-item wide"><text>任务标题</text><text>{{ displayText(detailInstance.title || currentRow.title) }}</text></view>
           </view>
 
+          <view v-if="!detailLoading && !detailLoadError && isAttachedSquareApproval" class="detail-section">
+            <view class="detail-section-head">
+              <text>附图方料订单信息</text>
+              <text>{{ displayText(purchaseDetailSource.requestNo || purchaseDetailSource.orderNo || currentRow.businessNo) }}</text>
+            </view>
+            <view class="detail-grid detail-sub-grid">
+              <view class="detail-item"><text>设计要求交期</text><text>{{ displayText(purchaseDetailSource.designExpectedDate, '-') }}</text></view>
+              <view class="detail-item"><text>最终要求到货日期</text><text>{{ displayText(purchaseDetailSource.finalExpectedDate, '-') }}</text></view>
+              <view class="detail-item wide"><text>采购比价门禁</text><text>{{ accountingGateText(purchaseDetailSource.manualAccountingGate) }}</text></view>
+            </view>
+          </view>
+
+          <view v-if="!detailLoading && !detailLoadError && showPurchaseDetail" class="detail-section purchase-detail-entry">
+            <view class="detail-section-head">
+              <view>
+                <text>{{ purchaseDetailTitle }}</text>
+                <text class="detail-section-caption">ERP 当前明细共 {{ purchaseDetailRows.length }} 条</text>
+              </view>
+              <text>{{ purchaseDetailRows.length ? '可查看' : '暂无明细' }}</text>
+            </view>
+            <view v-if="purchaseDetailLoading" class="empty-flow">正在读取 ERP 权威采购明细...</view>
+            <view v-else-if="purchaseDetailError" class="detail-load-error purchase-detail-error">
+              <text>{{ purchaseDetailError }}</text>
+              <button class="ghost-btn mini-btn" @click="retryPurchaseDetail">重新加载</button>
+            </view>
+            <view v-else class="purchase-detail-entry-row">
+              <text>采购申请 {{ displayText(purchaseDetailSource.requestNo || purchaseDetailSource.orderNo || currentRow.businessNo) }}</text>
+              <button
+                class="primary-soft-btn mini-btn"
+                :disabled="!purchaseDetailRows.length"
+                @click="openPurchaseDetail"
+              >查看采购明细</button>
+            </view>
+          </view>
+
           <view v-if="!detailLoading && !detailLoadError && isOutsourceApproval" class="detail-section">
             <view class="detail-section-head"><text>委外价格审批依据</text><text>内部可见</text></view>
             <view v-if="outsourcePricingLoading" class="empty-flow">正在加载核算与报价明细...</view>
@@ -236,6 +271,53 @@
         </view>
       </view>
     </uni-popup>
+    <uni-popup ref="purchaseDetailPopup" type="bottom" background-color="#ffffff">
+      <view class="purchase-detail-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">{{ purchaseDetailTitle }}</text>
+            <text class="popup-subtitle">
+              {{ displayText(purchaseDetailSource.requestNo || purchaseDetailSource.orderNo || currentRow.businessNo) }} · 共 {{ purchaseDetailRows.length }} 条
+            </text>
+          </view>
+          <button class="popup-close" @click="purchaseDetailPopup?.close()">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="purchase-detail-scroll">
+          <view v-if="purchaseDetailLoading" class="detail-load-state">正在读取 ERP 权威采购明细...</view>
+          <view v-else-if="purchaseDetailError" class="detail-load-error">
+            <text>{{ purchaseDetailError }}</text>
+            <button class="ghost-btn mini-btn" @click="retryPurchaseDetail">重新加载</button>
+          </view>
+          <view v-else-if="!purchaseDetailRows.length" class="empty-flow">ERP 当前未返回采购明细</view>
+          <view v-else class="purchase-detail-list">
+            <view v-for="row in purchaseDetailRows" :key="row.key" class="purchase-detail-row">
+              <view class="purchase-detail-row-head">
+                <text class="purchase-detail-seq">#{{ row.seq }}</text>
+                <view>
+                  <text class="purchase-detail-name">{{ displayText(row.materialName || row.materialNo, '未命名物料') }}</text>
+                  <text class="purchase-detail-code">{{ displayText(row.materialNo, '暂无编码') }}</text>
+                </view>
+                <text class="purchase-detail-status">{{ displayText(row.statusLabel, '待下单') }}</text>
+              </view>
+              <view class="purchase-detail-fields">
+                <view><text>材质</text><text>{{ displayText(row.materialMark) }}</text></view>
+                <view><text>规格</text><text>{{ displayText(row.specification) }}</text></view>
+                <view><text>材料类型</text><text>{{ displayText(row.materialTypeLabel || row.materialType || row.materialCategoryLabel || row.materialCategory) }}</text></view>
+                <view><text>数量</text><text>{{ displayText(row.quantity, '0') }}{{ row.unit ? ` ${row.unit}` : '' }}</text></view>
+                <view><text>图纸</text><text>{{ displayText(row.drawingStatusLabel || row.drawingStatus) }}</text></view>
+                <view><text>供应商</text><text>{{ displayText(row.supplierName) }}</text></view>
+              </view>
+              <text v-if="row.modifyReason" class="purchase-detail-note">修改原因：{{ row.modifyReason }}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="purchase-detail-footer">
+          <button class="ghost-btn action-btn" @click="purchaseDetailPopup?.close()">关闭</button>
+        </view>
+      </view>
+    </uni-popup>
     <AttachedOrderCostingPopup ref="attachedOrderCostingPopup" @updated="handleAttachedOrderCostingUpdated" />
   </view>
 </template>
@@ -250,6 +332,7 @@ import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNaviga
 import { resolveDesignOrderTodoContext } from '../utils/designApprovalNavigation'
 import { resolvePurchaseManagerApprovalRoute } from '../utils/purchaseApprovalNavigation'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
+import { designOrderApi } from '@/api/design/order'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 import AttachedOrderCostingPopup from '../../design/components/AttachedOrderCostingPopup.vue'
 
@@ -257,6 +340,7 @@ const ACCESS_PERMISSIONS = ['workflow:todo:list', 'workflow:myTodo:list', 'workf
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const purchaseDetailPopup = ref(null)
 const attachedOrderCostingPopup = ref(null)
 const rows = ref([])
 const total = ref(0)
@@ -269,6 +353,9 @@ const currentRow = ref({})
 const detailData = ref({})
 const detailLoading = ref(false)
 const detailLoadError = ref('')
+const purchaseApprovalDetail = ref(null)
+const purchaseDetailLoading = ref(false)
+const purchaseDetailError = ref('')
 const outsourceApprovalDetail = ref(null)
 const outsourcePricingLoading = ref(false)
 const outsourcePricingError = ref('')
@@ -306,6 +393,41 @@ const detailInstance = computed(() => detailData.value.instance || detailData.va
 const timelineNodes = computed(() => detailData.value.nodes || detailData.value.nodeList || [])
 const records = computed(() => detailData.value.records || detailData.value.recordList || [])
 const detailTitle = computed(() => displayText(detailInstance.value.title || currentRow.value.title || detailInstance.value.processName, '待办详情'))
+const detailBusinessData = computed(() => {
+  const data = detailData.value.data || {}
+  return detailData.value.businessData
+    || detailData.value.business_data
+    || data.businessData
+    || data.business_data
+    || {}
+})
+const purchaseDetailSource = computed(() => purchaseApprovalDetail.value || detailBusinessData.value || {})
+const purchaseDetailRows = computed(() => {
+  const source = purchaseDetailSource.value || {}
+  const rows = source.items
+    || source.details
+    || source.materialDetails
+    || source.material_details
+    || []
+  if (!Array.isArray(rows)) return []
+  return rows.map((item, index) => normalizePurchaseDetailRow(item, index))
+})
+const designOrderTodoContext = computed(() => resolveDesignOrderTodoContext(currentRow.value, detailData.value))
+const isDesignOrderMaterialApproval = computed(() => designOrderTodoContext.value.isDedicatedApproval)
+const isAttachedSquareApproval = computed(() => {
+  const processCode = firstText(
+    detailInstance.value.processCode,
+    detailInstance.value.process_code,
+    currentRow.value.processCode,
+    currentRow.value.process_code
+  ).toLowerCase()
+  return processCode === 'design_new_model_attached_square_approval'
+    || designOrderTodoContext.value.nodeCode.toUpperCase() === 'ATTACHED_ORDER_DELIVERY_APPROVAL'
+})
+const showPurchaseDetail = computed(() => isAttachedSquareApproval.value || isDesignOrderMaterialApproval.value)
+const purchaseDetailTitle = computed(() => (
+  isAttachedSquareApproval.value ? '采购明细' : '采购物料明细'
+))
 const isAttachedDeliveryApproval = computed(() => (
   resolveDesignOrderTodoContext(currentRow.value, detailData.value).nodeCode.toUpperCase()
   === 'ATTACHED_ORDER_DELIVERY_APPROVAL'
@@ -343,6 +465,35 @@ function firstText(...values) {
     if (text) return text
   }
   return ''
+}
+
+function normalizePurchaseDetailRow(item = {}, index = 0) {
+  const source = item && typeof item === 'object' ? item : {}
+  return {
+    ...source,
+    key: String(source.id ?? source.detailId ?? source.detail_id ?? source.seq ?? index),
+    seq: source.seq ?? source.lineNo ?? source.line_no ?? index + 1,
+    materialNo: source.materialNo ?? source.material_no ?? '',
+    materialName: source.materialName ?? source.material_name ?? source.partName ?? source.part_name ?? '',
+    materialMark: source.materialMark ?? source.material_mark ?? '',
+    specification: source.specification ?? '',
+    materialType: source.materialType ?? source.material_type ?? '',
+    materialTypeLabel: source.materialTypeLabel ?? source.material_type_label ?? '',
+    materialCategory: source.materialCategory ?? source.material_category ?? '',
+    materialCategoryLabel: source.materialCategoryLabel ?? source.material_category_label ?? '',
+    quantity: source.quantity ?? source.qty ?? 0,
+    unit: source.unit ?? '',
+    drawingStatus: source.drawingStatus ?? source.drawing_status ?? '',
+    drawingStatusLabel: source.drawingStatusLabel ?? source.drawing_status_label ?? '',
+    statusLabel: source.statusLabel ?? source.status_label ?? '',
+    supplierName: source.supplierName ?? source.supplier_name ?? '',
+    modifyReason: source.modifyReason ?? source.modify_reason ?? ''
+  }
+}
+
+function accountingGateText(gate = {}) {
+  if (!gate || typeof gate !== 'object') return '-'
+  return gate.blocked ? '等待人工核价' : '已解除'
 }
 
 function localTodayText() {
@@ -589,6 +740,9 @@ async function openDetail(row, mode = 'view') {
   approveForm.expectedDate = localTodayText()
   detailLoading.value = false
   detailLoadError.value = ''
+  purchaseApprovalDetail.value = null
+  purchaseDetailLoading.value = false
+  purchaseDetailError.value = ''
   outsourceApprovalDetail.value = null
   outsourcePricingError.value = ''
   detailPopup.value?.open()
@@ -618,6 +772,7 @@ async function loadCurrentDetail(prefetchedDetail = null, prefetchedDetailError 
     const context = resolveDesignOrderTodoContext(item, detailData.value)
     approveForm.taskId = context.taskId || approveForm.taskId
     approveForm.approvalVersion = resolveApprovalVersion(detailData.value, item)
+    await loadPurchaseApprovalDetail()
     await loadOutsourcePricingDetail()
   } catch (error) {
     detailLoadError.value = error?.message || '加载待办详情失败，请重试'
@@ -629,6 +784,60 @@ async function loadCurrentDetail(prefetchedDetail = null, prefetchedDetailError 
 
 async function retryDetail() {
   await loadCurrentDetail()
+}
+
+async function loadPurchaseApprovalDetail() {
+  if (!showPurchaseDetail.value) return
+  purchaseDetailLoading.value = false
+  purchaseDetailError.value = ''
+  if (isAttachedSquareApproval.value) {
+    purchaseApprovalDetail.value = detailBusinessData.value
+    return
+  }
+
+  const businessId = firstText(
+    designOrderTodoContext.value.businessId,
+    currentRow.value.businessId,
+    currentRow.value.business_id,
+    detailInstance.value.businessId,
+    detailInstance.value.business_id
+  )
+  if (!/^\d+$/.test(businessId)) {
+    purchaseApprovalDetail.value = null
+    purchaseDetailError.value = '审批明细缺少有效业务 ID，无法读取 ERP 明细。'
+    return
+  }
+
+  purchaseDetailLoading.value = true
+  try {
+    const response = await designOrderApi.detail(businessId)
+    if (Number(response?.code) !== 200) {
+      throw new Error(response?.message || 'ERP 权威采购明细读取失败')
+    }
+    const detail = response?.data || response
+    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) {
+      throw new Error('ERP 权威采购明细返回为空')
+    }
+    purchaseApprovalDetail.value = detail
+    approveForm.approvalVersion = resolveApprovalVersion(detail, currentRow.value) || approveForm.approvalVersion
+  } catch (error) {
+    purchaseApprovalDetail.value = null
+    purchaseDetailError.value = error?.message || 'ERP 权威采购明细读取失败，请重试'
+  } finally {
+    purchaseDetailLoading.value = false
+  }
+}
+
+function retryPurchaseDetail() {
+  loadPurchaseApprovalDetail()
+}
+
+function openPurchaseDetail() {
+  if (!purchaseDetailRows.value.length) {
+    toast.showToast('暂无可查看的采购明细')
+    return
+  }
+  purchaseDetailPopup.value?.open()
 }
 
 async function loadOutsourcePricingDetail() {
@@ -651,8 +860,12 @@ async function loadOutsourcePricingDetail() {
 
 function closeDetail() {
   detailPopup.value?.close()
+  purchaseDetailPopup.value?.close()
   detailLoading.value = false
   detailLoadError.value = ''
+  purchaseApprovalDetail.value = null
+  purchaseDetailLoading.value = false
+  purchaseDetailError.value = ''
   outsourceApprovalDetail.value = null
   outsourcePricingError.value = ''
 }
@@ -857,6 +1070,33 @@ onShow(() => {
 .detail-section-head { display:flex; align-items:center; justify-content:space-between; }
 .detail-section-head text:first-child { color:#0f172a; font-size:28rpx; font-weight:900; }
 .detail-section-head text:last-child { color:#64748b; font-size:23rpx; }
+.detail-section-head > view { min-width:0; }
+.detail-section-head > view > text { display:block; }
+.detail-section-caption { margin-top:6rpx; color:#64748b; font-size:21rpx; font-weight:400; }
+.detail-sub-grid { margin-top:16rpx; }
+.purchase-detail-entry-row { margin-top:16rpx; min-height:72rpx; padding:14rpx 16rpx; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.purchase-detail-entry-row > text { min-width:0; flex:1; color:#475569; font-size:23rpx; line-height:1.4; word-break:break-all; }
+.purchase-detail-entry-row .mini-btn { flex-shrink:0; margin:0; }
+.purchase-detail-error { margin-top:16rpx; }
+.purchase-detail-panel { height:86vh; display:flex; flex-direction:column; padding:28rpx; border-radius:28rpx 28rpx 0 0; background:#fff; box-sizing:border-box; }
+.purchase-detail-scroll { flex:1; min-height:0; margin-top:18rpx; }
+.purchase-detail-list { padding-bottom:12rpx; }
+.purchase-detail-row { margin-bottom:14rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #e2e8f0; }
+.purchase-detail-row-head { display:flex; align-items:flex-start; gap:12rpx; }
+.purchase-detail-seq { width:42rpx; height:42rpx; flex:0 0 42rpx; border-radius:50%; background:#dbeafe; color:#2563eb; display:flex; align-items:center; justify-content:center; font-size:20rpx; font-weight:900; }
+.purchase-detail-row-head > view { min-width:0; flex:1; }
+.purchase-detail-name,.purchase-detail-code { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.purchase-detail-name { color:#0f172a; font-size:26rpx; font-weight:900; }
+.purchase-detail-code { margin-top:5rpx; color:#64748b; font-size:21rpx; }
+.purchase-detail-status { margin-left:auto; color:#2563eb; font-size:21rpx; font-weight:900; white-space:nowrap; }
+.purchase-detail-fields { margin-top:14rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
+.purchase-detail-fields view { min-width:0; padding:10rpx; border-radius:10rpx; background:#fff; border:1rpx solid #edf2f7; }
+.purchase-detail-fields text { display:block; word-break:break-all; }
+.purchase-detail-fields text:first-child { color:#64748b; font-size:20rpx; }
+.purchase-detail-fields text:last-child { margin-top:5rpx; color:#0f172a; font-size:22rpx; line-height:1.35; }
+.purchase-detail-note { display:block; margin-top:10rpx; color:#64748b; font-size:21rpx; line-height:1.4; word-break:break-all; }
+.purchase-detail-footer { padding-top:16rpx; }
+.purchase-detail-footer .action-btn { margin-left:0; }
 .outsource-price-error { margin-top:16rpx; padding:16rpx; border-radius:12rpx; background:#fff1f2; color:#be123c; font-size:23rpx; }
 .empty-flow { margin-top:18rpx; color:#94a3b8; font-size:24rpx; text-align:center; }
 .flow-row { margin-top:18rpx; display:flex; align-items:flex-start; }
