@@ -2118,7 +2118,8 @@
       <view class="preplan-dialog">
         <view class="preplan-dialog-head">
           <view>
-            <text class="preplan-dialog-kicker">{{ activePreplanSection.variant === 'session' ? '与预排产工作台共用同一结果' : '排产工具' }}</text>
+            <text v-if="activePreplanSection.variant === 'session'" class="preplan-dialog-kicker">与预排产工作台共用同一结果</text>
+            <text v-else-if="activePreplanSection.variant !== 'approval'" class="preplan-dialog-kicker">排产工具</text>
             <text class="preplan-dialog-title">{{ activePreplanSection.title || '预排产明细' }}</text>
           </view>
           <button class="preplan-dialog-close" @click="closePreplanDialog">
@@ -2267,16 +2268,31 @@
             <view v-if="preplanDueOpen" class="preplan-due-panel">
               <view class="preplan-due-field-head">
                 <text>委外交期 <text class="preplan-required-mark">*</text></text>
-                <text>必填；应用于本次确认的全部委外工单</text>
+                <text>按模具分别设置</text>
               </view>
-              <picker mode="date" :value="preplanDefaultDueDate" @change="changePreplanDefaultDueDate">
-                <view :class="preplanDefaultDueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
-                  {{ preplanDefaultDueDate || '年 / 月 / 日' }}
+              <view class="preplan-due-picker-grid">
+                <view class="preplan-due-picker-field">
+                  <text>模具号</text>
+                  <picker mode="selector" :range="preplanOutsourceMoldLabels" :value="preplanOutsourceMoldIndex" @change="changePreplanOutsourceMold">
+                    <view :class="preplanSelectedOutsourceMoldNo ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                      {{ preplanSelectedOutsourceMoldNo || '请选择模具号' }}
+                    </view>
+                  </picker>
                 </view>
-              </picker>
-              <button class="preplan-due-clear" :disabled="!preplanDefaultDueDate" @click="setPreplanDefaultDueDate('')">清空</button>
+                <view class="preplan-due-picker-field">
+                  <text>委外交期</text>
+                  <picker mode="date" :value="preplanSelectedOutsourceDueDate" :start="todayDateText()" :end="preplanSelectedOutsourceMoldDueDate || undefined" :disabled="!preplanSelectedOutsourceMoldNo" @change="changePreplanOutsourceDueDate">
+                    <view :class="preplanSelectedOutsourceDueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                      {{ preplanSelectedOutsourceDueDate || '年 / 月 / 日' }}
+                    </view>
+                  </picker>
+                </view>
+              </view>
+              <button class="preplan-due-clear" :disabled="!preplanSelectedOutsourceDueDate" @click="clearPreplanOutsourceDueDate">清空</button>
               <text class="preplan-due-project-hint">
-                无委外项时自动使用项目交期 {{ activePreplanSection.projectDueDate || '（未设置）' }}；有委外项时请单独填写委外交期。
+                {{ preplanSelectedOutsourceMoldNo
+                  ? `可选范围：${todayDateText()} 至 ${preplanSelectedOutsourceMoldDueDate || '请先设置该模具交期'}；委外交期不能晚于模具交期。`
+                  : '请选择需要委外的模具后设置交期；未选择委外零件将按内制流程转正式排产。' }}
               </text>
             </view>
             <view v-if="preplanDueTaskFailureText(preplanDueTask)" class="preplan-due-failure">
@@ -2369,7 +2385,7 @@
                 <view class="preplan-approval-group-head" @click="toggleSkippedGroup(projectGroup.key)">
                   <view>
                     <text>项目号：{{ projectGroup.projectNo }}</text>
-                    <text>{{ projectGroup.moldGroups.length }} 个模具 · {{ projectGroup.rows.length }} 个预排产工单</text>
+                    <text>{{ projectGroup.moldGroups.length }} 个模具 · {{ projectGroup.workOrderCount || projectGroup.rows.length }} 个预排产工单</text>
                   </view>
                   <view>
                     <uni-icons :type="openedSkippedGroups.includes(projectGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
@@ -2384,7 +2400,7 @@
                     <view class="preplan-approval-mold-head" @click="toggleSkippedGroup(moldGroup.key)">
                       <view>
                         <text>模具号：{{ moldGroup.moldNo }}</text>
-                        <text>{{ moldGroup.rows.length }} 个预排产工单</text>
+                        <text>{{ moldGroup.workOrderCount || moldGroup.rows.length }} 个预排产工单</text>
                       </view>
                       <view>
                         <text>交期：{{ preplanMoldDueDate(moldGroup) || '未设置' }}</text>
@@ -3272,6 +3288,8 @@ const preplanSessionRequestToken = ref(0)
 const preplanDueOpen = ref(false)
 const preplanDefaultDueDate = ref('')
 const preplanDueDateMap = ref({})
+const preplanOutsourceDueDateMap = ref({})
+const preplanSelectedOutsourceMoldNo = ref('')
 const preplanMoldDueEditor = ref({ moldNo: '', dueDate: '' })
 const preplanMoldDueRefreshing = ref(false)
 const preplanOperationSelectionMap = ref({})
@@ -3757,10 +3775,19 @@ const filteredApprovalPreplanRows = computed(() => {
     return true
   })
 })
-const activeApprovalMoldGroups = computed(() => costSheetApprovalMoldGroups(filteredApprovalPreplanRows.value))
-const activeApprovalProjectGroups = computed(() => costSheetApprovalProjectGroups(filteredApprovalPreplanRows.value))
+const activeApprovalMoldGroups = computed(() => costSheetApprovalMoldGroups(filteredApprovalPreplanRows.value, activePreplanRows.value))
+const activeApprovalProjectGroups = computed(() => costSheetApprovalProjectGroups(filteredApprovalPreplanRows.value, activePreplanRows.value))
 const activeApprovalDisplayedRowCount = computed(() => filteredApprovalPreplanRows.value.length)
 const activeApprovalTotalRowCount = computed(() => activeApprovalDisplayedRows.value.length)
+const preplanOutsourceMoldOptions = computed(() => preplanOutsourceMoldOptionsForRows(preplanActionableDueRows(activePreplanRows.value)))
+const preplanOutsourceMoldLabels = computed(() => preplanOutsourceMoldOptions.value.map((item) => item.moldNo))
+const preplanOutsourceMoldIndex = computed(() => Math.max(0, preplanOutsourceMoldLabels.value.indexOf(preplanSelectedOutsourceMoldNo.value)))
+const preplanSelectedOutsourceMoldDueDate = computed(() => (
+  preplanOutsourceMoldOptions.value.find((item) => item.moldNo === preplanSelectedOutsourceMoldNo.value)?.moldDueDate || ''
+))
+const preplanSelectedOutsourceDueDate = computed(() => (
+  firstText(preplanOutsourceDueDateMap.value[preplanSelectedOutsourceMoldNo.value])
+))
 const preplanApprovalFilterIndex = computed(() => Math.max(preplanApprovalFilterOptions.findIndex((option) => option.value === preplanApprovalPartFilter.value), 0))
 const preplanApprovalFilterLabel = computed(() => preplanApprovalFilterOptions[preplanApprovalFilterIndex.value]?.label || '全部零件')
 const preplanAddRows = computed(() => activePreplanRows.value.filter((row) => costSheetPreplanOperations(row).length > 0))
@@ -3781,9 +3808,8 @@ const canSubmitPreplanDue = computed(() => {
   if (!rows.length) return false
   const actionableRows = preplanActionableDueRows(rows)
   if (!actionableRows.length) return false
-  const needsDueDate = actionableRows.some((row) => costSheetSelectedOutsourceItems(row).length > 0)
-  const hasMoldDueOverrides = Object.keys(preplanMoldDueOverridesPayload(actionableRows)).length > 0
-  return !needsDueDate || Boolean(preplanDefaultDueDate.value) || hasMoldDueOverrides
+  const outsourceRows = preplanConfirmableDueRows(actionableRows)
+  return !outsourceRows.length || outsourceRows.every((row) => Boolean(effectivePreplanDueDate(row)))
 })
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
@@ -13522,6 +13548,8 @@ async function openPreplanDialog(section = {}) {
   preplanDueOpen.value = section.variant === 'approval'
   preplanDefaultDueDate.value = normalizeDateText(firstText(section.defaultDueDate, section.default_due_date))
   preplanDueDateMap.value = {}
+  preplanOutsourceDueDateMap.value = {}
+  preplanSelectedOutsourceMoldNo.value = ''
   preplanMoldDueEditor.value = { moldNo: '', dueDate: '' }
   preplanOperationSelectionMap.value = {}
   preplanApprovalPartSearch.value = ''
@@ -13563,6 +13591,7 @@ async function openPreplanDialog(section = {}) {
     })
     preplanDueDateMap.value = nextDueMap
     preplanOperationSelectionMap.value = buildPreplanOperationSelectionMap(approvalRows)
+    preplanSelectedOutsourceMoldNo.value = preplanOutsourceMoldOptions.value[0]?.moldNo || ''
     const restoredTask = readStoredPreplanDueTask(activePreplanSection.value)
     if (restoredTask) {
       setPreplanDueTask(restoredTask)
@@ -13751,11 +13780,20 @@ function costSheetApprovalBoardGroups(rows = []) {
       }))
     }))
 }
-function costSheetApprovalMoldGroups(rows = []) {
+function costSheetApprovalWorkOrderCount(rows = []) {
+  const keys = normalizeList(rows)
+    .map((row) => costSheetPreplanOrderId(row) || costSheetPreplanRowKey(row))
+    .filter(Boolean)
+  return new Set(keys).size
+}
+function costSheetApprovalMoldGroups(rows = [], countRows = rows) {
   const relatedRows = normalizeList(rows)
+  const allRows = normalizeList(countRows)
   return costSheetApprovalGroups(
     relatedRows.filter((row) => !costSheetApprovalIsSharedBoardChild(row, relatedRows))
   ).map((moldGroup) => {
+    const moldGroupKey = costSheetApprovalGroupKey(moldGroup.rows[0] || {})
+    const workOrderRows = allRows.filter((row) => costSheetApprovalGroupKey(row) === moldGroupKey)
     const boardRows = new Map([
       ['independent', []],
       ['shared', []]
@@ -13764,6 +13802,7 @@ function costSheetApprovalMoldGroups(rows = []) {
     return {
       ...moldGroup,
       key: `approval-mold:${moldGroup.rawKey}`,
+      workOrderCount: costSheetApprovalWorkOrderCount(workOrderRows),
       boardGroups: [
         { rawKey: 'independent', label: '独料板', rows: boardRows.get('independent') },
         { rawKey: 'shared', label: '共料板', rows: boardRows.get('shared') }
@@ -13773,18 +13812,20 @@ function costSheetApprovalMoldGroups(rows = []) {
     }
   })
 }
-function costSheetApprovalProjectGroups(rows = []) {
+function costSheetApprovalProjectGroups(rows = [], countRows = rows) {
   const groups = new Map()
-  costSheetApprovalMoldGroups(rows).forEach((moldGroup) => {
+  costSheetApprovalMoldGroups(rows, countRows).forEach((moldGroup) => {
     const projectNo = costSheetApprovalProjectNo(moldGroup.rows[0] || {})
     const projectKey = normalizeMatchText(projectNo) || 'unknown'
     const group = groups.get(projectKey) || {
       key: `approval-project:${projectKey}`,
       projectNo,
       rows: [],
+      workOrderCount: 0,
       moldGroups: []
     }
     group.rows.push(...moldGroup.rows)
+    group.workOrderCount += moldGroup.workOrderCount || moldGroup.rows.length
     group.moldGroups.push(moldGroup)
     groups.set(projectKey, group)
   })
@@ -13991,8 +14032,45 @@ function preplanMoldDueDate(group = {}) {
     .map((row) => preplanDueDateForRow(row) || costSheetApprovalDueDate(row) || preplanDefaultDueDate.value)
     .find(Boolean) || ''
 }
+function preplanOutsourceMoldOptionsForRows(rows = []) {
+  const options = new Map()
+  preplanConfirmableDueRows(rows).forEach((row) => {
+    const moldNo = costSheetApprovalGroupMoldNo(row)
+    if (!moldNo || moldNo === '未关联模具') return
+    const current = options.get(moldNo) || { moldNo, moldDueDate: '' }
+    current.moldDueDate = current.moldDueDate || preplanDueDateForRow(row) || costSheetApprovalDueDate(row)
+    options.set(moldNo, current)
+  })
+  return Array.from(options.values())
+}
+function preplanOutsourceDueDateForRow(row = {}) {
+  const moldNo = costSheetApprovalGroupMoldNo(row)
+  return firstText(preplanOutsourceDueDateMap.value[moldNo], preplanExistingOutsourceDueDate(row))
+}
+function preplanExistingOutsourceDueDate(row = {}) {
+  const item = costSheetSelectedOutsourceItems(row).find((entry) => firstText(
+    entry.plannedDueDate,
+    entry.planned_due_date,
+    entry.plannedDueTime,
+    entry.planned_due_time,
+    entry.requiredReceiveDate,
+    entry.required_receive_date,
+    entry.dueDate,
+    entry.due_date
+  ))
+  return normalizeDateText(firstText(
+    item?.plannedDueDate,
+    item?.planned_due_date,
+    item?.plannedDueTime,
+    item?.planned_due_time,
+    item?.requiredReceiveDate,
+    item?.required_receive_date,
+    item?.dueDate,
+    item?.due_date
+  ))
+}
 function effectivePreplanDueDate(row = {}) {
-  return preplanDueDateForRow(row) || preplanDefaultDueDate.value
+  return costSheetSelectedOutsourceItems(row).length ? preplanOutsourceDueDateForRow(row) : ''
 }
 function datePickerValue(eventOrValue = '') {
   return normalizeDateText(
@@ -14006,6 +14084,32 @@ function setPreplanDefaultDueDate(value = '') {
 }
 function changePreplanDefaultDueDate(event) {
   setPreplanDefaultDueDate(datePickerValue(event))
+}
+function changePreplanOutsourceMold(event = {}) {
+  const index = Number(event?.detail?.value || 0)
+  preplanSelectedOutsourceMoldNo.value = preplanOutsourceMoldOptions.value[index]?.moldNo || ''
+}
+function changePreplanOutsourceDueDate(event = {}) {
+  const moldNo = preplanSelectedOutsourceMoldNo.value
+  const dueDate = datePickerValue(event)
+  if (!moldNo || !dueDate) return
+  if (dueDate < todayDateText()) {
+    uni.showToast({ title: '委外交期不能早于今天', icon: 'none' })
+    return
+  }
+  const moldDueDate = preplanSelectedOutsourceMoldDueDate.value
+  if (moldDueDate && dueDate > moldDueDate) {
+    uni.showToast({ title: '委外交期不能晚于模具交期', icon: 'none' })
+    return
+  }
+  preplanOutsourceDueDateMap.value = { ...preplanOutsourceDueDateMap.value, [moldNo]: dueDate }
+}
+function clearPreplanOutsourceDueDate() {
+  const moldNo = preplanSelectedOutsourceMoldNo.value
+  if (!moldNo) return
+  const next = { ...preplanOutsourceDueDateMap.value }
+  delete next[moldNo]
+  preplanOutsourceDueDateMap.value = next
 }
 function changePreplanApprovalFilter(event = {}) {
   const index = Number(event?.detail?.value || 0)
@@ -14799,9 +14903,15 @@ async function submitPreplanDueConfirmation() {
     return
   }
   const moldDueOverrides = preplanMoldDueOverridesPayload(rows)
-  if (needsDueDate && !preplanDefaultDueDate.value && !Object.keys(moldDueOverrides).length) {
-    uni.showToast({ title: '请先设置默认委外交期', icon: 'none' })
+  const missingOutsourceMolds = preplanOutsourceMoldOptions.value
+    .filter((item) => preplanConfirmableDueRows(rows)
+      .filter((row) => costSheetApprovalGroupMoldNo(row) === item.moldNo)
+      .some((row) => !effectivePreplanDueDate(row)))
+    .map((item) => item.moldNo)
+  if (needsDueDate && missingOutsourceMolds.length) {
+    uni.showToast({ title: `请先设置委外交期：${missingOutsourceMolds.slice(0, 3).join('、')}`, icon: 'none' })
     preplanDueOpen.value = true
+    preplanSelectedOutsourceMoldNo.value = missingOutsourceMolds[0]
     return
   }
   const formalScheduleTriggerAt = preplanScheduleTriggerPayload()
@@ -14828,7 +14938,7 @@ async function submitPreplanDueConfirmation() {
   })
   preplanDueSubmitText.value = '批量排程中...'
   try {
-    const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
+    const defaultDueTime = ''
     const batchId = firstText(activePreplanSection.value?.batchId, activePreplanSection.value?.batch_id) || undefined
     const generatedPreplanCount = numberValue(firstText(activePreplanSection.value?.generatedPreplanCount, activePreplanSection.value?.generated_preplan_count), rows.length)
     const payload = {
@@ -16375,6 +16485,10 @@ onUnload(() => {
 .preplan-due-field-head > text:first-child { color:#334155; font-size:22rpx; font-weight:900; }
 .preplan-due-field-head > text:last-child { color:#64748b; font-size:19rpx; font-weight:700; }
 .preplan-required-mark { color:#dc2626 !important; font-size:22rpx !important; }
+.preplan-due-picker-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
+.preplan-due-picker-field { min-width:0; display:grid; gap:7rpx; }
+.preplan-due-picker-field > text { color:#64748b; font-size:19rpx; font-weight:800; }
+.preplan-due-picker-field picker { width:100%; min-width:0; }
 .preplan-due-clear { width:max-content; height:42rpx; min-height:42rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; font-weight:800; }
 .preplan-due-clear[disabled] { opacity:.45; }
 .preplan-due-project-hint { display:block; font-size:19rpx !important; line-height:1.45; font-weight:700 !important; }
@@ -17223,6 +17337,7 @@ button::after { border:0; }
   .preplan-session-suggestions { padding:14rpx; }
   .preplan-due-panel input { width:100%; min-width:0; }
   .preplan-due-panel picker { width:100%; min-width:0; }
+  .preplan-due-picker-grid { grid-template-columns:1fr; gap:10rpx; }
   .preplan-due-progress-head-meta { gap:6rpx; font-size:19rpx; }
   .preplan-due-progress-head-meta text:last-child { font-size:18rpx; }
   .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6rpx 12rpx; }

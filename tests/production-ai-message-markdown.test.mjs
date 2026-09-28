@@ -118,6 +118,21 @@ test('mobile cost sheet part outsource uses the management receipt message and w
   assert.match(source, /production\.cost_sheet\.part_outsource_receipt\.open/)
 })
 
+test('mobile formal scheduling confirms outsource due dates per mold like the management workbench', () => {
+  const approvalDialog = source.slice(
+    source.indexOf('<view v-else-if="activePreplanSection.variant === \'approval\'" class="preplan-dialog-section">'),
+    source.indexOf('<view v-if="preplanDueTaskFailureText(preplanDueTask)"')
+  )
+  assert.match(approvalDialog, /模具号/)
+  assert.match(approvalDialog, /:range="preplanOutsourceMoldLabels"/)
+  assert.match(approvalDialog, /changePreplanOutsourceMold/)
+  assert.match(approvalDialog, /changePreplanOutsourceDueDate/)
+  assert.match(source, /const preplanOutsourceDueDateMap = ref\(\{\}\)/)
+  assert.match(source, /function preplanOutsourceMoldOptionsForRows/)
+  assert.match(source, /function effectivePreplanDueDate[\s\S]*preplanOutsourceDueDateForRow/)
+  assert.match(source, /请先设置委外交期：\$\{missingOutsourceMolds\.slice\(0, 3\)\.join\('、'\)\}/)
+})
+
 test('mobile cost sheet outsource errors stay in the dialog footer like web', () => {
   assert.match(source, /v-if="costSheetOutsourceError" class="preview-dialog-error"/)
   const outsourceHandler = source.slice(
