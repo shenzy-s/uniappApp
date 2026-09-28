@@ -5,7 +5,10 @@ import { test } from 'node:test'
 const read = (relative) => readFileSync(new URL(`../${relative}`, import.meta.url), 'utf8')
 const navigationSource = read('pages/workflow/utils/designApprovalNavigation.js')
 const navigation = await import(`data:text/javascript;base64,${Buffer.from(navigationSource).toString('base64')}`)
+const purchaseNavigationSource = read('pages/workflow/utils/purchaseApprovalNavigation.js')
+const purchaseNavigation = await import(`data:text/javascript;base64,${Buffer.from(purchaseNavigationSource).toString('base64')}`)
 const pageSource = read('pages/workflow/todo/index.vue')
+const purchaseManagerPageSource = read('pages/purchase/managerAiConversation/index.vue')
 
 test('design manager task is selected from nested workflow tasks by task ID', () => {
   const context = navigation.resolveDesignOrderTodoContext({
@@ -137,6 +140,82 @@ test('design order todo stays in the workflow detail popup instead of opening th
   assert.doesNotMatch(pageSource, /resolveDesignOrderApprovalRoute/)
   assert.doesNotMatch(pageSource, /pages\/design\/managerAiConversation\/index/)
   assert.doesNotMatch(pageSource, /url: designTarget\.url/)
+})
+
+test('purchase manager approval routes to the purchase manager ERP approval workbench', () => {
+  const route = purchaseNavigation.resolvePurchaseManagerApprovalRoute({
+    businessType: 'design_order',
+    businessNo: 'PR20260924152522',
+    businessId: 901,
+    taskId: 902,
+    instanceId: 903,
+    nodeCode: 'PURCHASE_MANAGER_APPROVAL',
+    nodeName: '采购主管审批',
+  }, { mode: 'approve', from: 'workflow-todo' })
+
+  assert.equal(route.isPurchaseManagerApproval, true)
+  assert.equal(route.canRoute, true)
+  assert.equal(route.businessId, '901')
+  assert.equal(route.taskId, '902')
+  assert.match(route.url, /pages%2Fpurchase|pages\/purchase/)
+  assert.match(route.url, /businessId=901/)
+  assert.match(route.url, /taskId=902/)
+  assert.match(route.url, /instanceId=903/)
+  assert.match(route.url, /businessNo=PR20260924152522/)
+  assert.match(route.url, /mode=approve/)
+  assert.match(pageSource, /resolvePurchaseManagerApprovalRoute\(item[\s\S]*?uni\.navigateTo\(\{ url: purchaseApprovalRoute\.url \}\)/)
+  assert.match(purchaseManagerPageSource, /maybeAutoOpenApprovalFromRoute/)
+  assert.match(purchaseManagerPageSource, /openApprovalDetail\(target,[\s\S]*?readOnly:/)
+  assert.match(purchaseManagerPageSource, /readOnly: approvalReadOnly\.value \? 1 : undefined/)
+})
+
+test('purchase manager route requires the real business ID instead of the request number', () => {
+  const route = purchaseNavigation.resolvePurchaseManagerApprovalRoute({
+    businessType: 'design_order',
+    businessNo: 'PR20260924152522',
+    businessId: 'PR20260924152522',
+    taskId: 902,
+    nodeCode: 'PURCHASE_MANAGER_APPROVAL',
+  })
+
+  assert.equal(route.isPurchaseManagerApproval, true)
+  assert.equal(route.canRoute, false)
+  assert.equal(route.url, '')
+})
+
+test('purchase manager approval can be identified from workflow detail when the list row omits node metadata', () => {
+  const row = {
+    businessType: 'design_order',
+    businessNo: 'PR20260924152522',
+    taskId: 902,
+    instanceId: 903,
+  }
+  const detail = {
+    request: {
+      businessId: 901,
+      businessNo: 'PR20260924152522',
+    },
+    pendingTasks: [
+      { id: 901, nodeCode: 'DESIGN_MANAGER_APPROVAL', nodeName: '设计主管审批' },
+      { id: 902, nodeCode: 'PURCHASE_MANAGER_APPROVAL', nodeName: '采购主管审批' },
+    ],
+  }
+  const context = purchaseNavigation.resolvePurchaseManagerApprovalContext(row, detail)
+  const route = purchaseNavigation.resolvePurchaseManagerApprovalRoute(
+    { ...row, detail },
+    { mode: 'approve', from: 'workflow-todo' },
+  )
+
+  assert.equal(context.isPurchaseManagerApproval, true)
+  assert.equal(context.taskId, '902')
+  assert.equal(context.businessId, '901')
+  assert.equal(context.nodeCode, 'PURCHASE_MANAGER_APPROVAL')
+  assert.equal(route.canRoute, true)
+  assert.match(route.url, /businessId=901/)
+  assert.match(route.url, /taskId=902/)
+  assert.match(pageSource, /normalizeWorkflowDetail\(await workflowTodoApi\.detail\(item\.instanceId\)\)/)
+  assert.match(pageSource, /detailPurchaseApprovalRoute = resolvePurchaseManagerApprovalRoute\(\{[\s\S]*detail: prefetchedDetail/)
+  assert.match(pageSource, /loadCurrentDetail\(prefetchedDetail, prefetchedDetailError\)/)
 })
 
 test('generic detail loading failures render an error instead of empty flow records', () => {

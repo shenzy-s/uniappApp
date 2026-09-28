@@ -982,6 +982,7 @@ const amountTreePopup = ref(null)
 const partStatusPopup = ref(null)
 const s10StatusPopup = ref(null)
 const selectedApproval = ref(null)
+const approvalReadOnly = ref(false)
 const approvalDetail = ref({})
 const outsourceApprovalPricing = ref(null)
 const outsourceApprovalPricingError = ref('')
@@ -994,6 +995,7 @@ const actionError = ref('')
 const approvalIdempotencyKeys = ref({})
 const scrollIntoView = ref('')
 const lastTodoRefreshAt = ref(0)
+const approvalRouteAutoOpened = ref(false)
 let initializePromise = null
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
@@ -4325,13 +4327,70 @@ async function openOrderReconcileDetail(row = {}, index = 0) {
   }
 }
 
-async function openApprovalDetail(row) {
+function approvalRouteRowMatches(row = {}, options = {}) {
+  const taskId = firstText(options.taskId, options.task_id)
+  const businessId = firstText(options.businessId, options.business_id, options.requestId, options.request_id)
+  const instanceId = firstText(options.instanceId, options.instance_id)
+  if (taskId && firstText(row.taskId, row.task_id) === taskId) return true
+  if (businessId && firstText(row.requestId, row.request_id, row.businessId, row.business_id) === businessId) {
+    return !instanceId || approvalInstanceId(row) === instanceId
+  }
+  return false
+}
+
+function buildApprovalRouteRow(options = {}) {
+  const businessId = firstText(options.businessId, options.business_id, options.requestId, options.request_id)
+  const businessNo = firstText(options.businessNo, options.business_no, options.requestNo, options.request_no)
+  return {
+    ...options,
+    taskId: firstText(options.taskId, options.task_id, options.todoId, options.todo_id),
+    requestId: businessId,
+    businessId,
+    businessNo,
+    requestNo: businessNo,
+    instanceId: firstText(options.instanceId, options.instance_id),
+    nodeCode: firstText(options.nodeCode, options.node_code),
+    nodeName: firstText(options.nodeName, options.node_name),
+    businessType: firstText(options.businessType, options.business_type, 'design_order'),
+    processCode: firstText(options.processCode, options.process_code),
+    sourceMode: 'workflow',
+    status: 'pending',
+    actions: ['approve', 'reject'],
+  }
+}
+
+async function maybeAutoOpenApprovalFromRoute(options = {}) {
+  if (approvalRouteAutoOpened.value) return
+  const autoOpen = firstText(options.autoOpen, options.auto_open).toLowerCase()
+  if (!['1', 'true', 'yes'].includes(autoOpen)) return
+
+  const taskId = firstText(options.taskId, options.task_id, options.todoId, options.todo_id)
+  const businessId = firstText(options.businessId, options.business_id, options.requestId, options.request_id)
+  if (!taskId && !businessId) return
+
+  const matched = approvalRows.value.find((row) => approvalRouteRowMatches(row, options))
+  const target = matched || buildApprovalRouteRow(options)
+  if (!canOpenApproval(target)) {
+    approvalRouteAutoOpened.value = true
+    toast.showErrorToast(approvalCardHint(target))
+    return
+  }
+
+  approvalRouteAutoOpened.value = true
+  currentMode.value = PAGE_MODE.TODO
+  await openApprovalDetail(target, {
+    readOnly: firstText(options.mode).toLowerCase() === 'view',
+  })
+}
+
+async function openApprovalDetail(row, options = {}) {
   if (!canOpenApproval(row)) {
     toast.showErrorToast(approvalCardHint(row))
     return
   }
   const taskId = firstText(row.taskId, row.task_id)
   const requestId = firstText(row.requestId, row.request_id, row.businessId, row.business_id, row.businessKey, row.business_key)
+  approvalReadOnly.value = options.readOnly === true || row.readOnly === true
   selectedApproval.value = row
   approvalDetail.value = {}
   outsourceApprovalPricing.value = null
@@ -4350,6 +4409,7 @@ async function openApprovalDetail(row) {
       requestId,
       instanceId: approvalInstanceId(row),
       sourceMode: 'workflow',
+      readOnly: approvalReadOnly.value ? 1 : undefined,
       businessType: row.businessType || row.business_type,
       processCode: row.processCode || row.process_code
     })
@@ -4370,12 +4430,19 @@ async function openApprovalDetail(row) {
       detailStale.value = true
       throw Object.assign(new Error('该审批任务状态已变化，请刷新列表。'), { code: 'ERP_APPROVAL_TASK_NOT_FOUND' })
     }
-    const detailActions = approvalActions({
+    const detailActions = approvalReadOnly.value
+      ? []
+      : approvalActions({
+        ...row,
+        ...approvalDetail.value,
+        interaction: approvalInteraction.value
+      })
+    selectedApproval.value = {
       ...row,
-      ...approvalDetail.value,
-      interaction: approvalInteraction.value
-    })
-    selectedApproval.value = { ...row, actions: detailActions, status: 'pending' }
+      actions: detailActions,
+      status: approvalReadOnly.value ? 'completed' : 'pending',
+      readOnly: approvalReadOnly.value,
+    }
     await loadOutsourceApprovalPricing(row)
     if (approvalVersionRequired.value && !approvalVersion.value) {
       actionError.value = 'ERP 重采审批详情缺少当前版本号，已禁止提交。'
@@ -4405,6 +4472,7 @@ async function loadOutsourceApprovalPricing(row = {}) {
 function closeApprovalDetail() {
   approvalPopup.value?.close()
   approvalMaterialPopup.value?.close()
+  approvalReadOnly.value = false
   outsourceApprovalPricing.value = null
   outsourceApprovalPricingError.value = ''
 }
@@ -4604,7 +4672,10 @@ function initialize() {
   return initializePromise
 }
 
-onLoad(() => { initialize() })
+onLoad(async (options = {}) => {
+  const authorized = await initialize()
+  if (authorized) await maybeAutoOpenApprovalFromRoute(options)
+})
 onShow(async () => {
   managerExceptionPageVisible = true
   const wasAuthorized = managerExceptionAuthorized

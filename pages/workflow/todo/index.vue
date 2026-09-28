@@ -248,6 +248,7 @@ import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNavigation'
 import { resolveDesignOrderTodoContext } from '../utils/designApprovalNavigation'
+import { resolvePurchaseManagerApprovalRoute } from '../utils/purchaseApprovalNavigation'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 import AttachedOrderCostingPopup from '../../design/components/AttachedOrderCostingPopup.vue'
@@ -386,6 +387,14 @@ function normalizeRows(res) {
   return []
 }
 
+function normalizeWorkflowDetail(res) {
+  const detail = res?.data ?? res
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail) || !Object.keys(detail).length) {
+    throw new Error('流程详情未返回有效数据')
+  }
+  return detail
+}
+
 function resolveTotal(res, list) {
   return Number(res?.total ?? res?.data?.total ?? res?.data?.count ?? list.length) || 0
 }
@@ -494,8 +503,11 @@ function isOutsourceOrderTodo(row = {}) {
 }
 
 function openOutsourceOrder(row = {}) {
+  const orderId = firstText(row.businessId, row.business_id, row.orderId, row.order_id)
   const orderNo = firstText(row.businessNo, row.business_no, row.orderNo, row.order_no)
-  const query = orderNo ? `?orderNo=${encodeURIComponent(orderNo)}` : ''
+  const query = orderId && /^\d+$/.test(orderId)
+    ? `?orderId=${encodeURIComponent(orderId)}`
+    : (orderNo ? `?orderNo=${encodeURIComponent(orderNo)}` : '')
   uni.navigateTo({ url: `/pages/entrust/myOrder/index${query}` })
 }
 
@@ -523,6 +535,15 @@ async function openDetail(row, mode = 'view') {
     return
   }
 
+  const purchaseApprovalRoute = resolvePurchaseManagerApprovalRoute(item, {
+    mode,
+    from: 'workflow-todo',
+  })
+  if (purchaseApprovalRoute.canRoute) {
+    uni.navigateTo({ url: purchaseApprovalRoute.url })
+    return
+  }
+
   if (isAttachedOrderCostingTodo(item)) {
     const todoId = attachedOrderCostingTodoId(item)
     const taskId = attachedOrderCostingTaskId(item)
@@ -536,6 +557,27 @@ async function openDetail(row, mode = 'view') {
     })
     return
   }
+  let prefetchedDetail = null
+  let prefetchedDetailError = null
+  if (item.instanceId) {
+    try {
+      prefetchedDetail = normalizeWorkflowDetail(await workflowTodoApi.detail(item.instanceId))
+      const detailPurchaseApprovalRoute = resolvePurchaseManagerApprovalRoute({
+        ...item,
+        detail: prefetchedDetail,
+      }, {
+        mode,
+        from: 'workflow-todo',
+      })
+      if (detailPurchaseApprovalRoute.canRoute) {
+        uni.navigateTo({ url: detailPurchaseApprovalRoute.url })
+        return
+      }
+    } catch (error) {
+      prefetchedDetailError = error
+    }
+  }
+
   currentRow.value = item
   detailMode.value = mode
   detailData.value = { instance: item, nodes: [], records: [] }
@@ -550,15 +592,20 @@ async function openDetail(row, mode = 'view') {
   outsourceApprovalDetail.value = null
   outsourcePricingError.value = ''
   detailPopup.value?.open()
-  await loadCurrentDetail()
+  await loadCurrentDetail(prefetchedDetail, prefetchedDetailError)
 }
 
-async function loadCurrentDetail() {
+async function loadCurrentDetail(prefetchedDetail = null, prefetchedDetailError = null) {
   const item = normalizeTodo(currentRow.value)
   detailLoading.value = true
   detailLoadError.value = ''
   try {
-    if (item.instanceId) {
+    if (prefetchedDetailError) {
+      throw prefetchedDetailError
+    }
+    if (prefetchedDetail) {
+      detailData.value = prefetchedDetail
+    } else if (item.instanceId) {
       const res = await workflowTodoApi.detail(item.instanceId)
       const nextDetail = res?.data ?? res
       if (!nextDetail || typeof nextDetail !== 'object' || Array.isArray(nextDetail) || !Object.keys(nextDetail).length) {

@@ -375,7 +375,7 @@ const cancelInfo = ref({})
 const cancelReason = ref('')
 const dispatchOrder = ref({})
 
-const queryForm = reactive({ status: '', stage: '', orderNo: '', projectNo: '', moldNo: '' })
+const queryForm = reactive({ status: '', stage: '', orderNo: '', orderId: '', projectNo: '', moldNo: '' })
 const supplyForm = reactive({ logisticsCompany: '', trackingNo: '', remark: '' })
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
 const statusOptions = [
@@ -496,7 +496,11 @@ function buildQuery(pageNo, pageSize) {
   if (hasText(queryForm.status)) query.status = queryForm.status
   const stage = queryForm.stage || selectedStage.value
   if (hasText(stage)) query.stage = stage
-  if (hasText(queryForm.orderNo)) query.orderNo = queryForm.orderNo
+  if (hasText(queryForm.orderId)) {
+    query.orderId = queryForm.orderId
+  } else if (hasText(queryForm.orderNo)) {
+    query.orderNo = queryForm.orderNo
+  }
   if (hasText(queryForm.projectNo)) query.projectNo = queryForm.projectNo
   if (hasText(queryForm.moldNo)) query.moldNo = queryForm.moldNo
   return query
@@ -550,7 +554,7 @@ function confirmFilter() { selectedStage.value = queryForm.stage; closeFilter();
 function resetFilter() {
   keyword.value = ''
   selectedStage.value = ''
-  Object.assign(queryForm, { status: '', stage: '', orderNo: '', projectNo: '', moldNo: '' })
+  Object.assign(queryForm, { status: '', stage: '', orderNo: '', orderId: '', projectNo: '', moldNo: '' })
   closeFilter()
   refreshList()
 }
@@ -873,6 +877,7 @@ onLoad(async (options = {}) => {
   initialized.value = await authGuard(['entrust:order:list'])
   if (!initialized.value) return
   if (options.stage) { selectedStage.value = String(options.stage); queryForm.stage = selectedStage.value }
+  if (options.orderId || options.order_id) { queryForm.orderId = String(options.orderId || options.order_id) }
   if (options.orderNo || options.order_no) { queryForm.orderNo = String(options.orderNo || options.order_no) }
   if (options.moldNo || options.mold_no) { queryForm.moldNo = String(options.moldNo || options.mold_no) }
   refreshList()

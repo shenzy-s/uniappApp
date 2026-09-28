@@ -37,8 +37,8 @@ test("outsource workflow todos open the mobile outsource order page directly", (
   );
   assert.match(
     pageSource,
-    /function openOutsourceOrder\(row = \{\}\)[\s\S]*?\/pages\/entrust\/myOrder\/index/,
-    "outsource todos should target the mobile outsource order page"
+    /function openOutsourceOrder\(row = \{\}\)[\s\S]*?businessId[\s\S]*?orderId=/,
+    "outsource todos should carry the workflow business ID as the target order ID"
   );
   assert.match(
     pageSource,
