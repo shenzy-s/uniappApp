@@ -746,6 +746,7 @@ export const productionPlannerAiConversationApi = {
       const selectedPartKeys = Array.isArray(options.selectedPartKeys) ? options.selectedPartKeys : []
       const plannedDueTime = options.plannedDueTime || options.planned_due_time || ''
       const partOutsourceDueTimes = options.partOutsourceDueTimes || options.part_outsource_due_times || {}
+      const moldDueTimes = options.moldDueTimes || options.mold_due_times || {}
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/part-outsource`,
         method: 'POST',
@@ -756,6 +757,8 @@ export const productionPlannerAiConversationApi = {
           planned_due_time: plannedDueTime,
           partOutsourceDueTimes,
           part_outsource_due_times: partOutsourceDueTimes,
+          moldDueTimes,
+          mold_due_times: moldDueTimes,
           partPricing: Array.isArray(options.partPricing) ? options.partPricing : [],
           part_pricing: Array.isArray(options.partPricing) ? options.partPricing : []
         },
@@ -764,6 +767,28 @@ export const productionPlannerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '提前零件委外失败')
+    }
+  },
+
+  async saveCostSheetDueTimes(sessionId, uploadId, options = {}) {
+    if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/due-times`,
+        method: 'POST',
+        data: {
+          plannedDueTime: options.plannedDueTime || options.planned_due_time || '',
+          planned_due_time: options.plannedDueTime || options.planned_due_time || '',
+          moldDueTimes: options.moldDueTimes || options.mold_due_times || {},
+          mold_due_times: options.moldDueTimes || options.mold_due_times || {},
+          partOutsourceDueTimes: options.partOutsourceDueTimes || options.part_outsource_due_times || {},
+          part_outsource_due_times: options.partOutsourceDueTimes || options.part_outsource_due_times || {}
+        },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '确认提前零件委外交期失败')
     }
   },
 
