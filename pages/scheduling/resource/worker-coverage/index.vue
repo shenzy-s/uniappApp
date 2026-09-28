@@ -293,9 +293,24 @@
           <template v-else-if="activeTab === 'workerShifts'">
             <view v-if="formMode !== 'edit' || form.range_edit" class="worker-shift-create-notice">
               <uni-icons type="info" size="17" color="#2563eb" />
-              <text>{{ form.range_edit ? '系统将按新的日期范围逐日更新排班；范围外的原排班会被移除。' : '系统将按日期逐日生成排班，每天仅按所选班次模板的起止时间生效。' }}</text>
+              <text>{{ form.range_edit ? '系统将按新的日期范围逐日更新排班；范围外的原排班会被移除。' : '系统将按日期逐日生成排班；人员班组只用于带出默认班次，仍可手工改选其他班次模板。' }}</text>
             </view>
+            <view class="field-block"><text>能力</text><view :class="['device-picker', { 'derived-time-picker': form.range_edit }]" @click="!form.range_edit && openOptionPicker('capability')"><text :class="{ muted: !form.capability_code }">{{ selectedCapabilityText || '不选择能力时显示全部人员' }}</text><uni-icons v-if="!form.range_edit" type="right" size="18" color="#94a3b8" /></view></view>
             <view class="field-block"><text>人员</text><view :class="['device-picker', { 'derived-time-picker': form.range_edit }]" @click="!form.range_edit && openOptionPicker('worker')"><text :class="{ muted: !form.worker_code }">{{ selectedWorkerText || '请选择' }}</text><uni-icons v-if="!form.range_edit" type="right" size="18" color="#94a3b8" /></view></view>
+            <view v-if="!form.range_edit" class="field-block">
+              <text>对应设备</text>
+              <text class="field-help">设备按所选人员能力过滤；跨白班、晚班的工序需要分别为两个班次人员绑定同一设备。</text>
+              <view :class="['multi-picker', { muted: !form.worker_code }]" @click="form.worker_code && openWorkerMultiPicker('assignment')">
+                <text v-if="!selectedAssignmentResources.length" class="muted">{{ form.worker_code ? '选择该班次人员负责的设备' : '请先选择人员' }}</text>
+                <view v-else class="selected-tag-list">
+                  <view v-for="option in selectedAssignmentResources" :key="option.value" class="selected-tag" @click.stop="removeWorkerMultiOption('assignment', option.value)">
+                    <text>{{ option.text }}</text>
+                    <uni-icons type="closeempty" size="14" color="#64748b" />
+                  </view>
+                </view>
+                <uni-icons type="right" size="18" color="#94a3b8" />
+              </view>
+            </view>
             <template v-if="formMode === 'edit' && !form.range_edit">
               <view class="field-block"><text>班次日期</text><view class="native-time-picker" @click="openScheduleDateTimePicker('shift_date', 'date')">{{ form.shift_date || '选择日期' }}<uni-icons type="right" size="18" color="#94a3b8" /></view></view>
             </template>
@@ -737,7 +752,11 @@ const allWorkersSelected = computed(() => workerIds.value.length > 0 && workerId
 const workerOptions = computed(() => lists.value.workers.map((row) => ({
   text: `${row.worker_code} ${row.worker_name || ''}`.trim(),
   value: row.worker_code,
-})))
+})).filter((option) => {
+  if (activeTab.value !== 'workerShifts' || !form.value.capability_code) return true
+  const worker = lists.value.workers.find((row) => valuesEqual(row.worker_code, option.value))
+  return normalizeWorkerCapabilityCodes(worker?.capability_codes).includes(form.value.capability_code)
+}))
 const shiftOptions = computed(() => lists.value.shifts.map((row) => ({
   text: `${row.shift_code} ${row.shift_name || ''}`.trim(),
   value: row.shift_template_id,
@@ -786,12 +805,14 @@ const selectedAssignmentResources = computed(() => selectedMultiOptions(
   form.value.resource_ids,
 ))
 const optionPickerTitle = computed(() => ({
+  capability: '选择能力',
   worker: '选择人员',
   shift: '选择班次模板',
   workerShift: '选择关联排班',
   source: '选择来源',
 }[optionPickerType.value] || '请选择'))
 const activeOptionList = computed(() => ({
+  capability: [{ text: '全部人员', value: '' }, ...workerCapabilityOptions.value],
   worker: workerOptions.value,
   shift: shiftOptions.value,
   workerShift: workerShiftOptions.value,
@@ -804,6 +825,7 @@ const activeWorkerMultiOptions = computed(() => workerMultiPickerType.value === 
   ? workerCapabilityOptions.value
   : workerMultiPickerType.value === 'assignment' ? assignmentResourceOptions.value : workerDefaultResourceOptions.value)
 const selectedWorkerText = computed(() => optionText(workerOptions.value, form.value.worker_code))
+const selectedCapabilityText = computed(() => optionText(workerCapabilityOptions.value, form.value.capability_code))
 const selectedShiftText = computed(() => optionText(shiftOptions.value, form.value.shift_template_id))
 const selectedWorkerShiftText = computed(() => optionText(workerShiftOptions.value, form.value.worker_shift_id))
 const selectedSourceText = computed(() => optionText(sourceOptions, form.value.source_type))
@@ -815,6 +837,7 @@ function createEmptyForm() {
     worker_name: '',
     team_name: '',
     capability_codes: [],
+    capability_code: '',
     capability_text: '',
     default_resource_ids: [],
     shift_template_id: '',
@@ -1792,7 +1815,9 @@ function removeWorkerMultiOption(type, value) {
 }
 
 function isOptionSelected(option) {
-  const field = optionPickerType.value === 'shift'
+  const field = optionPickerType.value === 'capability'
+    ? 'capability_code'
+    : optionPickerType.value === 'shift'
     ? 'shift_template_id'
     : optionPickerType.value === 'workerShift'
       ? 'worker_shift_id'
@@ -1803,7 +1828,13 @@ function isOptionSelected(option) {
 }
 
 function selectOption(option) {
-  if (optionPickerType.value === 'shift') {
+  if (optionPickerType.value === 'capability') {
+    form.value.capability_code = option.value || ''
+    if (form.value.worker_code && !workerOptions.value.some((item) => valuesEqual(item.value, form.value.worker_code))) {
+      form.value.worker_code = ''
+      form.value.resource_ids = []
+    }
+  } else if (optionPickerType.value === 'shift') {
     form.value.shift_template_id = option.value
     if (activeTab.value === 'workerShifts') syncWorkerShiftEffectiveWindow()
   } else if (optionPickerType.value === 'workerShift') {
@@ -1869,6 +1900,7 @@ function buildPayload() {
     delete payload.end_date
     delete payload.source_type
   }
+  delete payload.capability_code
   if (activeTab.value === 'assignments') {
     payload.resource_ids = normalizeTextList(payload.resource_ids || payload.resource_id)
     payload.resource_id = payload.resource_ids[0] || ''
@@ -2198,6 +2230,7 @@ button::after { border:0; }
 .worker-shift-create-notice :deep(.uni-icons) { flex:none; margin-top:2rpx; }
 .field-block { margin-bottom:16rpx; }
 .field-block > text { display:block; margin-bottom:8rpx; color:#334155; font-size:23rpx; font-weight:800; }
+.field-block > text.field-help { margin:-2rpx 0 8rpx; color:#64748b; font-size:20rpx; font-weight:400; line-height:1.4; }
 .text-input { height:72rpx; padding:0 18rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
 .text-input.remark-input { display:block; width:100%; min-width:0; min-height:160rpx !important; height:160rpx !important; padding:0; line-height:1.45; box-sizing:border-box; overflow:hidden !important; white-space:pre-wrap; word-break:break-all; }
 .text-input.remark-input :deep(.uni-textarea-wrapper) { overflow:hidden; }
