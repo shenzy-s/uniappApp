@@ -23,6 +23,17 @@ test('人员排班编辑继续使用更新接口并刷新列表', () => {
   assert.match(api, /worker-shifts\/range\//)
 })
 
+test('新增人员排班弹窗同步 Web 端能力筛选和对应设备配置', () => {
+  assert.match(page, /人员班组只用于带出默认班次，仍可手工改选其他班次模板。/)
+  assert.match(page, /openOptionPicker\('capability'\)/)
+  assert.match(page, /不选择能力时显示全部人员/)
+  assert.match(page, /<text>对应设备<\/text>/)
+  assert.match(page, /设备按所选人员能力过滤；跨白班、晚班的工序需要分别为两个班次人员绑定同一设备。/)
+  assert.match(page, /openWorkerMultiPicker\('assignment'\)/)
+  assert.match(page, /workerOptions = computed\(\(\) =>[\s\S]*form\.value\.capability_code/)
+  assert.match(page, /delete payload\.capability_code/)
+})
+
 test('人员排班汇总卡支持按 Web 端语义删除该人员全部排班', () => {
   assert.match(page, /@click="removeWorkerShiftGroup\(item\)"/)
   assert.match(page, /:disabled="!item\.worker_shift_ids\?\.length \|\| batchDeletingWorkerShifts"/)

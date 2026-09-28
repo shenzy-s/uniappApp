@@ -175,10 +175,6 @@
                   <text>{{ item.processLabel }}</text>
                 </view>
                 <view class="mold-order-field">
-                  <text>面别明细</text>
-                  <text>{{ item.faceDetail }}</text>
-                </view>
-                <view class="mold-order-field">
                   <text>设备</text>
                   <text>{{ item.resource }}</text>
                 </view>
@@ -1189,7 +1185,6 @@ export default {
         subtitle: `${formatText(pick(row, ['project_code', 'project_no']))} · ${formatText(pick(row, ['mold_code', 'mold_no']))}`,
         processShort: processLabel.slice(0, 1) || '工',
         processLabel,
-        faceDetail: formatText(pick(row, ['face_detail', 'faceDetail', 'face', 'face_name', 'faceName'])),
         resource: formatText(pick(row, ['resource_id', 'resource', 'machine', 'scheduled_resource', 'scheduledResource'])),
         worker: formatText(pick(row, ['assigned_worker_display', 'worker', 'operator', 'operator_name', 'operatorName'])),
         project: formatText(pick(row, ['project_code', 'project_no'])),

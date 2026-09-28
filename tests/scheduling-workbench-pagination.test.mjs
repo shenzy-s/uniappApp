@@ -45,3 +45,11 @@ test('排产工作台模具业务类型默认全部，并提供全部、新模�
   assert.match(page, /const moldBusinessOptions = \[[\s\S]*?\{ label: '全部', value: '' \}[\s\S]*?\{ label: '新模', value: 'new_mold' \}[\s\S]*?\{ label: '修模改模', value: 'repair_modify' \}/)
   assert.match(page, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
 })
+
+test('排产工作台工单列表不显示没有来源的面别明细', () => {
+  const orderFields = page.slice(
+    page.indexOf('<view class="mold-order-fields">'),
+    page.indexOf('<view class="mold-order-actions">')
+  )
+  assert.doesNotMatch(orderFields, /面别明细|item\.faceDetail/)
+})
