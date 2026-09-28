@@ -13607,20 +13607,8 @@ async function openPreplanDialog(section = {}) {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
     if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
-  const approvalMoldGroups = section.variant === 'approval'
-    ? costSheetApprovalMoldGroups(normalizeList(section.rows))
-    : []
-  openedSkippedGroups.value = approvalMoldGroups.flatMap((group) => [
-    group.key,
-    ...group.boardGroups.map((boardGroup) => boardGroup.key)
-  ])
-  const approvalProjectGroups = section.variant === 'approval'
-    ? costSheetApprovalProjectGroups(normalizeList(section.rows))
-    : []
-  openedSkippedGroups.value = Array.from(new Set([
-    ...approvalProjectGroups.map((group) => group.key),
-    ...openedSkippedGroups.value
-  ]))
+  // Keep the approval tree folded initially, matching the management workbench.
+  openedSkippedGroups.value = []
 }
 function closePreplanDialog() {
   if (!preplanDueSubmitting.value) {
@@ -14336,6 +14324,16 @@ function preplanMoldDueOverridesPayload(rows = []) {
     .filter(Boolean)
   return Object.fromEntries(entries)
 }
+function preplanMoldOutsourceDueTimesPayload(rows = []) {
+  const moldDueTimes = new Map()
+  preplanConfirmableDueRows(rows).forEach((row) => {
+    const moldNo = costSheetApprovalGroupMoldNo(row)
+    const dueDate = firstText(preplanOutsourceDueDateMap.value[moldNo])
+    const dueTime = preplanDueTimeText(dueDate)
+    if (moldNo && dueTime) moldDueTimes.set(moldNo, dueTime)
+  })
+  return Object.fromEntries(moldDueTimes)
+}
 function buildPreplanDueItems(rows = []) {
   return normalizeList(rows).flatMap((row) => {
     const preplanOrderId = costSheetPreplanOrderId(row)
@@ -14903,6 +14901,7 @@ async function submitPreplanDueConfirmation() {
     return
   }
   const moldDueOverrides = preplanMoldDueOverridesPayload(rows)
+  const moldOutsourceDueTimes = preplanMoldOutsourceDueTimesPayload(rows)
   const missingOutsourceMolds = preplanOutsourceMoldOptions.value
     .filter((item) => preplanConfirmableDueRows(rows)
       .filter((row) => costSheetApprovalGroupMoldNo(row) === item.moldNo)
@@ -14938,7 +14937,6 @@ async function submitPreplanDueConfirmation() {
   })
   preplanDueSubmitText.value = '批量排程中...'
   try {
-    const defaultDueTime = ''
     const batchId = firstText(activePreplanSection.value?.batchId, activePreplanSection.value?.batch_id) || undefined
     const generatedPreplanCount = numberValue(firstText(activePreplanSection.value?.generatedPreplanCount, activePreplanSection.value?.generated_preplan_count), rows.length)
     const payload = {
@@ -14949,10 +14947,10 @@ async function submitPreplanDueConfirmation() {
       generated_preplan_count: generatedPreplanCount,
       outsourceItems: dueItems,
       outsource_items: dueItems,
-      plannedDueTime: defaultDueTime,
-      planned_due_time: defaultDueTime,
       moldDueOverrides,
       mold_due_overrides: moldDueOverrides,
+      moldOutsourceDueTimes,
+      mold_outsource_due_times: moldOutsourceDueTimes,
       formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
       formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
       comment: '移动端排产人员确认审批并批量排程',
@@ -16609,6 +16607,7 @@ onUnload(() => {
 .preplan-mini-footer { padding:16rpx 24rpx; border-top:1rpx solid #e2e8f0; display:flex; justify-content:flex-end; gap:12rpx; }
 .preplan-mini-footer button { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; font-weight:900; line-height:48rpx; }
 .preplan-mini-footer button.active { border-color:#2563eb; background:#2563eb; color:#fff; }
+.preplan-mini-footer .app-refresh-button { display:inline-flex; align-items:center; justify-content:center; gap:8rpx; line-height:1; }
 .preplan-skip-group { margin-bottom:12rpx; }
 .preplan-skip-group + .preplan-skip-group { margin-top:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }

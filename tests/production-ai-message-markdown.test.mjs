@@ -130,7 +130,32 @@ test('mobile formal scheduling confirms outsource due dates per mold like the ma
   assert.match(source, /const preplanOutsourceDueDateMap = ref\(\{\}\)/)
   assert.match(source, /function preplanOutsourceMoldOptionsForRows/)
   assert.match(source, /function effectivePreplanDueDate[\s\S]*preplanOutsourceDueDateForRow/)
+  assert.match(source, /function preplanMoldOutsourceDueTimesPayload[\s\S]*preplanDueTimeText\(dueDate\)/)
+  const approvalSubmit = source.slice(
+    source.indexOf('async function submitPreplanDueConfirmation'),
+    source.indexOf('function toggleSkippedGroup')
+  )
+  assert.doesNotMatch(approvalSubmit, /plannedDueTime: ''|planned_due_time: ''/)
+  assert.match(approvalSubmit, /moldOutsourceDueTimes,[\s\S]*mold_outsource_due_times: moldOutsourceDueTimes/)
   assert.match(source, /请先设置委外交期：\$\{missingOutsourceMolds\.slice\(0, 3\)\.join\('、'\)\}/)
+})
+
+test('mobile formal scheduling keeps the approval list folded by default like the management workbench', () => {
+  const dialogOpen = source.slice(
+    source.indexOf('async function openPreplanDialog'),
+    source.indexOf('function closePreplanDialog')
+  )
+  assert.match(dialogOpen, /Keep the approval tree folded initially[\s\S]*openedSkippedGroups\.value = \[\]/)
+  assert.doesNotMatch(dialogOpen, /approvalMoldGroups\.flatMap/)
+})
+
+test('mold due refresh action centers its icon and label', () => {
+  const moldDueDialog = source.slice(
+    source.indexOf('<uni-popup ref="preplanMoldDueDialog"'),
+    source.indexOf('<uni-popup ref="preplanMaterialReminderDialog"')
+  )
+  assert.match(moldDueDialog, /class="active app-refresh-button"[\s\S]*确认并刷新建议/)
+  assert.match(source, /\.preplan-mini-footer \.app-refresh-button \{ display:inline-flex; align-items:center; justify-content:center; gap:8rpx; line-height:1; \}/)
 })
 
 test('mobile cost sheet outsource errors stay in the dialog footer like web', () => {
