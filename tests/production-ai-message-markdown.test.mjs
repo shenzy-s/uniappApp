@@ -93,6 +93,31 @@ test('mobile cost sheet auto preplan matches web mold due guard and payload', ()
   assert.match(plannerApi, /preplanGranularity: options\.preplanGranularity \|\| options\.preplan_granularity \|\| 'operation'/)
 })
 
+test('cost sheet due time stays empty until a date is selected', () => {
+  assert.match(source, /const costSheetDueDate = ref\(''\)/)
+  assert.match(source, /const costSheetDueTime = ref\(''\)/)
+  const dueHandlers = source.slice(
+    source.indexOf('function costSheetMoldDueValue'),
+    source.indexOf('function costSheetMoldSelectableItems')
+  )
+  assert.doesNotMatch(dueHandlers, /costSheetPlannedDueTimeText\(\)/)
+  assert.match(dueHandlers, /function costSheetSetMoldDueDate[\s\S]*costSheetDueTimePart\(current\) \|\| currentTimeText\(\)/)
+  assert.match(dueHandlers, /function costSheetSetOutsourceDueDate[\s\S]*costSheetDueTimePart\(current\) \|\| currentTimeText\(\)/)
+})
+
+test('mobile cost sheet part outsource uses the management receipt message and widget', () => {
+  const outsourceHandler = source.slice(
+    source.indexOf('async function launchSelectedCostSheetOutsource'),
+    source.indexOf('function costSheetVisibleColumns', source.indexOf('async function launchSelectedCostSheetOutsource'))
+  )
+  assert.match(outsourceHandler, /提前零件委外已发送 \$\{submittedCount\}\/\$\{selectedCount\} 个，已按模具号生成 \$\{projectCount\} 个委外项目/)
+  assert.match(outsourceHandler, /type: 'scheduling\.cost_sheet\.part_outsource_receipt'/)
+  assert.match(outsourceHandler, /label: '发送零件'/)
+  assert.match(outsourceHandler, /label: '委外项目'/)
+  assert.match(outsourceHandler, /label: '查看发送的委外数据'/)
+  assert.match(source, /production\.cost_sheet\.part_outsource_receipt\.open/)
+})
+
 test('mobile cost sheet outsource errors stay in the dialog footer like web', () => {
   assert.match(source, /v-if="costSheetOutsourceError" class="preview-dialog-error"/)
   const outsourceHandler = source.slice(

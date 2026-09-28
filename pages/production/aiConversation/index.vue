@@ -3237,8 +3237,10 @@ const costSheetOutsourceSearch = ref({ projectNo: '', moldNo: '', part: '' })
 const costSheetPartOutsourceDueTimes = ref({})
 const costSheetMoldDueTimes = ref({})
 const costSheetDueDialog = ref(null)
-const costSheetDueDate = ref(todayDateText())
-const costSheetDueTime = ref(currentTimeText())
+// Keep the optional batch-level due time empty until the user explicitly sets it.
+// Per-mold due fields must not inherit the time at which the dialog was opened.
+const costSheetDueDate = ref('')
+const costSheetDueTime = ref('')
 const costSheetPreplanGranularity = ref('operation')
 const costSheetLaunching = ref(false)
 const costSheetDueTimesSaving = ref(false)
@@ -4890,8 +4892,8 @@ function confirmCostSheetPreplanOptions() {
 function requestCostSheetPreplanOptions() {
   costSheetDueResolver?.(null)
   costSheetDueResolver = null
-  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
-  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
+  costSheetDueDate.value = ''
+  costSheetDueTime.value = ''
   costSheetPreplanGranularity.value = 'operation'
   return new Promise((resolve) => {
     costSheetDueResolver = resolve
@@ -11277,6 +11279,11 @@ async function submitAwardConfirm() {
 async function handleWidgetAction(action = {}, source = 'primary') {
   const actionType = firstText(action.actionType, action.action_type, action.type, action.action)
   const prompt = firstText(action.prompt, action.description)
+  if (actionType === 'production.cost_sheet.part_outsource_receipt.open') {
+    if (activeCostSheetPreview.value?.inspectionItems?.length) openCostSheetPreview(activeCostSheetPreview.value)
+    else uni.showToast({ title: '当前会话没有可查看的委外明细', icon: 'none' })
+    return
+  }
   if (isCostSheetDirectorySelectorOpenAction(action)) {
     await openCostSheetDirectoryDialog()
     return
@@ -12097,8 +12104,8 @@ function openCostSheetPreview(preview = {}) {
   costSheetPartOutsourceDueTimes.value = record(preview.partOutsourceDueTimes || preview.part_outsource_due_times) || {}
   costSheetMoldDueTimes.value = costSheetPreviewMoldDueTimes(preview)
   costSheetDueTimesConfirmed.value = Boolean(firstText(preview.outsourceDueConfirmedAt, preview.outsource_due_confirmed_at))
-  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
-  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
+  costSheetDueDate.value = ''
+  costSheetDueTime.value = ''
   costSheetPreviewDialog.value?.open?.()
 }
 function costSheetDirectoryData(response = {}) {
@@ -12304,8 +12311,7 @@ function costSheetPartOutsourceDueValue(mold = {}) {
   const firstItem = normalizeList(mold.items)[0] || {}
   return firstText(
     costSheetPartOutsourceDueTimes.value[firstText(mold.moldNo)],
-    costSheetPartOutsourceDueTimes.value[costSheetPartKey(firstItem)],
-    costSheetPlannedDueTimeText()
+    costSheetPartOutsourceDueTimes.value[costSheetPartKey(firstItem)]
   )
 }
 function costSheetDueDatePart(value = '') {
@@ -12321,7 +12327,7 @@ function costSheetSetMoldDueDate(mold = {}, event = {}) {
   if (!key) return
   const date = event?.detail?.value || ''
   const current = costSheetMoldDueValue(mold)
-  const time = costSheetDueTimePart(current) || '23:59'
+  const time = costSheetDueTimePart(current) || currentTimeText()
   costSheetMoldDueTimes.value = { ...costSheetMoldDueTimes.value, [key]: date ? `${date} ${time}:00` : '' }
   costSheetDueTimesConfirmed.value = false
   persistCostSheetMoldDueTimes()
@@ -12353,7 +12359,7 @@ function costSheetSetOutsourceDueDate(mold = {}, event = {}) {
   if (!key) return
   const date = event?.detail?.value || ''
   const current = costSheetPartOutsourceDueValue(mold)
-  const time = costSheetDueTimePart(current) || costSheetDueTime.value || currentTimeText()
+  const time = costSheetDueTimePart(current) || currentTimeText()
   costSheetPartOutsourceDueTimes.value = { ...costSheetPartOutsourceDueTimes.value, [key]: date ? `${date} ${time}:00` : '' }
   costSheetDueTimesConfirmed.value = false
 }
@@ -12362,7 +12368,7 @@ function costSheetSetOutsourceDueTime(mold = {}, event = {}) {
   if (!key) return
   const time = event?.detail?.value || ''
   const current = costSheetPartOutsourceDueValue(mold)
-  const date = costSheetDueDatePart(current) || costSheetDueDate.value || todayDateText()
+  const date = costSheetDueDatePart(current) || todayDateText()
   costSheetPartOutsourceDueTimes.value = { ...costSheetPartOutsourceDueTimes.value, [key]: time ? `${date} ${time}:00` : '' }
   costSheetDueTimesConfirmed.value = false
 }
@@ -12584,9 +12590,36 @@ async function launchSelectedCostSheetOutsource() {
     messages.value = messages.value.map((message) => (
       message.costSheetPreview === previousPreview ? { ...message, costSheetPreview: updatedPreview } : message
     ))
+    const launchResult = record(responseData.result?.launchResult) || record(responseData.result) || {}
+    const report = record(responseData.result?.report) || {}
+    const projectCount = numberValue(
+      launchResult.projectCount
+        ?? report.projectCount
+        ?? (Array.isArray(launchResult.projects) ? launchResult.projects.length : 0),
+      0
+    )
+    const submittedCount = submittedKeys.length || costSheetSelectedPartKeys.value.length
+    const selectedCount = costSheetSelectedPartKeys.value.length
+    const receiptMessage = `提前零件委外已发送 ${submittedCount}/${selectedCount} 个，已按模具号生成 ${projectCount} 个委外项目。点击消息卡片查看发送的委外数据和生成的委外项目内容。`
     await persistAssistantMessage(
-      firstText(responseData.message, responseData.msg, `已发送 ${submittedKeys.length || costSheetSelectedPartKeys.value.length} 个零件的提前委外数据。`),
-      { id: `cost-sheet-part-outsource-${uploadId}-${Date.now()}` }
+      receiptMessage,
+      {
+        id: `cost-sheet-part-outsource-${uploadId}-${Date.now()}`,
+        widgets: [{
+          type: 'scheduling.cost_sheet.part_outsource_receipt',
+          title: '提前零件委外回执',
+          subtitle: `已发送 ${submittedCount}/${selectedCount} 个零件，按模具号生成 ${projectCount} 个委外项目`,
+          stats: [
+            { label: '发送零件', value: `${submittedCount}/${selectedCount}` },
+            { label: '委外项目', value: projectCount }
+          ],
+          actions: [{
+            label: '查看发送的委外数据',
+            actionType: 'production.cost_sheet.part_outsource_receipt.open'
+          }],
+          data: { receipt: responseData }
+        }]
+      }
     )
     closeCostSheetPreview()
     toast.showSuccessToast('已发送提前零件委外')
