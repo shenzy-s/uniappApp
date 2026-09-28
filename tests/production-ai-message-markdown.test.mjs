@@ -93,6 +93,71 @@ test('mobile cost sheet auto preplan matches web mold due guard and payload', ()
   assert.match(plannerApi, /preplanGranularity: options\.preplanGranularity \|\| options\.preplan_granularity \|\| 'operation'/)
 })
 
+test('cost sheet due time stays empty until a date is selected', () => {
+  assert.match(source, /const costSheetDueDate = ref\(''\)/)
+  assert.match(source, /const costSheetDueTime = ref\(''\)/)
+  const dueHandlers = source.slice(
+    source.indexOf('function costSheetMoldDueValue'),
+    source.indexOf('function costSheetMoldSelectableItems')
+  )
+  assert.doesNotMatch(dueHandlers, /costSheetPlannedDueTimeText\(\)/)
+  assert.match(dueHandlers, /function costSheetSetMoldDueDate[\s\S]*costSheetDueTimePart\(current\) \|\| currentTimeText\(\)/)
+  assert.match(dueHandlers, /function costSheetSetOutsourceDueDate[\s\S]*costSheetDueTimePart\(current\) \|\| currentTimeText\(\)/)
+})
+
+test('mobile cost sheet part outsource uses the management receipt message and widget', () => {
+  const outsourceHandler = source.slice(
+    source.indexOf('async function launchSelectedCostSheetOutsource'),
+    source.indexOf('function costSheetVisibleColumns', source.indexOf('async function launchSelectedCostSheetOutsource'))
+  )
+  assert.match(outsourceHandler, /提前零件委外已发送 \$\{submittedCount\}\/\$\{selectedCount\} 个，已按模具号生成 \$\{projectCount\} 个委外项目/)
+  assert.match(outsourceHandler, /type: 'scheduling\.cost_sheet\.part_outsource_receipt'/)
+  assert.match(outsourceHandler, /label: '发送零件'/)
+  assert.match(outsourceHandler, /label: '委外项目'/)
+  assert.match(outsourceHandler, /label: '查看发送的委外数据'/)
+  assert.match(source, /production\.cost_sheet\.part_outsource_receipt\.open/)
+})
+
+test('mobile formal scheduling confirms outsource due dates per mold like the management workbench', () => {
+  const approvalDialog = source.slice(
+    source.indexOf('<view v-else-if="activePreplanSection.variant === \'approval\'" class="preplan-dialog-section">'),
+    source.indexOf('<view v-if="preplanDueTaskFailureText(preplanDueTask)"')
+  )
+  assert.match(approvalDialog, /模具号/)
+  assert.match(approvalDialog, /:range="preplanOutsourceMoldLabels"/)
+  assert.match(approvalDialog, /changePreplanOutsourceMold/)
+  assert.match(approvalDialog, /changePreplanOutsourceDueDate/)
+  assert.match(source, /const preplanOutsourceDueDateMap = ref\(\{\}\)/)
+  assert.match(source, /function preplanOutsourceMoldOptionsForRows/)
+  assert.match(source, /function effectivePreplanDueDate[\s\S]*preplanOutsourceDueDateForRow/)
+  assert.match(source, /function preplanMoldOutsourceDueTimesPayload[\s\S]*preplanDueTimeText\(dueDate\)/)
+  const approvalSubmit = source.slice(
+    source.indexOf('async function submitPreplanDueConfirmation'),
+    source.indexOf('function toggleSkippedGroup')
+  )
+  assert.doesNotMatch(approvalSubmit, /plannedDueTime: ''|planned_due_time: ''/)
+  assert.match(approvalSubmit, /moldOutsourceDueTimes,[\s\S]*mold_outsource_due_times: moldOutsourceDueTimes/)
+  assert.match(source, /请先设置委外交期：\$\{missingOutsourceMolds\.slice\(0, 3\)\.join\('、'\)\}/)
+})
+
+test('mobile formal scheduling keeps the approval list folded by default like the management workbench', () => {
+  const dialogOpen = source.slice(
+    source.indexOf('async function openPreplanDialog'),
+    source.indexOf('function closePreplanDialog')
+  )
+  assert.match(dialogOpen, /Keep the approval tree folded initially[\s\S]*openedSkippedGroups\.value = \[\]/)
+  assert.doesNotMatch(dialogOpen, /approvalMoldGroups\.flatMap/)
+})
+
+test('mold due refresh action centers its icon and label', () => {
+  const moldDueDialog = source.slice(
+    source.indexOf('<uni-popup ref="preplanMoldDueDialog"'),
+    source.indexOf('<uni-popup ref="preplanMaterialReminderDialog"')
+  )
+  assert.match(moldDueDialog, /class="active app-refresh-button"[\s\S]*确认并刷新建议/)
+  assert.match(source, /\.preplan-mini-footer \.app-refresh-button \{ display:inline-flex; align-items:center; justify-content:center; gap:8rpx; line-height:1; \}/)
+})
+
 test('mobile cost sheet outsource errors stay in the dialog footer like web', () => {
   assert.match(source, /v-if="costSheetOutsourceError" class="preview-dialog-error"/)
   const outsourceHandler = source.slice(

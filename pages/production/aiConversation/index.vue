@@ -235,7 +235,7 @@
             <view class="avatar"><text>{{ message.role === 'user' ? '我' : 'AI' }}</text></view>
             <view :class="['bubble-wrap', messageHasWideCard(message) ? 'has-wide-card' : '']">
               <view class="message-meta">
-                <text>{{ message.role === 'user' ? '排产人员' : '排产助手' }}</text>
+                <text>{{ message.role === 'user' ? '排产人员' : (message.meta || '排产助手') }}</text>
                 <text>{{ formatTime(message.createdAt) }}</text>
               </view>
               <view :class="['bubble', messageHasWideCard(message) ? 'has-wide-card' : '']">
@@ -2071,8 +2071,8 @@
               <text>已选 {{ costSheetSelectedPartKeys.length }} 个零件 · 涉及 {{ costSheetSelectedMoldNos.length }} 个模具 · {{ costSheetDueSummary }}</text>
             </view>
             <view class="preview-dialog-actions">
-              <button :disabled="costSheetLaunching || !costSheetCanLaunchPreplan(activeCostSheetPreview)" @click="launchCostSheetAutoPreplan(activeCostSheetPreview)">自动预排产</button>
-              <button class="primary" :disabled="!costSheetSelectedPartKeys.length || costSheetLaunching" @click="launchSelectedCostSheetOutsource">委外</button>
+              <button :disabled="costSheetLaunching || costSheetDueTimesSaving" @click="confirmCostSheetDueTimes">{{ costSheetDueTimesSaving ? '保存中...' : '确认交期' }}</button>
+              <button class="primary" :disabled="!costSheetSelectedPartKeys.length || !costSheetDueTimesConfirmed || costSheetLaunching || costSheetDueTimesSaving" @click="launchSelectedCostSheetOutsource">委外（{{ costSheetSelectedPartKeys.length }}）</button>
             </view>
           </view>
         </view>
@@ -2118,7 +2118,8 @@
       <view class="preplan-dialog">
         <view class="preplan-dialog-head">
           <view>
-            <text class="preplan-dialog-kicker">{{ activePreplanSection.variant === 'session' ? '与预排产工作台共用同一结果' : '排产工具' }}</text>
+            <text v-if="activePreplanSection.variant === 'session'" class="preplan-dialog-kicker">与预排产工作台共用同一结果</text>
+            <text v-else-if="activePreplanSection.variant !== 'approval'" class="preplan-dialog-kicker">排产工具</text>
             <text class="preplan-dialog-title">{{ activePreplanSection.title || '预排产明细' }}</text>
           </view>
           <button class="preplan-dialog-close" @click="closePreplanDialog">
@@ -2267,16 +2268,31 @@
             <view v-if="preplanDueOpen" class="preplan-due-panel">
               <view class="preplan-due-field-head">
                 <text>委外交期 <text class="preplan-required-mark">*</text></text>
-                <text>必填；应用于本次确认的全部委外工单</text>
+                <text>按模具分别设置</text>
               </view>
-              <picker mode="date" :value="preplanDefaultDueDate" @change="changePreplanDefaultDueDate">
-                <view :class="preplanDefaultDueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
-                  {{ preplanDefaultDueDate || '年 / 月 / 日' }}
+              <view class="preplan-due-picker-grid">
+                <view class="preplan-due-picker-field">
+                  <text>模具号</text>
+                  <picker mode="selector" :range="preplanOutsourceMoldLabels" :value="preplanOutsourceMoldIndex" @change="changePreplanOutsourceMold">
+                    <view :class="preplanSelectedOutsourceMoldNo ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                      {{ preplanSelectedOutsourceMoldNo || '请选择模具号' }}
+                    </view>
+                  </picker>
                 </view>
-              </picker>
-              <button class="preplan-due-clear" :disabled="!preplanDefaultDueDate" @click="setPreplanDefaultDueDate('')">清空</button>
+                <view class="preplan-due-picker-field">
+                  <text>委外交期</text>
+                  <picker mode="date" :value="preplanSelectedOutsourceDueDate" :start="todayDateText()" :end="preplanSelectedOutsourceMoldDueDate || undefined" :disabled="!preplanSelectedOutsourceMoldNo" @change="changePreplanOutsourceDueDate">
+                    <view :class="preplanSelectedOutsourceDueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                      {{ preplanSelectedOutsourceDueDate || '年 / 月 / 日' }}
+                    </view>
+                  </picker>
+                </view>
+              </view>
+              <button class="preplan-due-clear" :disabled="!preplanSelectedOutsourceDueDate" @click="clearPreplanOutsourceDueDate">清空</button>
               <text class="preplan-due-project-hint">
-                无委外项时自动使用项目交期 {{ activePreplanSection.projectDueDate || '（未设置）' }}；有委外项时请单独填写委外交期。
+                {{ preplanSelectedOutsourceMoldNo
+                  ? `可选范围：${todayDateText()} 至 ${preplanSelectedOutsourceMoldDueDate || '请先设置该模具交期'}；委外交期不能晚于模具交期。`
+                  : '请选择需要委外的模具后设置交期；未选择委外零件将按内制流程转正式排产。' }}
               </text>
             </view>
             <view v-if="preplanDueTaskFailureText(preplanDueTask)" class="preplan-due-failure">
@@ -2369,7 +2385,7 @@
                 <view class="preplan-approval-group-head" @click="toggleSkippedGroup(projectGroup.key)">
                   <view>
                     <text>项目号：{{ projectGroup.projectNo }}</text>
-                    <text>{{ projectGroup.moldGroups.length }} 个模具 · {{ projectGroup.rows.length }} 个预排产工单</text>
+                    <text>{{ projectGroup.moldGroups.length }} 个模具 · {{ projectGroup.workOrderCount || projectGroup.rows.length }} 个预排产工单</text>
                   </view>
                   <view>
                     <uni-icons :type="openedSkippedGroups.includes(projectGroup.key) ? 'up' : 'down'" size="15" color="#2563eb" />
@@ -2384,7 +2400,7 @@
                     <view class="preplan-approval-mold-head" @click="toggleSkippedGroup(moldGroup.key)">
                       <view>
                         <text>模具号：{{ moldGroup.moldNo }}</text>
-                        <text>{{ moldGroup.rows.length }} 个预排产工单</text>
+                        <text>{{ moldGroup.workOrderCount || moldGroup.rows.length }} 个预排产工单</text>
                       </view>
                       <view>
                         <text>交期：{{ preplanMoldDueDate(moldGroup) || '未设置' }}</text>
@@ -3237,10 +3253,14 @@ const costSheetOutsourceSearch = ref({ projectNo: '', moldNo: '', part: '' })
 const costSheetPartOutsourceDueTimes = ref({})
 const costSheetMoldDueTimes = ref({})
 const costSheetDueDialog = ref(null)
-const costSheetDueDate = ref(todayDateText())
-const costSheetDueTime = ref(currentTimeText())
+// Keep the optional batch-level due time empty until the user explicitly sets it.
+// Per-mold due fields must not inherit the time at which the dialog was opened.
+const costSheetDueDate = ref('')
+const costSheetDueTime = ref('')
 const costSheetPreplanGranularity = ref('operation')
 const costSheetLaunching = ref(false)
+const costSheetDueTimesSaving = ref(false)
+const costSheetDueTimesConfirmed = ref(false)
 const costSheetOutsourceError = ref('')
 const costSheetPreplanGranularityOptions = [
   { label: '按面别', value: 'face' },
@@ -3268,6 +3288,8 @@ const preplanSessionRequestToken = ref(0)
 const preplanDueOpen = ref(false)
 const preplanDefaultDueDate = ref('')
 const preplanDueDateMap = ref({})
+const preplanOutsourceDueDateMap = ref({})
+const preplanSelectedOutsourceMoldNo = ref('')
 const preplanMoldDueEditor = ref({ moldNo: '', dueDate: '' })
 const preplanMoldDueRefreshing = ref(false)
 const preplanOperationSelectionMap = ref({})
@@ -3753,10 +3775,19 @@ const filteredApprovalPreplanRows = computed(() => {
     return true
   })
 })
-const activeApprovalMoldGroups = computed(() => costSheetApprovalMoldGroups(filteredApprovalPreplanRows.value))
-const activeApprovalProjectGroups = computed(() => costSheetApprovalProjectGroups(filteredApprovalPreplanRows.value))
+const activeApprovalMoldGroups = computed(() => costSheetApprovalMoldGroups(filteredApprovalPreplanRows.value, activePreplanRows.value))
+const activeApprovalProjectGroups = computed(() => costSheetApprovalProjectGroups(filteredApprovalPreplanRows.value, activePreplanRows.value))
 const activeApprovalDisplayedRowCount = computed(() => filteredApprovalPreplanRows.value.length)
 const activeApprovalTotalRowCount = computed(() => activeApprovalDisplayedRows.value.length)
+const preplanOutsourceMoldOptions = computed(() => preplanOutsourceMoldOptionsForRows(preplanActionableDueRows(activePreplanRows.value)))
+const preplanOutsourceMoldLabels = computed(() => preplanOutsourceMoldOptions.value.map((item) => item.moldNo))
+const preplanOutsourceMoldIndex = computed(() => Math.max(0, preplanOutsourceMoldLabels.value.indexOf(preplanSelectedOutsourceMoldNo.value)))
+const preplanSelectedOutsourceMoldDueDate = computed(() => (
+  preplanOutsourceMoldOptions.value.find((item) => item.moldNo === preplanSelectedOutsourceMoldNo.value)?.moldDueDate || ''
+))
+const preplanSelectedOutsourceDueDate = computed(() => (
+  firstText(preplanOutsourceDueDateMap.value[preplanSelectedOutsourceMoldNo.value])
+))
 const preplanApprovalFilterIndex = computed(() => Math.max(preplanApprovalFilterOptions.findIndex((option) => option.value === preplanApprovalPartFilter.value), 0))
 const preplanApprovalFilterLabel = computed(() => preplanApprovalFilterOptions[preplanApprovalFilterIndex.value]?.label || '全部零件')
 const preplanAddRows = computed(() => activePreplanRows.value.filter((row) => costSheetPreplanOperations(row).length > 0))
@@ -3777,9 +3808,8 @@ const canSubmitPreplanDue = computed(() => {
   if (!rows.length) return false
   const actionableRows = preplanActionableDueRows(rows)
   if (!actionableRows.length) return false
-  const needsDueDate = actionableRows.some((row) => costSheetSelectedOutsourceItems(row).length > 0)
-  const hasMoldDueOverrides = Object.keys(preplanMoldDueOverridesPayload(actionableRows)).length > 0
-  return !needsDueDate || Boolean(preplanDefaultDueDate.value) || hasMoldDueOverrides
+  const outsourceRows = preplanConfirmableDueRows(actionableRows)
+  return !outsourceRows.length || outsourceRows.every((row) => Boolean(effectivePreplanDueDate(row)))
 })
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
@@ -3822,7 +3852,8 @@ const costSheetSelectedMoldNos = computed(() => Array.from(new Set(
 const costSheetDueSummary = computed(() => {
   if (!costSheetSelectedMoldNos.value.length) return '尚未选择零件'
   const missing = costSheetSelectedMoldNos.value.filter((moldNo) => !firstText(costSheetMoldDueTimes.value[moldNo]))
-  return missing.length ? `${missing.length} 个模具尚未设置交期` : '全部模具已设置交期'
+  if (missing.length) return `${missing.length} 个模具尚未设置交期`
+  return costSheetDueTimesConfirmed.value ? '交期已确认并落库' : '请先确认交期，落库后才可委外'
 })
 const filteredInspectionTopLevelItems = computed(() => {
   const query = costSheetOutsourceSearch.value || {}
@@ -4887,8 +4918,8 @@ function confirmCostSheetPreplanOptions() {
 function requestCostSheetPreplanOptions() {
   costSheetDueResolver?.(null)
   costSheetDueResolver = null
-  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
-  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
+  costSheetDueDate.value = ''
+  costSheetDueTime.value = ''
   costSheetPreplanGranularity.value = 'operation'
   return new Promise((resolve) => {
     costSheetDueResolver = resolve
@@ -5249,6 +5280,7 @@ function appendAssistantMessage(content, options = {}) {
     id: options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     role: 'assistant',
     content,
+    meta: options.meta,
     createdAt: new Date().toISOString(),
     widgets: options.widgets || [],
     uiActions: options.uiActions || options.ui_actions || []
@@ -5282,11 +5314,13 @@ async function persistAssistantMessage(content, options = {}) {
   const id = options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const widgets = options.widgets || []
   const uiActions = options.uiActions || options.ui_actions || []
+  const meta = options.meta || ''
   if (sessionId.value) {
     const res = await productionPlannerAiConversationApi.persistLocalMessage(sessionId.value, {
       id,
       role: 'assistant',
       content,
+      meta,
       widgets,
       uiActions
     })
@@ -5304,7 +5338,7 @@ async function persistAssistantMessage(content, options = {}) {
       return id
     }
   }
-  return appendAssistantMessage(content, { id, widgets, uiActions })
+  return appendAssistantMessage(content, { id, meta, widgets, uiActions })
 }
 function removeLocalMessage(messageId) {
   if (!messageId) return
@@ -11271,6 +11305,11 @@ async function submitAwardConfirm() {
 async function handleWidgetAction(action = {}, source = 'primary') {
   const actionType = firstText(action.actionType, action.action_type, action.type, action.action)
   const prompt = firstText(action.prompt, action.description)
+  if (actionType === 'production.cost_sheet.part_outsource_receipt.open') {
+    if (activeCostSheetPreview.value?.inspectionItems?.length) openCostSheetPreview(activeCostSheetPreview.value)
+    else uni.showToast({ title: '当前会话没有可查看的委外明细', icon: 'none' })
+    return
+  }
   if (isCostSheetDirectorySelectorOpenAction(action)) {
     await openCostSheetDirectoryDialog()
     return
@@ -11774,6 +11813,7 @@ function normalizeCostSheetPreview(response = {}, fallbackFileName = '核算清�
     partOutsourceSubmittedDetails: normalizeList(workflow.partOutsourceSubmittedDetails || workflow.part_outsource_submitted_details || source.partOutsourceSubmittedDetails || source.part_outsource_submitted_details),
     partOutsourceDueTimes: record(workflow.partOutsourceDueTimes || workflow.part_outsource_due_times || source.partOutsourceDueTimes || source.part_outsource_due_times) || {},
     moldDueTimes: record(workflow.moldDueTimes || workflow.mold_due_times || source.moldDueTimes || source.mold_due_times) || {},
+    outsourceDueConfirmedAt: firstText(workflow.outsourceDueConfirmedAt, workflow.outsource_due_confirmed_at, source.outsourceDueConfirmedAt, source.outsource_due_confirmed_at),
     summary: record(source.summary) || record(source.totals) || record(sheets[0]?.summary) || {},
     sheets
   }
@@ -12088,9 +12128,10 @@ function openCostSheetPreview(preview = {}) {
   expandedCostSheetSharedPartKeys.value = []
   costSheetOutsourceSearch.value = { projectNo: '', moldNo: '', part: '' }
   costSheetPartOutsourceDueTimes.value = record(preview.partOutsourceDueTimes || preview.part_outsource_due_times) || {}
-  costSheetMoldDueTimes.value = record(preview.moldDueTimes || preview.mold_due_times) || {}
-  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
-  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
+  costSheetMoldDueTimes.value = costSheetPreviewMoldDueTimes(preview)
+  costSheetDueTimesConfirmed.value = Boolean(firstText(preview.outsourceDueConfirmedAt, preview.outsource_due_confirmed_at))
+  costSheetDueDate.value = ''
+  costSheetDueTime.value = ''
   costSheetPreviewDialog.value?.open?.()
 }
 function costSheetDirectoryData(response = {}) {
@@ -12296,8 +12337,7 @@ function costSheetPartOutsourceDueValue(mold = {}) {
   const firstItem = normalizeList(mold.items)[0] || {}
   return firstText(
     costSheetPartOutsourceDueTimes.value[firstText(mold.moldNo)],
-    costSheetPartOutsourceDueTimes.value[costSheetPartKey(firstItem)],
-    costSheetPlannedDueTimeText()
+    costSheetPartOutsourceDueTimes.value[costSheetPartKey(firstItem)]
   )
 }
 function costSheetDueDatePart(value = '') {
@@ -12313,8 +12353,9 @@ function costSheetSetMoldDueDate(mold = {}, event = {}) {
   if (!key) return
   const date = event?.detail?.value || ''
   const current = costSheetMoldDueValue(mold)
-  const time = costSheetDueTimePart(current) || '23:59'
+  const time = costSheetDueTimePart(current) || currentTimeText()
   costSheetMoldDueTimes.value = { ...costSheetMoldDueTimes.value, [key]: date ? `${date} ${time}:00` : '' }
+  costSheetDueTimesConfirmed.value = false
   persistCostSheetMoldDueTimes()
 }
 function costSheetSetMoldDueTime(mold = {}, event = {}) {
@@ -12324,6 +12365,7 @@ function costSheetSetMoldDueTime(mold = {}, event = {}) {
   const current = costSheetMoldDueValue(mold)
   const date = costSheetDueDatePart(current) || todayDateText()
   costSheetMoldDueTimes.value = { ...costSheetMoldDueTimes.value, [key]: time ? `${date} ${time}:00` : '' }
+  costSheetDueTimesConfirmed.value = false
   persistCostSheetMoldDueTimes()
 }
 function persistCostSheetMoldDueTimes() {
@@ -12343,16 +12385,18 @@ function costSheetSetOutsourceDueDate(mold = {}, event = {}) {
   if (!key) return
   const date = event?.detail?.value || ''
   const current = costSheetPartOutsourceDueValue(mold)
-  const time = costSheetDueTimePart(current) || costSheetDueTime.value || currentTimeText()
+  const time = costSheetDueTimePart(current) || currentTimeText()
   costSheetPartOutsourceDueTimes.value = { ...costSheetPartOutsourceDueTimes.value, [key]: date ? `${date} ${time}:00` : '' }
+  costSheetDueTimesConfirmed.value = false
 }
 function costSheetSetOutsourceDueTime(mold = {}, event = {}) {
   const key = firstText(mold.moldNo)
   if (!key) return
   const time = event?.detail?.value || ''
   const current = costSheetPartOutsourceDueValue(mold)
-  const date = costSheetDueDatePart(current) || costSheetDueDate.value || todayDateText()
+  const date = costSheetDueDatePart(current) || todayDateText()
   costSheetPartOutsourceDueTimes.value = { ...costSheetPartOutsourceDueTimes.value, [key]: time ? `${date} ${time}:00` : '' }
+  costSheetDueTimesConfirmed.value = false
 }
 function costSheetMoldSelectableItems(mold = {}) {
   return costSheetInspectionItemsIncludingSharedChildren(mold.items).filter((item) => !costSheetSubmittedPartKeySet.value.has(costSheetPartKey(item)))
@@ -12395,9 +12439,92 @@ function toggleCostSheetInspectionMold(key) {
   toggleCostSheetCollapsedKey(collapsedCostSheetMoldKeys, key)
   expandedCostSheetPartKey.value = ''
 }
+function costSheetDueConfirmationPayload() {
+  const items = activeInspectionItems.value
+  const moldDueTimes = {}
+  const partOutsourceDueTimes = {}
+  const missingMolds = []
+  const missingParts = []
+  const invalidMolds = []
+  const plannedDueTime = costSheetPlannedDueTimeText()
+  const moldNos = Array.from(new Set(items.map((item) => firstText(item.moldNo)).filter(Boolean)))
+
+  moldNos.forEach((moldNo) => {
+    const moldDueTime = firstText(costSheetMoldDueTimes.value[moldNo])
+    if (!moldDueTime) missingMolds.push(moldNo)
+    else moldDueTimes[moldNo] = moldDueTime
+  })
+  items.forEach((item) => {
+    const partKey = costSheetPartKey(item)
+    const moldNo = firstText(item.moldNo)
+    const outsourceDueTime = firstText(
+      costSheetPartOutsourceDueTimes.value[partKey],
+      costSheetPartOutsourceDueTimes.value[moldNo],
+      plannedDueTime
+    )
+    const moldDueTime = firstText(costSheetMoldDueTimes.value[moldNo])
+    if (!partKey || !outsourceDueTime) {
+      if (partKey) missingParts.push(partKey)
+      return
+    }
+    partOutsourceDueTimes[partKey] = outsourceDueTime
+    if (moldDueTime && outsourceDueTime > moldDueTime && !invalidMolds.includes(moldNo)) {
+      invalidMolds.push(moldNo)
+    }
+  })
+  return { plannedDueTime, moldDueTimes, partOutsourceDueTimes, missingMolds, missingParts, invalidMolds }
+}
+async function confirmCostSheetDueTimes() {
+  costSheetOutsourceError.value = ''
+  const preview = activeCostSheetPreview.value
+  const uploadId = firstText(preview.uploadId, preview.upload_id)
+  if (!uploadId) {
+    costSheetOutsourceError.value = '当前核算清单缺少上传标识，请重新上传'
+    return
+  }
+  if (!sessionId.value) {
+    costSheetOutsourceError.value = '当前会话不存在，请重新进入会话'
+    return
+  }
+  const payload = costSheetDueConfirmationPayload()
+  if (payload.missingMolds.length || payload.missingParts.length) {
+    const messages = []
+    if (payload.missingMolds.length) messages.push(`缺少模具交期：${payload.missingMolds.slice(0, 5).join('、')}`)
+    if (payload.missingParts.length) messages.push(`缺少委外交期：${payload.missingParts.slice(0, 5).join('、')}`)
+    costSheetOutsourceError.value = `请先补齐交期后再确认：${messages.join('；')}`
+    return
+  }
+  if (payload.invalidMolds.length) {
+    costSheetOutsourceError.value = `委外交期不能晚于模具交期：${payload.invalidMolds.slice(0, 3).join('、')}`
+    return
+  }
+  if (costSheetDueTimesSaving.value || costSheetLaunching.value) return
+  costSheetDueTimesSaving.value = true
+  try {
+    const res = await productionPlannerAiConversationApi.saveCostSheetDueTimes(sessionId.value, uploadId, payload)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认交期失败')
+    const updatedPreview = {
+      ...preview,
+      moldDueTimes: payload.moldDueTimes,
+      partOutsourceDueTimes: payload.partOutsourceDueTimes,
+      partOutsourceDueTime: payload.plannedDueTime,
+      outsourceDueConfirmedAt: new Date().toISOString()
+    }
+    activeCostSheetPreview.value = updatedPreview
+    messages.value = messages.value.map((message) => (
+      message.costSheetPreview === preview ? { ...message, costSheetPreview: updatedPreview } : message
+    ))
+    costSheetDueTimesConfirmed.value = true
+    toast.showSuccessToast('交期已确认')
+  } catch (error) {
+    costSheetOutsourceError.value = error?.message || '确认交期失败'
+  } finally {
+    costSheetDueTimesSaving.value = false
+  }
+}
 async function launchSelectedCostSheetOutsource() {
   costSheetOutsourceError.value = ''
-  const uploadId = firstText(activeCostSheetPreview.value.uploadId, activeCostSheetPreview.value.upload_id, activeCostSheetPreview.value.id)
+  const uploadId = firstText(activeCostSheetPreview.value.uploadId, activeCostSheetPreview.value.upload_id)
   if (!uploadId) {
     costSheetOutsourceError.value = '当前核算清单缺少上传标识，请重新上传'
     return
@@ -12408,6 +12535,10 @@ async function launchSelectedCostSheetOutsource() {
   }
   if (!costSheetSelectedPartKeys.value.length) {
     costSheetOutsourceError.value = '请先选择需要委外的零件'
+    return
+  }
+  if (!costSheetDueTimesConfirmed.value) {
+    costSheetOutsourceError.value = '请先点击“确认交期”，待委外交期落库后再进行委外'
     return
   }
   const selectedItems = activeInspectionItems.value.filter((item) => costSheetSelectedPartKeys.value.includes(costSheetPartKey(item)))
@@ -12444,6 +12575,7 @@ async function launchSelectedCostSheetOutsource() {
       selectedPartKeys: costSheetSelectedPartKeys.value,
       plannedDueTime,
       partOutsourceDueTimes,
+      moldDueTimes: costSheetMoldDueTimes.value,
       partPricing: selectedItems.map((item) => ({
         partKey: costSheetPartKey(item),
         moldNo: item.moldNo,
@@ -12484,9 +12616,36 @@ async function launchSelectedCostSheetOutsource() {
     messages.value = messages.value.map((message) => (
       message.costSheetPreview === previousPreview ? { ...message, costSheetPreview: updatedPreview } : message
     ))
+    const launchResult = record(responseData.result?.launchResult) || record(responseData.result) || {}
+    const report = record(responseData.result?.report) || {}
+    const projectCount = numberValue(
+      launchResult.projectCount
+        ?? report.projectCount
+        ?? (Array.isArray(launchResult.projects) ? launchResult.projects.length : 0),
+      0
+    )
+    const submittedCount = submittedKeys.length || costSheetSelectedPartKeys.value.length
+    const selectedCount = costSheetSelectedPartKeys.value.length
+    const receiptMessage = `提前零件委外已发送 ${submittedCount}/${selectedCount} 个，已按模具号生成 ${projectCount} 个委外项目。点击消息卡片查看发送的委外数据和生成的委外项目内容。`
     await persistAssistantMessage(
-      firstText(responseData.message, responseData.msg, `已发送 ${submittedKeys.length || costSheetSelectedPartKeys.value.length} 个零件的提前委外数据。`),
-      { id: `cost-sheet-part-outsource-${uploadId}-${Date.now()}` }
+      receiptMessage,
+      {
+        id: `cost-sheet-part-outsource-${uploadId}-${Date.now()}`,
+        widgets: [{
+          type: 'scheduling.cost_sheet.part_outsource_receipt',
+          title: '提前零件委外回执',
+          subtitle: `已发送 ${submittedCount}/${selectedCount} 个零件，按模具号生成 ${projectCount} 个委外项目`,
+          stats: [
+            { label: '发送零件', value: `${submittedCount}/${selectedCount}` },
+            { label: '委外项目', value: projectCount }
+          ],
+          actions: [{
+            label: '查看发送的委外数据',
+            actionType: 'production.cost_sheet.part_outsource_receipt.open'
+          }],
+          data: { receipt: responseData }
+        }]
+      }
     )
     closeCostSheetPreview()
     toast.showSuccessToast('已发送提前零件委外')
@@ -12513,48 +12672,50 @@ function costSheetCardRows(preview = {}) {
   return normalizeList(costSheetCardSheet(preview).rows).slice(0, 5)
 }
 function costSheetCanLaunchPreplan(preview = {}) {
-  return Boolean(firstText(preview.uploadId, preview.upload_id, preview.id))
+  return Boolean(firstText(preview.uploadId, preview.upload_id))
 }
 function costSheetPreviewMoldDueTimes(preview = {}) {
   const explicit = record(preview.moldDueTimes || preview.mold_due_times) || {}
-  const explicitByNormalizedMold = new Map(
-    Object.entries(explicit)
-      .map(([moldNo, dueTime]) => [String(moldNo).trim().toUpperCase(), firstText(dueTime)])
-      .filter(([moldNo, dueTime]) => moldNo && dueTime)
-  )
   const dueKeys = [
     'moldDueTime', 'mold_due_time', 'moldDueDate', 'mold_due_date',
     'projectDueTime', 'project_due_time', 'projectDueDate', 'project_due_date',
     'plannedDueTime', 'planned_due_time', 'plannedDueDate', 'planned_due_date'
   ]
-  const rowsByMold = new Map()
-  normalizeList(preview.inspectionItems || preview.inspection_items).forEach((item) => {
-    const moldNo = firstText(item?.moldNo, item?.mold_no, item?.mold, item?.moldCode, item?.mold_code)
-    if (!moldNo) return
-    const rows = rowsByMold.get(moldNo) || []
-    rows.push(item)
-    rowsByMold.set(moldNo, rows)
+  const molds = new Map()
+  Object.entries(explicit).forEach(([moldNo, dueTime]) => {
+    const displayMoldNo = String(moldNo || '').trim()
+    const key = displayMoldNo.toUpperCase()
+    if (!key) return
+    molds.set(key, { moldNo: displayMoldNo, dueTime: firstText(dueTime) })
   })
-  return Array.from(rowsByMold.entries()).reduce((result, [moldNo, rows]) => {
-    const dueTime = explicitByNormalizedMold.get(String(moldNo).trim().toUpperCase())
-      || rows.map((row) => firstText(...dueKeys.map((key) => row?.[key]))).find(Boolean)
-    if (dueTime) result[moldNo] = dueTime
+  normalizeList(preview.inspectionItems || preview.inspection_items).forEach((item) => {
+    const moldNo = firstText(item?.moldNo, item?.mold_no, item?.mold, item?.moldCode, item?.mold_code).trim()
+    if (!moldNo) return
+    const key = moldNo.toUpperCase()
+    const current = molds.get(key) || { moldNo, dueTime: '' }
+    if (!current.dueTime) {
+      current.dueTime = firstText(...dueKeys.map((dueKey) => item?.[dueKey]))
+    }
+    molds.set(key, current)
+  })
+  return Array.from(molds.values()).reduce((result, { moldNo, dueTime }) => {
+    result[moldNo] = dueTime
     return result
   }, {})
 }
 function costSheetPreviewMissingMoldDueNos(preview = {}) {
-  const moldNos = new Set(
-    normalizeList(preview.inspectionItems || preview.inspection_items)
-      .map((item) => firstText(item?.moldNo, item?.mold_no, item?.mold, item?.moldCode, item?.mold_code))
-      .filter(Boolean)
-  )
   const dueTimes = costSheetPreviewMoldDueTimes(preview)
-  return Array.from(moldNos).filter((moldNo) => !firstText(dueTimes[moldNo]))
+  return Object.entries(dueTimes)
+    .filter(([, dueTime]) => !firstText(dueTime))
+    .map(([moldNo]) => moldNo)
 }
 async function launchCostSheetAutoPreplan(preview = {}) {
-  const uploadId = firstText(preview.uploadId, preview.upload_id, preview.id)
+  const uploadId = firstText(preview.uploadId, preview.upload_id)
   if (!uploadId) {
-    toast.error('当前核算清单缺少上传标识，请重新上传')
+    await persistAssistantMessage('当前核算清单缺少会话上传标识，请重新上传后再处理。', {
+      meta: '核算清单预排产'
+    })
+    syncSidebarSummaries()
     return
   }
   if (!sessionId.value) {
@@ -12563,11 +12724,15 @@ async function launchCostSheetAutoPreplan(preview = {}) {
   }
   const missingMoldDueNos = costSheetPreviewMissingMoldDueNos(preview)
   if (missingMoldDueNos.length) {
-    openCostSheetPreview(preview)
-    toast.error(`请先填写模具交期：${missingMoldDueNos.slice(0, 8).join('、')}${missingMoldDueNos.length > 8 ? '等' : ''}`)
+    await persistAssistantMessage(
+      `请先在提前零件委外卡片中设置模具交期：${missingMoldDueNos.slice(0, 8).join('、')}${missingMoldDueNos.length > 8 ? '等' : ''}。`,
+      { meta: '核算清单预排产' }
+    )
+    syncSidebarSummaries()
     return
   }
   if (costSheetLaunching.value) return
+  closeCostSheetPreview()
   const options = await requestCostSheetPreplanOptions()
   if (!options) return
   costSheetLaunching.value = true
@@ -13383,6 +13548,8 @@ async function openPreplanDialog(section = {}) {
   preplanDueOpen.value = section.variant === 'approval'
   preplanDefaultDueDate.value = normalizeDateText(firstText(section.defaultDueDate, section.default_due_date))
   preplanDueDateMap.value = {}
+  preplanOutsourceDueDateMap.value = {}
+  preplanSelectedOutsourceMoldNo.value = ''
   preplanMoldDueEditor.value = { moldNo: '', dueDate: '' }
   preplanOperationSelectionMap.value = {}
   preplanApprovalPartSearch.value = ''
@@ -13424,6 +13591,7 @@ async function openPreplanDialog(section = {}) {
     })
     preplanDueDateMap.value = nextDueMap
     preplanOperationSelectionMap.value = buildPreplanOperationSelectionMap(approvalRows)
+    preplanSelectedOutsourceMoldNo.value = preplanOutsourceMoldOptions.value[0]?.moldNo || ''
     const restoredTask = readStoredPreplanDueTask(activePreplanSection.value)
     if (restoredTask) {
       setPreplanDueTask(restoredTask)
@@ -13439,20 +13607,8 @@ async function openPreplanDialog(section = {}) {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
     if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
-  const approvalMoldGroups = section.variant === 'approval'
-    ? costSheetApprovalMoldGroups(normalizeList(section.rows))
-    : []
-  openedSkippedGroups.value = approvalMoldGroups.flatMap((group) => [
-    group.key,
-    ...group.boardGroups.map((boardGroup) => boardGroup.key)
-  ])
-  const approvalProjectGroups = section.variant === 'approval'
-    ? costSheetApprovalProjectGroups(normalizeList(section.rows))
-    : []
-  openedSkippedGroups.value = Array.from(new Set([
-    ...approvalProjectGroups.map((group) => group.key),
-    ...openedSkippedGroups.value
-  ]))
+  // Keep the approval tree folded initially, matching the management workbench.
+  openedSkippedGroups.value = []
 }
 function closePreplanDialog() {
   if (!preplanDueSubmitting.value) {
@@ -13612,11 +13768,20 @@ function costSheetApprovalBoardGroups(rows = []) {
       }))
     }))
 }
-function costSheetApprovalMoldGroups(rows = []) {
+function costSheetApprovalWorkOrderCount(rows = []) {
+  const keys = normalizeList(rows)
+    .map((row) => costSheetPreplanOrderId(row) || costSheetPreplanRowKey(row))
+    .filter(Boolean)
+  return new Set(keys).size
+}
+function costSheetApprovalMoldGroups(rows = [], countRows = rows) {
   const relatedRows = normalizeList(rows)
+  const allRows = normalizeList(countRows)
   return costSheetApprovalGroups(
     relatedRows.filter((row) => !costSheetApprovalIsSharedBoardChild(row, relatedRows))
   ).map((moldGroup) => {
+    const moldGroupKey = costSheetApprovalGroupKey(moldGroup.rows[0] || {})
+    const workOrderRows = allRows.filter((row) => costSheetApprovalGroupKey(row) === moldGroupKey)
     const boardRows = new Map([
       ['independent', []],
       ['shared', []]
@@ -13625,6 +13790,7 @@ function costSheetApprovalMoldGroups(rows = []) {
     return {
       ...moldGroup,
       key: `approval-mold:${moldGroup.rawKey}`,
+      workOrderCount: costSheetApprovalWorkOrderCount(workOrderRows),
       boardGroups: [
         { rawKey: 'independent', label: '独料板', rows: boardRows.get('independent') },
         { rawKey: 'shared', label: '共料板', rows: boardRows.get('shared') }
@@ -13634,18 +13800,20 @@ function costSheetApprovalMoldGroups(rows = []) {
     }
   })
 }
-function costSheetApprovalProjectGroups(rows = []) {
+function costSheetApprovalProjectGroups(rows = [], countRows = rows) {
   const groups = new Map()
-  costSheetApprovalMoldGroups(rows).forEach((moldGroup) => {
+  costSheetApprovalMoldGroups(rows, countRows).forEach((moldGroup) => {
     const projectNo = costSheetApprovalProjectNo(moldGroup.rows[0] || {})
     const projectKey = normalizeMatchText(projectNo) || 'unknown'
     const group = groups.get(projectKey) || {
       key: `approval-project:${projectKey}`,
       projectNo,
       rows: [],
+      workOrderCount: 0,
       moldGroups: []
     }
     group.rows.push(...moldGroup.rows)
+    group.workOrderCount += moldGroup.workOrderCount || moldGroup.rows.length
     group.moldGroups.push(moldGroup)
     groups.set(projectKey, group)
   })
@@ -13852,8 +14020,45 @@ function preplanMoldDueDate(group = {}) {
     .map((row) => preplanDueDateForRow(row) || costSheetApprovalDueDate(row) || preplanDefaultDueDate.value)
     .find(Boolean) || ''
 }
+function preplanOutsourceMoldOptionsForRows(rows = []) {
+  const options = new Map()
+  preplanConfirmableDueRows(rows).forEach((row) => {
+    const moldNo = costSheetApprovalGroupMoldNo(row)
+    if (!moldNo || moldNo === '未关联模具') return
+    const current = options.get(moldNo) || { moldNo, moldDueDate: '' }
+    current.moldDueDate = current.moldDueDate || preplanDueDateForRow(row) || costSheetApprovalDueDate(row)
+    options.set(moldNo, current)
+  })
+  return Array.from(options.values())
+}
+function preplanOutsourceDueDateForRow(row = {}) {
+  const moldNo = costSheetApprovalGroupMoldNo(row)
+  return firstText(preplanOutsourceDueDateMap.value[moldNo], preplanExistingOutsourceDueDate(row))
+}
+function preplanExistingOutsourceDueDate(row = {}) {
+  const item = costSheetSelectedOutsourceItems(row).find((entry) => firstText(
+    entry.plannedDueDate,
+    entry.planned_due_date,
+    entry.plannedDueTime,
+    entry.planned_due_time,
+    entry.requiredReceiveDate,
+    entry.required_receive_date,
+    entry.dueDate,
+    entry.due_date
+  ))
+  return normalizeDateText(firstText(
+    item?.plannedDueDate,
+    item?.planned_due_date,
+    item?.plannedDueTime,
+    item?.planned_due_time,
+    item?.requiredReceiveDate,
+    item?.required_receive_date,
+    item?.dueDate,
+    item?.due_date
+  ))
+}
 function effectivePreplanDueDate(row = {}) {
-  return preplanDueDateForRow(row) || preplanDefaultDueDate.value
+  return costSheetSelectedOutsourceItems(row).length ? preplanOutsourceDueDateForRow(row) : ''
 }
 function datePickerValue(eventOrValue = '') {
   return normalizeDateText(
@@ -13867,6 +14072,32 @@ function setPreplanDefaultDueDate(value = '') {
 }
 function changePreplanDefaultDueDate(event) {
   setPreplanDefaultDueDate(datePickerValue(event))
+}
+function changePreplanOutsourceMold(event = {}) {
+  const index = Number(event?.detail?.value || 0)
+  preplanSelectedOutsourceMoldNo.value = preplanOutsourceMoldOptions.value[index]?.moldNo || ''
+}
+function changePreplanOutsourceDueDate(event = {}) {
+  const moldNo = preplanSelectedOutsourceMoldNo.value
+  const dueDate = datePickerValue(event)
+  if (!moldNo || !dueDate) return
+  if (dueDate < todayDateText()) {
+    uni.showToast({ title: '委外交期不能早于今天', icon: 'none' })
+    return
+  }
+  const moldDueDate = preplanSelectedOutsourceMoldDueDate.value
+  if (moldDueDate && dueDate > moldDueDate) {
+    uni.showToast({ title: '委外交期不能晚于模具交期', icon: 'none' })
+    return
+  }
+  preplanOutsourceDueDateMap.value = { ...preplanOutsourceDueDateMap.value, [moldNo]: dueDate }
+}
+function clearPreplanOutsourceDueDate() {
+  const moldNo = preplanSelectedOutsourceMoldNo.value
+  if (!moldNo) return
+  const next = { ...preplanOutsourceDueDateMap.value }
+  delete next[moldNo]
+  preplanOutsourceDueDateMap.value = next
 }
 function changePreplanApprovalFilter(event = {}) {
   const index = Number(event?.detail?.value || 0)
@@ -14092,6 +14323,16 @@ function preplanMoldDueOverridesPayload(rows = []) {
     })
     .filter(Boolean)
   return Object.fromEntries(entries)
+}
+function preplanMoldOutsourceDueTimesPayload(rows = []) {
+  const moldDueTimes = new Map()
+  preplanConfirmableDueRows(rows).forEach((row) => {
+    const moldNo = costSheetApprovalGroupMoldNo(row)
+    const dueDate = firstText(preplanOutsourceDueDateMap.value[moldNo])
+    const dueTime = preplanDueTimeText(dueDate)
+    if (moldNo && dueTime) moldDueTimes.set(moldNo, dueTime)
+  })
+  return Object.fromEntries(moldDueTimes)
 }
 function buildPreplanDueItems(rows = []) {
   return normalizeList(rows).flatMap((row) => {
@@ -14660,9 +14901,16 @@ async function submitPreplanDueConfirmation() {
     return
   }
   const moldDueOverrides = preplanMoldDueOverridesPayload(rows)
-  if (needsDueDate && !preplanDefaultDueDate.value && !Object.keys(moldDueOverrides).length) {
-    uni.showToast({ title: '请先设置默认委外交期', icon: 'none' })
+  const moldOutsourceDueTimes = preplanMoldOutsourceDueTimesPayload(rows)
+  const missingOutsourceMolds = preplanOutsourceMoldOptions.value
+    .filter((item) => preplanConfirmableDueRows(rows)
+      .filter((row) => costSheetApprovalGroupMoldNo(row) === item.moldNo)
+      .some((row) => !effectivePreplanDueDate(row)))
+    .map((item) => item.moldNo)
+  if (needsDueDate && missingOutsourceMolds.length) {
+    uni.showToast({ title: `请先设置委外交期：${missingOutsourceMolds.slice(0, 3).join('、')}`, icon: 'none' })
     preplanDueOpen.value = true
+    preplanSelectedOutsourceMoldNo.value = missingOutsourceMolds[0]
     return
   }
   const formalScheduleTriggerAt = preplanScheduleTriggerPayload()
@@ -14689,7 +14937,6 @@ async function submitPreplanDueConfirmation() {
   })
   preplanDueSubmitText.value = '批量排程中...'
   try {
-    const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
     const batchId = firstText(activePreplanSection.value?.batchId, activePreplanSection.value?.batch_id) || undefined
     const generatedPreplanCount = numberValue(firstText(activePreplanSection.value?.generatedPreplanCount, activePreplanSection.value?.generated_preplan_count), rows.length)
     const payload = {
@@ -14700,10 +14947,10 @@ async function submitPreplanDueConfirmation() {
       generated_preplan_count: generatedPreplanCount,
       outsourceItems: dueItems,
       outsource_items: dueItems,
-      plannedDueTime: defaultDueTime,
-      planned_due_time: defaultDueTime,
       moldDueOverrides,
       mold_due_overrides: moldDueOverrides,
+      moldOutsourceDueTimes,
+      mold_outsource_due_times: moldOutsourceDueTimes,
       formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
       formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
       comment: '移动端排产人员确认审批并批量排程',
@@ -16236,6 +16483,10 @@ onUnload(() => {
 .preplan-due-field-head > text:first-child { color:#334155; font-size:22rpx; font-weight:900; }
 .preplan-due-field-head > text:last-child { color:#64748b; font-size:19rpx; font-weight:700; }
 .preplan-required-mark { color:#dc2626 !important; font-size:22rpx !important; }
+.preplan-due-picker-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
+.preplan-due-picker-field { min-width:0; display:grid; gap:7rpx; }
+.preplan-due-picker-field > text { color:#64748b; font-size:19rpx; font-weight:800; }
+.preplan-due-picker-field picker { width:100%; min-width:0; }
 .preplan-due-clear { width:max-content; height:42rpx; min-height:42rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; font-weight:800; }
 .preplan-due-clear[disabled] { opacity:.45; }
 .preplan-due-project-hint { display:block; font-size:19rpx !important; line-height:1.45; font-weight:700 !important; }
@@ -16356,6 +16607,7 @@ onUnload(() => {
 .preplan-mini-footer { padding:16rpx 24rpx; border-top:1rpx solid #e2e8f0; display:flex; justify-content:flex-end; gap:12rpx; }
 .preplan-mini-footer button { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; font-weight:900; line-height:48rpx; }
 .preplan-mini-footer button.active { border-color:#2563eb; background:#2563eb; color:#fff; }
+.preplan-mini-footer .app-refresh-button { display:inline-flex; align-items:center; justify-content:center; gap:8rpx; line-height:1; }
 .preplan-skip-group { margin-bottom:12rpx; }
 .preplan-skip-group + .preplan-skip-group { margin-top:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
@@ -17084,6 +17336,7 @@ button::after { border:0; }
   .preplan-session-suggestions { padding:14rpx; }
   .preplan-due-panel input { width:100%; min-width:0; }
   .preplan-due-panel picker { width:100%; min-width:0; }
+  .preplan-due-picker-grid { grid-template-columns:1fr; gap:10rpx; }
   .preplan-due-progress-head-meta { gap:6rpx; font-size:19rpx; }
   .preplan-due-progress-head-meta text:last-child { font-size:18rpx; }
   .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6rpx 12rpx; }
