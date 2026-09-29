@@ -66,8 +66,10 @@ test("design AI todo page imports every drawing anomaly computed dependency", ()
   assert.match(designerPage, /filteredDrawingAnomalyRows\.length/);
 });
 
-test("design manager trusts the backend-scoped quality pending rows", () => {
-  assert.match(managerPage, /function qualityDispatchVisibleRows\(rows = \[\]\)[\s\S]*?normalizeList\(rows\)\.forEach/);
+test("design manager filters quality pending rows with the web panel rules", () => {
+  // 后端按 ERP 账号角色过滤（管理员账号返回全部），网页端 QualityDispatchTodoPanel 再按工作台角色过滤；
+  // 移动端复用共享的 qualityDispatchVisibleRowsForViewer，而不是页面内另写一套。
+  assert.match(managerPage, /function qualityDispatchVisibleRows\(rows = \[\]\)[\s\S]*?qualityDispatchVisibleRowsForViewer\(normalizeList\(rows\), qualityDispatchViewer\(\)\)/);
   assert.match(managerPage, /pending_parallel_processing/);
   assert.doesNotMatch(managerPage, /qualityDispatchVisibleToDesignManager/);
   assert.doesNotMatch(managerPage, /qualityDispatchResponsibleUserIds/);

@@ -229,21 +229,120 @@ export function qualityDispatchMatchesFilters(item = {}, filters = {}) {
   return true
 }
 
+function qualityDispatchIsResponsible(item = {}, viewerId = 0) {
+  const rawIds = item.responsibleUserIds ?? item.responsible_user_ids
+  const ids = Array.isArray(rawIds) ? rawIds : text(rawIds).split(/[,，\s]+/).filter(Boolean)
+  const primary = numericId(item.responsibleUserId ?? item.responsible_user_id)
+  return Boolean(viewerId && [...ids, primary].map(numericId).includes(viewerId))
+}
+
 export function qualityDispatchCanAct(item = {}, viewer = {}) {
   const stage = qualityDispatchStage(item)
   const role = text(viewer.viewerRoleKey, viewer.roleKey).toLowerCase()
   const viewerId = numericId(viewer.viewerUserId ?? viewer.userId)
   if (['pending_quality_dispatch', 'pending_quality_archive'].includes(stage)) return QUALITY_ROLE_KEYS.has(role)
-  if (['pending_solution', 'pending_parallel_processing'].includes(stage)) {
-    const rawIds = item.responsibleUserIds ?? item.responsible_user_ids
-    const ids = Array.isArray(rawIds) ? rawIds : text(rawIds).split(/[,，\s]+/).filter(Boolean)
-    const primary = numericId(item.responsibleUserId ?? item.responsible_user_id)
-    return Boolean(viewerId && [...ids, primary].map(numericId).includes(viewerId))
-  }
+  if (['pending_solution', 'pending_parallel_processing'].includes(stage)) return qualityDispatchIsResponsible(item, viewerId)
   if (stage === 'pending_reporter_confirm') {
     return Boolean(viewerId && viewerId === numericId(item.reporterUserId ?? item.reporter_user_id))
   }
   return false
+}
+
+// 以下对齐网页端 agent/frontend QualityDispatchTodoPanel：
+// 非品质工作台只有常驻会话里存在本角色的品质分发通知时才读取 ERP 列表，
+// 且按工作台角色 + 上报人/责任人再过滤一次（后端按 ERP 账号角色过滤，管理员账号会拿到全部分发单）。
+const QUALITY_DISPATCH_NOTIFICATION_TOPICS = new Set(['quality_dispatch', 'quality_exception'])
+const QUALITY_DISPATCH_VISIBLE_STAGES = new Set([
+  'pending_quality_dispatch',
+  'pending_solution',
+  'pending_parallel_processing',
+  'pending_procurement_review',
+  'pending_supplier_reply',
+  'pending_buyer_confirmation',
+  'pending_supplier_ack',
+  'pending_procurement_archive',
+  'pending_reporter_confirm',
+  'pending_quality_archive',
+  'archive',
+  'closed'
+])
+// 网页端 procurementSessionEvents.filterRoleNotifications 只保留前 100 条
+const ROLE_NOTIFICATION_LIMIT = 100
+
+function normalizeRoleKey(value) {
+  return text(value).toLowerCase().replace(/[^a-z0-9_-]/g, '')
+}
+
+function stringList(value) {
+  return Array.isArray(value) ? value.map((item) => text(item)).filter(Boolean) : []
+}
+
+// 对齐网页端 todo/page.tsx roleNotificationsFromState：已读仍计入，只排除已清除（dismissed）的通知
+export function qualityDispatchHasRoleNotification(state = {}, roleKey = '') {
+  const source = isRecord(state) ? state : {}
+  const role = normalizeRoleKey(roleKey)
+  const viewerKey = text(source.roleNotificationViewerKey, source.role_notification_viewer_key)
+  const dismissedByActor = source.role_notification_dismissed_by_actor || source.roleNotificationDismissedByActor
+  const dismissedIds = new Set(viewerKey && isRecord(dismissedByActor) ? stringList(dismissedByActor[viewerKey]) : [])
+  const rows = source.role_notifications || source.roleNotifications
+  const seen = new Set()
+  return (Array.isArray(rows) ? rows : [])
+    .filter((item) => {
+      if (!isRecord(item)) return false
+      const id = text(item.id)
+      if (id) {
+        if (seen.has(id)) return false
+        seen.add(id)
+      }
+      return Boolean(text(item.content))
+    })
+    .slice(0, ROLE_NOTIFICATION_LIMIT)
+    .some((item) => {
+      if (!QUALITY_DISPATCH_NOTIFICATION_TOPICS.has(text(item.topic))) return false
+      if (dismissedIds.has(text(item.id))) return false
+      if (!role) return true
+      const payload = isRecord(item.payload) ? item.payload : {}
+      const profileKey = normalizeRoleKey(text(
+        item.roleProfileKey, item.role_profile_key, item.roleKey, item.role_key,
+        payload.roleProfileKey, payload.role_profile_key, payload.roleKey, payload.role_key
+      ))
+      // 设计员/设计主管的 proactiveTopics 不含品质主题，缺少 roleProfileKey 的通知网页端同样不计入
+      return Boolean(profileKey) && profileKey === role
+    })
+}
+
+export function qualityDispatchPanelEnabled(roleKey = '', state = {}) {
+  return QUALITY_ROLE_KEYS.has(normalizeRoleKey(roleKey)) || qualityDispatchHasRoleNotification(state, roleKey)
+}
+
+export function qualityDispatchViewerCanSee(item = {}, viewer = {}) {
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  if (!QUALITY_DISPATCH_VISIBLE_STAGES.has(stage)) return false
+  if (QUALITY_ROLE_KEYS.has(normalizeRoleKey(text(viewer.viewerRoleKey, viewer.roleKey)))) return true
+  const viewerId = numericId(viewer.viewerUserId ?? viewer.userId)
+  const reporterId = numericId(item.reporterUserId ?? item.reporter_user_id)
+  // 上报方可全流程跟进自己上报的单据
+  if (viewerId && reporterId && viewerId === reporterId) return true
+  if (['pending_solution', 'pending_parallel_processing'].includes(stage)) return qualityDispatchIsResponsible(item, viewerId)
+  return false
+}
+
+// 网页端按原始异常聚合：同一异常的分发、采购协商只保留一张卡片
+export function qualityDispatchRowKey(item = {}, index = 0) {
+  const exceptionId = text(item.exceptionId, item.exception_id)
+  if (exceptionId) return `exception-${exceptionId}`
+  return text(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, `quality:${index}`)
+}
+
+export function qualityDispatchVisibleRowsForViewer(rows = [], viewer = {}) {
+  const byKey = new Map()
+  ;(Array.isArray(rows) ? rows : []).forEach((item, index) => {
+    if (!isRecord(item) || !qualityDispatchViewerCanSee(item, viewer)) return
+    // 网页端：可操作但缺少分发单号的行无法生成操作，直接跳过
+    if (qualityDispatchCanAct(item, viewer) && !text(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no)) return
+    byKey.set(qualityDispatchRowKey(item, index), item)
+  })
+  return Array.from(byKey.values())
 }
 
 export function qualityDispatchActionMode(item = {}, viewer = {}) {

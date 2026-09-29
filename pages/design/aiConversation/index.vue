@@ -46,7 +46,7 @@
             </button>
           </view>
 
-          <view v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
+          <view v-if="qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
@@ -1167,8 +1167,10 @@ import {
   qualityDispatchAttachmentList,
   qualityDispatchFilterOptions,
   qualityDispatchMatchesFilters,
+  qualityDispatchPanelEnabled,
   qualityDispatchProcessStatus,
-  qualityDispatchStatusLabel
+  qualityDispatchStatusLabel,
+  qualityDispatchVisibleRowsForViewer
 } from '../utils/qualityDispatch'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
@@ -1588,25 +1590,17 @@ function qualityDispatchCurrentUserId() {
   const user = record(uni.getStorageSync(STORAGE_KEY_USER_INFO))
   return firstText(user.userId, user.user_id, user.id)
 }
+function qualityDispatchViewer() {
+  return { viewerRoleKey: 'design_user', viewerUserId: qualityDispatchCurrentUserId() }
+}
 function qualityDispatchCanActForViewer(item) {
-  return qualityDispatchCanAct(item, { viewerRoleKey: 'design_user', viewerUserId: qualityDispatchCurrentUserId() })
+  return qualityDispatchCanAct(item, qualityDispatchViewer())
 }
 function qualityDispatchActionText(item) {
-  return qualityDispatchActionLabel(item, { viewerRoleKey: 'design_user', viewerUserId: qualityDispatchCurrentUserId() })
+  return qualityDispatchActionLabel(item, qualityDispatchViewer())
 }
 function qualityDispatchVisibleRows(rows = []) {
-  const byRepair = new Map()
-  normalizeList(rows).forEach((item, index) => {
-    const key = firstText(
-      item.repairOrderId,
-      item.repair_order_id,
-      item.repairNo,
-      item.repair_no,
-      `quality:${index}`
-    )
-    byRepair.set(key, item)
-  })
-  return Array.from(byRepair.values()).sort((left, right) => {
+  return qualityDispatchVisibleRowsForViewer(normalizeList(rows), qualityDispatchViewer()).sort((left, right) => {
     const leftTime = new Date(firstText(left.updatedAt, left.updated_at, left.createdAt, left.created_at)).getTime()
     const rightTime = new Date(firstText(right.updatedAt, right.updated_at, right.createdAt, right.created_at)).getTime()
     return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime)
@@ -2322,12 +2316,27 @@ async function loadRoleQueue() {
   }
 }
 async function loadTodoData() {
-  await Promise.all([loadQualityDispatchTodos(), loadDrawingAnomalyTodos(), loadRoleQueue()])
+  // 品质分发是否读取取决于常驻会话通知，需等图纸异常加载完常驻会话后再判断
+  await Promise.all([
+    loadDrawingAnomalyTodos().then(() => loadQualityDispatchTodos({ residentFresh: true })),
+    loadRoleQueue()
+  ])
 }
-async function loadQualityDispatchTodos() {
+function clearQualityDispatchTodos() {
+  qualityDispatchRows.value = []
+  qualityDispatchError.value = ''
+  qualityDispatchLoading.value = false
+}
+async function loadQualityDispatchTodos(options = {}) {
   qualityDispatchLoading.value = true
   qualityDispatchError.value = ''
   try {
+    if (options?.residentFresh !== true) await refreshDesignUserRoleNotifications()
+    // 对齐网页端：非品质工作台没有本角色品质分发通知时不读取 ERP 分发单
+    if (!qualityDispatchPanelEnabled('design_user', roleNotificationState.value)) {
+      clearQualityDispatchTodos()
+      return
+    }
     const res = await designAiConversationApi.listPendingQualityDispatch(100, true)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '品质分发待办读取失败')
     qualityDispatchRows.value = qualityDispatchVisibleRows(res.data)
