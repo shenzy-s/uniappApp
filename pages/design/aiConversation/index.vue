@@ -455,8 +455,8 @@
                   <button :class="designSheetType === 'stock_prepare' ? 'active' : ''" @click="changeDesignSheetType('stock_prepare')">备料</button>
                 </view>
                 <view class="business-toggle">
-                  <button :class="designBusinessType === 'new_model' ? 'active' : ''" :disabled="isStockPrepareSheetType(designSheetType)" @click="changeDesignBusinessType('new_model')">新模</button>
-                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" :disabled="isStockPrepareSheetType(designSheetType)" @click="changeDesignBusinessType('repair_other')">修图改图</button>
+                  <button v-if="!isStockPrepareSheetType(designSheetType)" :class="designBusinessType === 'new_model' ? 'active' : ''" @click="changeDesignBusinessType('new_model')">新模</button>
+                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" :disabled="isStockPrepareSheetType(designSheetType)" @click="changeDesignBusinessType('repair_other')">修模改模</button>
                 </view>
                 <button class="attach-btn" :disabled="sending" @click="chooseDesignFile()">
                   <uni-icons type="paperclip" size="17" color="#2563eb" />
@@ -762,7 +762,7 @@
               <view v-if="showDesignImportApprovalCard(message.interaction)" class="design-approval-card">
                 <view>
                   <text>提交设计审批</text>
-                  <text>请确认新模、修模或改模，再按对应审批流程添加审批人员。</text>
+                  <text>请确认交期，再按当前 ERP 审批流程添加审批人员。</text>
                 </view>
                 <button :disabled="designImportSubmitting || designImportIsProcessing(message.interaction)" @click="openDesignImportConfirm(message.interaction)">
                   {{ designImportIsProcessing(message.interaction) ? '图纸处理中' : (designImportSubmitting ? '提交中' : '配置审批流') }}
@@ -899,7 +899,7 @@
         </view>
         <view class="approval-body">
           <view class="approval-stats">
-            <view><text>{{ designImportSheetTypeLabel(activeDesignImportInteraction) }}</text><text>业务类型</text></view>
+            <view><text>{{ designImportApprovalSummaryLabel(activeDesignImportInteraction) }}</text><text>业务类型</text></view>
             <view><text>{{ designImportPreviewRows(activeDesignImportInteraction).length }}</text><text>物料行数</text></view>
             <view><text>{{ designImportTotalQuantity(activeDesignImportInteraction) }}</text><text>合计数量</text></view>
           </view>
@@ -908,12 +908,6 @@
             <text>{{ designImportSubtitle(activeDesignImportInteraction) }}</text>
           </view>
           <template v-if="!designImportIsChangeSubmit(activeDesignImportInteraction)">
-          <view class="approval-type-group">
-            <button v-for="item in designApprovalTypeOptions" :key="item.value" :class="activeDesignApprovalType === item.value ? 'approval-type active' : 'approval-type'" :disabled="designImportApprovalTypeDisabled(activeDesignImportInteraction, item.value)" @click="changeDesignApprovalType(item.value)">
-              <text>{{ item.label }}</text>
-              <text>{{ item.description }}</text>
-            </button>
-          </view>
           <view v-if="activeDesignApprovalType !== 'new_model' && !isStockPrepareSheetType(designImportSheetType(activeDesignImportInteraction))" class="approval-delivery approval-purchase-reason">
             <view class="approval-delivery-head">
               <text>请购原因</text>
@@ -927,7 +921,7 @@
                 <uni-icons type="down" size="18" color="#64748b" />
               </view>
             </picker>
-            <text class="approval-delivery-help">返修或改模必须选择请购原因。</text>
+            <text class="approval-delivery-help">修模改模必须选择请购原因，并同步提交到采购申请。</text>
           </view>
           <view class="approval-delivery">
             <view class="approval-delivery-head">
@@ -948,7 +942,7 @@
             <view class="approval-flow-head">
               <view>
                 <text>审批流程</text>
-                <text>{{ designApprovalProcessCodeLabel(activeDesignApprovalType, activeDesignImportInteraction) }}</text>
+                <text>{{ approvalProcessTitle }}</text>
               </view>
           <button class="dialog-light-btn app-refresh-button" :disabled="approvalConfigLoading" @click="loadDesignApprovalConfig"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ approvalConfigLoading ? '读取中' : '刷新流程' }}</text></button>
             </view>
@@ -956,15 +950,17 @@
             <view v-else-if="approvalConfigLoading && !approvalNodes.length" class="approval-empty">正在读取审批流程...</view>
             <view v-else-if="!approvalNodes.length" class="approval-empty">当前流程暂无可配置审批节点。</view>
             <view v-else class="approval-node-list">
-              <view v-for="node in approvalNodes" :key="approvalNodeCode(node)" class="approval-node">
+              <view v-for="item in approvalRenderNodes" :key="item.key" :class="item.terminal ? 'approval-node is-terminal' : 'approval-node'">
                 <view>
-                  <text>{{ approvalNodeName(node) }}</text>
-                  <text>{{ approvalNodeHint(node) }}</text>
+                  <text>{{ item.name }}</text>
+                  <text>{{ item.terminal ? '流程结束' : approvalNodeHint(item.node) }}</text>
                 </view>
-                <picker v-if="approvalNodeCanSelectUser(node)" :range="approvalNodeCandidates(node)" range-key="displayLabel" :value="approvalNodePickerIndex(node)" @change="changeApprovalNodeUser(node, $event)">
-                  <view class="approval-picker">{{ approvalNodeSelectedLabel(node) }}</view>
-                </picker>
-                <text v-else class="approval-auto">{{ approvalNodeAutoLabel(node) }}</text>
+                <template v-if="!item.terminal">
+                  <picker v-if="approvalNodeCanSelectUser(item.node)" :range="approvalNodeCandidates(item.node)" range-key="displayLabel" :value="approvalNodePickerIndex(item.node)" @change="changeApprovalNodeUser(item.node, $event)">
+                    <view class="approval-picker">{{ approvalNodeSelectedLabel(item.node) }}</view>
+                  </picker>
+                  <text v-else class="approval-auto">{{ approvalNodeAutoLabel(item.node) }}</text>
+                </template>
               </view>
             </view>
           </view>
@@ -1088,9 +1084,8 @@ import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../ut
 import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import { applyDesignUploadAuthority, extractDesignUploadAuthority } from '../utils/designUploadAuthority'
 import {
-  DESIGN_APPROVAL_TYPE_OPTIONS,
+  designApprovalBusinessLabel,
   designApprovalSelectionType,
-  designApprovalTypeConflictsWithParsed,
   effectiveDesignImportOrderType
 } from '../utils/designImportOrderType'
 import { materialTypeDisplay, resolveMaterialCollectionCategory } from '../utils/designMaterialSemantics'
@@ -1153,6 +1148,8 @@ import {
   designBusinessTypeLabel,
   designDrawingStatusLabel,
   designStatusLabel,
+  designApprovalProcessName,
+  designApprovalRenderNodes,
   normalizeDesignApprovalConfig,
   normalizeDesignApprovalNodes
 } from '../utils/designApproval'
@@ -1274,7 +1271,6 @@ const dialogOrderStatusOptions = [
   { label: '拆单分组', value: 'split_group' },
   { label: '已完成', value: 'done' }
 ]
-const designApprovalTypeOptions = DESIGN_APPROVAL_TYPE_OPTIONS
 const designImportPurchaseReasonOptions = [
   { label: '客户设变', value: 'customer_change' },
   { label: '设计异常', value: 'design_abnormal' },
@@ -1470,12 +1466,14 @@ const groupedLocalSessions = computed(() => {
 const isAwaitingAiReply = computed(() => sending.value && messages.value.length > 0)
 const activeApprovalConfig = computed(() => record(approvalConfigs.value[designImportApprovalConfigKey(activeDesignImportInteraction.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
+const approvalRenderNodes = computed(() => designApprovalRenderNodes(approvalNodes.value))
+const approvalProcessTitle = computed(() => designApprovalProcessName(activeApprovalConfig.value, designApprovalProcessCodeLabel(activeDesignApprovalType.value, activeDesignImportInteraction.value)))
 const sheetTypeLabel = computed(() => {
   const map = { hardware: '五金', steel: '钢料', stock_prepare: '备料', mold_repair: '修改图纸' }
   return map[designSheetType.value] || '五金'
 })
 const businessTypeLabel = computed(() => {
-  const map = { new_model: '新模', repair_other: '修图改图', repair_model: '返修', change_model: '改模' }
+  const map = { new_model: '新模', repair_other: '修模改模', repair_model: '返修', change_model: '改模' }
   return map[designBusinessType.value] || '新模'
 })
 const selectedFileChipText = computed(() => ['mold_repair', 'stock_prepare'].includes(designSheetType.value) ? sheetTypeLabel.value : `${sheetTypeLabel.value} / ${businessTypeLabel.value}`)
@@ -4964,6 +4962,7 @@ function designImportPreviewRows(interaction) {
   return designImportPreviewCacheEntry(interaction)?.rows || []
 }
 function designImportSheetTypeLabel(interaction) { return ({ hardware: '五金', steel: '钢料', stock_prepare: '备料', mold_repair: '修改图纸' })[designImportSheetType(interaction)] || '五金' }
+function designImportApprovalSummaryLabel(interaction) { return designApprovalBusinessLabel(activeDesignApprovalType.value, isStockPrepareSheetType(designImportSheetType(interaction))) }
 function designImportTotalQuantity(interaction) {
   const cache = designImportPreviewCacheEntry(interaction)
   const values = designImportValues(interaction)
@@ -5065,7 +5064,7 @@ function resolveDesignApprovalProcessCode(designOrderType, sheetTypeValue = '') 
 function designApprovalErpType(type) { return type === 'new_model' ? 'new_model' : 'repair_other' }
 function designApprovalProcessCodeLabel(type, interaction = null) {
   if (isStockPrepareSheetType(designImportSheetType(interaction))) return '设计备料审批'
-  return designApprovalErpType(type) === 'new_model' ? '新模设计审批' : '修模/改模设计审批'
+  return designApprovalErpType(type) === 'new_model' ? '设计新模审批' : '设计修改模审批'
 }
 function effectiveDesignImportErpType(interaction, selectedType = activeDesignApprovalType.value) {
   return effectiveDesignImportOrderType(designImportRawValues(interaction), selectedType)
@@ -5074,10 +5073,6 @@ function designImportApprovalConfigKey(interaction, selectedType = activeDesignA
   return isStockPrepareSheetType(designImportSheetType(interaction))
     ? 'stock_prepare'
     : effectiveDesignImportErpType(interaction, selectedType)
-}
-function designImportApprovalTypeDisabled(interaction, type) {
-  if (isStockPrepareSheetType(designImportSheetType(interaction))) return designApprovalErpType(type) !== 'repair_other'
-  return designApprovalTypeConflictsWithParsed(designImportRawValues(interaction), type)
 }
 function initialDesignApprovalType(interaction) {
   const values = designImportRawValues(interaction)
@@ -5222,26 +5217,6 @@ async function loadDesignApprovalConfig() {
   } finally {
     approvalConfigLoading.value = false
   }
-}
-async function changeDesignApprovalType(type) {
-  const interaction = activeDesignImportInteraction.value
-  if (isStockPrepareSheetType(designImportSheetType(interaction))) {
-    activeDesignApprovalType.value = 'repair_other'
-    designImportPurchaseReason.value = ''
-    return
-  }
-  if (designImportApprovalTypeDisabled(interaction, type)) return
-  if (type === activeDesignApprovalType.value) return
-  activeDesignApprovalType.value = type
-  designImportExpectedDate.value = interaction && type === initialDesignApprovalType(interaction)
-    ? initialDesignImportExpectedDate(interaction)
-    : ''
-  designImportPurchaseReason.value = type === 'new_model'
-    ? ''
-    : initialDesignImportPurchaseReason(interaction)
-  approvalSelectedUsers.value = {}
-  approvalConfigError.value = ''
-  await loadDesignApprovalConfig()
 }
 function openDesignImportConfirm(interaction) {
   if (isDesignImportSubmitted(interaction)) {
@@ -5735,6 +5710,7 @@ onUnload(() => {
 .sheet-toggle button,.business-toggle button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 18rpx; border:0; border-radius:999rpx; background:transparent; color:#64748b; font-size:21rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
 .business-toggle button { padding:0 16rpx; }
 .sheet-toggle button.active,.business-toggle button.active { background:#fff; color:#1d4ed8; box-shadow:0 5rpx 12rpx rgba(15,23,42,.08); }
+.business-toggle button[disabled] { opacity:.55; }
 .attach-btn,.round-send { flex:0 0 auto; width:60rpx; height:60rpx; min-height:60rpx; margin:0; padding:0; border:0; border-radius:50%; display:flex; align-items:center; justify-content:center; }
 .attach-btn { margin-left:auto; background:#eff6ff; }
 .round-send { background:#111827; }
@@ -5958,12 +5934,6 @@ onUnload(() => {
 .approval-summary { margin-top:14rpx; padding:14rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:grid; gap:5rpx; }
 .approval-summary text:first-child { color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; word-break:break-word; }
 .approval-summary text:last-child { color:#64748b; font-size:21rpx; line-height:1.35; word-break:break-word; }
-.approval-type-group { margin-top:14rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
-.approval-type { min-width:0; min-height:78rpx; margin:0; padding:10rpx 8rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:4rpx; text-align:left; box-sizing:border-box; }
-.approval-type.active { border-color:#3f7568; background:#edf7f3; }
-.approval-type:disabled { opacity:.45; }
-.approval-type text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.2; }
-.approval-type text:last-child { color:#64748b; font-size:18rpx; line-height:1.25; }
 .approval-delivery { margin-top:14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; }
 .approval-delivery-head { display:flex; align-items:center; gap:5rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
 .approval-delivery-head text:last-child { color:#dc2626; }
@@ -5984,6 +5954,7 @@ onUnload(() => {
 .approval-node > view text:last-child { color:#64748b; font-size:19rpx; line-height:1.35; }
 .approval-picker { min-width:160rpx; max-width:260rpx; height:54rpx; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; font-size:21rpx; font-weight:900; line-height:54rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
 .approval-auto { flex:0 0 auto; color:#64748b; font-size:20rpx; }
+.approval-node.is-terminal { background:#fff; border-style:dashed; }
 .approval-empty,.approval-error { padding:18rpx 14rpx; color:#64748b; font-size:21rpx; }
 .approval-error { color:#b91c1c; background:#fef2f2; }
 .approval-remark { width:100%; min-height:104rpx; margin-top:14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#0f172a; font-size:24rpx; line-height:1.45; box-sizing:border-box; }

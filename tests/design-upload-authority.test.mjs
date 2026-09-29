@@ -146,18 +146,17 @@ test('parsed design order types constrain UI choices and remain the effective ER
   assert.equal(orderTypeModule.designApprovalTypeConflictsWithParsed({}, 'new_model'), false)
 })
 
-test('mobile approval configuration uses the Web two-option type contract', () => {
-  assert.deepEqual(
-    orderTypeModule.DESIGN_APPROVAL_TYPE_OPTIONS.map((item) => [item.value, item.label]),
-    [
-      ['new_model', '新模'],
-      ['repair_other', '改模'],
-    ],
-  )
+test('mobile approval configuration shows the upload-authoritative type like the Web drawer', () => {
+  // 网页端 DesignApprovalLaunchDrawer 不再提供新模/改模切换，只展示上传结果的业务类型
+  assert.equal(orderTypeModule.DESIGN_APPROVAL_TYPE_OPTIONS, undefined)
+  assert.equal(orderTypeModule.designApprovalBusinessLabel('new_model'), '新模')
+  assert.equal(orderTypeModule.designApprovalBusinessLabel('repair_other'), '修模改模')
+  assert.equal(orderTypeModule.designApprovalBusinessLabel('new_model', true), '备料清单')
   for (const page of approvalPages) {
-    assert.match(page, /const designApprovalTypeOptions = DESIGN_APPROVAL_TYPE_OPTIONS/)
     assert.match(page, /return designApprovalSelectionType\(values\)/)
-    assert.match(page, /(?:design-import-type-group|approval-type-group)[^}]*repeat\(2,/)
+    assert.doesNotMatch(page, /designApprovalTypeOptions|changeDesignApprovalType|designImportApprovalTypeDisabled/)
+    assert.doesNotMatch(page, /design-import-type-group|approval-type-group/)
+    assert.match(page, /\{\{ designApprovalBusinessLabel\(activeDesignApprovalType\) \}\}|designApprovalBusinessLabel\(activeDesignApprovalType\.value/)
   }
 })
 
@@ -192,7 +191,6 @@ test('mobile design upload exposes change-submit and preserves parsed order type
     assert.match(page, /designImportIsChangeSubmit\(interaction\)/)
     assert.match(page, /designUploadApi\.changeSubmit\(changePayload\)/)
     assert.match(page, /applyDesignImportAuthority\(interaction, res\)/)
-    assert.match(page, /:disabled="designImportApprovalTypeDisabled\(activeDesignImportInteraction, item\.value\)"/)
     assert.match(page, /const configKey = (?:effectiveDesignImportErpType\(interaction\)|designImportApprovalConfigKey\(interaction\))/)
     assert.match(page, /processCode:\s*(?:stockPrepare\s*\?\s*resolveDesignApprovalProcessCode\(designOrderType,\s*'stock_prepare'\)\s*:\s*)?firstText\(values\.processCode, values\.process_code, resolveDesignApprovalProcessCode\(designOrderType(?:, designImportSheetType\(interaction\))?\)\)/)
     assert.match(page, /if \(!changeSubmit[\s\S]*?effectiveDesignImportErpType\(interaction\) === 'repair_other'/)

@@ -14,13 +14,14 @@ function isStockPrepareSheetType(values = {}) {
   return ['stock_prepare', 'stock-prepare', '备料', '备料清单'].includes(sheetType)
 }
 
-export const DESIGN_APPROVAL_TYPE_OPTIONS = Object.freeze([
-  { label: '新模', value: 'new_model', description: '新模设计审批' },
-  { label: '改模', value: 'repair_other', description: '设计改模审批' }
-])
-
 export function designApprovalErpOrderType(type) {
   return firstText(type) === 'new_model' ? 'new_model' : 'repair_other'
+}
+
+// 对齐网页端 DesignApprovalLaunchDrawer：业务类型以上传结果为准，只展示不再提供新模/改模切换
+export function designApprovalBusinessLabel(type, stockPrepare = false) {
+  if (stockPrepare) return '备料清单'
+  return designApprovalErpOrderType(type) === 'new_model' ? '新模' : '修模改模'
 }
 
 export function parsedDesignImportOrderType(values = {}) {

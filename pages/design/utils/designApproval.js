@@ -82,6 +82,30 @@ export function normalizeDesignApprovalNodes(config = {}) {
     .map(({ node }) => node)
 }
 
+// 对齐网页端 DesignApprovalLaunchDrawer.renderNodes：模具主管与总经理为同序或签节点，合并展示并补结束节点
+export function designApprovalRenderNodes(nodes = []) {
+  if (!nodes.length) return []
+  const rendered = []
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index]
+    const nextNode = nodes[index + 1]
+    const pairCodes = new Set([designApprovalNodeCode(node), designApprovalNodeCode(nextNode || {})])
+    if (nextNode && pairCodes.has('MOLD_MANAGER_APPROVAL') && pairCodes.has('GENERAL_MANAGER_APPROVAL')) {
+      rendered.push({ node, groupedNodes: [node, nextNode], terminal: false, key: `${designApprovalNodeCode(node)}+${designApprovalNodeCode(nextNode)}`, name: '模具主管/总经理审批' })
+      index += 1
+      continue
+    }
+    rendered.push({ node, groupedNodes: null, terminal: false, key: designApprovalNodeCode(node), name: designApprovalNodeName(node) })
+  }
+  rendered.push({ node: { nodeCode: 'END', nodeName: '结束', nodeType: 'end' }, groupedNodes: null, terminal: true, key: 'END', name: '结束' })
+  return rendered
+}
+
+export function designApprovalProcessName(config = {}, fallback = '设计审批') {
+  const process = normalizeDesignApprovalConfig(config).process
+  return text(isRecord(process) ? process.processName : '', isRecord(process) ? process.process_name : '', fallback)
+}
+
 export function normalizeDesignApprovalUser(user = {}, roleName = '') {
   if (!isRecord(user)) return null
   const value = numericText(user.userId ?? user.user_id ?? user.id ?? user.value)

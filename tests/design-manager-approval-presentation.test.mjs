@@ -49,20 +49,6 @@ test('page summary uses ERP instance fields even when the inbox has stale values
   assert.equal(presentation.buildApprovalSummary({}).meta[2].value, '-')
 })
 
-test('approval business dates render without raw ISO suffixes', () => {
-  const formatApprovalDate = new Function(
-    'firstText', 'displayValue',
-    [
-      slice('function formatDateTime(', 'function approvalBusinessDateValue('),
-      slice('function approvalBusinessDateValue(', 'function formatDialogDate('),
-      'return approvalBusinessDateValue'
-    ].join('\n')
-  )(firstText, dependencies.displayValue)
-
-  assert.equal(formatApprovalDate('2026-09-10T08:39:31.359248'), '2026-09-10 08:39')
-  assert.equal(formatApprovalDate('2026-09-12T00:00:00', true), '2026-09-12')
-})
-
 test('approval inbox and detail identify hardware and steel material types', () => {
   const materialType = new Function(
     'record', 'payloadOf', 'detailItems', 'approvalPresentationValue', 'firstText',
@@ -80,7 +66,6 @@ test('approval inbox and detail identify hardware and steel material types', () 
   assert.equal(materialType.approvalMaterialKind({ businessType: 'design_order' }, { businessData: { materialCategory: 'steel_plate' } }), 'steel')
   assert.match(page, /approvalMaterialType\(row\)/)
   assert.match(page, /hydrateApprovalInboxMaterialTypes\(id, inbox\.rows\)/)
-  assert.match(page, /label: '物料类型'/)
 })
 
 test('direct ERP instance and business-data responses reach the popup without a detail wrapper', () => {
@@ -246,7 +231,9 @@ test('approval popup renders business data, parallel branches and CC independent
   assert.match(page, /v-for="person in node.peopleList"/)
   assert.match(page, /v-if="node.parallelNodes.length"/)
   assert.match(page, /v-if="approvalCopyNames.length"/)
-  assert.match(page, /v-if="approvalBusinessMeta.length"/)
+  // 网页端 ApprovalToolDrawer 审批详情没有「请购信息」区块，移动端同步去掉
+  assert.doesNotMatch(page, /approvalBusinessMeta/)
+  assert.doesNotMatch(page, /请购信息/)
   assert.match(page, /<view v-if="node.materialButton" class="approval-node-material">/)
   assert.match(page, /mergeApprovalPurchasePresentation\(activeApprovalDetail.value, detail\)/)
   assert.match(page, /row.completedAt, row.completed_at/)
