@@ -69,7 +69,10 @@ export const machineScheduleApi = {
 
   swapTasks(payload = {}) {
     return execute(
-      () => schedulingHttp.post('/scheduling/api/machine-schedule/swap/', payload),
+      () => schedulingHttp.post('/scheduling/api/machine-schedule/swap/', payload, {
+        // 插排或不同工时互换会触发局部 APS，需与管理端保持相同的长请求窗口。
+        timeout: 30 * 60 * 1000,
+      }),
       'Swap machine tasks failed',
       {}
     )
