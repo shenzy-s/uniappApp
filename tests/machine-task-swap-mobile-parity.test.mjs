@@ -50,6 +50,33 @@ test('task cards reserve readable space for the time range and detail action', (
   assert.match(page, /.task-detail-action { min-width:46rpx/)
 })
 
+test('machine rows expose the same operational metadata as the management board', () => {
+  assert.match(page, /支持工序/)
+  assert.match(page, /机台行程/)
+  assert.match(page, /IP地址/)
+  assert.match(page, /对应人员/)
+  assert.match(page, /bound_worker_display/)
+  assert.match(page, /\.machine-row \{ min-height:330rpx; \}/)
+})
+
+test('machine list follows the management board capability groups and ordering', () => {
+  assert.match(page, /const visibleMachineGroups = computed/)
+  assert.match(page, /machineCapabilityGroupKey/)
+  assert.match(page, /supported_process_display/)
+  assert.match(page, /PROCESS_SORT_ORDER/)
+  assert.match(page, /v-for="group in visibleMachineGroups"/)
+  assert.match(page, /v-for="machine in group\.machines"/)
+  assert.match(page, /localeCompare\(right\.name, 'zh-CN', \{ numeric: true \}\)/)
+})
+
+test('machine personnel labels open the worker replacement flow', () => {
+  assert.match(page, /machine-worker-click/)
+  assert.match(page, /openWorkerReplacement\(machine\)/)
+  assert.match(page, /workerReplacementCandidates/)
+  assert.match(page, /replacement_worker_codes/)
+  assert.match(page, /保存人员绑定/)
+})
+
 test('machine task swap protects unsupported or locked targets before creating drafts', () => {
   assert.match(page, /function targetCapabilityReason/)
   assert.match(page, /function taskDisabledReason/)

@@ -43,6 +43,22 @@ async function execute(requester, message, fallback = {}) {
 }
 
 export const schedulingDashboardApi = {
+  workerReplacementCandidates(query = {}) {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/dashboard/worker-replacement-candidates/', cleanQuery(query)),
+      '加载对应人员候选失败',
+      { success: false, candidates: [], current_worker_codes: [] }
+    )
+  },
+
+  replaceWorker(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/dashboard/worker-replacement/', payload),
+      '保存对应人员失败',
+      {}
+    )
+  },
+
   outsourceBatchCandidates(query = {}) {
     return execute(
       () => schedulingHttp.get('/scheduling/api/outsource-batch/candidates/', cleanQuery(query)),
