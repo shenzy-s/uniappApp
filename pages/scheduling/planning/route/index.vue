@@ -38,6 +38,19 @@
             <uni-icons type="search" size="18" color="#2563eb" />
           </button>
         </view>
+
+        <scroll-view scroll-x class="business-filter-scroll" :show-scrollbar="false">
+          <view class="business-filters">
+            <button
+              v-for="option in workOrderBusinessTypeOptions"
+              :key="option.value || 'all'"
+              :class="selectedBusinessType === option.value ? 'business-filter active' : 'business-filter'"
+              @click="changeBusinessType(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </view>
+        </scroll-view>
       </view>
 
       <view v-if="needsInit" class="state-card">
@@ -49,24 +62,33 @@
         </button>
       </view>
 
-      <view v-for="row in workOrders" :key="row.work_id" :class="row.work_id === selectedWorkId ? 'work-card active' : 'work-card'" @click="selectWorkOrder(row)">
-        <view class="work-head">
-          <view class="work-main">
-            <text class="work-title">{{ displayText(row.work_id) }}</text>
-            <text class="work-subtitle">订单 {{ displayText(row.order_id) }} / 模号 {{ displayText(row.mold_code) }}</text>
-          </view>
-          <view class="work-tags">
-            <text>{{ Number(row.step_count || 0) }} 道</text>
-            <text :class="Number(row.history_count || 0) ? 'gold' : ''">历史 {{ Number(row.history_count || 0) }}</text>
-          </view>
-        </view>
-        <view class="work-meta">
-          <view><text>零件</text><text>{{ displayText(row.product_id) }}</text></view>
-          <view><text>数量</text><text>{{ formatQty(row.quantity) }}</text></view>
-          <view><text>交期</text><text>{{ formatDate(row.required_delivery_date) }}</text></view>
-        </view>
-        <text class="work-last">最近调整：{{ formatDateTime(row.latest_modify_time) }}</text>
-        <view v-if="row.work_id === selectedWorkId && detail" class="detail-section inline-detail-section" @click.stop>
+      <view v-for="group in workOrderGroups" :key="group.key" class="work-order-group">
+        <button class="work-order-group-head" @click="toggleWorkOrderGroup(group.key)">
+          <text class="group-arrow">{{ isWorkOrderGroupExpanded(group.key) ? '▾' : '▸' }}</text>
+          <text class="group-title">项目 {{ group.projectCode }} / 模具 {{ group.moldCode }}</text>
+          <text class="group-count">{{ group.rows.length }} 个工单</text>
+        </button>
+        <view v-show="isWorkOrderGroupExpanded(group.key)" class="work-order-group-items">
+          <view v-for="row in group.rows" :key="row.work_id" :class="row.work_id === selectedWorkId ? 'work-card active' : 'work-card'" @click="selectWorkOrder(row)">
+            <view class="work-head">
+              <view class="work-main">
+                <text class="work-title">{{ displayText(row.order_id || row.work_id) }}</text>
+                <text class="work-subtitle">订单 {{ displayText(row.order_id) }} / 模号 {{ displayText(row.mold_code) }}</text>
+              </view>
+              <view class="work-tags">
+                <text :class="['business-tag', `business-${businessTypeColor(row)}`]">{{ businessTypeLabel(row) }}</text>
+                <text :class="['material-tag', `material-${routeMaterialColor(row)}`]">{{ routeMaterialLabel(row) }}</text>
+                <text>{{ Number(row.step_count || 0) }} 道</text>
+                <text :class="Number(row.history_count || 0) ? 'gold' : ''">历史 {{ Number(row.history_count || 0) }}</text>
+              </view>
+            </view>
+            <view class="work-meta">
+              <view><text>零件</text><text>{{ displayText(row.product_id) }}</text></view>
+              <view><text>数量</text><text>{{ formatQty(row.quantity) }}</text></view>
+              <view><text>交期</text><text>{{ formatDate(row.required_delivery_date) }}</text></view>
+            </view>
+            <text class="work-last">最近调整：{{ formatDateTime(row.latest_modify_time) }}</text>
+            <view v-if="row.work_id === selectedWorkId && detail" class="detail-section inline-detail-section" @click.stop>
           <view class="detail-card">
             <view class="section-head">
               <view>
@@ -215,6 +237,8 @@
         <view v-else-if="row.work_id === selectedWorkId && detailLoading" class="detail-loading" @click.stop>
           <uni-icons type="spinner-cycle" size="24" color="#2563eb" />
           <text>正在加载工艺路线详情...</text>
+            </view>
+          </view>
         </view>
       </view>
 
@@ -351,11 +375,20 @@ const applyLoading = ref(false)
 const needsInit = ref(false)
 const searchText = ref('')
 const workOrders = ref([])
+const selectedBusinessType = ref('')
+const expandedWorkOrderGroups = ref(new Set())
 const selectedWorkId = ref('')
 const selectedOrderId = ref('')
 const detail = ref(null)
 const historyRows = ref([])
 const preview = ref(null)
+
+const workOrderBusinessTypeOptions = [
+  { value: '', label: '全部' },
+  { value: 'new_mold', label: '新模' },
+  { value: 'repair_modify', label: '修模改模' },
+  { value: 'urgent_order', label: '紧急插单' },
+]
 
 const inputStyles = {
   backgroundColor: '#f8fafc',
@@ -395,6 +428,17 @@ const processOptions = computed(() => (detail.value?.available_processes || []).
 })))
 const currentStepCount = computed(() => detail.value?.steps?.length || 0)
 const availableProcessCount = computed(() => detail.value?.available_processes?.length || 0)
+const workOrderGroups = computed(() => {
+  const groups = new Map()
+  for (const row of workOrders.value) {
+    const projectCode = String(row.project_code || row.project_no || '未设置项目号').trim() || '未设置项目号'
+    const moldCode = String(row.mold_code || row.mold_no || '未设置模具号').trim() || '未设置模具号'
+    const key = `${projectCode}::${moldCode}`
+    if (!groups.has(key)) groups.set(key, { key, projectCode, moldCode, rows: [] })
+    groups.get(key).rows.push(row)
+  }
+  return [...groups.values()]
+})
 const actionHint = computed(() => ({
   replace: '替换当前工序的工艺类型，系统会重新预测工时和设备能力。',
   insert: '插入一条新工序，目标序号按 1 开始计数。',
@@ -441,6 +485,54 @@ function formatSignedHours(value) {
 }
 function formatMachineList(machineIds) {
   return Array.isArray(machineIds) && machineIds.length ? machineIds.join('、') : '-'
+}
+function resolveBusinessType(row) {
+  const sourceType = String(row?.source_type || row?.source || '').trim().toLowerCase()
+  if (['urgent_order', 'urgent', 'urgent_insert'].includes(sourceType)) return 'urgent_order'
+  const moldBusinessType = String(row?.mold_business_type || '').trim().toLowerCase()
+  return ['new_mold', 'repair_modify'].includes(moldBusinessType) ? moldBusinessType : ''
+}
+function businessTypeLabel(row) {
+  const type = resolveBusinessType(row)
+  return workOrderBusinessTypeOptions.find((item) => item.value === type)?.label || '未分类'
+}
+function businessTypeColor(row) {
+  return {
+    urgent_order: 'urgent',
+    repair_modify: 'repair',
+    new_mold: 'new',
+  }[resolveBusinessType(row)] || 'default'
+}
+function routeMaterialLabel(record) {
+  return String(record?.route_material_label || record?.material_label || '独料板').trim() || '独料板'
+}
+function routeMaterialColor(record) {
+  const kind = String(record?.material_kind || '').trim()
+  const scope = String(record?.route_scope || '').trim()
+  if (kind === 'shared_parent') return 'purple'
+  if (kind === 'shared_child' && scope === 'post_split') return 'orange'
+  if (kind === 'shared_child') return 'default'
+  return 'green'
+}
+function isWorkOrderGroupExpanded(key) {
+  return expandedWorkOrderGroups.value.size === 0 || expandedWorkOrderGroups.value.has(key)
+}
+function toggleWorkOrderGroup(key) {
+  const next = new Set(expandedWorkOrderGroups.value)
+  if (next.size === 0) workOrderGroups.value.forEach((group) => next.add(group.key))
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedWorkOrderGroups.value = next
+}
+function changeBusinessType(value) {
+  selectedBusinessType.value = value
+  expandedWorkOrderGroups.value = new Set()
+  selectedWorkId.value = ''
+  selectedOrderId.value = ''
+  detail.value = null
+  historyRows.value = []
+  preview.value = null
+  reloadList()
 }
 function effectKey(item = {}) {
   return [item.type, item.operation_id, item.message, item.field].map(displayText).join('-')
@@ -547,6 +639,7 @@ async function queryWorkOrders(pageNo = 1, pageSize = 10) {
     page: pageNo,
     page_size: pageSize,
     q: searchText.value.trim(),
+    business_type: selectedBusinessType.value || undefined,
   })
   needsInit.value = Boolean(response.data?.needs_init)
   initialized.value = true
@@ -721,9 +814,19 @@ onShow(() => {
 .state-badge.success { background:#ecfdf5; color:#16a34a; }
 .state-badge.warning { background:#fffbeb; color:#d97706; }
 .search-card { margin-top:16rpx; padding:12rpx; display:flex; align-items:center; gap:10rpx; }
+.business-filter-scroll { margin-top:12rpx; white-space:nowrap; }
+.business-filters { display:flex; gap:8rpx; padding:0 2rpx; }
+.business-filter { margin:0; min-width:112rpx; height:54rpx; padding:0 18rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; color:#475569; font-size:22rpx; font-weight:800; line-height:50rpx; white-space:nowrap; }
+.business-filter.active { border-color:#2563eb; background:#2563eb; color:#fff; }
 button::after { border:0; }
 .icon-btn,.popup-close,.mini-btn,.primary-btn,.secondary-btn,.action-tab { margin:0; padding:0; border:0; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .icon-btn { width:62rpx; height:62rpx; border-radius:16rpx; background:#eff6ff; flex-shrink:0; }
+.work-order-group { margin:16rpx 24rpx 0; }
+.work-order-group-head { width:100%; min-height:58rpx; margin:0; padding:0 14rpx; display:flex; align-items:center; gap:8rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#eff6ff; color:#1e3a8a; text-align:left; box-sizing:border-box; }
+.group-arrow { width:28rpx; color:#2563eb; font-size:23rpx; font-weight:900; text-align:center; }
+.group-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:22rpx; font-weight:900; }
+.group-count { flex-shrink:0; color:#2563eb; font-size:20rpx; font-weight:800; }
+.work-order-group-items .work-card { margin:10rpx 0 0; }
 .work-card { margin:16rpx 24rpx 0; padding:20rpx; }
 .work-card.active { border-color:#2563eb; background:#f8fbff; }
 .work-head,.section-head,.popup-head,.step-head,.history-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
@@ -733,6 +836,14 @@ button::after { border:0; }
 .work-tags { display:flex; flex-direction:column; align-items:flex-end; gap:8rpx; flex-shrink:0; }
 .work-tags text { height:34rpx; padding:0 10rpx; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; line-height:34rpx; font-weight:900; }
 .work-tags text.gold { background:#fffbeb; color:#b45309; }
+.work-tags text.business-tag.business-new { background:#ecfdf5; color:#16a34a; }
+.work-tags text.business-tag.business-repair { background:#fff7ed; color:#c2410c; }
+.work-tags text.business-tag.business-urgent { background:#fff1f2; color:#e11d48; }
+.work-tags text.business-tag.business-default { background:#f1f5f9; color:#64748b; }
+.work-tags text.material-tag.material-green { background:#ecfdf5; color:#16a34a; }
+.work-tags text.material-tag.material-purple { background:#f5f3ff; color:#7c3aed; }
+.work-tags text.material-tag.material-orange { background:#fff7ed; color:#c2410c; }
+.work-tags text.material-tag.material-default { background:#f1f5f9; color:#64748b; }
 .work-meta { margin-top:16rpx; display:grid; grid-template-columns:1.2fr .7fr .9fr; gap:10rpx; }
 .work-meta view,.info-grid view { min-width:0; padding:12rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #eef2f7; box-sizing:border-box; }
 .work-meta text:first-child,.info-grid text:first-child { display:block; color:#64748b; font-size:19rpx; font-weight:800; }
