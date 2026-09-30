@@ -49,6 +49,14 @@ export const urgentOrderApi = {
     )
   },
 
+  machineOptions() {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/urgent-order/machine-options/'),
+      '加载紧急插单机台失败',
+      { machines: [] }
+    )
+  },
+
   evaluate(payload = {}) {
     return execute(
       () => schedulingHttp.post('/scheduling/api/insertion-impact/', payload),

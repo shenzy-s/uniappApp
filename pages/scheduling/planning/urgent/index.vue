@@ -86,34 +86,45 @@
             <view class="field"><text>项目号</text><input v-model="form.project_code" placeholder="M250XXX" /></view>
             <view class="field"><text>模具号</text><input v-model="form.mold_code" placeholder="M250XXX.P1" /></view>
           </view>
-          <text class="field-label required">零件/物料</text>
-          <input v-model="form.item" class="text-input" placeholder="零件名称" />
           <view class="two-grid">
-            <view class="field"><text>数量</text><input v-model.number="form.quantity" type="number" /></view>
+            <view class="field"><text class="field-label required compact-label">零件/物料</text><input v-model="form.item" class="text-input" placeholder="零件名称" /></view>
+            <view class="field"><text class="field-label compact-label">数量</text><input v-model.number="form.quantity" class="text-input" type="number" placeholder="1" /></view>
+          </view>
+          <view class="two-grid">
+            <view class="field"><text class="field-label required compact-label">交付日期</text><uni-datetime-picker v-model="form.due" type="date" :clear-icon="true" /></view>
             <view class="field"><text>优先级</text><uni-data-select v-model="form.priority" :localdata="priorityOptions" /></view>
           </view>
-          <text class="field-label required">交付日期</text>
-          <uni-datetime-picker v-model="form.due" type="date" :clear-icon="true" />
 
           <text class="group-title">制造规格</text>
           <view class="two-grid">
             <view class="field"><text>零件类型</text><uni-data-select v-model="form.part_type" :localdata="partTypeOptions" @change="resetProcessRouteToTemplate" /></view>
-            <view class="field"><text>钢料</text><input v-model="form.steel_material" placeholder="S136 / 718H" /></view>
+            <view class="field"><text>材料硬度</text><input v-model="form.material_hardness" placeholder="如 45# / HRC50" /></view>
           </view>
-          <text class="field-label">分类</text>
-          <input v-model="form.classification" class="text-input" placeholder="镶件 / 模仁 / 滑块" />
+          <view class="two-grid">
+            <view class="field"><text>钢料</text><input v-model="form.steel_material" placeholder="如 S136 / 718H" /></view>
+            <view class="field"><text>分类</text><input v-model="form.classification" placeholder="如 镶件 / 模仁 / 滑块" /></view>
+          </view>
+          <text class="field-label">尺寸</text>
           <view class="dimension-grid">
-            <view class="field"><text>X(mm)</text><input v-model.number="form.dimension_x" type="digit" /></view>
-            <view class="field"><text>Y(mm)</text><input v-model.number="form.dimension_y" type="digit" /></view>
-            <view class="field"><text>Z(mm)</text><input v-model.number="form.dimension_z" type="digit" /></view>
+            <view class="field"><input v-model.number="form.dimension_x" class="text-input" type="digit" placeholder="X" /></view>
+            <view class="field"><input v-model.number="form.dimension_y" class="text-input" type="digit" placeholder="Y" /></view>
+            <view class="field"><input v-model.number="form.dimension_z" class="text-input" type="digit" placeholder="Z" /></view>
+          </view>
+
+          <view class="master-hint">
+            <uni-icons type="info" size="18" color="#1677ff" />
+            <text>项目号、模具号可填新编号；提交前会预检主数据，冲突会被拦截。钢料为空时会用零件/物料名称作为零件编码。</text>
           </view>
 
           <view class="route-head">
-            <text class="group-title">工序路线</text>
-            <view class="route-actions">
-              <button class="mini-btn ghost" @click="resetProcessRouteToTemplate">模板</button>
-              <button class="mini-btn" @click="addProcessRow">新增</button>
+            <view class="route-title-row">
+              <text class="group-title route-required">插单工序</text>
+              <view class="route-actions">
+                <button class="mini-btn ghost" @click="resetProcessRouteToTemplate">重置模板</button>
+                <button class="mini-btn" @click="addProcessRow">新增工序</button>
+              </view>
             </view>
+            <text class="route-tip">切换零件类型会重置默认工序模板，可手动勾选或修改工时。</text>
           </view>
           <view v-for="(row, index) in form.process_route" :key="row.uid" class="process-card">
             <view class="process-head">
@@ -126,19 +137,21 @@
             </view>
             <view class="two-grid">
               <view class="field"><text>工序类型</text><uni-data-select v-model="row.type" :localdata="processOptions" /></view>
-              <view class="field"><text>工时(h)</text><input v-model.number="row.hours" type="digit" /></view>
+              <view v-if="isOutsourceProcess(row.type)" class="field"><text>委外交期</text><uni-datetime-picker v-model="row.outsource_due_date" type="date" :clear-icon="true" /></view>
+              <view v-else class="field"><text>机台/资源</text><uni-data-select v-model="row.target_resource_id" :localdata="machineSelectOptionsForProcess(row.type)" :clear="true" /></view>
             </view>
             <view class="two-grid">
-              <view class="field"><text>工序名称</text><input v-model="row.operation_name" placeholder="如 精铣A面" /></view>
-              <view class="field"><text>面位</text><input v-model="row.face_name" placeholder="A面" /></view>
+              <view class="field"><text>工时(h)</text><input v-model.number="row.hours" type="digit" placeholder="3.00" /></view>
+              <view class="field"><text>工序名称</text><input v-model="row.operation_name" placeholder="如 精铣A面 / 精铣B面" /></view>
             </view>
+            <view class="field process-face-field"><text>面位</text><input v-model="row.face_name" placeholder="可填 A面 / B面" /></view>
           </view>
 
           <text class="field-label required">插单原因</text>
           <textarea v-model="form.reason" class="reason-input" maxlength="300" placeholder="请详细填写插单原因，以便评估影响" />
 
           <button class="submit-btn" :disabled="saving" @click="submitOrder">
-            {{ saving ? '提交中...' : '创建并排产' }}
+            {{ saving ? '提交中...' : '提交紧急插单' }}
           </button>
         </view>
       </view>
@@ -195,6 +208,7 @@
           <view><text>优先级</text><text>P{{ detailRecord.priority || 2 }}</text></view>
           <view><text>状态</text><text>{{ statusLabel(detailRecord.status) }}</text></view>
           <view><text>钢料</text><text>{{ displayText(detailRecord.steel_material) }}</text></view>
+          <view><text>材料硬度</text><text>{{ displayText(detailRecord.material_hardness) }}</text></view>
           <view><text>尺寸</text><text>{{ dimensionText(detailRecord) }}</text></view>
         </view>
         <view class="desc-box">
@@ -244,6 +258,7 @@ const visibleOrders = ref([])
 const impactData = ref({})
 const impactRecord = ref({})
 const detailRecord = ref({})
+const machineOptions = ref([])
 let routeSeed = 0
 
 const priorityOptions = [
@@ -273,6 +288,37 @@ const processOptions = [
   { text: 'PTR / 普通热处理', value: 'PTR' },
   { text: 'ZKR / 真空热处理', value: 'ZKR' },
 ]
+function normalizeCapabilityProcessType(value) {
+  const raw = String(value || '').trim().toUpperCase()
+  if (!raw) return ''
+  return raw.split(/[\s/／,，、|;；:：()（）-]+/).find(Boolean) || raw
+}
+function machineSupportsProcess(machine, processType) {
+  const supported = (machine.supported_process_types || machine.supportedProcessTypes || machine.supported_process_labels || [])
+  const values = (Array.isArray(supported) ? supported : String(supported).split(/[、,，/|]+/))
+    .map(normalizeCapabilityProcessType)
+    .filter(Boolean)
+  const normalizedType = normalizeCapabilityProcessType(processType)
+  return !normalizedType || !values.length || values.includes(normalizedType)
+}
+function machineOptionLabel(item = {}) {
+  const displayName = String(item.display_name || item.equipment_display_name || item.equipment_number || item.name || item.resource_id || '').trim()
+  const status = String(item.machine_status || item.resource_status || '').trim()
+  const supported = item.supported_process_display
+    || item.supportedProcessDisplay
+    || (Array.isArray(item.supported_process_labels) ? item.supported_process_labels.join('、') : '')
+    || (Array.isArray(item.supported_process_types) ? item.supported_process_types.join('、') : '')
+  return [displayName, status, String(supported || '').trim()].filter(Boolean).join(' / ')
+}
+function machineSelectOptionsForProcess(processType) {
+  return machineOptions.value
+    .filter((item) => machineSupportsProcess(item, processType))
+    .map((item) => ({
+      text: machineOptionLabel(item),
+      value: item.resource_id || item.value || item.name,
+    }))
+    .filter((item) => item.value)
+}
 const processTemplateMap = {
   template: [{ type: 'S', hours: 4 }, { type: 'M', hours: 2 }, { type: 'SS', hours: 6 }, { type: 'Z', hours: 0.5 }, { type: 'DG', hours: 0.3 }],
   standard: [{ type: 'S', hours: 2 }, { type: 'PTR', hours: 48 }, { type: 'JM', hours: 1.5 }],
@@ -301,6 +347,7 @@ function defaultForm() {
     priority: 2,
     reason: '',
     steel_material: '',
+    material_hardness: '',
     classification: '',
     dimension_x: '',
     dimension_y: '',
@@ -320,10 +367,15 @@ function createProcessRow(row = {}) {
     hours: Number(row.hours || 1),
     operation_name: String(row.operation_name || row.name || '').trim(),
     face_name: String(row.face_name || '').trim(),
+    target_resource_id: String(row.target_resource_id || row.resource_id || '').trim(),
+    outsource_due_date: row.outsource_due_date || '',
   }
 }
 function buildProcessRoute(type = 'default') {
   return (processTemplateMap[type] || processTemplateMap.default).map(createProcessRow)
+}
+function isOutsourceProcess(value) {
+  return ['PTR', 'ZKR', 'SL', 'CSL', 'WW'].includes(String(value || '').trim().toUpperCase())
 }
 function buildSubmittedRoute(rows = []) {
   return rows.map((row, index) => ({
@@ -331,6 +383,12 @@ function buildSubmittedRoute(rows = []) {
     hours: Number(row.hours || 0),
     operation_name: String(row.operation_name || '').trim() || undefined,
     face_name: String(row.face_name || '').trim() || undefined,
+    target_resource_id: String(row.target_resource_id || '').trim() || undefined,
+    outsource_due_date: row.outsource_due_date || undefined,
+    is_outsourced: isOutsourceProcess(row.type),
+    candidate_resources: !isOutsourceProcess(row.type) && String(row.target_resource_id || '').trim()
+      ? [String(row.target_resource_id).trim()]
+      : [],
     sequence: (index + 1) * 10,
   }))
 }
@@ -378,7 +436,14 @@ function reloadList() {
 }
 function openAddPopup() {
   form.value = defaultForm()
+  loadMachineOptions()
   addPopup.value?.open?.('bottom')
+}
+async function loadMachineOptions() {
+  const response = await urgentOrderApi.machineOptions()
+  const payload = response.data?.data || response.data || {}
+  const rows = payload.machines || payload.rows || []
+  machineOptions.value = Array.isArray(rows) ? rows : []
 }
 function closeAddPopup() {
   addPopup.value?.close?.()
@@ -422,6 +487,7 @@ function buildSchedulePayload(source) {
     priority: Number(source.priority || 2),
     reason: source.reason || '',
     steel_material: source.steel_material || '',
+    material_hardness: source.material_hardness || '',
     classification: source.classification || '',
     dimension_x: source.dimension_x === '' ? null : source.dimension_x,
     dimension_y: source.dimension_y === '' ? null : source.dimension_y,
@@ -437,6 +503,14 @@ async function submitOrder() {
   }
   if (!form.value.process_route.length || form.value.process_route.some((row) => !row.type || Number(row.hours || 0) <= 0)) {
     toast.showToast('请至少保留一道有效工序')
+    return
+  }
+  if (form.value.process_route.some((row) => (
+    isOutsourceProcess(row.type)
+      ? !String(row.outsource_due_date || '').trim()
+      : !String(row.target_resource_id || '').trim()
+  ))) {
+    toast.showToast('请为每道工序选择机台，或填写委外交期')
     return
   }
   saving.value = true
@@ -542,6 +616,7 @@ button::after { border:0; }
 .form-section { margin-top:18rpx; }
 .group-title { display:block; margin:24rpx 0 14rpx; color:#0f172a; font-size:28rpx; font-weight:900; }
 .field-label { display:block; margin:18rpx 0 10rpx; color:#0f172a; font-size:24rpx; font-weight:900; }
+.compact-label { margin:10rpx 0; }
 .field-label.required::after { content:' *'; color:#e11d48; }
 .two-grid,.dimension-grid,.impact-grid { display:grid; gap:10rpx; }
 .two-grid { grid-template-columns:1fr 1fr; margin-top:10rpx; }
@@ -549,7 +624,15 @@ button::after { border:0; }
 .field { min-width:0; }
 .field text { display:block; margin:10rpx 0; color:#64748b; font-size:21rpx; font-weight:900; }
 .field input,.text-input { width:100%; height:68rpx; padding:0 18rpx; border-radius:16rpx; border:2rpx solid #dbe5f1; background:#f8fafc; color:#0f172a; font-size:24rpx; box-sizing:border-box; }
+.master-hint { margin-top:18rpx; padding:16rpx 18rpx; display:flex; align-items:flex-start; gap:10rpx; border:2rpx solid #91caff; border-radius:14rpx; background:#e6f4ff; color:#1d4f91; font-size:21rpx; line-height:1.45; }
+.master-hint uni-icons { flex-shrink:0; margin-top:2rpx; }
+.route-head { display:block; margin-top:22rpx; }
+.route-title-row { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.route-title-row .group-title { margin:0; }
+.route-required::before { content:'* '; color:#e11d48; }
+.route-tip { display:block; margin-top:7rpx; color:#94a3b8; font-size:20rpx; line-height:1.4; }
 .process-card { margin-top:12rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #dbe5f1; }
+.process-face-field { margin-top:10rpx; }
 .process-head text { color:#2563eb; font-size:24rpx; font-weight:900; }
 .process-head view { display:flex; gap:8rpx; }
 .tool-btn { min-width:52rpx; height:42rpx; padding:0 8rpx; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; font-weight:900; }
