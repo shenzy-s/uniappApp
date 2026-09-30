@@ -27,7 +27,9 @@ test('design AI file picker supports Android App-Plus content URIs', () => {
   assert.match(picker, /tempFiles:\s*\[\{ path:/)
   assert.match(picker, /chooseMessageFile/)
   assert.match(picker, /chooseFile/)
-  assert.match(picker, /extension = extensions/)
+  // 微信 chooseMessageFile 也要传扩展名（不带点），H5/App 的 chooseFile 保留原写法
+  assert.match(picker, /const extension = useMessageFilePicker \? messageFileExtensions\(extensions\) : extensions/)
+  assert.match(picker, /if \(extension\.length\) options\.extension = extension/)
   assert.doesNotMatch(picker, /replaceAll/)
   assert.match(uploadPage, /from '\.\.\/utils\/androidFilePicker'/)
   assert.match(uploadPage, /chooseFileCompat\(\{[\s\S]*?extensions: sheetType\.value === 'mold_repair' \? \['\.dxf'\] : \['\.xls', '\.xlsx', '\.csv'\]/)

@@ -569,7 +569,8 @@ function chooseFileCompat(count) {
       uni.chooseMessageFile({
         count,
         type: 'file',
-        extension: PACKAGE_EXTENSIONS.map((item) => `.${item}`),
+        // 微信 chooseMessageFile 的 extension 取值不带点；选择后仍由 validatePackage 校验
+        extension: PACKAGE_EXTENSIONS,
         success: resolve,
         fail: reject,
       })

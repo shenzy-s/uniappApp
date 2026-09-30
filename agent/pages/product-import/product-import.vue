@@ -68,13 +68,22 @@ onShow(() => {
   if (!canAccess.value) uni.navigateBack()
 })
 
+const PRODUCT_IMPORT_EXTENSIONS = ['csv', 'xlsx', 'xls']
+
 function chooseFile() {
   uni.chooseMessageFile({
     count: 1,
     type: 'file',
+    extension: PRODUCT_IMPORT_EXTENSIONS,
     success: (result) => {
       const file = result.tempFiles && result.tempFiles[0]
       if (!file) return
+      // 部分微信客户端不严格执行 extension 过滤，选择后再校验
+      const match = String(file.name || file.path || '').toLowerCase().match(/\.([a-z0-9]+)$/)
+      if (!match || !PRODUCT_IMPORT_EXTENSIONS.includes(match[1])) {
+        uni.showToast({ title: '仅支持 CSV、XLSX 或 XLS 文件', icon: 'none' })
+        return
+      }
       filePath.value = file.path
       fileName.value = file.name || '已选择文件'
       preview.value = null

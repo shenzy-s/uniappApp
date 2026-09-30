@@ -1,3 +1,5 @@
+import { messageFileExtensions } from './androidFilePicker'
+
 let androidPickerRequestCode = 8241
 
 function text(value) {
@@ -147,7 +149,8 @@ function chooseWithUni(options) {
     // Keep the WeChat picker first: changing this branch would break real-device
     // message-file selection in the mini program.
     if (typeof uni.chooseMessageFile === 'function') {
-      uni.chooseMessageFile({ count: 1, type: 'file', success: resolve, fail: reject })
+      const extension = messageFileExtensions(options.extensions)
+      uni.chooseMessageFile({ count: 1, type: 'file', ...(extension.length ? { extension } : {}), success: resolve, fail: reject })
       return
     }
     if (typeof uni.chooseFile === 'function') {

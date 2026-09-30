@@ -708,10 +708,20 @@ function chooseFileCompat(extensions = []) {
       input.click()
       return
     }
+    const allowed = extensions.map((item) => String(item).replace(/^\.+/, '').toLowerCase()).filter(Boolean)
     const options = {
       count: 1,
       extension: extensions,
-      success: (res) => resolve(res.tempFiles?.[0] || { path: res.tempFilePaths?.[0], name: '' }),
+      success: (res) => {
+        const file = res.tempFiles?.[0] || { path: res.tempFilePaths?.[0], name: '' }
+        // 部分微信客户端不严格执行 extension 过滤，选择后再按扩展名校验
+        const ext = String(file.name || file.path || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || ''
+        if (allowed.length && !allowed.includes(ext)) {
+          reject(new Error(`仅支持 ${allowed.map((item) => `.${item}`).join('、')} 文件`))
+          return
+        }
+        resolve(file)
+      },
       fail: (error) => reject(new Error(error?.errMsg || '未选择文件'))
     }
     if (typeof uni.chooseFile === 'function') {
@@ -719,7 +729,8 @@ function chooseFileCompat(extensions = []) {
       return
     }
     if (typeof uni.chooseMessageFile === 'function') {
-      uni.chooseMessageFile({ ...options, type: 'file' })
+      // 微信 chooseMessageFile 的 extension 取值不带点
+      uni.chooseMessageFile({ ...options, type: 'file', extension: allowed })
       return
     }
     reject(new Error('当前端暂不支持文件选择'))

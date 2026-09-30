@@ -52,7 +52,9 @@ import { computed, reactive, ref } from 'vue'
 import { exceptionApi } from '../api/quality/exception'
 import { qualityRepairApi } from '../api/quality/repair'
 import {
+  QUALITY_STAGE_ATTACHMENT_EXTENSIONS,
   chooseFilesCompat,
+  fileExtensionAllowed,
   filePickerErrorMessage,
   isFilePickerCancel,
   normalizeChosenFiles
@@ -173,8 +175,10 @@ async function chooseAttachment() {
   if (uploading.value || form.attachments.length >= 5) return
   uploading.value = true
   try {
-    const chosen = await chooseFilesCompat({ count: 5 - form.attachments.length })
-    const files = normalizeChosenFiles(chosen).slice(0, 5 - form.attachments.length)
+    const chosen = await chooseFilesCompat({ count: 5 - form.attachments.length, extensions: QUALITY_STAGE_ATTACHMENT_EXTENSIONS })
+    const picked = normalizeChosenFiles(chosen).slice(0, 5 - form.attachments.length)
+    const files = picked.filter((file) => fileExtensionAllowed(file.name, QUALITY_STAGE_ATTACHMENT_EXTENSIONS))
+    if (files.length < picked.length) uni.showToast({ title: '已忽略不在品质分发附件支持范围内的文件', icon: 'none' })
     for (const file of files) {
       const result = await exceptionApi.uploadAttachment(file.path, file.name)
       const url = text(result.fileName, result.url)

@@ -159,7 +159,9 @@ import {
 import { useToast } from '../hooks/useToast'
 import { qualityDispatchAttachmentList } from '../utils/qualityDispatch'
 import {
+  QUALITY_STAGE_ATTACHMENT_EXTENSIONS,
   chooseFilesCompat,
+  fileExtensionAllowed,
   filePickerErrorMessage,
   isFilePickerCancel,
   normalizeChosenFiles
@@ -581,8 +583,10 @@ async function chooseAttachment() {
   if (stageAttachments.value.length >= 5) return toast.showErrorToast('最多上传 5 个附件')
   uploading.value = true
   try {
-    const chosen = await chooseFilesCompat({ count: 5 - stageAttachments.value.length })
-    const files = normalizeChosenFiles(chosen).slice(0, 5 - stageAttachments.value.length)
+    const chosen = await chooseFilesCompat({ count: 5 - stageAttachments.value.length, extensions: QUALITY_STAGE_ATTACHMENT_EXTENSIONS })
+    const picked = normalizeChosenFiles(chosen).slice(0, 5 - stageAttachments.value.length)
+    const files = picked.filter((file) => fileExtensionAllowed(file.name, QUALITY_STAGE_ATTACHMENT_EXTENSIONS))
+    if (files.length < picked.length) toast.showErrorToast('已忽略不在品质分发附件支持范围内的文件')
     for (const file of files) {
       const result = await exceptionApi.uploadAttachment(file.path, file.name)
       const url = text(result.fileName || result.url)

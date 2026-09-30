@@ -189,6 +189,28 @@ function chooseAndroidDocument() {
   })
 }
 
+// 对齐网页端 QualityDispatchDialog STAGE_ATTACHMENT_ACCEPT（品质分发各阶段附件）
+export const QUALITY_STAGE_ATTACHMENT_EXTENSIONS = Object.freeze([
+  'bmp', 'gif', 'jpg', 'jpeg', 'png',
+  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'pdf', 'txt', 'html', 'htm',
+  'rar', 'zip', 'gz', 'bz2',
+  'mp4', 'avi', 'rmvb'
+])
+
+export function messageFileExtensions(extensions = []) {
+  return Array.from(new Set((Array.isArray(extensions) ? extensions : [])
+    .map((item) => text(item).replace(/^\.+/, '').toLowerCase())
+    .filter(Boolean)))
+}
+
+export function fileExtensionAllowed(fileName = '', extensions = []) {
+  const allowed = messageFileExtensions(extensions)
+  if (!allowed.length) return true
+  const match = text(fileName).toLowerCase().match(/\.([a-z0-9]+)$/)
+  return Boolean(match && allowed.includes(match[1]))
+}
+
 export function chooseFilesCompat({ count = 1, extensions = [], imageFallback = true } = {}) {
   if (isAndroidApp()) return chooseAndroidDocument()
 
@@ -201,6 +223,9 @@ export function chooseFilesCompat({ count = 1, extensions = [], imageFallback = 
       fail: reject,
     }
     if (typeof currentUni?.chooseMessageFile === 'function') {
+      // 微信 extension 仅 type 为 file 时生效，取值不带点；部分客户端不严格执行，调用方仍需选择后校验
+      const extension = messageFileExtensions(extensions)
+      if (extension.length) options.extension = extension
       currentUni.chooseMessageFile(options)
       return
     }

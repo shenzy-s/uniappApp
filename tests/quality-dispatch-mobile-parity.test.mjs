@@ -256,7 +256,7 @@ test('quality actions expose server execution modes and stage attachments on App
   assert.match(filePicker, /typeof currentUni\?\.chooseMessageFile === 'function'/)
   assert.match(filePicker, /typeof currentUni\?\.chooseFile === 'function'/)
   assert.match(filePicker, /typeof currentUni\?\.chooseImage === 'function'/)
-  assert.doesNotThrow(() => new Function(filePicker.replaceAll('export function', 'function')))
+  assert.doesNotThrow(() => new Function(filePicker.replace(/^export /gm, '')))
   for (const api of [rootExceptionApi, packageExceptionApi]) {
     assert.match(api, /uploadMultipartFile/)
     assert.match(api, /nativeUpload\.then\(normalizeAttachmentUpload\)/)

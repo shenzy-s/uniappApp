@@ -190,6 +190,14 @@ async function resolveAndroidUri(uri) {
   return { tempFiles: [{ path: cachedPath, name: fileName }] }
 }
 
+// 微信 chooseMessageFile 的 extension 仅在 type 为 file 时生效，取值不带点（如 'xlsx'）；
+// uni.chooseFile（H5/App）沿用调用方传入的 '.xlsx' 写法。
+export function messageFileExtensions(extensions = []) {
+  return Array.from(new Set((Array.isArray(extensions) ? extensions : [])
+    .map((item) => trimText(item).replace(/^\.+/, '').toLowerCase())
+    .filter(Boolean)))
+}
+
 export function chooseFileCompat({ extensions = [] } = {}) {
   return new Promise((resolve, reject) => {
     if (isAndroidApp()) {
@@ -218,8 +226,9 @@ export function chooseFileCompat({ extensions = [] } = {}) {
         reject(error)
       },
     }
-    // chooseMessageFile does not support extension filtering; validate after selection.
-    if (!useMessageFilePicker && extensions.length) options.extension = extensions
+    // 部分微信客户端不严格执行 extension 过滤，调用方仍需在选择后校验文件名。
+    const extension = useMessageFilePicker ? messageFileExtensions(extensions) : extensions
+    if (extension.length) options.extension = extension
     choose(options)
   })
 }
