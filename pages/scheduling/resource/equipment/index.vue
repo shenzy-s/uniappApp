@@ -105,8 +105,8 @@
     </z-paging>
 
     <uni-popup ref="formPopup" type="bottom" background-color="#ffffff">
-      <view class="popup-panel">
-        <view class="popup-head">
+      <view class="popup-panel form-popup-panel">
+        <view class="popup-head form-popup-head">
           <view>
             <text class="popup-title">{{ formMode === 'edit' ? '编辑设备' : '新增设备' }}</text>
             <text class="popup-subtitle">设备编号、状态、能力和支持工艺</text>
@@ -116,38 +116,50 @@
           </button>
         </view>
 
-        <view class="form-body">
-          <view class="field-block"><text>设备编号</text><input v-model="form.name" class="text-input" :disabled="formMode === 'edit'" placeholder="请输入设备编号" /></view>
-          <view class="field-block"><text>设备名称</text><input v-model="form.description" class="text-input" placeholder="请输入设备名称" /></view>
-          <view class="two-grid">
-            <view class="field-block"><text>类别</text><uni-data-select v-model="form.category" :localdata="categoryFormOptions" /></view>
-            <view class="field-block"><text>车间</text><input v-model="form.workshop" class="text-input" placeholder="default" /></view>
+        <scroll-view scroll-y class="form-popup-scroll">
+          <view class="form-body">
+            <view class="two-grid">
+              <view class="field-block"><text>设备编号</text><input v-model="form.equipment_number" class="text-input" placeholder="待补编号可暂时留空" /><text class="field-hint">编号全局唯一，改号会同步迁移排程引用。</text></view>
+              <view class="field-block"><text>设备类别</text><uni-data-select v-model="form.category" :localdata="categoryFormOptions" /></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>设备名称</text><input v-model="form.description" class="text-input" placeholder="请输入设备名称" /></view>
+              <view class="field-block"><text>设备子类</text><uni-data-select v-model="form.subcategory" :localdata="subcategoryFormOptions" /></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>IP地址</text><input v-model="form.ip_address" class="text-input" placeholder="例如 192.168.3.100" /></view>
+              <view class="field-block"><text>采集协议</text><input v-model="form.collection_protocol" class="text-input" placeholder="例如 Modbus TCP、OPC UA" /></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>业务类型优先级</text><uni-data-select v-model="form.mold_business_capability" :localdata="capabilityOptions.slice(1)" /></view>
+              <view class="field-block"><text>品牌</text><input v-model="form.brand" class="text-input" /></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>控制系统</text><input v-model="form.system_software" class="text-input" /></view>
+              <view class="field-block"><text>行程</text><input v-model="form.machine_stroke" class="text-input" /></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>型号</text><input v-model="form.equipment_model" class="text-input" /></view>
+              <view class="field-block"><text>车间</text><input v-model="form.workshop" class="text-input" placeholder="加工部" /></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>状态</text><uni-data-select v-model="form.machine_status" :localdata="machineStatusOptions" /></view>
+              <view class="field-block"><text>投产时间</text><input v-model="form.commission_date" class="text-input" placeholder="如 2016-03-01" /></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>保养开始</text><view class="native-date-picker" @click="openMaintenancePicker('maintenance_start')"><text>{{ dateText(form.maintenance_start) || '选择日期' }}</text><uni-icons type="calendar" size="17" color="#94a3b8" /></view></view>
+              <view class="field-block"><text>保养结束</text><view class="native-date-picker" @click="openMaintenancePicker('maintenance_end')"><text>{{ dateText(form.maintenance_end) || '选择日期' }}</text><uni-icons type="calendar" size="17" color="#94a3b8" /></view></view>
+            </view>
+            <view class="two-grid">
+              <view class="field-block"><text>加工精度</text><input v-model.number="form.machining_precision" class="text-input" type="digit" /></view>
+              <view class="field-block"><text>产能</text><input v-model="form.capacity_text" class="text-input" placeholder="例如 8小时/天" /></view>
+            </view>
+            <view class="field-block"><text>支持工序</text><view class="process-picker" @click="openProcessPicker"><text :class="form.supported_process_types.length ? 'has-value' : ''">{{ processSelectionText }}</text><uni-icons type="bottom" size="16" color="#94a3b8" /></view></view>
+            <view class="field-block"><text>加工范围</text><input v-model="form.part_size_range" class="text-input" placeholder="如 L<=2500mm, W<=1600mm" /></view>
+            <view class="field-block"><text>备注</text><textarea v-model="form.remark" class="textarea-input" placeholder="请输入备注" /></view>
+            <button class="submit-btn" :disabled="saving" @click="submitForm">{{ saving ? '保存中...' : '保存设备' }}</button>
           </view>
-          <view class="two-grid">
-            <view class="field-block"><text>状态</text><uni-data-select v-model="form.machine_status" :localdata="machineStatusOptions" /></view>
-            <view class="field-block"><text>额定产能(h)</text><input v-model.number="form.rated_capacity_hours" class="text-input" type="digit" /></view>
-          </view>
-          <view class="field-block"><text>设备能力</text><uni-data-select v-model="form.mold_business_capability" :localdata="capabilityOptions.slice(1)" /></view>
-          <view class="two-grid">
-            <view class="field-block"><text>品牌</text><input v-model="form.brand" class="text-input" /></view>
-            <view class="field-block"><text>型号</text><input v-model="form.equipment_model" class="text-input" /></view>
-          </view>
-          <view class="field-block"><text>控制系统</text><input v-model="form.system_software" class="text-input" /></view>
-          <view class="field-block"><text>行程</text><input v-model="form.machine_stroke" class="text-input" placeholder="请输入设备行程" /></view>
-          <view class="two-grid">
-            <view class="field-block"><text>投产时间</text><input v-model="form.commission_date" class="text-input" placeholder="如 2016-03-01" /></view>
-            <view class="field-block"><text>加工精度</text><input v-model.number="form.machining_precision" class="text-input" type="digit" /></view>
-          </view>
-          <view class="field-block"><text>加工范围</text><input v-model="form.part_size_range" class="text-input" placeholder="如 L<=2500mm, W<=1600mm" /></view>
-          <view class="two-grid">
-            <view class="field-block"><text>保养开始</text><view class="native-date-picker" @click="openMaintenancePicker('maintenance_start')"><text>{{ dateText(form.maintenance_start) || '选择日期' }}</text><uni-icons type="calendar" size="17" color="#94a3b8" /></view></view>
-            <view class="field-block"><text>保养结束</text><view class="native-date-picker" @click="openMaintenancePicker('maintenance_end')"><text>{{ dateText(form.maintenance_end) || '选择日期' }}</text><uni-icons type="calendar" size="17" color="#94a3b8" /></view></view>
-          </view>
-          <view class="field-block"><text>产能</text><input v-model="form.capacity_text" class="text-input" placeholder="例如 8小时/天" /></view>
-          <view class="field-block"><text>支持工艺</text><view class="process-picker" @click="openProcessPicker"><text :class="form.supported_process_types.length ? 'has-value' : ''">{{ processSelectionText }}</text><uni-icons type="bottom" size="16" color="#94a3b8" /></view></view>
-          <view class="field-block"><text>备注</text><input v-model="form.remark" class="text-input" /></view>
-          <button class="submit-btn" :disabled="saving" @click="submitForm">{{ saving ? '保存中...' : '保存设备' }}</button>
-        </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -308,6 +320,7 @@ const inputStyles = {
 }
 
 const DEVICE_CATEGORY_OPTIONS = ['数控类', '电加工设备', '普加工设备']
+const DEVICE_SUBCATEGORY_OPTIONS = ['铣床', '磨床', '钻床']
 const MOLD_CAPABILITY_OPTIONS = [
   { text: '全部能力', value: 'all' },
   { text: '新模', value: 'new_mold' },
@@ -353,6 +366,12 @@ const categoryOptions = computed(() => [
     .map((value) => ({ text: value, value })),
 ])
 const categoryFormOptions = computed(() => categoryOptions.value.filter((item) => item.value !== 'all'))
+const subcategoryFormOptions = computed(() => [
+  ...new Set([
+    ...DEVICE_SUBCATEGORY_OPTIONS,
+    ...rows.value.map((item) => displayText(item.subcategory, '')).filter(Boolean),
+  ]),
+].map((value) => ({ text: value, value })))
 const capabilityOptions = MOLD_CAPABILITY_OPTIONS
 const capacityStats = computed(() => {
   const result = capacityPreview.value || {}
@@ -435,7 +454,11 @@ const filteredRows = computed(() => {
 function createEmptyForm() {
   return {
     name: '',
+    equipment_number: '',
     description: '',
+    subcategory: '',
+    ip_address: '',
+    collection_protocol: '',
     category: '',
     workshop: '加工部',
     machine_status: '可用',
@@ -445,6 +468,7 @@ function createEmptyForm() {
     equipment_model: '',
     machining_precision: '',
     capacity_text: '',
+    commission_date: '',
     system_software: '',
     part_size_range: '',
     maintenance_start: '',
@@ -888,7 +912,9 @@ function openProcessPicker() {
 }
 
 async function submitForm() {
-  if (!form.value.name) {
+  const equipmentNumber = String(form.value.equipment_number || '').trim()
+  const resourceName = String(form.value.name || equipmentNumber).trim()
+  if (!resourceName && !equipmentNumber) {
     uni.showToast({ title: '请填写设备编号', icon: 'none' })
     return
   }
@@ -896,7 +922,12 @@ async function submitForm() {
   try {
     const response = await schedulingEquipmentApi.save({
       ...form.value,
+      name: resourceName,
+      equipment_number: equipmentNumber,
       category: normalizeDisplayText(form.value.category),
+      subcategory: normalizeDisplayText(form.value.subcategory),
+      ip_address: normalizeDisplayText(form.value.ip_address),
+      collection_protocol: normalizeDisplayText(form.value.collection_protocol),
       workshop: normalizeDisplayText(form.value.workshop),
       machine_status: normalizeDisplayText(form.value.machine_status),
     })
@@ -1005,14 +1036,20 @@ onShow(() => {
 .mini-btn.warn { color:#b45309; background:#fef3c7; }
 .mini-btn.danger { color:#be123c; background:#ffe4e6; }
 .popup-panel { max-height:82vh; padding:24rpx; border-radius:28rpx 28rpx 0 0; box-sizing:border-box; overflow-y:auto; }
+.form-popup-panel { height:82vh; max-height:82vh; padding:0; display:flex; flex-direction:column; overflow:hidden; }
 .popup-head { display:flex; align-items:center; justify-content:space-between; gap:18rpx; padding-bottom:18rpx; border-bottom:2rpx solid #eef2f7; }
+.form-popup-head { flex:none; padding:24rpx 24rpx 18rpx; background:#fff; }
 .popup-title { display:block; color:#0f172a; font-size:32rpx; font-weight:900; }
 .popup-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
 .popup-close { width:64rpx; height:64rpx; border-radius:999rpx; background:#f8fafc; }
-.form-body { padding-top:18rpx; }
+.form-body { padding:18rpx 0 calc(28rpx + env(safe-area-inset-bottom)); }
+.form-popup-scroll { flex:1; height:0; min-height:0; padding:0 24rpx; box-sizing:border-box; }
 .field-block { margin-bottom:16rpx; }
 .field-block > text { display:block; margin-bottom:8rpx; color:#334155; font-size:23rpx; font-weight:800; }
-.text-input { height:72rpx; padding:0 18rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
+.field-hint { margin-top:-2rpx !important; margin-bottom:0 !important; color:#94a3b8 !important; font-size:20rpx !important; font-weight:400 !important; line-height:1.4; }
+.text-input,.textarea-input { width:100%; padding:0 18rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
+.text-input { height:72rpx; }
+.textarea-input { min-height:128rpx; padding-top:16rpx; padding-bottom:16rpx; line-height:1.45; }
 .field-block :deep(.uni-select),.field-block :deep(.uni-date-x) { border-color:#dbe5f1; border-radius:16rpx; }
 .two-grid { display:grid; grid-template-columns:1fr 1fr; gap:14rpx; }
 .process-select { max-height:260rpx; padding:12rpx; overflow-y:auto; background:#f8fafc; border:2rpx solid #dbe5f1; border-radius:16rpx; }
