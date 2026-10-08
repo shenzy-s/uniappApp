@@ -23,7 +23,7 @@
             <text class="page-title">设备管理</text>
             <text class="page-subtitle">维护设备状态、加工能力和保养窗口</text>
           </view>
-          <view class="summary-actions"><button class="capacity-btn" @click="openCapacityAdjustment"><uni-icons type="gear" size="16" color="#2563eb" /><text>产能调节</text></button><button :class="['batch-btn', { active: selectedEquipmentKeys.length }]" :disabled="!selectedEquipmentKeys.length" @click="openBatchCapability"><text>批量能力</text><text v-if="selectedEquipmentKeys.length" class="batch-count">{{ selectedEquipmentKeys.length }}</text></button><button class="new-btn" @click="openForm"><uni-icons type="plusempty" size="16" color="#ffffff" /><text>新增</text></button></view>
+          <view class="summary-actions"><button class="capacity-btn" @click="openCapacityAdjustment"><uni-icons type="gear" size="16" color="#2563eb" /><text>产能调节</text></button><button :class="['batch-btn', { active: selectedEquipmentKeys.length }]" :disabled="!selectedEquipmentKeys.length" @click="openBatchCapability"><text>批量优先级</text><text v-if="selectedEquipmentKeys.length" class="batch-count">{{ selectedEquipmentKeys.length }}</text></button><button class="new-btn" @click="openForm"><uni-icons type="plusempty" size="16" color="#ffffff" /><text>新增</text></button></view>
         </view>
 
         <view class="stats-grid">
@@ -46,6 +46,7 @@
         <view class="filter-card">
           <uni-data-select v-model="statusFilter" :localdata="statusOptions" :clear="false" @change="reloadRows" />
           <uni-data-select v-model="categoryFilter" :localdata="categoryOptions" :clear="false" @change="reloadRows" />
+          <uni-data-select v-model="subcategoryFilter" :localdata="subcategoryOptions" :clear="false" @change="reloadRows" />
           <uni-data-select v-model="capabilityFilter" :localdata="capabilityOptions" :clear="false" @change="reloadRows" />
         </view>
       </view>
@@ -238,14 +239,14 @@
     <uni-popup ref="batchPopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel batch-panel">
         <view class="popup-head">
-          <view><text class="popup-title">批量修改设备能力</text><text class="popup-subtitle">已选择 {{ selectedEquipmentKeys.length }} 台设备</text></view>
+          <view><text class="popup-title">批量修改业务类型优先级</text><text class="popup-subtitle">已选择 {{ selectedEquipmentKeys.length }} 台设备</text></view>
           <button class="popup-close" @click="batchPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
         </view>
         <view class="batch-notice">
           <uni-icons type="info" size="22" color="#1677ff" />
-          <view><text>已选择 {{ selectedEquipmentKeys.length }} 台设备</text><text>本操作只修改设备的新模/修模改模能力，不改变支持工艺、状态和其他设备资料。</text></view>
+          <view><text>已选择 {{ selectedEquipmentKeys.length }} 台设备</text><text>本操作只调整设备在新模/修模改模排产中的优先顺序，不改变支持工序、设备状态和实际加工能力。</text></view>
         </view>
-        <view class="field-block"><text><text class="required-mark">*</text> 统一设置为</text><view class="batch-capability-picker" @click="openBatchCapabilityPicker"><text>{{ moldCapabilityLabel(batchCapability) }}</text><uni-icons type="bottom" size="16" color="#94a3b8" /></view></view>
+        <view class="field-block"><text><text class="required-mark">*</text> 统一设置优先项为</text><view class="batch-capability-picker" @click="openBatchCapabilityPicker"><text>{{ moldCapabilityLabel(batchCapability) }}</text><uni-icons type="bottom" size="16" color="#94a3b8" /></view></view>
         <view class="batch-selected-list"><text>已选设备</text><text>{{ selectedEquipmentKeys.join('、') }}</text></view>
         <button class="submit-btn" :disabled="batchSaving" @click="applyBatchCapability">{{ batchSaving ? '修改中...' : '确认修改' }}</button>
       </view>
@@ -253,7 +254,7 @@
 
     <uni-popup ref="batchCapabilityPickerPopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel capability-picker-panel">
-        <view class="popup-head"><view><text class="popup-title">选择设备能力</text><text class="popup-subtitle">请选择统一修改后的设备能力</text></view><button class="popup-close" @click="batchCapabilityPickerPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view>
+        <view class="popup-head"><view><text class="popup-title">选择业务类型优先级</text><text class="popup-subtitle">请选择统一修改后的优先项</text></view><button class="popup-close" @click="batchCapabilityPickerPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view>
         <view class="capability-picker-list"><view v-for="item in capabilityOptions.slice(1)" :key="item.value" :class="['capability-picker-option', { active: batchCapability === item.value }]" @click="selectBatchCapability(item.value)"><text>{{ item.text }}</text><uni-icons v-if="batchCapability === item.value" type="checkbox-filled" size="21" color="#1677ff" /></view></view>
       </view>
     </uni-popup>
@@ -305,6 +306,7 @@ const processCatalog = ref([])
 const searchText = ref('')
 const statusFilter = ref('all')
 const categoryFilter = ref('all')
+const subcategoryFilter = ref('all')
 const capabilityFilter = ref('all')
 const selectedEquipmentKeys = ref([])
 const batchCapability = ref('new_mold')
@@ -362,10 +364,24 @@ const inactiveCount = computed(() => rows.value.filter((item) => statusBucket(it
 const reservedCount = computed(() => rows.value.filter((item) => item.is_reserved).length)
 const categoryOptions = computed(() => [
   { text: '全部类别', value: 'all' },
-  ...Array.from(new Set([...DEVICE_CATEGORY_OPTIONS, ...rows.value.map((item) => displayText(item.category, '')).filter(Boolean)]))
+  ...[
+    ...DEVICE_CATEGORY_OPTIONS.filter((option) => rows.value.some((item) => item.category === option)),
+    ...Array.from(new Set(rows.value.map((item) => displayText(item.category, '')).filter(Boolean)))
+      .filter((value) => !DEVICE_CATEGORY_OPTIONS.includes(value)),
+  ].map((value) => ({ text: value, value })),
+])
+const subcategoryOptions = computed(() => [
+  { text: '全部子类', value: 'all' },
+  ...Array.from(new Set(rows.value.map((item) => displayText(item.subcategory, '')).filter(Boolean)))
+    .sort((left, right) => left.localeCompare(right, 'zh-Hans'))
     .map((value) => ({ text: value, value })),
 ])
-const categoryFormOptions = computed(() => categoryOptions.value.filter((item) => item.value !== 'all'))
+const categoryFormOptions = computed(() => [
+  ...new Set([
+    ...DEVICE_CATEGORY_OPTIONS,
+    ...rows.value.map((item) => displayText(item.category, '')).filter(Boolean),
+  ]),
+].map((value) => ({ text: value, value })))
 const subcategoryFormOptions = computed(() => [
   ...new Set([
     ...DEVICE_SUBCATEGORY_OPTIONS,
@@ -432,6 +448,7 @@ const filteredRows = computed(() => {
   return rows.value.filter((item) => {
     if (statusFilter.value !== 'all' && item.machine_status !== statusFilter.value) return false
     if (categoryFilter.value !== 'all' && item.category !== categoryFilter.value) return false
+    if (subcategoryFilter.value !== 'all' && item.subcategory !== subcategoryFilter.value) return false
     if (capabilityFilter.value !== 'all' && item.mold_business_capability !== capabilityFilter.value) return false
     if (!keyword) return true
     return [
@@ -656,7 +673,8 @@ async function applyBatchCapability() {
       mold_business_capability: batchCapability.value,
     })
     if (response.code === API_CODE_SUCCESS) {
-      uni.showToast({ title: '批量修改成功', icon: 'success' })
+      const updatedCount = Number(response.data?.updated_count ?? selectedEquipmentKeys.value.length)
+      uni.showToast({ title: `已更新 ${updatedCount} 台设备`, icon: 'success' })
       selectedEquipmentKeys.value = []
       batchPopup.value?.close()
       await reloadData()
