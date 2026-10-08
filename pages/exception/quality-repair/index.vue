@@ -1,12 +1,25 @@
 <template>
   <view class="page">
-    <scroll-view class="scroll" scroll-y refresher-enabled :refresher-triggered="refreshing" :lower-threshold="120" @refresherrefresh="refreshPage" @scrolltolower="handleScrollToLower">
+    <z-paging
+      ref="paging"
+      v-model="pendingRows"
+      class="quality-paging"
+      bg-color="#f4f7fb"
+      :fixed="false"
+      :auto="false"
+      :refresher-enabled="true"
+      :show-refresher-when-reload="true"
+      :loading-more-enabled="false"
+      :hide-empty-view="true"
+      @query="queryQualityRows"
+      @scrolltolower="handleScrollToLower"
+    >
       <view class="page-head">
         <view>
           <text class="page-title">品质异常处理</text>
           <text class="page-subtitle">与 Web 共用同一整修单、状态和操作接口</text>
         </view>
-      <button class="head-btn app-refresh-button" :disabled="loading || submitting" @click="refreshPage"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
+        <button class="head-btn app-refresh-button" :disabled="loading || submitting" @click="refreshPage"><uni-icons type="refreshempty" size="15" color="#ffffff" /><text>刷新</text></button>
       </view>
 
       <view v-if="!repairId" class="content">
@@ -38,27 +51,26 @@
           </view>
           <button v-if="qualityFilters.abnormalStage || qualityFilters.status" class="quality-filter-reset" @click="resetQualityFilters">重置</button>
         </view>
-        <view v-if="loading" class="state-card"><text>正在加载品质处理单…</text></view>
-        <view v-else-if="loadError" class="state-card error"><text>{{ loadError }}</text><button @click="loadPending">重新加载</button></view>
-        <view v-else-if="!pendingRows.length" class="state-card"><text>当前没有可见的品质处理记录</text></view>
+        <view v-if="loadError" class="state-card error"><text>{{ loadError }}</text><button @click="refreshPage">重新加载</button></view>
+        <view v-else-if="!pendingRows.length && !loading" class="state-card"><text>当前没有可见的品质处理记录</text></view>
         <view v-else class="pending-list">
           <view v-for="item in pendingRows" :key="item.repairOrderId || item.id || `exception-${item.exceptionId}`" class="pending-card" @click="openPending(item)">
             <view class="pending-head">
-              <text>{{ item.repairNo || (item.pendingSource === 'exception' ? `异常 #${item.exceptionId}` : `品质单 #${item.repairOrderId || item.id}`) }}</text>
+              <text>{{ exceptionDisplayNo(item) }}</text>
               <text :class="['status-pill', `status-${repairStatusTag(item)}`]">{{ repairStatusLabel(item) }}</text>
             </view>
             <text class="pending-desc">{{ item.abnormalDesc || '未填写异常描述' }}</text>
-            <text class="pending-meta">{{ [item.projectDisplay, item.moldDisplay, item.partDisplay].filter(Boolean).join(' / ') || '未关联项目对象' }}</text>
+            <text v-if="sourceFileText(item)" class="pending-detail">来源文件：{{ sourceFileText(item) }}</text>
+            <text v-if="drawingChangeText(item)" class="pending-detail">图纸修改：{{ drawingChangeText(item) }}</text>
+            <text v-if="exceptionFactText(item)" class="pending-detail">{{ exceptionFactText(item) }}</text>
+            <text v-if="materialText(item)" class="pending-material">材质：{{ materialText(item) }}</text>
+            <text v-if="objectSummaryText(item)" class="pending-meta">{{ objectSummaryText(item) }}</text>
             <view class="pending-info-grid">
               <view class="wide"><text>异常环节</text><text>{{ abnormalStageLabel(item.abnormalStage) }}</text></view>
               <view class="wide"><text>当前节点</text><text>{{ nodeLabel(item.currentNode || item.stage) }}</text></view>
               <view><text>责任部门</text><text>{{ item.responsibleDeptName || item.dispatchDeptLabel || '-' }}</text></view>
               <view><text>责任人</text><text>{{ item.responsibleUserName || '-' }}</text></view>
             </view>
-          </view>
-          <view class="load-more-state">
-            <text v-if="qualityLimitReached">服务端待办接口最多返回 100 条，请使用筛选缩小范围</text>
-            <text v-else>已加载全部 {{ pendingRows.length }} 条</text>
           </view>
         </view>
       </view>
@@ -173,7 +185,7 @@
         </template>
       </view>
       <view class="safe-space"></view>
-    </scroll-view>
+    </z-paging>
 
     <uni-popup ref="actionPopup" type="bottom" :is-mask-click="!submitting && !uploading" @change="handleActionPopupChange">
       <view v-if="activeForm" class="sheet">
@@ -257,6 +269,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { exceptionApi } from '../api/quality/exception'
 import {
@@ -314,6 +327,7 @@ const executionModeOptions = [
 ]
 
 const toast = useToast()
+const paging = ref(null)
 const repairId = ref('')
 const repairNo = ref('')
 const exceptionId = ref('')
@@ -423,13 +437,51 @@ function nodeLabel(value) {
 function abnormalStageLabel(value) { return ({ 1: '设计异常', 2: '采购异常', 3: '加工异常', 4: '装配异常', 5: '试模异常', 6: '工艺改善', 7: '委外异常' })[Number(value)] || '-' }
 function repairStatusLabel(item = {}) {
   if (item.pendingSource === 'exception') return '待品质分发'
+  if (isQualityDispatchRow(item)) return qualityDispatchStatusMeta(item.currentNode || item.stage).label
   const status = Number(item.status)
   if (Number.isFinite(status) && status > 0) return ({ 1: '草稿', 2: '待审批', 3: '整改中', 4: '待验收', 5: '已完成', 6: '已关闭' })[status] || String(item.status)
   return ({ pending_dispatch: '整改中', processing: '整改中', archived: '已完成' })[item.processStatus] || '-'
 }
 function repairStatusTag(item = {}) {
   if (item.pendingSource === 'exception') return 'warning'
+  if (isQualityDispatchRow(item)) return qualityDispatchStatusMeta(item.currentNode || item.stage).tag
   return ({ 1: 'info', 2: 'warning', 3: 'primary', 4: 'warning', 5: 'success', 6: 'danger' })[Number(item.status)] || 'info'
+}
+function isQualityDispatchRow(item = {}) {
+  return item.flowType === 'quality_dispatch' || ['pending_quality_dispatch', 'pending_solution', 'pending_parallel_processing', 'pending_supplier_collaboration', 'pending_supplier_reply', 'pending_reporter_confirm', 'pending_quality_archive', 'archive', 'archived', 'closed'].includes(String(item.currentNode || item.stage || ''))
+}
+function qualityDispatchStatusMeta(currentNode) {
+  const node = String(currentNode || '')
+  if (node === 'pending_quality_dispatch') return { label: '待处理', tag: 'warning' }
+  if (node === 'pending_quality_archive') return { label: '待归档', tag: 'warning' }
+  if (node === 'archive' || node === 'archived') return { label: '已完成', tag: 'success' }
+  if (node === 'closed') return { label: '已关闭', tag: 'danger' }
+  return { label: '处理中', tag: 'primary' }
+}
+function exceptionDisplayNo(item = {}) {
+  return item.repairNo || item.repair_no || item.exceptionNo || item.exception_no || `品质单 #${item.repairOrderId || item.id || '-'}`
+}
+function sourceFileText(item = {}) {
+  const attachment = Array.isArray(item.attachments) ? item.attachments[0] : null
+  return item.sourceFileName || item.source_file_name || item.sourceFile || item.source_file || attachment?.name || ''
+}
+function drawingChangeText(item = {}) {
+  return item.drawingChange || item.drawing_change || item.drawingVersion || item.drawing_version || item.drawingNo || item.drawing_no || ''
+}
+function exceptionFactText(item = {}) {
+  const explicit = item.exceptionFact || item.exception_fact || item.exceptionSummary || item.exception_summary
+  if (explicit) return String(explicit)
+  const part = item.partDisplay || item.partNo || item.part_no
+  const description = item.abnormalDesc || item.abnormal_desc
+  return part && description ? `零件 ${part} ${description}` : ''
+}
+function materialText(item = {}) {
+  return item.materialName || item.material_name || item.materialNo || item.material_no || ''
+}
+function objectSummaryText(item = {}) {
+  const values = [item.moldDisplay || item.moldNo || item.mold_no, item.partDisplay || item.partNo || item.part_no].filter(Boolean)
+  if (values.length) return values.join(' / ')
+  return item.projectDisplay || item.projectNo || item.project_no || ''
 }
 function actionLabel(value) { return ({ quality_dispatch: '品质分发', quality_solution: '提交解决方法', quality_reporter_confirm: '方案确认', quality_remind_confirm: '提醒确认', quality_archive: '品质归档', quality_direct_close: '品质关单' })[value] || value || '处理记录' }
 function executionModeLabel(value) { return ({ internal_only: '仅内部处理', supplier_only: '仅外部协同', internal_then_supplier: '内部后外部', supplier_then_internal: '外部后内部', parallel: '内外并行' })[value] || value || '未分发' }
@@ -439,25 +491,59 @@ function filterOptionIndex(options, value) { return Math.max(0, options.findInde
 function filterOptionLabel(options, value, placeholder) { return options.find((item) => item.value === value && item.value)?.label || placeholder }
 function selectAbnormalStageFilter(event) {
   qualityFilters.abnormalStage = abnormalStageFilterOptions[Number(event.detail.value)]?.value || ''
-  loadPending(true)
+  reloadQualityList()
 }
 function selectStatusFilter(event) {
   qualityFilters.status = statusFilterOptions[Number(event.detail.value)]?.value || ''
-  loadPending(true)
+  reloadQualityList()
 }
 function resetQualityFilters() {
   qualityFilters.abnormalStage = ''
   qualityFilters.status = ''
-  loadPending(true)
+  reloadQualityList()
 }
 
 async function refreshPage() {
-  refreshing.value = true
-  try { repairId.value ? await loadDetail(false) : await loadPending() } finally { refreshing.value = false }
+  if (repairId.value) {
+    await loadDetail(false)
+    return
+  }
+  if (paging.value?.reload) {
+    paging.value.reload()
+    return
+  }
+  await loadPending(true)
+}
+
+function reloadQualityList() {
+  if (paging.value?.reload) {
+    paging.value.reload()
+  } else {
+    loadPending(true)
+  }
+}
+
+async function queryQualityRows() {
+  const rows = await loadPending(true)
+  if (rows === null) {
+    paging.value?.completeByError?.()
+    return
+  }
+  if (paging.value?.completeByTotal) {
+    paging.value.completeByTotal(rows, qualityTotal.value)
+  } else {
+    paging.value?.complete?.(rows)
+  }
+}
+
+function handleScrollToLower() {
+  // Keep the legacy hook for callers that still emit scrolltolower. Normal
+  // refresh and list state are owned by z-paging.
+  if (!repairId.value && qualityHasMore.value) loadPending(false)
 }
 
 async function loadPending(reset = true) {
-  if (!reset || loading.value) return
+  if (!reset || loading.value) return pendingRows.value
   const requestSeed = ++qualityListRequestSeed
   loading.value = true
   loadError.value = ''
@@ -476,39 +562,25 @@ async function loadPending(reset = true) {
       .filter((row) => row.repairOrderId || row.id)
       .map((row) => [String(row.repairOrderId || row.id), row]))
     qualityTotal.value = responseTotal(listResponse, rows)
+    if (qualityFilters.abnormalStage || qualityFilters.status) qualityTotal.value = filteredRows.length
     pendingRows.value = filteredRows
     qualityPageNum.value = 1
     qualityHasMore.value = false
     qualityLimitReached.value = rows.length >= 100
+    return filteredRows
   } catch (error) {
     if (requestSeed !== qualityListRequestSeed) return
     qualityTotal.value = 0
     pendingRows.value = []
     qualityHasMore.value = false
     loadError.value = error?.message || '加载品质处理单失败'
+    return null
   } finally {
     if (requestSeed === qualityListRequestSeed) {
       loading.value = false
       loadingMore.value = false
     }
   }
-}
-
-function mergeQualityRows(currentRows, nextRows) {
-  const result = [...currentRows]
-  const keys = new Set(currentRows.map((item) => String(item.repairOrderId || item.id || item.repairNo || '')))
-  nextRows.forEach((item) => {
-    const key = String(item.repairOrderId || item.id || item.repairNo || '')
-    if (!keys.has(key)) {
-      keys.add(key)
-      result.push(item)
-    }
-  })
-  return result
-}
-
-function handleScrollToLower() {
-  if (!repairId.value && qualityHasMore.value) loadPending(false)
 }
 
 function qualityRowMatchesFilters(item = {}) {
@@ -808,4 +880,5 @@ async function openAttachment(item) { const url = absoluteUrl(item.url); if (!ur
 .page,.scroll{height:calc(100vh - var(--window-top));background:#f4f7fb}.page-head{padding:26rpx 24rpx 20rpx;background:linear-gradient(135deg,#163b72,#2563eb);display:flex;align-items:center;justify-content:space-between;color:#fff}.page-title{display:block;font-size:38rpx;font-weight:900}.page-subtitle{display:block;margin-top:7rpx;font-size:22rpx;opacity:.82}.head-btn{width:auto;margin:0;padding:0 22rpx;height:62rpx;border:1rpx solid rgba(255,255,255,.45);border-radius:999rpx;background:rgba(255,255,255,.12);color:#fff;font-size:23rpx}.content{padding:20rpx 24rpx}.card,.pending-card,.state-card,.action-card,.readonly-footer{margin-bottom:18rpx;padding:22rpx;border:2rpx solid #dbe5f1;border-radius:20rpx;background:#fff;box-shadow:0 8rpx 24rpx rgba(15,23,42,.04)}.section-head-card,.hero-head,.pending-head,.sub-head,.sheet-head,.form-card-head,.timeline-body>view,.page-head{display:flex}.section-head-card,.hero-head,.pending-head,.sub-head,.form-card-head{align-items:flex-start;justify-content:space-between;gap:14rpx}.section-title{display:block;color:#0f172a;font-size:30rpx;font-weight:900}.section-tip,.empty-text{display:block;margin-top:7rpx;color:#64748b;font-size:22rpx;line-height:1.45}.count-pill,.node-pill{padding:7rpx 14rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx;font-weight:900}.node-pill.terminal{background:#ecfdf5;color:#059669}.state-card{min-height:180rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#64748b;font-size:25rpx}.state-card.error{color:#dc2626}.state-card button{width:auto;margin-top:18rpx;padding:0 24rpx;background:#2563eb;color:#fff}.pending-card{padding:22rpx}.pending-head>text:first-child,.hero-no{color:#0f172a;font-size:29rpx;font-weight:900}.pending-desc,.hero-desc{display:block;margin-top:14rpx;color:#334155;font-size:25rpx;line-height:1.55}.pending-meta,.hero-exception{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx}.pending-info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx;margin-top:16rpx;padding-top:16rpx;border-top:1rpx solid #e2e8f0}.pending-info-grid>view{min-width:0;padding:12rpx;border-radius:12rpx;background:#f8fafc}.pending-info-grid>view.wide{grid-column:1 / -1}.pending-info-grid text{display:block}.pending-info-grid text:first-child{color:#94a3b8;font-size:19rpx}.pending-info-grid text:last-child{margin-top:5rpx;color:#0f172a;font-size:22rpx;font-weight:800;line-height:1.35;word-break:break-all}.hero-main{flex:1;min-width:0}.object-grid,.info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx;margin-top:18rpx}.object-grid>view,.info-item{padding:15rpx;border-radius:14rpx;background:#f8fafc}.object-grid text,.info-item text{display:block}.object-grid text:first-child,.info-item text:first-child{color:#64748b;font-size:20rpx}.object-grid text:last-child,.info-item text:last-child{margin-top:6rpx;color:#0f172a;font-size:23rpx;font-weight:800;word-break:break-all}.readonly-alert{margin-top:16rpx;padding:15rpx;border-radius:14rpx;background:#fff7ed;color:#9a3412;font-size:22rpx;line-height:1.5}.flow-track{margin-top:18rpx}.flow-step{position:relative;display:flex;gap:14rpx;padding-bottom:20rpx;color:#94a3b8}.flow-step:before{content:'';position:absolute;left:21rpx;top:42rpx;bottom:0;width:2rpx;background:#e2e8f0}.flow-step:last-child:before{display:none}.flow-dot{flex:none;width:42rpx;height:42rpx;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:20rpx;font-weight:900}.flow-step>view:last-child text{display:block}.flow-step>view:last-child text:first-child{font-size:25rpx;font-weight:900}.flow-step>view:last-child text:last-child{margin-top:4rpx;font-size:21rpx}.flow-step.current{color:#2563eb}.flow-step.current .flow-dot{background:#2563eb;color:#fff}.flow-step.done{color:#16a34a}.flow-step.done .flow-dot{background:#dcfce7}.assignee-list{margin-top:16rpx}.sub-card{margin-top:12rpx;padding:16rpx;border:1rpx solid #dbe5f1;border-radius:14rpx;background:#f8fafc}.sub-head text:first-child{color:#0f172a;font-size:23rpx;font-weight:900}.sub-head text:last-child{color:#2563eb;font-size:21rpx}.sub-content{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx;line-height:1.45}.external-card{background:#fff7ed;border-color:#fed7aa}.result-row{padding:15rpx 0;border-bottom:1rpx solid #e2e8f0}.result-row:last-child{border-bottom:0}.result-row text{display:block}.result-row text:first-child{color:#64748b;font-size:21rpx}.result-row text:last-child{margin-top:7rpx;color:#0f172a;font-size:24rpx;line-height:1.5}.attachment-list{display:flex;flex-wrap:wrap;gap:10rpx;margin-top:14rpx}.attachment-btn{width:auto;max-width:100%;margin:0;padding:8rpx 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.timeline{margin-top:18rpx}.timeline-item{position:relative;display:flex;gap:12rpx;padding-bottom:18rpx}.timeline-item:before{content:'';position:absolute;left:8rpx;top:18rpx;bottom:0;width:2rpx;background:#dbe5f1}.timeline-dot{z-index:1;flex:none;width:18rpx;height:18rpx;margin-top:7rpx;border-radius:50%;background:#2563eb}.timeline-body{flex:1;min-width:0}.timeline-body>view{justify-content:space-between;gap:10rpx}.timeline-body text{display:block;color:#64748b;font-size:21rpx}.timeline-body>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.timeline-body>text{margin-top:5rpx;line-height:1.45}.action-card{display:flex;flex-wrap:wrap;gap:12rpx;position:sticky;bottom:10rpx;z-index:3}.action-btn{flex:1;min-width:210rpx;height:70rpx;margin:0;border-radius:14rpx;font-size:23rpx;font-weight:900}.action-btn.primary{background:#2563eb;color:#fff}.action-btn.success{background:#16a34a;color:#fff}.action-btn.warning{background:#f59e0b;color:#fff}.action-btn.danger{background:#dc2626;color:#fff}.action-btn.plain{border:1rpx solid #cbd5e1;background:#fff;color:#334155}.readonly-footer{text-align:center;color:#64748b;font-size:22rpx}.safe-space{height:calc(50rpx + env(safe-area-inset-bottom))}.sheet{width:100%;max-height:90vh;border-radius:28rpx 28rpx 0 0;background:#fff;overflow:hidden}.sheet-head{padding:22rpx 24rpx;border-bottom:1rpx solid #e2e8f0;align-items:center;justify-content:space-between}.sheet-head text{display:block}.sheet-head text:first-child{color:#0f172a;font-size:31rpx;font-weight:900}.sheet-head text:last-child{margin-top:5rpx;color:#64748b;font-size:21rpx}.sheet-head button{width:60rpx;height:60rpx;margin:0;padding:0;border-radius:50%;background:#f1f5f9;color:#64748b;font-size:36rpx}.sheet-body{max-height:calc(90vh - 220rpx);padding:20rpx 24rpx;box-sizing:border-box}.sheet-footer{display:flex;gap:14rpx;padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #e2e8f0}.sheet-footer button{flex:1;height:74rpx;margin:0;border-radius:14rpx;font-size:25rpx;font-weight:900}.cancel-btn{background:#f1f5f9;color:#475569}.submit-btn{background:#2563eb;color:#fff}.toolbar{display:flex;gap:10rpx;flex-wrap:wrap}.toolbar button{width:auto;margin:0;padding:0 16rpx;height:58rpx;border:1rpx solid #bfdbfe;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.form-card{margin-top:16rpx;padding:18rpx;border:1rpx solid #dbe5f1;border-radius:16rpx;background:#f8fafc}.form-card-head>text{color:#0f172a;font-size:25rpx;font-weight:900}.form-card-head button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:21rpx}.field-label{display:block;margin-top:17rpx;color:#334155;font-size:23rpx;font-weight:800}.picker-field,.input,.textarea{width:100%;margin-top:8rpx;padding:0 16rpx;border:1rpx solid #cbd5e1;border-radius:14rpx;background:#fff;box-sizing:border-box;color:#0f172a;font-size:24rpx}.picker-field,.input{height:70rpx;line-height:70rpx}.textarea{height:140rpx;padding-top:14rpx}.textarea.tall{height:190rpx}.line-list label{display:flex;align-items:flex-start;gap:8rpx;margin-top:10rpx;padding:12rpx;border-radius:10rpx;background:#fff;color:#334155;font-size:21rpx;line-height:1.4}.decision-banner{padding:18rpx;border-radius:14rpx;background:#ecfdf5;color:#047857;font-size:25rpx;font-weight:900}.decision-banner.reject{background:#fff7ed;color:#c2410c}.segmented{display:flex;gap:10rpx;margin-top:8rpx}.segmented button{flex:1;height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;color:#64748b;font-size:22rpx}.segmented button.active{border-color:#2563eb;background:#eff6ff;color:#2563eb}.segmented button.danger-choice{border-color:#ef4444;background:#fef2f2;color:#dc2626}.upload-list>view{display:flex;align-items:center;gap:10rpx;margin-top:8rpx;padding:10rpx;border-radius:10rpx;background:#f8fafc}.upload-list text{flex:1;min-width:0;color:#475569;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.upload-list button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:20rpx}.upload-btn{width:100%;height:62rpx;margin:10rpx 0 0;border:1rpx dashed #93c5fd;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:22rpx}button::after{border:0}button[disabled]{opacity:.5}
 .quality-filter-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18rpx;padding:20rpx 22rpx}.quality-filter-item{min-width:0}.quality-filter-label{display:block;margin-bottom:10rpx;color:#334155;font-size:22rpx;font-weight:800}.quality-filter-picker{height:68rpx;padding:0 16rpx;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:8rpx;box-sizing:border-box;color:#94a3b8;font-size:22rpx}.quality-filter-picker.active{border-color:#93c5fd;background:#eff6ff;color:#2563eb}.quality-filter-picker>text:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quality-filter-arrow{flex:none;color:#94a3b8;font-size:25rpx}.quality-filter-reset{grid-column:1 / -1;width:100%;height:60rpx;margin:0;border:1rpx solid #bfdbfe;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:22rpx}.load-more-state{padding:10rpx 0 30rpx;text-align:center;color:#94a3b8;font-size:22rpx}
 .status-pill{flex:none;padding:5rpx 14rpx;border:1rpx solid;border-radius:8rpx;font-size:21rpx;font-weight:800;line-height:1.35}.status-info{border-color:#e9e9eb;background:#f4f4f5;color:#909399}.status-warning{border-color:#faecd8;background:#fdf6ec;color:#e6a23c}.status-primary{border-color:#d9ecff;background:#ecf5ff;color:#409eff}.status-success{border-color:#e1f3d8;background:#f0f9eb;color:#67c23a}.status-danger{border-color:#fde2e2;background:#fef0f0;color:#f56c6c}
+.quality-paging{height:calc(100vh - var(--window-top));background:#f4f7fb}.pending-detail,.pending-material{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx;line-height:1.45;word-break:break-word}.pending-material{color:#64748b}
 </style>
