@@ -34,9 +34,9 @@ async function execute(requester, message, fallback = {}) {
 }
 
 export const schedulingEquipmentApi = {
-  list() {
+  list(query = {}) {
     return execute(
-      () => schedulingHttp.get('/scheduling/api/equipment/'),
+      () => schedulingHttp.get('/scheduling/api/equipment/', query),
       '加载设备列表失败',
       { rows: [], process_catalog: [] }
     )

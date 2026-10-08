@@ -67,10 +67,10 @@
           <checkbox class="equipment-check" :checked="selectedEquipmentKeys.includes(item.name)" @click.stop="toggleEquipmentSelection(item.name)" />
           <view class="equipment-main">
             <view class="title-line">
-            <text class="equipment-title">{{ displayText(item.name, '未命名设备') }}</text>
-              <text v-if="item.is_reserved" class="reserved-chip">预留</text><text class="capability-chip" :class="item.mold_business_capability === 'repair_modify' ? 'repair' : ''">{{ moldCapabilityLabel(item.mold_business_capability) }}</text>
+              <text class="equipment-title">{{ equipmentNumberText(item) }}</text>
+              <text v-if="item.is_reserved" class="reserved-chip">预留</text><text class="capability-chip" :class="{ repair: item.mold_business_capability === 'repair_modify', history: item.mold_business_capability === 'both' }">{{ moldCapabilityLabel(item.mold_business_capability) }}</text>
             </view>
-            <text class="equipment-subtitle">{{ displayText(item.description || item.name) }} / {{ displayText(item.category, '未分类') }}</text>
+            <text class="equipment-subtitle">{{ displayText(item.description || item.name) }} / {{ displayText(item.subcategory || item.category, '未分类') }}</text>
           </view>
           <text :class="['status-chip', machineStatusClass(item.machine_status)]">{{ displayText(item.machine_status, '未知') }}</text>
         </view>
@@ -163,7 +163,11 @@
           </button>
         </view>
         <view class="detail-grid">
+          <view><text>设备编号</text><text>{{ equipmentNumberText(detail) }}</text></view>
           <view><text>类别</text><text>{{ displayText(detail.category) }}</text></view>
+          <view><text>设备子类</text><text>{{ displayText(detail.subcategory) }}</text></view>
+          <view><text>IP</text><text>{{ displayText(detail.ip_address) }}</text></view>
+          <view><text>采集协议</text><text>{{ displayText(detail.collection_protocol) }}</text></view>
           <view><text>状态</text><text>{{ displayText(detail.machine_status) }}</text></view>
           <view><text>品牌</text><text>{{ displayText(detail.brand) }}</text></view>
           <view><text>控制系统</text><text>{{ displayText(detail.system_software) }}</text></view>
@@ -303,7 +307,7 @@ const inputStyles = {
   color: '#0f172a',
 }
 
-const DEVICE_CATEGORY_OPTIONS = ['数控加工中心', '磨床', '电加工']
+const DEVICE_CATEGORY_OPTIONS = ['数控类', '电加工设备', '普加工设备']
 const MOLD_CAPABILITY_OPTIONS = [
   { text: '全部能力', value: 'all' },
   { text: '新模', value: 'new_mold' },
@@ -324,22 +328,20 @@ const DISPLAY_TEXT_MAP = new Map([
   ['鍋滅敤', '停用'],
 ])
 
-const statusOptions = [
-  { text: '全部状态', value: 'all' },
-  { text: '在用', value: 'active' },
-  { text: '停用', value: 'inactive' },
-  { text: '维修', value: 'maintenance' },
-  { text: '其他', value: 'other' },
-]
-
 const machineStatusOptions = [
   { text: '可用', value: '可用' },
+  { text: '在用', value: '在用' },
   { text: '待维修', value: '待维修' },
   { text: '维修中', value: '维修中' },
   { text: '故障停机', value: '故障停机' },
   { text: '停用', value: '停用' },
   { text: '维修', value: '维修' },
   { text: '产能保留/停用', value: '产能保留/停用' },
+]
+
+const statusOptions = [
+  { text: '全部状态', value: 'all' },
+  ...machineStatusOptions,
 ]
 
 const activeCount = computed(() => rows.value.filter((item) => statusBucket(item.machine_status) === 'active').length)
@@ -409,21 +411,25 @@ const processSelectionText = computed(() => {
 const filteredRows = computed(() => {
   const keyword = searchText.value.trim().toLowerCase()
   return rows.value.filter((item) => {
-    if (statusFilter.value !== 'all' && statusBucket(item.machine_status) !== statusFilter.value) return false
+    if (statusFilter.value !== 'all' && item.machine_status !== statusFilter.value) return false
     if (categoryFilter.value !== 'all' && item.category !== categoryFilter.value) return false
     if (capabilityFilter.value !== 'all' && item.mold_business_capability !== capabilityFilter.value) return false
     if (!keyword) return true
     return [
       item.name,
+      item.equipment_number,
       item.description,
       item.category,
+      item.subcategory,
       item.machine_status,
       item.brand,
+      item.ip_address,
+      item.collection_protocol,
       item.equipment_model,
       item.supported_process_display,
       ...(Array.isArray(item.supported_process_labels) ? item.supported_process_labels : []),
     ].some((value) => String(value || '').toLowerCase().includes(keyword))
-  })
+  }).sort(compareEquipmentName)
 })
 
 function createEmptyForm() {
@@ -462,6 +468,33 @@ function normalizeDisplayText(value) {
 function displayText(value, fallback = '-') {
   const text = String(value ?? '').trim()
   return text || fallback
+}
+
+function equipmentNumberText(item = {}) {
+  const number = String(item.equipment_number || '').trim()
+  if (number) return number
+  if (item.is_provisional) return '待补编号'
+  return displayText(item.name, '未命名设备')
+}
+
+function compareEquipmentName(left, right) {
+  const leftPending = Boolean(left?.is_provisional)
+  const rightPending = Boolean(right?.is_provisional)
+  if (leftPending !== rightPending) return leftPending ? 1 : -1
+  const leftName = String(left?.equipment_number || left?.name || '').trim()
+  const rightName = String(right?.equipment_number || right?.name || '').trim()
+  const leftParts = leftName.split('-')
+  const rightParts = rightName.split('-')
+  const leftPrefix = leftParts.slice(0, -1).join('-') || leftName
+  const rightPrefix = rightParts.slice(0, -1).join('-') || rightName
+  const prefixCompare = leftPrefix.localeCompare(rightPrefix, 'en', { sensitivity: 'base' })
+  if (prefixCompare !== 0) return prefixCompare
+  const leftSuffix = leftParts.length > 1 ? leftParts.at(-1) : leftName
+  const rightSuffix = rightParts.length > 1 ? rightParts.at(-1) : rightName
+  const leftNumber = Number(leftSuffix)
+  const rightNumber = Number(rightSuffix)
+  if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber) && leftNumber !== rightNumber) return leftNumber - rightNumber
+  return leftSuffix.localeCompare(rightSuffix, 'en', { numeric: true, sensitivity: 'base' })
 }
 
 function formatCapacity(record = {}) {
@@ -527,7 +560,8 @@ function processText(item = {}) {
   const labels = Array.isArray(item.supported_process_labels) ? item.supported_process_labels : []
   if (labels.length) return labels.join('、')
   const types = Array.isArray(item.supported_process_types) ? item.supported_process_types : []
-  return types.length ? types.join('、') : '未维护支持工艺'
+  if (types.length) return types.join('、')
+  return displayText(item.supported_process_display, '未维护支持工艺')
 }
 
 function maintenanceText(item = {}) {
@@ -539,20 +573,30 @@ function maintenanceText(item = {}) {
 function normalizeRow(row = {}) {
   return {
     ...row,
+    equipment_number: normalizeDisplayText(row.equipment_number),
     category: normalizeDisplayText(row.category),
+    subcategory: normalizeDisplayText(row.subcategory),
+    ip_address: normalizeDisplayText(row.ip_address),
+    collection_protocol: normalizeDisplayText(row.collection_protocol),
     description: normalizeDisplayText(row.description),
+    brand: normalizeDisplayText(row.brand),
+    system_software: normalizeDisplayText(row.system_software),
+    machine_stroke: normalizeDisplayText(row.machine_stroke),
+    equipment_model: normalizeDisplayText(row.equipment_model),
     workshop: normalizeDisplayText(row.workshop),
     machine_status: normalizeDisplayText(row.machine_status),
     raw_machine_status: normalizeDisplayText(row.raw_machine_status),
     supported_process_display: normalizeDisplayText(row.supported_process_display),
     supported_process_types: Array.isArray(row.supported_process_types) ? row.supported_process_types : [],
     supported_process_labels: Array.isArray(row.supported_process_labels) ? row.supported_process_labels : [],
-    mold_business_capability: ['new_mold', 'repair_modify'].includes(row.mold_business_capability) ? row.mold_business_capability : 'new_mold',
+    mold_business_capability: ['new_mold', 'repair_modify', 'both'].includes(row.mold_business_capability) ? row.mold_business_capability : 'new_mold',
   }
 }
 
 function moldCapabilityLabel(value) {
-  return value === 'repair_modify' ? '修模改模' : '新模'
+  if (value === 'repair_modify') return '修模改模'
+  if (value === 'both') return '历史配置'
+  return '新模'
 }
 
 function toggleEquipmentSelection(name) {
@@ -773,13 +817,26 @@ async function queryRows(pageNo = 1, pageSize = 12) {
 async function loadData() {
   loading.value = true
   try {
-    const response = await schedulingEquipmentApi.list()
-    if (response.code !== API_CODE_SUCCESS) {
-      uni.showToast({ title: response.msg || '加载失败', icon: 'none' })
+    const allRows = []
+    let processCatalogRows = []
+    let page = 1
+    const pageSize = 100
+    while (true) {
+      const response = await schedulingEquipmentApi.list({ page, page_size: pageSize })
+      if (response.code !== API_CODE_SUCCESS) {
+        uni.showToast({ title: response.msg || '加载失败', icon: 'none' })
+        break
+      }
+      const data = response.data || {}
+      const pageRows = Array.isArray(data.rows) ? data.rows : []
+      allRows.push(...pageRows)
+      if (page === 1) processCatalogRows = Array.isArray(data.process_catalog) ? data.process_catalog : []
+      const total = Number(data.total)
+      if ((Number.isFinite(total) && allRows.length >= total) || pageRows.length < pageSize) break
+      page += 1
     }
-    const data = response.data || {}
-    rows.value = Array.isArray(data.rows) ? data.rows.map(normalizeRow) : []
-    processCatalog.value = Array.isArray(data.process_catalog) ? data.process_catalog : []
+    rows.value = allRows.map(normalizeRow)
+    processCatalog.value = processCatalogRows
     loaded.value = true
   } finally {
     loading.value = false
@@ -1025,6 +1082,7 @@ onShow(() => {
 .equipment-check { flex:none; margin:4rpx 2rpx 0 0; transform:scale(.8); }
 .capability-chip { flex:none; padding:5rpx 9rpx; border-radius:999rpx; color:#2563eb; background:#dbeafe; font-size:18rpx; font-weight:800; }
 .capability-chip.repair { color:#b45309; background:#fef3c7; }
+.capability-chip.history { color:#7c3aed; background:#ede9fe; }
 .batch-panel { padding-bottom:calc(28rpx + env(safe-area-inset-bottom)); }
 .batch-notice { margin:18rpx 0; padding:18rpx; display:flex; align-items:flex-start; gap:14rpx; border:2rpx solid #91caff; border-radius:16rpx; background:#e6f4ff; }
 .batch-notice :deep(.uni-icons) { flex:none; margin-top:2rpx; }
