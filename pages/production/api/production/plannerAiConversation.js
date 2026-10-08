@@ -418,6 +418,17 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async getDirectoryMonitorSession() {
+    try {
+      const data = await caigouRequest({
+        url: '/api/sessions/production-directory-monitor'
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '加载排产目录监测失败', { state: {} })
+    }
+  },
+
   async getRoleQueueSummary(roleContext = ROLE_CONTEXT, options = {}) {
     const roleKey = typeof roleContext === 'string' ? roleContext : (roleContext?.key || ROLE_CONTEXT.key)
     const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 100) || 100, 1), 200)

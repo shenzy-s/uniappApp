@@ -1826,6 +1826,7 @@
         <view class="drawer-nav">
           <button :class="modeClass('todo', 'drawer-link')" @click="openTodo"><uni-icons type="checkbox" size="17" color="#334155" /><text>待办事项</text></button>
           <button :class="modeClass('orderCenter', 'drawer-link')" @click="openOrderCenter"><uni-icons type="list" size="17" color="#334155" /><text>订单中心</text></button>
+          <button :class="directoryMonitorActive ? 'drawer-link active' : 'drawer-link'" @click="openDirectoryMonitor"><uni-icons type="list" size="17" color="#334155" /><text>排产目录监测</text></button>
           <button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat"><uni-icons type="plusempty" size="17" color="#334155" /><text>新对话</text></button>
         </view>
         <view class="drawer-section">
@@ -2970,7 +2971,7 @@
           <view>
             <text>排产工作台</text>
             <text>选择要处理的核算清单</text>
-            <text>先选上级目录，再读取下一层并勾选清单目录。</text>
+            <text>首次只读取可识别的上级目录。点击后读取下一层目录，再逐份勾选核算清单；已打开目录每 5 秒检查一次新增目录或文件。</text>
           </view>
           <button :disabled="costSheetDirectorySelecting" @click="closeCostSheetDirectoryDialog">
             <uni-icons type="closeempty" size="22" color="#64748b" />
@@ -2983,7 +2984,7 @@
               <uni-icons type="checkbox-filled" size="16" color="#0f8a63" />
               <text>目录读取完成</text>
             </view>
-            <text>已识别新模目录 {{ costSheetDirectoryOptionCount('newMolds') }} 个，修模/改模日期目录 {{ costSheetDirectoryOptionCount('repairDates') }} 个。</text>
+            <text>已识别新模目录 {{ costSheetDirectoryOptionCount('newMolds') }} 个，修模/改模日期目录 {{ costSheetDirectoryOptionCount('repairDates') }} 个。点击上级目录后会自动读取其下核算清单，再手动勾选要排产的文件。</text>
           </view>
           <view class="cost-sheet-directory-filter">
             <uni-icons type="search" size="17" color="#64748b" />
@@ -2991,32 +2992,44 @@
           </view>
           <scroll-view scroll-y class="cost-sheet-directory-body">
             <view class="cost-sheet-directory-group">
-              <view class="cost-sheet-directory-group-title"><text>新模核算清单上级目录</text><text>{{ filteredCostSheetNewMoldDirectories.length }} 个</text></view>
-              <view v-if="filteredCostSheetNewMoldDirectories.length" class="cost-sheet-directory-options">
-                <button v-for="directory in filteredCostSheetNewMoldDirectories" :key="costSheetDirectoryKey(directory)" :class="['cost-sheet-directory-option', { active: costSheetDirectoryActiveKey === costSheetDirectoryKey(directory) }]" :disabled="costSheetDirectorySelecting" @click="openCostSheetDirectory(directory)">
+              <button class="cost-sheet-directory-section-toggle" @click="costSheetDirectoryNewMoldExpanded = !costSheetDirectoryNewMoldExpanded">
+                <text>新模核算清单上级目录</text><text>{{ costSheetDirectoryNewMoldExpanded ? '收起' : '展开' }}</text>
+              </button>
+              <view v-if="costSheetDirectoryNewMoldExpanded && filteredCostSheetNewMoldDirectories.length" class="cost-sheet-directory-options">
+                <button v-for="directory in filteredCostSheetNewMoldDirectories" :key="costSheetDirectoryKey(directory)" :class="['cost-sheet-directory-option', { active: costSheetDirectoryActiveKey === costSheetDirectoryKey(directory) || costSheetDirectoryDirectorySelectedCount(directory) > 0 }]" :disabled="costSheetDirectorySelecting" @click="openCostSheetDirectory(directory)">
                   <text>{{ directory.option.moldPrefix }}</text>
-                  <text>{{ costSheetDirectoryLoadingKey === costSheetDirectoryKey(directory) ? '正在读取下一级目录...' : costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)] ? `${costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectoryCount || costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectories?.length || 0} 个下一级目录` : '点击读取下一级目录' }}</text>
+                  <text>{{ costSheetDirectoryLoadingKey === costSheetDirectoryKey(directory) ? '正在读取下一级目录及核算清单...' : costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)] ? `${costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectoryCount || costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectories?.length || 0} 个下一级目录` : '点击读取目录并自动读取核算清单' }}</text>
                 </button>
               </view>
-              <text v-else class="cost-sheet-directory-empty">没有匹配的新模目录。</text>
+              <text v-else-if="costSheetDirectoryNewMoldExpanded" class="cost-sheet-directory-empty">没有匹配的新模目录。</text>
             </view>
             <view class="cost-sheet-directory-group">
-              <view class="cost-sheet-directory-group-title"><text>修模/改模核算清单上级目录</text><text>{{ filteredCostSheetRepairDirectories.length }} 个</text></view>
-              <view v-if="filteredCostSheetRepairDirectories.length" class="cost-sheet-directory-options">
-                <button v-for="directory in filteredCostSheetRepairDirectories" :key="costSheetDirectoryKey(directory)" :class="['cost-sheet-directory-option', { active: costSheetDirectoryActiveKey === costSheetDirectoryKey(directory) }]" :disabled="costSheetDirectorySelecting" @click="openCostSheetDirectory(directory)">
+              <button class="cost-sheet-directory-section-toggle" @click="costSheetDirectoryRepairExpanded = !costSheetDirectoryRepairExpanded">
+                <text>修模/改模核算清单上级目录</text><text>{{ costSheetDirectoryRepairExpanded ? '收起' : '展开' }}</text>
+              </button>
+              <view v-if="costSheetDirectoryRepairExpanded && filteredCostSheetRepairDirectories.length" class="cost-sheet-directory-options">
+                <button v-for="directory in filteredCostSheetRepairDirectories" :key="costSheetDirectoryKey(directory)" :class="['cost-sheet-directory-option', { active: costSheetDirectoryActiveKey === costSheetDirectoryKey(directory) || costSheetDirectoryDirectorySelectedCount(directory) > 0 }]" :disabled="costSheetDirectorySelecting" @click="openCostSheetDirectory(directory)">
                   <text>{{ directory.option.businessDate }}</text>
-                  <text>{{ costSheetDirectoryLoadingKey === costSheetDirectoryKey(directory) ? '正在读取下一级目录...' : costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)] ? `${costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectoryCount || costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectories?.length || 0} 个下一级目录` : '点击读取下一级目录' }}</text>
+                  <text>{{ costSheetDirectoryLoadingKey === costSheetDirectoryKey(directory) ? '正在读取下一级目录及核算清单...' : costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)] ? `${costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectoryCount || costSheetDirectoryChildrenMap[costSheetDirectoryKey(directory)].childDirectories?.length || 0} 个下一级目录` : '点击读取目录并自动读取核算清单' }}</text>
                 </button>
               </view>
-              <text v-else class="cost-sheet-directory-empty">没有匹配的修模/改模日期目录。</text>
+              <text v-else-if="costSheetDirectoryRepairExpanded" class="cost-sheet-directory-empty">没有匹配的修模/改模日期目录。</text>
             </view>
             <view v-if="costSheetDirectoryActive" class="cost-sheet-directory-group">
               <view class="cost-sheet-directory-group-title"><text>{{ costSheetDirectoryLabel(costSheetDirectoryActive) }} 的下一级目录</text><text>可多选</text></view>
               <view v-if="costSheetDirectoryLoadingKey === costSheetDirectoryActiveKey && !costSheetDirectoryChildrenMap[costSheetDirectoryActiveKey]" class="cost-sheet-directory-state">正在读取下一级目录...</view>
               <view v-else-if="costSheetDirectoryActiveChildren.length" class="cost-sheet-directory-options">
-                <view v-for="child in costSheetDirectoryActiveChildren" :key="costSheetChildKey(costSheetDirectoryActive, child)" :class="['cost-sheet-directory-child', { active: costSheetDirectorySelectedKeys.includes(costSheetChildKey(costSheetDirectoryActive, child)) }]" @click="toggleCostSheetDirectoryChild(costSheetDirectoryActive, child)">
-                  <view class="cost-sheet-directory-child-check"><uni-icons :type="costSheetDirectorySelectedKeys.includes(costSheetChildKey(costSheetDirectoryActive, child)) ? 'checkbox-filled' : 'circle'" size="18" :color="costSheetDirectorySelectedKeys.includes(costSheetChildKey(costSheetDirectoryActive, child)) ? '#2f7a68' : '#94a3b8'" /></view>
-                  <view><text>{{ child.directoryName }}</text><text>{{ costSheetDirectoryChildLoadingKey === costSheetChildKey(costSheetDirectoryActive, child) ? '正在读取目录内核算清单...' : costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)] ? `${costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)].fileCount || costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)].files?.length || 0} 份可排产核算清单` : '点击加载目录内核算清单' }}</text></view>
+                <view v-for="child in costSheetDirectoryActiveChildren" :key="costSheetChildKey(costSheetDirectoryActive, child)" :class="['cost-sheet-directory-child', { active: costSheetDirectoryChildSelectedCount(costSheetDirectoryActive, child) > 0 }]">
+                  <button class="cost-sheet-directory-child-head" :disabled="costSheetDirectorySelecting || costSheetDirectoryChildLoadingKey === costSheetChildKey(costSheetDirectoryActive, child)" @click="loadCostSheetDirectoryChildFiles(costSheetDirectoryActive, child)">
+                    <view><text>{{ child.directoryName }}</text><text>{{ costSheetDirectoryChildLoadingKey === costSheetChildKey(costSheetDirectoryActive, child) ? '正在读取目录内核算清单...' : costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)] ? `${costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)].fileCount || costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)].files?.length || 0} 份可排产核算清单` : '点击读取目录内核算清单' }}</text></view>
+                    <uni-icons type="right" size="15" color="#64748b" />
+                  </button>
+                  <view v-if="costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)]" class="cost-sheet-directory-file-list">
+                    <view v-for="file in normalizeList(costSheetDirectoryChildFilesMap[costSheetChildKey(costSheetDirectoryActive, child)].files)" :key="costSheetDirectoryFileKey(file)" :class="['cost-sheet-directory-file', { active: costSheetDirectorySelectedFileKeys.includes(costSheetDirectoryFileKey(file)) }]" @click="toggleCostSheetDirectoryFile(file)">
+                      <uni-icons :type="costSheetDirectorySelectedFileKeys.includes(costSheetDirectoryFileKey(file)) ? 'checkbox-filled' : 'circle'" size="17" :color="costSheetDirectorySelectedFileKeys.includes(costSheetDirectoryFileKey(file)) ? '#2f7a68' : '#94a3b8'" />
+                      <text>{{ file.fileName || file.file_name || file.moldNo || file.mold_no || '未命名核算清单' }}</text>
+                    </view>
+                  </view>
                 </view>
               </view>
               <text v-else class="cost-sheet-directory-empty">该上级目录当前没有可选择的下一级目录。</text>
@@ -3058,6 +3071,7 @@ const toast = useToast()
 toast.error = (title, duration) => toast.showToast(title, 'none', duration)
 const currentMode = ref('todo')
 const sessionId = ref('')
+const directoryMonitorSessionId = ref('')
 const messages = ref([])
 const inputText = ref('')
 const composerFocused = ref(false)
@@ -3241,7 +3255,9 @@ const costSheetDirectoryLoadingKey = ref('')
 const costSheetDirectoryChildLoadingKey = ref('')
 const costSheetDirectoryChildrenMap = ref({})
 const costSheetDirectoryChildFilesMap = ref({})
-const costSheetDirectorySelectedKeys = ref([])
+const costSheetDirectorySelectedFileKeys = ref([])
+const costSheetDirectoryNewMoldExpanded = ref(true)
+const costSheetDirectoryRepairExpanded = ref(true)
 const costSheetDirectoryRefreshTimer = ref(null)
 const costSheetSelectedPartKeys = ref([])
 const collapsedCostSheetProjectKeys = ref([])
@@ -3545,6 +3561,7 @@ const groupedLocalSessions = computed(() => {
   }
   return groups
 })
+const directoryMonitorActive = computed(() => currentMode.value === 'chat' && Boolean(directoryMonitorSessionId.value) && sessionId.value === directoryMonitorSessionId.value)
 const orderMetrics = computed(() => {
   const operations = orderRows.value.reduce((sum, row) => sum + normalizeList(row.operations || row.operationList || row.operation_list).length, 0)
   const devices = new Set(orderRows.value.map((row) => firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource)).filter(Boolean)).size
@@ -3828,14 +3845,17 @@ const filteredCostSheetNewMoldDirectories = computed(() => costSheetDirectoryLis
 const filteredCostSheetRepairDirectories = computed(() => costSheetDirectoryList.value.filter((directory) => directory.kind === 'repair_modify' && costSheetDirectoryMatches(directory, costSheetDirectoryQuery.value)).slice(0, 240))
 const costSheetDirectoryActive = computed(() => costSheetDirectoryList.value.find((directory) => costSheetDirectoryKey(directory) === costSheetDirectoryActiveKey.value) || null)
 const costSheetDirectoryActiveChildren = computed(() => normalizeList(costSheetDirectoryChildrenMap.value[costSheetDirectoryActiveKey.value]?.childDirectories))
-const costSheetDirectorySelectedEntries = computed(() => costSheetDirectorySelectedKeys.value.map((key) => {
-  const splitIndex = key.indexOf('::')
-  const directory = costSheetDirectoryList.value.find((item) => costSheetDirectoryKey(item) === key.slice(0, splitIndex))
-  const child = directory ? normalizeList(costSheetDirectoryChildrenMap.value[costSheetDirectoryKey(directory)]?.childDirectories).find((item) => costSheetChildKey(directory, item) === key) : null
-  const files = costSheetDirectoryChildFilesMap.value[key]
-  return directory && child && files ? { key, directory, child, files } : null
-}).filter(Boolean))
-const costSheetDirectorySelectedFileCount = computed(() => costSheetDirectorySelectedEntries.value.reduce((total, entry) => total + Number(entry.files.fileCount || normalizeList(entry.files.files).length || 0), 0))
+const costSheetDirectorySelectedEntries = computed(() => costSheetDirectoryList.value.flatMap((directory) => {
+  const directoryKey = costSheetDirectoryKey(directory)
+  const children = normalizeList(costSheetDirectoryChildrenMap.value[directoryKey]?.childDirectories)
+  return children.map((child) => {
+    const key = costSheetChildKey(directory, child)
+    const files = costSheetDirectoryChildFilesMap.value[key]
+    const selectedFiles = normalizeList(files?.files).filter((file) => costSheetDirectorySelectedFileKeys.value.includes(costSheetDirectoryFileKey(file)))
+    return files && selectedFiles.length ? { key, directory, child, files, selectedFiles } : null
+  }).filter(Boolean)
+}))
+const costSheetDirectorySelectedFileCount = computed(() => costSheetDirectorySelectedEntries.value.reduce((total, entry) => total + entry.selectedFiles.length, 0))
 const activeInspectionTopLevelItems = computed(() => activeInspectionItems.value.filter((item) => !costSheetInspectionIsSharedChild(item)))
 const costSheetSubmittedPartKeys = computed(() => Array.from(new Set([
   ...normalizeList(activeCostSheetPreview.value?.partOutsourceSubmittedKeys || activeCostSheetPreview.value?.part_outsource_submitted_keys),
@@ -9992,6 +10012,38 @@ async function openOrderCenter() {
   closeSessionDrawer()
   await loadProductionOrders()
 }
+async function openDirectoryMonitor() {
+  stopChatMessagePolling()
+  currentMode.value = 'chat'
+  composerInputFocused.value = false
+  resetContentScroll()
+  activeUploadViewToken.value = ''
+  closeSessionDrawer()
+  loading.value = true
+  try {
+    const res = await productionPlannerAiConversationApi.getDirectoryMonitorSession()
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载排产目录监测失败')
+    const state = extractState(res)
+    const monitorId = firstText(
+      state.id,
+      state.sessionId,
+      state.session_id,
+      res.data?.id,
+      res.data?.sessionId,
+      res.data?.session_id
+    )
+    if (!monitorId) throw new Error('排产目录监测会话不存在')
+    directoryMonitorSessionId.value = monitorId
+    sessionId.value = monitorId
+    applySessionState(state, { title: '排产目录监测' })
+    startChatMessagePolling(monitorId)
+    setPageNavigationTitle()
+  } catch (error) {
+    toast.error(error?.message || '加载排产目录监测失败')
+  } finally {
+    loading.value = false
+  }
+}
 function startNewChat() {
   stopChatMessagePolling()
   currentMode.value = 'chat'
@@ -9999,6 +10051,7 @@ function startNewChat() {
   resetContentScroll()
   activeUploadViewToken.value = ''
   sessionId.value = ''
+  directoryMonitorSessionId.value = ''
   messages.value = []
   inputText.value = ''
   selectedFile.value = null
@@ -10012,6 +10065,7 @@ async function openHistorySession(item) {
   resetContentScroll()
   activeUploadViewToken.value = ''
   sessionId.value = item.sessionId
+  directoryMonitorSessionId.value = item.title === '排产目录监测' ? item.sessionId : ''
   closeSessionDrawer()
   loading.value = true
   try {
@@ -12159,12 +12213,27 @@ function costSheetDirectoryRequest(directory = {}) {
 function costSheetChildKey(directory = {}, child = {}) {
   return `${costSheetDirectoryKey(directory)}::${firstText(child.directoryKey, child.directory_key, child.directoryValue, child.directory_value, child.directoryName, child.directory_name)}`
 }
+function costSheetDirectoryFileKey(file = {}) {
+  return firstText(file.fileKey, file.file_key, file.id, file.path, file.fileName, file.file_name)
+}
+function costSheetDirectoryChildSelectedCount(directory = {}, child = {}) {
+  const files = costSheetDirectoryChildFilesMap.value[costSheetChildKey(directory, child)]
+  return normalizeList(files?.files).filter((file) => costSheetDirectorySelectedFileKeys.value.includes(costSheetDirectoryFileKey(file))).length
+}
+function costSheetDirectoryDirectorySelectedCount(directory = {}) {
+  const directoryKey = costSheetDirectoryKey(directory)
+  const children = normalizeList(costSheetDirectoryChildrenMap.value[directoryKey]?.childDirectories)
+  return children.reduce((total, child) => total + costSheetDirectoryChildSelectedCount(directory, child), 0)
+}
 function costSheetDirectoryMatches(directory = {}, query = '') {
   const normalized = String(query || '').trim().toLowerCase()
   return !normalized || costSheetDirectoryLabel(directory).toLowerCase().includes(normalized)
 }
 function costSheetDirectoryOptionCount(key) {
   const options = costSheetDirectoryOptions.value || {}
+  const summary = options.scanSummary || options.scan_summary || {}
+  if (key === 'newMolds' && summary.newMoldDirectoryCount !== undefined) return Number(summary.newMoldDirectoryCount) || 0
+  if (key === 'repairDates' && summary.repairModifyDirectoryCount !== undefined) return Number(summary.repairModifyDirectoryCount) || 0
   return normalizeList(options[key]).length
 }
 async function loadCostSheetDirectoryOptions(showLoading = true) {
@@ -12191,7 +12260,9 @@ async function refreshCostSheetDirectoryChildren(directory, showLoading = true) 
   try {
     const res = await productionPlannerAiConversationApi.listCostSheetDirectoryChildren(sessionId.value, costSheetDirectoryRequest(directory))
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '读取下一级目录失败')
-    costSheetDirectoryChildrenMap.value = { ...costSheetDirectoryChildrenMap.value, [key]: costSheetDirectoryData(res) }
+    const data = costSheetDirectoryData(res)
+    costSheetDirectoryChildrenMap.value = { ...costSheetDirectoryChildrenMap.value, [key]: data }
+    return data
   } catch (error) {
     if (showLoading) costSheetDirectoryError.value = error?.message || '读取下一级目录失败'
   } finally {
@@ -12218,23 +12289,30 @@ async function refreshCostSheetDirectoryChildFiles(directory, child, showLoading
 }
 async function openCostSheetDirectory(directory) {
   costSheetDirectoryActiveKey.value = costSheetDirectoryKey(directory)
-  await refreshCostSheetDirectoryChildren(directory, true)
+  const children = await refreshCostSheetDirectoryChildren(directory, true)
+  if (children) {
+    await Promise.all(normalizeList(children.childDirectories).map((child) => refreshCostSheetDirectoryChildFiles(directory, child, true)))
+  }
 }
-async function toggleCostSheetDirectoryChild(directory, child) {
+async function loadCostSheetDirectoryChildFiles(directory, child) {
   if (costSheetDirectorySelecting.value) return
   const key = costSheetChildKey(directory, child)
-  if (costSheetDirectorySelectedKeys.value.includes(key)) {
-    costSheetDirectorySelectedKeys.value = costSheetDirectorySelectedKeys.value.filter((item) => item !== key)
-    return
-  }
   const files = costSheetDirectoryChildFilesMap.value[key] || await refreshCostSheetDirectoryChildFiles(directory, child, true)
   if (!files) return
   const count = Number(files.fileCount || normalizeList(files.files).length || 0)
   if (!count) {
     costSheetDirectoryError.value = `${child.directoryName || '该目录'} 当前没有符合排产格式且尚可处理的核算清单。`
-    return
   }
-  costSheetDirectorySelectedKeys.value = [...costSheetDirectorySelectedKeys.value, key]
+}
+function toggleCostSheetDirectoryFile(file = {}) {
+  if (costSheetDirectorySelecting.value) return
+  const key = costSheetDirectoryFileKey(file)
+  if (!key) return
+  if (costSheetDirectorySelectedFileKeys.value.includes(key)) {
+    costSheetDirectorySelectedFileKeys.value = costSheetDirectorySelectedFileKeys.value.filter((item) => item !== key)
+  } else {
+    costSheetDirectorySelectedFileKeys.value = [...costSheetDirectorySelectedFileKeys.value, key]
+  }
 }
 async function confirmCostSheetDirectorySelection() {
   if (costSheetDirectorySelecting.value || !costSheetDirectorySelectedEntries.value.length) return
@@ -12242,11 +12320,11 @@ async function confirmCostSheetDirectorySelection() {
   costSheetDirectoryError.value = ''
   try {
     for (const entry of costSheetDirectorySelectedEntries.value) {
-      const files = normalizeList(entry.files.files)
+      const files = normalizeList(entry.selectedFiles)
       const res = await productionPlannerAiConversationApi.inspectCostSheetDirectory(sessionId.value, {
         ...costSheetDirectoryRequest(entry.directory),
         childDirectory: firstText(entry.child.directoryValue, entry.child.directory_value, entry.child.directoryName, entry.child.directory_name),
-        fileKeys: files.map((file) => firstText(file.fileKey, file.file_key)).filter(Boolean)
+        fileKeys: files.map((file) => costSheetDirectoryFileKey(file)).filter(Boolean)
       })
       if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '核算清单目录校验失败')
       const displayName = `${costSheetDirectoryLabel(entry.directory)} / ${entry.child.directoryName || '目录'}（${files.length}份）`
@@ -12267,15 +12345,23 @@ async function openCostSheetDirectoryDialog() {
   costSheetDirectoryActiveKey.value = ''
   costSheetDirectoryChildrenMap.value = {}
   costSheetDirectoryChildFilesMap.value = {}
-  costSheetDirectorySelectedKeys.value = []
+  costSheetDirectorySelectedFileKeys.value = []
+  costSheetDirectoryNewMoldExpanded.value = true
+  costSheetDirectoryRepairExpanded.value = true
   costSheetDirectoryDialog.value?.open?.()
   await loadCostSheetDirectoryOptions(true)
   if (costSheetDirectoryRefreshTimer.value) clearInterval(costSheetDirectoryRefreshTimer.value)
   costSheetDirectoryRefreshTimer.value = setInterval(() => {
     if (!costSheetDirectoryDialog.value || !costSheetDirectoryOptions.value) return
     loadCostSheetDirectoryOptions(false)
-    if (costSheetDirectoryActive.value) refreshCostSheetDirectoryChildren(costSheetDirectoryActive.value, false)
-    costSheetDirectorySelectedEntries.value.forEach((entry) => refreshCostSheetDirectoryChildFiles(entry.directory, entry.child, false))
+    Object.keys(costSheetDirectoryChildrenMap.value).forEach((directoryKey) => {
+      const directory = costSheetDirectoryList.value.find((item) => costSheetDirectoryKey(item) === directoryKey)
+      if (!directory) return
+      refreshCostSheetDirectoryChildren(directory, false)
+      normalizeList(costSheetDirectoryChildrenMap.value[directoryKey]?.childDirectories).forEach((child) => {
+        refreshCostSheetDirectoryChildFiles(directory, child, false)
+      })
+    })
   }, 5000)
 }
 function closeCostSheetDirectoryDialog() {
@@ -16219,6 +16305,8 @@ onUnload(() => {
 .cost-sheet-directory-group-title > text:first-child { display:flex; align-items:center; gap:8rpx; }
 .cost-sheet-directory-group-title > text:first-child::before { content:''; width:6rpx; height:22rpx; border-radius:999rpx; background:#2f7a68; }
 .cost-sheet-directory-group-title > text:last-child { color:#7b8b9b; font-size:18rpx; font-weight:700; }
+.cost-sheet-directory-section-toggle { width:100%; min-height:48rpx; margin:0; padding:0 8rpx; border:0; border-left:5rpx solid #2f7a68; border-radius:0; background:transparent; display:flex; align-items:center; justify-content:space-between; gap:10rpx; color:#1e293b; font-size:21rpx; line-height:1.35; font-weight:900; text-align:left; }
+.cost-sheet-directory-section-toggle text:last-child { color:#7b8b9b; font-size:18rpx; font-weight:700; }
 .cost-sheet-directory-options { margin-top:10rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
 .cost-sheet-directory-option { min-width:0; min-height:78rpx; margin:0; padding:12rpx 14rpx; border:1rpx solid #cad9e8; border-radius:10rpx; background:#fff; display:grid; align-content:center; justify-items:center; gap:5rpx; text-align:center; box-sizing:border-box; box-shadow:0 2rpx 7rpx rgba(15,23,42,.035); transition:background-color .15s ease,border-color .15s ease; }
 .cost-sheet-directory-option:active { border-color:#79b9a4; background:#f0faf5; }
@@ -16226,12 +16314,16 @@ onUnload(() => {
 .cost-sheet-directory-option.active text:first-child { color:#17624f; }
 .cost-sheet-directory-option text:first-child { width:100%; color:#0f172a; font-size:21rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cost-sheet-directory-option text:last-child { width:100%; color:#718196; font-size:18rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.cost-sheet-directory-child { margin-top:10rpx; padding:13rpx 14rpx; border:1rpx solid #d2deeb; border-radius:11rpx; background:#fff; display:flex; align-items:center; gap:10rpx; box-shadow:0 2rpx 8rpx rgba(15,23,42,.035); }
+.cost-sheet-directory-child { min-width:0; margin-top:10rpx; border:1rpx solid #d2deeb; border-radius:11rpx; background:#fff; overflow:hidden; box-shadow:0 2rpx 8rpx rgba(15,23,42,.035); }
 .cost-sheet-directory-child.active { border-color:#2f8d72; background:#eaf7f1; box-shadow:0 0 0 2rpx rgba(47,122,104,.1); }
-.cost-sheet-directory-child-check { flex:0 0 auto; width:30rpx; display:flex; align-items:center; justify-content:center; }
-.cost-sheet-directory-child > view:last-child { min-width:0; display:grid; gap:4rpx; }
-.cost-sheet-directory-child text:first-child { color:#0f172a; font-size:21rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.cost-sheet-directory-child text:last-child { color:#64748b; font-size:18rpx; line-height:1.35; }
+.cost-sheet-directory-child-head { width:100%; min-height:70rpx; margin:0; padding:12rpx 14rpx; border:0; border-radius:0; background:transparent; display:flex; align-items:center; justify-content:space-between; gap:10rpx; text-align:left; box-sizing:border-box; }
+.cost-sheet-directory-child-head > view { min-width:0; display:grid; gap:4rpx; }
+.cost-sheet-directory-child-head text:first-child { color:#0f172a; font-size:21rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-directory-child-head text:last-child { color:#64748b; font-size:18rpx; line-height:1.35; }
+.cost-sheet-directory-file-list { padding:0 12rpx 10rpx; border-top:1rpx solid #e2e8f0; background:#f8fafc; display:grid; gap:6rpx; }
+.cost-sheet-directory-file { min-width:0; padding:9rpx 4rpx; display:flex; align-items:center; gap:8rpx; color:#334155; font-size:19rpx; line-height:1.4; }
+.cost-sheet-directory-file text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-directory-file.active text { color:#17624f; font-weight:800; }
 .cost-sheet-directory-state,.cost-sheet-directory-empty { display:block; padding:20rpx 0; color:#64748b; font-size:20rpx; line-height:1.5; }
 .cost-sheet-directory-error { margin-top:14rpx; padding:12rpx 14rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; color:#b42318; font-size:20rpx; line-height:1.5; }
 .cost-sheet-directory-foot { width:100%; padding:14rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #d5e0eb; background:rgba(255,255,255,.98); display:flex; justify-content:flex-end; gap:10rpx; box-sizing:border-box; box-shadow:0 -8rpx 20rpx rgba(15,23,42,.06); }
