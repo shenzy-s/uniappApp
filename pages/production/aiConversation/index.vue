@@ -3803,7 +3803,11 @@ const preplanSelectedOutsourceMoldDueDate = computed(() => (
   preplanOutsourceMoldOptions.value.find((item) => item.moldNo === preplanSelectedOutsourceMoldNo.value)?.moldDueDate || ''
 ))
 const preplanSelectedOutsourceDueDate = computed(() => (
-  firstText(preplanOutsourceDueDateMap.value[preplanSelectedOutsourceMoldNo.value])
+  firstText(
+    preplanOutsourceDueDateMap.value[preplanSelectedOutsourceMoldNo.value],
+    preplanOutsourceMoldOptions.value.find((item) => item.moldNo === preplanSelectedOutsourceMoldNo.value)?.outsourceDueDate,
+    preplanDefaultDueDate.value
+  )
 ))
 const preplanApprovalFilterIndex = computed(() => Math.max(preplanApprovalFilterOptions.findIndex((option) => option.value === preplanApprovalPartFilter.value), 0))
 const preplanApprovalFilterLabel = computed(() => preplanApprovalFilterOptions[preplanApprovalFilterIndex.value]?.label || '全部零件')
@@ -13603,6 +13607,7 @@ function persistPreplanDueTask(task = preplanDueTask.value, section = activePrep
     convertedCount: preplanDueTaskNumber(source, 'convertedCount', 'converted_count'),
     scheduledCount: preplanDueTaskNumber(source, 'scheduledCount', 'scheduled_count'),
     scheduleProcessedCount: preplanDueTaskNumber(source, 'scheduleProcessedCount', 'schedule_processed_count'),
+    formalScheduleTotalCount: preplanDueTaskNumber(source, 'formalScheduleTotalCount', 'formal_schedule_total_count'),
     partialScheduledCount: preplanDueTaskNumber(source, 'partialScheduledCount', 'partial_scheduled_count'),
     materialWaitingCount: preplanDueTaskNumber(source, 'materialWaitingCount', 'material_waiting_count'),
     failedCount: preplanDueTaskNumber(source, 'failedCount', 'failed_count')
@@ -14027,7 +14032,23 @@ function costSheetApprovalDueDate(row = {}) {
   return normalizeDateText(firstText(item?.plannedDueDate, item?.planned_due_date, item?.plannedDueTime, item?.planned_due_time, item?.requiredReceiveDate, item?.required_receive_date, item?.dueDate, item?.due_date))
 }
 function costSheetDefaultApprovalDueDate(result = {}, rows = []) {
-  const dueKeys = [
+  const outsourceDueKeys = [
+    'preselectedPartOutsourceDueTime',
+    'preselected_part_outsource_due_time',
+    'preselectedPartOutsourceDueDate',
+    'preselected_part_outsource_due_date',
+    'partOutsourceDueTime',
+    'part_outsource_due_time',
+    'partOutsourceDueDate',
+    'part_outsource_due_date',
+    'outsourceDueDate',
+    'outsource_due_date',
+    'outsourceDueTime',
+    'outsource_due_time',
+    'outsourceRequiredReceiveDate',
+    'outsource_required_receive_date'
+  ]
+  const projectDueKeys = [
     'plannedDueTime',
     'planned_due_time',
     'plannedDueDate',
@@ -14045,10 +14066,20 @@ function costSheetDefaultApprovalDueDate(result = {}, rows = []) {
     record(result.data)
   ]
   for (const source of sources) {
-    const dueDate = normalizeDateText(firstText(...dueKeys.map((key) => source?.[key])))
+    const dueDate = normalizeDateText(firstText(...outsourceDueKeys.map((key) => source?.[key])))
     if (dueDate) return dueDate
   }
-  const rowDueDates = Array.from(new Set(normalizeList(rows).map((row) => costSheetApprovalDueDate(row)).filter(Boolean)))
+  const rowOutsourceDueDates = Array.from(new Set(normalizeList(rows)
+    .map((row) => normalizeDateText(firstText(...outsourceDueKeys.map((key) => row?.[key]))))
+    .filter(Boolean)))
+  if (rowOutsourceDueDates.length === 1) return rowOutsourceDueDates[0]
+  for (const source of sources) {
+    const dueDate = normalizeDateText(firstText(...projectDueKeys.map((key) => source?.[key])))
+    if (dueDate) return dueDate
+  }
+  const rowDueDates = Array.from(new Set(normalizeList(rows)
+    .map((row) => normalizeDateText(firstText(...projectDueKeys.map((key) => row?.[key]))))
+    .filter(Boolean)))
   return rowDueDates.length === 1 ? rowDueDates[0] : ''
 }
 function costSheetProjectDueDate(result = {}, rows = []) {
@@ -14111,18 +14142,35 @@ function preplanOutsourceMoldOptionsForRows(rows = []) {
   preplanConfirmableDueRows(rows).forEach((row) => {
     const moldNo = costSheetApprovalGroupMoldNo(row)
     if (!moldNo || moldNo === '未关联模具') return
-    const current = options.get(moldNo) || { moldNo, moldDueDate: '' }
+    const current = options.get(moldNo) || { moldNo, moldDueDate: '', outsourceDueDate: '' }
     current.moldDueDate = current.moldDueDate || preplanDueDateForRow(row) || costSheetApprovalDueDate(row)
+    current.outsourceDueDate = current.outsourceDueDate || preplanExistingOutsourceDueDate(row)
     options.set(moldNo, current)
   })
   return Array.from(options.values())
 }
 function preplanOutsourceDueDateForRow(row = {}) {
   const moldNo = costSheetApprovalGroupMoldNo(row)
-  return firstText(preplanOutsourceDueDateMap.value[moldNo], preplanExistingOutsourceDueDate(row))
+  return firstText(
+    preplanOutsourceDueDateMap.value[moldNo],
+    preplanExistingOutsourceDueDate(row),
+    preplanDefaultDueDate.value
+  )
 }
 function preplanExistingOutsourceDueDate(row = {}) {
   const item = costSheetSelectedOutsourceItems(row).find((entry) => firstText(
+    entry.preselectedPartOutsourceDueTime,
+    entry.preselected_part_outsource_due_time,
+    entry.preselectedPartOutsourceDueDate,
+    entry.preselected_part_outsource_due_date,
+    entry.partOutsourceDueTime,
+    entry.part_outsource_due_time,
+    entry.partOutsourceDueDate,
+    entry.part_outsource_due_date,
+    entry.outsourceDueDate,
+    entry.outsource_due_date,
+    entry.outsourceDueTime,
+    entry.outsource_due_time,
     entry.plannedDueDate,
     entry.planned_due_date,
     entry.plannedDueTime,
@@ -14133,6 +14181,18 @@ function preplanExistingOutsourceDueDate(row = {}) {
     entry.due_date
   ))
   return normalizeDateText(firstText(
+    item?.preselectedPartOutsourceDueTime,
+    item?.preselected_part_outsource_due_time,
+    item?.preselectedPartOutsourceDueDate,
+    item?.preselected_part_outsource_due_date,
+    item?.partOutsourceDueTime,
+    item?.part_outsource_due_time,
+    item?.partOutsourceDueDate,
+    item?.part_outsource_due_date,
+    item?.outsourceDueDate,
+    item?.outsource_due_date,
+    item?.outsourceDueTime,
+    item?.outsource_due_time,
     item?.plannedDueDate,
     item?.planned_due_date,
     item?.plannedDueTime,
@@ -14414,7 +14474,7 @@ function preplanMoldOutsourceDueTimesPayload(rows = []) {
   const moldDueTimes = new Map()
   preplanConfirmableDueRows(rows).forEach((row) => {
     const moldNo = costSheetApprovalGroupMoldNo(row)
-    const dueDate = firstText(preplanOutsourceDueDateMap.value[moldNo])
+    const dueDate = preplanOutsourceDueDateForRow(row)
     const dueTime = preplanDueTimeText(dueDate)
     if (moldNo && dueTime) moldDueTimes.set(moldNo, dueTime)
   })
@@ -14521,6 +14581,7 @@ const PREPLAN_DUE_TASK_COUNT_KEYS = [
   ['convertedCount', 'converted_count'],
   ['scheduledCount', 'scheduled_count'],
   ['scheduleProcessedCount', 'schedule_processed_count'],
+  ['formalScheduleTotalCount', 'formal_schedule_total_count'],
   ['partialScheduledCount', 'partial_scheduled_count'],
   ['materialWaitingCount', 'material_waiting_count'],
   ['failedCount', 'failed_count']
@@ -14586,6 +14647,22 @@ function preplanDueTaskHasRealProgress(task = {}) {
   const direct = preplanDueTaskDirectPercent(task)
   return count > 0 || (Number.isFinite(direct) && direct > 0 && preplanDueTaskStatus(task) !== 'failed')
 }
+function preplanDueTaskAuthoritativeFormalTotal(task = {}) {
+  const source = preplanDueTaskRecord(task)
+  const total = Math.max(
+    preplanDueTaskNumber(source, 'formalScheduleTotalCount', 'formal_schedule_total_count'),
+    0
+  )
+  const payloads = [source, record(source.result), record(source.convertResult)].filter(Boolean)
+  const uniqueGeneratedOrderCount = Math.max(
+    0,
+    ...payloads.map((payload) => preplanDueTaskNumber(payload, 'generatedWorkOrderNoCount', 'generated_work_order_no_count')),
+    ...payloads.map((payload) => new Set(normalizeList(payload.generatedOrderNos || payload.generated_order_nos).map((item) => firstText(item)).filter(Boolean)).size)
+  )
+  return uniqueGeneratedOrderCount > 0
+    ? (total > 0 ? Math.min(total, uniqueGeneratedOrderCount) : uniqueGeneratedOrderCount)
+    : total
+}
 function mergePreplanDueTask(current = {}, incoming = {}) {
   const currentRecord = record(current) || {}
   const incomingRecord = record(incoming) || {}
@@ -14615,6 +14692,16 @@ function mergePreplanDueTask(current = {}, incoming = {}) {
     current_stage: selectedStage
   }
   PREPLAN_DUE_TASK_COUNT_KEYS.forEach(([camelKey, snakeKey]) => {
+    if (camelKey === 'formalScheduleTotalCount') {
+      const incomingFixedTotal = preplanDueTaskNumber(incomingRecord, camelKey, snakeKey)
+      const currentFixedTotal = preplanDueTaskNumber(currentRecord, camelKey, snakeKey)
+      const count = incomingFixedTotal || currentFixedTotal
+        || preplanDueTaskAuthoritativeFormalTotal(incomingRecord)
+        || preplanDueTaskAuthoritativeFormalTotal(currentRecord)
+      merged[camelKey] = count
+      merged[snakeKey] = count
+      return
+    }
     const count = Math.max(
       preplanDueTaskNumber(currentRecord, camelKey, snakeKey),
       preplanDueTaskNumber(incomingRecord, camelKey, snakeKey)
@@ -14727,7 +14814,8 @@ const PREPLAN_DUE_TASK_STAGE_PROGRESS_RANGE = {
 function preplanDueTaskFormalProgress(task = {}) {
   const processed = preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count')
   const scheduled = preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count')
-  const total = Math.max(processed, scheduled)
+  const fixedTotal = preplanDueTaskAuthoritativeFormalTotal(task)
+  const total = fixedTotal > 0 ? fixedTotal : Math.max(processed, scheduled)
   return { processed: Math.min(Math.max(processed, scheduled), total), scheduled: Math.min(scheduled, total), total }
 }
 function preplanDueTaskFormalProgressValue(task = {}) {
@@ -14746,7 +14834,12 @@ function preplanDueTaskPercent(task = {}) {
   const status = preplanDueTaskStatus(task)
   if (isUploadTaskDone(status) || isUploadTaskFailed(status)) return 100
   const stageFloor = preplanDueTaskStageFloor(task)
-  const total = preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count')
+  const preplanTotal = preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count')
+  const formalTotal = preplanDueTaskAuthoritativeFormalTotal(task)
+  const stage = preplanDueTaskStage(task)
+  const total = ['scheduling', 'writing_back', 'postprocessing'].includes(stage) && formalTotal > 0
+    ? formalTotal
+    : preplanTotal
   if (total <= 0) return stageFloor
   const approved = preplanDueTaskNumber(task, 'approvedCount', 'approved_count')
   const converted = preplanDueTaskNumber(task, 'convertedCount', 'converted_count')
@@ -14756,7 +14849,6 @@ function preplanDueTaskPercent(task = {}) {
     preplanDueTaskNumber(task, 'scheduleProcessedCount', 'schedule_processed_count'),
     scheduled
   )
-  const stage = preplanDueTaskStage(task)
   const stageCount = stage === 'confirming_due'
     ? processed
     : stage === 'approving'
@@ -14870,43 +14962,97 @@ function savePreplanScheduleTrigger() {
   closePreplanScheduleTriggerEditor()
 }
 function preplanDueApprovalCompleteMessage(response = {}, task = {}) {
+  if (isUploadTaskFailed(preplanDueTaskStatus(task))) {
+    return '本次审批排程未完成。\n请打开原审批窗口查看失败明细，处理后再重试；已生成的工单不要重复创建。'
+  }
   const convertResult = record(response.convertResult || response.convert_result) || {}
   const formalResult = record(response.formalResult || response.formal_result) || record(convertResult.formalResult || convertResult.formal_result) || {}
   const backendMessage = firstText(response.message, response.msg, convertResult.message, convertResult.msg)
+  const taskRecord = preplanDueTaskRecord(task)
+  const batchScheduleResult = record(response.batchScheduleResult || response.batch_schedule_result)
+    || record(convertResult.batchScheduleResult || convertResult.batch_schedule_result)
+    || {}
+  const sources = [response, convertResult, formalResult, batchScheduleResult, taskRecord, record(taskRecord.result), record(taskRecord.data)].filter(Boolean)
+  const readValue = (...keys) => firstText(...sources.flatMap((source) => keys.map((key) => source?.[key])))
+  const readCount = (...keys) => preplanDueReadCount(...sources.flatMap((source) => keys.map((key) => source?.[key])))
+  const readFirstCount = (...keys) => {
+    for (const key of keys) {
+      for (const source of sources) {
+        const count = numberValue(source?.[key], NaN)
+        if (Number.isFinite(count)) return Math.max(0, count)
+      }
+    }
+    return 0
+  }
   const confirmedDetails = normalizeList(response.confirmedDetails || response.confirmed_details)
   const deferredDetails = normalizeList(response.deferredOutsourceDetails || response.deferred_outsource_details)
-  const confirmedCount = preplanDueReadCount(response.confirmedCount, response.confirmed_count, confirmedDetails.length)
-  const formalScheduleCount = preplanDueReadCount(response.formalScheduleCount, response.formal_schedule_count, convertResult.formalScheduleCount, convertResult.formal_schedule_count)
-  const generatedWorkOrderCount = preplanDueReadCount(
-    response.generatedWorkOrderCount,
-    response.generated_work_order_count,
-    convertResult.generatedWorkOrderCount,
-    convertResult.generated_work_order_count,
-    formalResult.generatedWorkOrderCount,
-    formalResult.generated_work_order_count,
-    formalScheduleCount
+  const convertedCount = readCount('convertedCount', 'converted_count')
+  const generatedWorkOrderCount = readFirstCount(
+    'generatedWorkOrderNoCount',
+    'generated_work_order_no_count',
+    'generatedWorkOrderCount',
+    'generated_work_order_count',
+    'formalScheduleCount',
+    'formal_schedule_count',
+  ) || convertedCount
+  const scheduledCount = readCount('scheduledCount', 'scheduled_count', 'batchScheduleCount', 'batch_schedule_count')
+  const materialShortageCount = readCount('materialShortageCount', 'material_shortage_count')
+    || deferredDetails.filter((item) => firstText(item.reasonCategory, item.reason_category) === 'material_shortage').length
+  const partialScheduledCount = readCount('partialScheduledCount', 'partial_scheduled_count')
+  const capacityPendingCount = readCount('capacityPendingCount', 'capacity_pending_count')
+  const failedCount = readCount('failedCount', 'failed_count')
+  const projectDueDate = firstText(
+    ...confirmedDetails.flatMap((item) => [item.projectDueDate, item.project_due_date, item.plannedDueDate, item.planned_due_date]),
+    readValue('projectDueDate', 'project_due_date', 'plannedDueDate', 'planned_due_date')
   )
-  const scheduledCount = preplanDueReadCount(response.batchScheduleCount, response.batch_schedule_count, convertResult.batchScheduleCount, convertResult.batch_schedule_count)
-  const materialShortageCount = preplanDueReadCount(response.materialShortageCount, response.material_shortage_count, deferredDetails.filter((item) => firstText(item.reasonCategory, item.reason_category) === 'material_shortage').length)
-  const processedPreplanCount = Math.max(
-    confirmedCount,
-    preplanDueReadCount(response.processedPreplanCount, response.processed_preplan_count, response.expandedPreplanCount, response.expanded_preplan_count)
+  const outsourceDueDate = readValue(
+    'outsourceDueDate',
+    'outsource_due_date',
+    'preselectedPartOutsourceDueDate',
+    'preselected_part_outsource_due_date',
+    'partOutsourceDueDate',
+    'part_outsource_due_date',
+    'outsourceDueTime',
+    'outsource_due_time',
   )
-  const totalPreplanCount = Math.max(
-    processedPreplanCount,
-    preplanDueReadCount(response.totalPreplanCount, response.total_preplan_count, response.generatedPreplanCount, response.generated_preplan_count)
-  )
-  const taskId = firstText(response.taskId, response.task_id, task.taskId, task.task_id, task.id)
-  const hasStructuredResult = processedPreplanCount > 0 || totalPreplanCount > 0 || confirmedCount > 0 || generatedWorkOrderCount > 0 || scheduledCount > 0
-  if (!hasStructuredResult) return backendMessage
-  return [
-    `委外交期确认完成：本次处理预排产 ${processedPreplanCount || totalPreplanCount}/${totalPreplanCount || processedPreplanCount} 个`,
-    `确认委外 ${confirmedCount} 个`,
-    `生成正式工单记录 ${generatedWorkOrderCount} 条`,
-    `APS 已排程 ${scheduledCount} 张`,
-    materialShortageCount > 0 ? `未到料但可生成正式工单 ${materialShortageCount} 个，本次已生成，等待到料后可开工` : '',
-    taskId ? `任务编号 ${taskId}` : ''
-  ].filter(Boolean).join('；') + '。'
+  const scheduleStart = readValue('formalScheduleStartAt', 'formal_schedule_start_at')
+  const scheduleEnd = readValue('formalScheduleEndAt', 'formal_schedule_end_at')
+  const operationCount = readCount('formalScheduleOperationCount', 'formal_schedule_operation_count')
+    || readCount('operationCount', 'operation_count')
+    || preplanDueReadCount(batchScheduleResult.operationCount, batchScheduleResult.operation_count)
+  const equipmentCount = readCount('formalScheduleEquipmentCount', 'formal_schedule_equipment_count')
+    || readCount('equipmentCount', 'equipment_count')
+    || preplanDueReadCount(batchScheduleResult.equipmentCount, batchScheduleResult.equipment_count)
+  const existingFormalOrderCount = readCount('existingFormalOrderCount', 'existing_formal_order_count')
+  const existingScheduledOrderCount = readCount('existingScheduledOrderCount', 'existing_scheduled_order_count')
+  const hasStructuredResult = generatedWorkOrderCount > 0 || scheduledCount > 0 || operationCount > 0 || equipmentCount > 0 || Boolean(projectDueDate || outsourceDueDate)
+  if (!hasStructuredResult && backendMessage) return backendMessage
+  const lines = ['审批已处理，正式排程结果如下：']
+  if (existingFormalOrderCount > 0 && convertedCount === 0) {
+    lines.push(`工单：沿用已有的 ${existingFormalOrderCount} 张正式工单，未重复创建。`)
+  } else if (generatedWorkOrderCount > 0) {
+    lines.push(`工单：已生成 ${generatedWorkOrderCount} 张正式工单。`)
+  } else {
+    lines.push(`工单：已生成 ${convertedCount} 条正式工单记录（共料零件可能合并在同一工单中）。`)
+  }
+  if (existingScheduledOrderCount > 0 && scheduledCount === 0) {
+    lines.push(`排程：沿用已有的 ${existingScheduledOrderCount} 张工单排程。`)
+  } else {
+    lines.push(`排程：${scheduledCount} 张工单已排定。`)
+  }
+  lines.push(`时间：开始 ${scheduleStart || '待定'}，预计完成 ${scheduleEnd || '待定'}。`)
+  if (projectDueDate || outsourceDueDate) {
+    lines.push(`交期：${[projectDueDate ? `项目交期 ${projectDueDate}` : '', outsourceDueDate ? `委外交期 ${outsourceDueDate}` : ''].filter(Boolean).join('，')}。`)
+  }
+  lines.push(`资源：预计使用设备 ${equipmentCount || '待定'} 台，安排工序 ${operationCount || '待定'} 道。`)
+  const attention = [
+    partialScheduledCount > 0 ? `${partialScheduledCount} 张工单仅排定部分工序` : '',
+    capacityPendingCount > 0 ? `${capacityPendingCount} 张工单等待产能调整` : '',
+    failedCount > 0 ? `${failedCount} 项处理失败` : '',
+    materialShortageCount > 0 ? `${materialShortageCount} 个未到料但可生成正式工单` : '',
+  ].filter(Boolean)
+  if (attention.length) lines.push(`需要处理：${attention.join('；')}。请查看审批窗口中的对应明细。`)
+  return lines.join('\n')
 }
 async function waitPreplanDueTask(taskId) {
   if (!taskId) return { status: 'completed' }
