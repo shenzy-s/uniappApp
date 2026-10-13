@@ -334,6 +334,29 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="ncPopupRef" type="center" background-color="transparent" :is-mask-click="!ncSaving">
+      <view class="nc-dialog">
+        <view class="nc-dialog-head">
+          <view><text>发送NC</text><text>{{ ncPendingRow?.reference || '-' }}</text></view>
+          <button :disabled="ncLoading || ncSaving" @tap="closeNcDialog"><uni-icons type="closeempty" size="21" color="#64748b" /></button>
+        </view>
+        <view class="nc-dialog-body">
+          <view v-if="ncLoading" class="nc-dialog-state">正在读取NC文件...</view>
+          <view v-else-if="!ncEntries.length" class="nc-dialog-state">暂无可发送的NC文件</view>
+          <checkbox-group v-else class="nc-entry-list" @change="changeNcSelection">
+            <label v-for="entry in ncEntries" :key="entry.fileId" class="nc-entry-row">
+              <checkbox :value="String(entry.fileId)" :checked="ncSelectedFileIds.includes(String(entry.fileId))" color="#2563eb" />
+              <view class="nc-entry-copy"><text>{{ entry.fileName || entry.relativePath || '-' }}</text><text>{{ entry.entryType === 'folder' ? '文件夹' : '文件' }}</text></view>
+            </label>
+          </checkbox-group>
+        </view>
+        <view class="nc-dialog-foot">
+          <button :disabled="ncLoading || ncSaving" @tap="closeNcDialog">取消</button>
+          <button class="primary" :disabled="ncLoading || ncSaving || !ncSelectedFileIds.length" @tap="confirmNcSend">{{ ncSaving ? '发送中...' : `发送（${ncSelectedFileIds.length}）` }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="moldDuePopupRef" type="center" background-color="transparent" :is-mask-click="!moldDueSaving">
       <view class="mold-due-dialog">
         <view class="mold-due-head">
@@ -554,20 +577,17 @@ const ORDER_TABS = [
   { label: '全部', value: 'all' },
   { label: '未开始', value: 'not_started' },
   { label: '执行中', value: 'running' },
-  { label: '零件委外', value: 'part_outsourced' },
-  { label: '工序委外', value: 'process_outsourced' },
-  { label: '委外中', value: 'outsourced' },
-  { label: '可完成', value: 'finishable' },
-  { label: '已完成', value: 'completed' },
   { label: '3天内到期', value: 'due_3d' },
   { label: '超期未完工', value: 'overdue' },
   { label: '本月超期完成', value: 'month_overdue_done' },
   { label: '今日完成', value: 'today_done' },
   { label: '本月完成', value: 'month_done' },
+  { label: '历史数据', value: 'history' },
 ]
 
 const ACTION_LABELS = {
   start: '开始',
+  sendNc: '发送NC',
   sendback: '派回',
   finish: '完成',
   cancel: '取消',
@@ -575,7 +595,7 @@ const ACTION_LABELS = {
   outsource: '委外',
 }
 
-const ORDER_ACTIONS = ['start', 'sendback', 'finish', 'cancel', 'pause', 'outsource']
+const ORDER_ACTIONS = ['start', 'sendNc', 'sendback', 'finish', 'cancel', 'pause', 'outsource']
 
 function pick(record, keys, fallback = '-') {
   for (const key of keys) {
@@ -654,6 +674,7 @@ function isOrderDone(record) {
 
 function canOrderAction(record, action) {
   if (record?.read_only || record?.readOnly || record?.is_history || record?.isHistory) return false
+  if (action === 'sendNc') return canSendNc(record)
   if (action === 'outsource') return canOutsourceAction(record)
   const { dbStatus, businessStatus } = getOrderStatusState(record)
   if (isOrderDone(record)) return false
@@ -689,6 +710,20 @@ function canOrderAction(record, action) {
   }
   if (action === 'pause') return businessStatus === 'running'
   return false
+}
+
+function canSendNc(record = {}) {
+  const process = formatText(record.process_label || record.process, '').trim()
+  const code = (process.match(/^[A-Za-z]{1,4}/)?.[0] || '').toUpperCase()
+  const isNcProcess = ['S', 'SS'].includes(code)
+    || ['S', 'SS'].includes(process.toUpperCase())
+    || /备料|开粗|精铣/.test(process)
+  const device = formatText(pick(record, ['resource_equipment_number', 'resource_id', 'resource', 'machine'], ''), '').trim()
+  return Boolean(getOrderActionReference(record) && isNcProcess && device && !/^PENDING-/i.test(device))
+}
+
+function getOrderActionReference(record = {}, fallback = '') {
+  return pick(record, ['reference', 'gongdan_id', 'order_no', 'id'], fallback)
 }
 
 function canOutsourceAction(record) {
@@ -845,17 +880,26 @@ function normalizeRows(data) {
   return Array.isArray(raw) ? raw : []
 }
 
+function moldGroupDetailRows(group = {}) {
+  for (const key of ['rows', 'operations', 'items']) {
+    if (Array.isArray(group?.[key]) && group[key].length) return group[key]
+  }
+  return []
+}
+
 function isMoldGroupPayload(data) {
   const rows = normalizeRows(data)
   return data?.grouped_by_mold === true
     || data?.groupedByMold === true
-    || rows.some((item) => Array.isArray(item?.rows))
+    || rows.some((item) => moldGroupDetailRows(item).length > 0)
 }
 
 function normalizeMoldRows(data) {
   const rows = normalizeRows(data)
   if (!isMoldGroupPayload(data)) return rows
-  return rows.flatMap((group) => (Array.isArray(group?.rows) ? group.rows : []))
+  return rows.flatMap((group) => (Array.isArray(group?.rows)
+    ? group.rows
+    : moldGroupDetailRows(group)))
 }
 
 export default {
@@ -864,6 +908,7 @@ export default {
     const pagingRef = ref(null)
     const moldOrderPageJumpPopupRef = ref(null)
     const detailPopupRef = ref(null)
+    const ncPopupRef = ref(null)
     const moldDuePopupRef = ref(null)
     const outsourcePopupRef = ref(null)
     const outsourceBatchPopupRef = ref(null)
@@ -882,6 +927,11 @@ export default {
     const expandedMoldGroupKeys = ref([])
     const showAllProcess = ref(false)
     const detailRecord = ref(null)
+    const ncPendingRow = ref(null)
+    const ncEntries = ref([])
+    const ncSelectedFileIds = ref([])
+    const ncLoading = ref(false)
+    const ncSaving = ref(false)
     const moldDueEditor = ref(null)
     const moldDueSaving = ref(false)
     const actionLoading = ref({})
@@ -1258,7 +1308,7 @@ export default {
         partCount: group.partCodes.size || group.rows.length,
         operationCount: group.rows.length,
         dueDate: normalizeDateText(pick(group.rows[0]?.raw || {}, [
-          'mold_due_date', 'moldDueDate', 'required_end_time', 'requiredEndTime',
+          'mold_due_time', 'moldDueTime', 'mold_due_date', 'moldDueDate', 'required_end_time', 'requiredEndTime',
           'work_order_deadline', 'workOrderDeadline', 'demand_due', 'demandDue',
           'plan_delivery_date', 'planDeliveryDate', 'due_date', 'dueDate', 'due',
         ], '')),
@@ -1391,10 +1441,6 @@ export default {
       expandedMoldGroupKeys.value = [...expandedMoldGroupKeys.value, key]
     }
 
-    function getOrderActionReference(record = {}, fallback = '') {
-      return pick(record, ['reference', 'gongdan_id', 'order_no', 'id'], fallback)
-    }
-
     function isOrderActionLoading(record = {}, action = '') {
       return actionLoading.value[getOrderActionReference(record)] === action
     }
@@ -1512,11 +1558,15 @@ export default {
       const rawOperationTotal = Number(data?.operation_total ?? data?.operationTotal)
       totalMoldCount.value = moldGroupPayload && Number.isFinite(rawMoldTotal)
         ? Math.max(0, rawMoldTotal)
+        : Number.isFinite(Number(data?.mold_total))
+          ? Math.max(0, Number(data.mold_total))
         : groupOrdersByMold(rows).length
       totalCount.value = Number.isFinite(rawOperationTotal)
         ? Math.max(0, rawOperationTotal)
         : moldGroupPayload
           ? rows.length
+          : Number.isFinite(Number(data?.operation_total))
+            ? Math.max(0, Number(data.operation_total))
           : Number.isFinite(rawMoldTotal)
             ? Math.max(0, rawMoldTotal)
             : rows.length
@@ -1537,12 +1587,74 @@ export default {
         page_size: requestedPageSize,
       })
       if (res.code !== API_CODE_SUCCESS || res.data?.success === false) {
+        // Older scheduling workers may not expose the mold-directory endpoint
+        // even though the operation report endpoint is available. Fall back to
+        // the same flat operation data used by the desktop workbench.
+        const detailRes = await schedulingWorkbenchApi.orders({
+          filter: orderFilter.value,
+          page: 1,
+          page_size: Math.max(requestedPageSize, 1000),
+          mold_business_type: orderMoldBusinessType.value,
+          search: orderSearchText.value.trim(),
+        })
+        if (detailRes.code === API_CODE_SUCCESS && detailRes.data?.success !== false) {
+          const detailData = detailRes.data || {}
+          const detailRows = normalizeRows(detailData)
+          if (detailRows.length) {
+            const groups = groupOrdersByMold(detailRows.map(normalizeOrder))
+            const start = (requestedPage - 1) * requestedPageSize
+            const visibleGroups = groups.slice(start, start + requestedPageSize)
+            return {
+              data: {
+                ...detailData,
+                rows: visibleGroups.flatMap((group) => group.rows.map((item) => item.raw || item)),
+                grouped_by_mold: false,
+                page: requestedPage,
+                page_size: requestedPageSize,
+                mold_total: groups.length,
+                operation_total: detailRows.length,
+              },
+              page: requestedPage,
+            }
+          }
+        }
         throw new Error(res.msg || res.data?.message || '加载排产工单失败')
       }
-      const data = res.data || {}
+      let data = res.data || {}
       const total = Math.max(0, Number(data.total) || 0)
       const lastPage = Math.max(1, Math.ceil(total / requestedPageSize))
       if (requestedPage > lastPage && requestedPage !== lastPage) return requestMoldPage(lastPage, requestedPageSize)
+
+      // Some backend workers return only mold summaries from order-molds.
+      // The desktop workbench follows up with the operation endpoint in this
+      // case so expanding a mold never renders an empty list on refresh.
+      if (isMoldGroupPayload(data)) {
+        const groups = normalizeRows(data)
+        const hasDetails = groups.some((group) => moldGroupDetailRows(group).length > 0)
+        if (groups.length > 0 && !hasDetails) {
+          const detailRes = await schedulingWorkbenchApi.orders({
+            filter: orderFilter.value,
+            page: 1,
+            page_size: Math.max(requestedPageSize, 1000),
+            mold_business_type: orderMoldBusinessType.value,
+            search: orderSearchText.value.trim(),
+          })
+          if (detailRes.code === API_CODE_SUCCESS && detailRes.data?.success !== false) {
+            const detailData = detailRes.data || {}
+            const detailRows = normalizeRows(detailData)
+            if (detailRows.length) {
+              data = {
+                ...detailData,
+                grouped_by_mold: false,
+                page: requestedPage,
+                page_size: requestedPageSize,
+                mold_total: Number(data.total) || 0,
+                operation_total: Number(data.operation_total ?? data.operationTotal ?? detailData.total) || detailRows.length,
+              }
+            }
+          }
+        }
+      }
       return { data, page: Number(data.page) || requestedPage }
     }
 
@@ -1650,6 +1762,69 @@ export default {
 
     function toggleProcessCards() {
       showAllProcess.value = !showAllProcess.value
+    }
+
+    function flattenNcEntries(entries = []) {
+      const result = []
+      const visit = (nodes) => (Array.isArray(nodes) ? nodes : []).forEach((entry) => {
+        const fileId = formatText(entry?.fileId ?? entry?.file_id, '').trim()
+        if (fileId) result.push({ ...entry, fileId, entryType: entry?.entryType || entry?.entry_type || 'file' })
+        if (Array.isArray(entry?.children)) visit(entry.children)
+      })
+      visit(entries)
+      return result
+    }
+
+    function closeNcDialog(force = false) {
+      if (ncSaving.value && !force) return
+      ncPopupRef.value?.close()
+      ncPendingRow.value = null
+      ncEntries.value = []
+      ncSelectedFileIds.value = []
+    }
+
+    function changeNcSelection(event) {
+      ncSelectedFileIds.value = (event?.detail?.value || []).map((value) => String(value))
+    }
+
+    async function openNcDialog(record = {}) {
+      if (!canSendNc(record)) return
+      const reference = formatText(getOrderActionReference(record), '').trim()
+      if (!reference || ncLoading.value || ncSaving.value) return
+      ncPendingRow.value = record
+      ncEntries.value = []
+      ncSelectedFileIds.value = []
+      ncLoading.value = true
+      ncPopupRef.value?.open()
+      try {
+        const res = await schedulingWorkbenchApi.previewNc({ reference })
+        if (res.code !== API_CODE_SUCCESS || res.data?.success === false) throw new Error(res.msg || res.data?.message || 'NC文件读取失败')
+        const data = res.data || {}
+        if (data.ncGateReleased !== true) throw new Error(data.ncGateReason || data.message || '当前工单的NC未齐套门禁尚未解除')
+        ncEntries.value = flattenNcEntries(data.entries)
+        if (!ncEntries.value.length) toast.showToast('暂无可发送的NC文件')
+      } catch (error) {
+        closeNcDialog(true)
+        toast.showErrorToast(error?.message || 'NC文件读取失败')
+      } finally {
+        ncLoading.value = false
+      }
+    }
+
+    async function confirmNcSend() {
+      const reference = formatText(getOrderActionReference(ncPendingRow.value), '').trim()
+      if (!reference || !ncSelectedFileIds.value.length || ncSaving.value) return
+      ncSaving.value = true
+      try {
+        const res = await schedulingWorkbenchApi.sendNc({ reference, fileIds: ncSelectedFileIds.value })
+        if (res.code !== API_CODE_SUCCESS || res.data?.success === false) throw new Error(res.msg || res.data?.message || 'NC发送失败')
+        toast.showSuccessToast(res.data?.message || 'NC发送成功')
+        closeNcDialog(true)
+      } catch (error) {
+        toast.showErrorToast(error?.message || 'NC发送失败')
+      } finally {
+        ncSaving.value = false
+      }
     }
 
     function openDetail(record) {
@@ -1896,6 +2071,10 @@ export default {
         openOutsource(record)
         return
       }
+      if (action === 'sendNc') {
+        openNcDialog(record)
+        return
+      }
       actionLoading.value = { ...actionLoading.value, [reference]: action }
       try {
         const res = await schedulingWorkbenchApi.orderAction({ reference, action })
@@ -1953,6 +2132,7 @@ export default {
       pagingRef,
       moldOrderPageJumpPopupRef,
       detailPopupRef,
+      ncPopupRef,
       moldDuePopupRef,
       outsourcePopupRef,
       outsourceBatchPopupRef,
@@ -2046,6 +2226,14 @@ export default {
       confirmMoldOrderPageJump,
       openDetail,
       closeDetail,
+      ncPendingRow,
+      ncEntries,
+      ncSelectedFileIds,
+      ncLoading,
+      ncSaving,
+      closeNcDialog,
+      changeNcSelection,
+      confirmNcSend,
       openMoldDueEditor,
       closeMoldDueEditor,
       changeMoldDueDate,
@@ -3325,6 +3513,22 @@ export default {
   text-align: right;
   word-break: break-all;
 }
+
+.nc-dialog { width: calc(100vw - 56rpx); max-width: 720rpx; border-radius: 18rpx; background: #fff; overflow: hidden; }
+.nc-dialog-head, .nc-dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; padding: 20rpx 24rpx; border-bottom: 1rpx solid #e2e8f0; }
+.nc-dialog-head > view, .nc-entry-copy { min-width: 0; display: grid; gap: 6rpx; }
+.nc-dialog-head text:first-child { color: #0f172a; font-size: 30rpx; font-weight: 900; }
+.nc-dialog-head text:last-child, .nc-entry-copy text:last-child, .nc-dialog-state { color: #64748b; font-size: 22rpx; }
+.nc-dialog-head button { width: 52rpx; height: 52rpx; min-height: 52rpx; margin: 0; padding: 0; border: 1rpx solid #dbe4ef; border-radius: 50%; background: #f8fafc; }
+.nc-dialog-head button::after, .nc-dialog-foot button::after { border: 0; }
+.nc-dialog-body { max-height: 58vh; padding: 16rpx 24rpx; overflow-y: auto; }
+.nc-dialog-state { padding: 42rpx 0; text-align: center; }
+.nc-entry-list { display: grid; gap: 8rpx; }
+.nc-entry-row { display: flex; align-items: center; gap: 12rpx; padding: 14rpx 0; border-bottom: 1rpx solid #edf2f7; }
+.nc-entry-copy text:first-child { overflow: hidden; color: #0f172a; font-size: 24rpx; text-overflow: ellipsis; white-space: nowrap; }
+.nc-dialog-foot { justify-content: flex-end; border-top: 1rpx solid #e2e8f0; border-bottom: 0; }
+.nc-dialog-foot button { min-width: 150rpx; height: 64rpx; margin: 0; padding: 0 22rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; color: #475569; font-size: 24rpx; line-height: 62rpx; }
+.nc-dialog-foot button.primary { border-color: #2563eb; background: #2563eb; color: #fff; }
 
 .outsource-dialog {
   width: calc(100vw - 56rpx);

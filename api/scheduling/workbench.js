@@ -11,8 +11,11 @@ function success(response = {}, fallback = {}) {
   const data = hasEnvelope
     ? (response.data ?? fallback)
     : (response || fallback)
+  const responseCode = response?.code
   return {
-    code: response?.code ?? API_CODE_SUCCESS,
+    code: responseCode === undefined || responseCode === null || responseCode === ''
+      ? API_CODE_SUCCESS
+      : Number(responseCode),
     msg: response?.msg || response?.message || '操作成功',
     data,
   }
@@ -76,6 +79,21 @@ export const schedulingWorkbenchApi = {
     return execute(
       () => schedulingHttp.post('/scheduling/api/dashboard/order-action/', payload),
       '执行排产工单操作失败'
+    )
+  },
+
+  previewNc(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/dashboard/send-nc/preview/', payload),
+      '加载NC文件失败',
+      { success: false, entries: [] }
+    )
+  },
+
+  sendNc(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/dashboard/send-nc/', payload),
+      '发送NC失败'
     )
   },
 

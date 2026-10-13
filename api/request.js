@@ -120,6 +120,16 @@ export async function request(config) {
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
           markServiceSuccess(service, targetUrl)
+          // The ERP may return a JSON business envelope with code=401 while
+          // keeping the transport status at 200. Treat it like an expired
+          // session instead of rendering a misleading empty workbench.
+          if (Number(res.data?.code) === API_CODE_TOKEN_EXPIRED) {
+            uni.removeStorageSync(STORAGE_KEY_TOKEN)
+            uni.removeStorageSync(STORAGE_KEY_USER_INFO)
+            uni.redirectTo({ url: '/pages/login/login' })
+            reject(new Error('Token expired'))
+            return
+          }
           resolve(res.data)
           return
         }
