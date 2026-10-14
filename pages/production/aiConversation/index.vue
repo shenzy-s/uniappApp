@@ -610,28 +610,39 @@
             <text>排产工具</text>
           </button>
         </view>
-        <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." @focus="onComposerFocus" @blur="onComposerBlur" />
+        <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" :placeholder="directoryMonitorActive ? '可选择新模和修模/改模核算清单，也可以输入排产侧问题...' : '输入排产人员相关问题...'" @focus="onComposerFocus" @blur="onComposerBlur" />
         <view v-if="selectedUploadFileLabel" class="file-chip">
           <uni-icons type="paperclip" size="16" color="#64748b" />
           <text>{{ selectedUploadFileLabel }}</text>
           <button @click="clearSelectedUploadFiles"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
         </view>
         <view class="composer-footer">
-          <view class="sheet-toggle">
-            <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
-            <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
-          </view>
-          <view v-if="uploadType === 'costSheet'" class="sheet-toggle cost-sheet-business-toggle">
-            <button
-              v-for="option in COST_SHEET_MOLD_BUSINESS_TYPES"
-              :key="option.value"
-              :class="costSheetMoldBusinessType === option.value ? 'active' : ''"
-              @click="changeCostSheetMoldBusinessType(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </view>
-          <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
+          <button
+            v-if="directoryMonitorActive"
+            class="directory-selector-input-button"
+            :disabled="costSheetDirectoryLoading || costSheetDirectorySelecting"
+            @click="openCostSheetDirectoryDialog"
+          >
+            <uni-icons type="list" size="16" color="#17624f" />
+            <text>选择新模和修模/改模核算清单</text>
+          </button>
+          <template v-else>
+            <view class="sheet-toggle">
+              <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
+              <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
+            </view>
+            <view v-if="uploadType === 'costSheet'" class="sheet-toggle cost-sheet-business-toggle">
+              <button
+                v-for="option in COST_SHEET_MOLD_BUSINESS_TYPES"
+                :key="option.value"
+                :class="costSheetMoldBusinessType === option.value ? 'active' : ''"
+                @click="changeCostSheetMoldBusinessType(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </view>
+            <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
+          </template>
           <button class="round-send" :disabled="!canSend" @click="sendMessage">
             <uni-icons type="arrow-up" size="19" color="#ffffff" />
           </button>
@@ -11235,7 +11246,7 @@ function normalizeSchedulingDisplayContent(content = '', widgets = []) {
   ].join('\n')
 }
 function normalizeMessageUiActions(raw = {}, widgets = []) {
-  const actions = widgetActions(raw)
+  const actions = widgetActions(raw).filter((action) => !isCostSheetDirectorySelectorOpenAction(action))
   if (actions.some(isSchedulingViewOpenAction)) return actions.filter(isSchedulingViewOpenAction)
   if (!widgets.some(isSchedulingPreplanWidget)) return actions
   return actions.filter((action) => {
@@ -16169,6 +16180,9 @@ onUnload(() => {
 .quick-action-btn text { white-space:nowrap; }
 .home-input { width:100%; min-height:108rpx; padding-top:0; color:#334155; font-size:28rpx; line-height:1.45; }
 .composer-footer { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; justify-content:flex-start; }
+.directory-selector-input-button { flex:0 1 auto; max-width:100%; min-height:58rpx; margin:0; padding:10rpx 18rpx; border:1rpx solid #b9d8ce; border-radius:999rpx; background:#effaf5; color:#17624f; font-size:21rpx; font-weight:900; line-height:1.3; display:flex; align-items:center; justify-content:center; gap:8rpx; white-space:normal; text-align:left; box-sizing:border-box; }
+.directory-selector-input-button[disabled] { border-color:#c9ded7; background:#f2f8f5; color:#76a092; opacity:.72; }
+.directory-selector-input-button + .round-send { margin-left:auto; }
 .sheet-toggle { flex:0 0 auto; min-width:0; height:58rpx; padding:5rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#eef3f9; display:flex; gap:4rpx; box-sizing:border-box; }
 .sheet-toggle button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 18rpx; border:0; border-radius:999rpx; background:transparent; color:#64748b; font-size:21rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
 .sheet-toggle button.active { background:#fff; color:#1d4ed8; box-shadow:0 5rpx 12rpx rgba(15,23,42,.08); }
