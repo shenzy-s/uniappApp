@@ -538,7 +538,7 @@
                       </view>
                     </view>
                     <view v-if="widgetActions(widget).length" class="widget-action-row">
-                      <button v-for="action in widgetActions(widget)" :key="action.label" @click="handleWidgetAction(action)">{{ action.label }}</button>
+                      <button v-for="action in widgetActions(widget)" :key="action.label" @click="handleWidgetAction(action, 'widget', widget)">{{ action.label }}</button>
                     </view>
                   </view>
                 </view>
@@ -2634,6 +2634,56 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="costSheetOutsourceReceiptDialog" type="center" background-color="transparent" :is-mask-click="false">
+      <view class="outsource-receipt-dialog">
+        <view class="outsource-receipt-head">
+          <view>
+            <text>提前零件委外回执</text>
+            <text>发送结果</text>
+          </view>
+          <button class="outsource-receipt-close" @click="closeCostSheetOutsourceReceipt">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="outsource-receipt-body">
+          <view class="outsource-receipt-stat-grid">
+            <view :class="activeOutsourceReceiptFailedCount ? 'is-warning' : 'is-success'"><text>发送结果</text><text>{{ activeOutsourceReceiptSuccessCount }}/{{ activeOutsourceReceiptSelectedCount }}</text></view>
+            <view><text>已发送零件</text><text>{{ activeOutsourceReceiptSubmittedCount }}</text></view>
+            <view :class="activeOutsourceReceiptFailedCount ? 'is-warning' : 'is-success'"><text>失败零件</text><text>{{ activeOutsourceReceiptFailedCount }}</text></view>
+            <view><text>委外项目</text><text>{{ activeOutsourceReceiptProjectCount }}</text></view>
+          </view>
+          <text v-if="activeOutsourceReceiptMessage" class="outsource-receipt-intro">{{ activeOutsourceReceiptMessage }}</text>
+          <view v-if="activeOutsourceReceiptErrors.length" class="outsource-receipt-error">{{ activeOutsourceReceiptErrors.join('；') }}</view>
+
+          <view class="outsource-receipt-section">
+            <text class="outsource-receipt-section-title">生成的委外项目</text>
+            <scroll-view scroll-x class="outsource-receipt-table-scroll">
+              <view class="outsource-receipt-table project-table">
+                <view class="outsource-receipt-tr head"><text>委外项目号</text><text>项目名称</text><text>委外类型</text><text>模具号</text><text>项目状态</text><text>生成结果</text></view>
+                <view v-for="(project, index) in activeOutsourceReceiptProjects" :key="`receipt-project-${index}`" class="outsource-receipt-tr">
+                  <text>{{ outsourceReceiptProjectNo(project) }}</text><text>{{ outsourceReceiptProjectName(project) }}</text><text>{{ outsourceReceiptProjectType(project) }}</text><text>{{ outsourceReceiptProjectMolds(project) }}</text><text>{{ outsourceReceiptProjectStatus(project) }}</text><text>{{ project.created === false ? '已复用' : '已生成' }}</text>
+                </view>
+                <view v-if="!activeOutsourceReceiptProjects.length" class="outsource-receipt-empty">未返回委外项目明细。</view>
+              </view>
+            </scroll-view>
+          </view>
+
+          <view class="outsource-receipt-section">
+            <text class="outsource-receipt-section-title">零件委外发送明细</text>
+            <scroll-view scroll-x class="outsource-receipt-table-scroll">
+              <view class="outsource-receipt-table detail-table">
+                <view class="outsource-receipt-tr head"><text>项目号</text><text>模具号</text><text>零件编号</text><text>零件名称</text><text>委外交期</text><text>委外单号</text><text>状态</text><text>异常</text></view>
+                <view v-for="(item, index) in activeOutsourceReceiptDetailRows" :key="`receipt-detail-${index}`" class="outsource-receipt-tr">
+                  <text>{{ firstText(item.projectNo, item.project_no, '-') }}</text><text>{{ firstText(item.moldNo, item.mold_no, '-') }}</text><text>{{ firstText(item.partNo, item.part_no, '-') }}</text><text>{{ firstText(item.partName, item.part_name, '-') }}</text><text>{{ formatPreplanDateTimeText(firstText(item.plannedDueTime, item.planned_due_time, item.plannedDueDate, item.planned_due_date)) }}</text><text>{{ firstText(item.outsourceOrderNo, item.outsource_order_no, '-') }}</text><text>{{ item.__failed ? '发送失败' : '已发送' }}</text><text>{{ item.__failed ? firstText(item.error, item.message, item.reason, '未返回失败原因') : '-' }}</text>
+                </view>
+                <view v-if="!activeOutsourceReceiptDetailRows.length" class="outsource-receipt-empty">未返回零件发送明细。</view>
+              </view>
+            </scroll-view>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="preplanMoldDueDialog" type="center" background-color="transparent" :is-mask-click="false">
       <view class="preplan-mini-dialog">
         <view class="preplan-mini-head">
@@ -3283,6 +3333,8 @@ const costSheetPreplanGranularityOptions = [
   { label: '按工序（默认）', value: 'operation' }
 ]
 const preplanDialog = ref(null)
+const costSheetOutsourceReceiptDialog = ref(null)
+const activeOutsourceReceipt = ref(null)
 const preplanMoldDueDialog = ref(null)
 const preplanMaterialReminderDialog = ref(null)
 const preplanScheduleTriggerDialog = ref(null)
@@ -3769,6 +3821,44 @@ const activeReceiptPersonnelCount = computed(() => numberValue(activePreplanSect
 const activeReceiptEquipmentCount = computed(() => numberValue(activePreplanSection.value?.equipmentCount, 0))
 const activeReceiptOutsourceCount = computed(() => numberValue(activePreplanSection.value?.outsourceCount, 0))
 const activeResourceCheckRows = computed(() => normalizeList(activePreplanSection.value?.checkRows))
+const activeOutsourceReceiptView = computed(() => {
+  const receipt = record(activeOutsourceReceipt.value) || {}
+  const responseData = record(receipt.data) || receipt
+  const nestedResult = record(responseData.result)
+  const report = record(responseData.report || responseData.report_data) || record(nestedResult?.report) || responseData
+  const launchResult = record(report.launchResult || report.launch_result) || record(responseData.launchResult || responseData.launch_result) || record(nestedResult?.launchResult || nestedResult?.launch_result) || {}
+  const details = normalizeList(responseData.partOutsourceDetails || responseData.part_outsource_details || report.partOutsourceDetails || report.part_outsource_details || nestedResult?.partOutsourceDetails || nestedResult?.part_outsource_details)
+  const failures = normalizeList(launchResult.failures || report.failures || responseData.failures).map((item) => ({ ...record(item), __failed: true }))
+  const projects = normalizeList(launchResult.projects || report.projects || responseData.projects || nestedResult?.projects)
+  const submittedKeys = normalizeList(responseData.submittedPartKeys || responseData.submitted_part_keys || report.submittedPartKeys || report.submitted_part_keys || responseData.selectedPartKeys || responseData.selected_part_keys).map((item) => firstText(item)).filter(Boolean)
+  const selectedPartKeys = responseData.selectedPartKeys || responseData.selected_part_keys
+  const selectedCount = numberValue(report.selectedPartCount ?? report.selected_part_count ?? responseData.selectedPartCount ?? responseData.selected_part_count ?? (Array.isArray(selectedPartKeys) ? selectedPartKeys.length : null), submittedKeys.length)
+  const successCount = numberValue(report.processedPartCount ?? report.processed_part_count ?? report.launchedPartCount ?? report.launched_part_count ?? launchResult.succeededPartCount ?? launchResult.succeeded_part_count ?? responseData.submittedPartCount ?? responseData.submitted_part_count, details.length)
+  const failedCount = numberValue(report.failedPartCount ?? report.failed_part_count ?? launchResult.failedPartCount ?? launchResult.failed_part_count, failures.length)
+  const errors = [...normalizeList(report.errors), ...normalizeList(responseData.errors)].map((item) => firstText(item)).filter(Boolean).filter((item, index, values) => values.indexOf(item) === index)
+  return {
+    responseData,
+    report,
+    details: [...details, ...failures],
+    projects,
+    selectedCount,
+    successCount,
+    failedCount,
+    submittedCount: submittedKeys.length || successCount,
+    projectCount: numberValue(report.projectCount ?? report.project_count ?? report.entrustProjectCount ?? report.entrust_project_count, projects.length),
+    message: firstText(responseData.message, report.message),
+    errors
+  }
+})
+const activeOutsourceReceiptProjects = computed(() => activeOutsourceReceiptView.value.projects)
+const activeOutsourceReceiptDetailRows = computed(() => activeOutsourceReceiptView.value.details)
+const activeOutsourceReceiptSelectedCount = computed(() => activeOutsourceReceiptView.value.selectedCount)
+const activeOutsourceReceiptSuccessCount = computed(() => activeOutsourceReceiptView.value.successCount)
+const activeOutsourceReceiptFailedCount = computed(() => activeOutsourceReceiptView.value.failedCount)
+const activeOutsourceReceiptSubmittedCount = computed(() => activeOutsourceReceiptView.value.submittedCount)
+const activeOutsourceReceiptProjectCount = computed(() => activeOutsourceReceiptView.value.projectCount)
+const activeOutsourceReceiptMessage = computed(() => activeOutsourceReceiptView.value.message)
+const activeOutsourceReceiptErrors = computed(() => activeOutsourceReceiptView.value.errors)
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
 const activePreplanReasonGroups = computed(() => costSheetPreplanGroupRowsByReason(activePreplanRows.value))
 const activeApprovalDisplayedRows = computed(() => {
@@ -4561,7 +4651,13 @@ function messageHasDisplayContent(message) {
   return Boolean(message.content || message.widgets.length || message.uiActions.length || message.moldZipImportProgress || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
 }
 function messageHasWideCard(message = {}) {
-  return Boolean(message.moldZipImportProgress || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
+  return Boolean(
+    message.moldZipImportProgress
+      || message.costSheetPreview
+      || message.costSheetPreplanResult
+      || message.costSheetPreplanProgress
+      || normalizeList(message.widgets).some((widget) => firstText(widget.type, widget.widgetType, widget.widget_type) === 'scheduling.cost_sheet.part_outsource_receipt')
+  )
 }
 function applySessionState(state = {}, options = {}) {
   messages.value = mergeMoldZipStateProgressMessages(
@@ -11333,6 +11429,35 @@ function openAwardDialog(action = {}) {
 function closeAwardDialog() {
   if (!awardSubmitting.value) awardDialog.value?.close()
 }
+function openCostSheetOutsourceReceipt(widget = {}) {
+  const data = record(widget.data) || record(widget) || {}
+  activeOutsourceReceipt.value = record(data.receipt) || data
+  nextTick(() => costSheetOutsourceReceiptDialog.value?.open?.())
+}
+function closeCostSheetOutsourceReceipt() {
+  costSheetOutsourceReceiptDialog.value?.close?.()
+  activeOutsourceReceipt.value = null
+}
+function outsourceReceiptProjectNo(project = {}) {
+  return firstText(project.projectNo, project.project_no, '-')
+}
+function outsourceReceiptProjectName(project = {}) {
+  return firstText(project.name, project.projectName, project.project_name, '-')
+}
+function outsourceReceiptProjectType(project = {}) {
+  const value = firstText(project.outsourceType, project.outsource_type)
+  return value === 'part' ? '零件委外' : firstText(value, '-')
+}
+function outsourceReceiptProjectMolds(project = {}) {
+  const projectNo = outsourceReceiptProjectNo(project)
+  const details = activeOutsourceReceiptDetailRows.value.filter((item) => firstText(item.projectNo, item.project_no) === projectNo)
+  const molds = Array.from(new Set(details.map((item) => firstText(item.moldNo, item.mold_no)).filter(Boolean)))
+  return molds.join('、') || '-'
+}
+function outsourceReceiptProjectStatus(project = {}) {
+  const value = firstText(project.status, project.projectStatus, project.project_status)
+  return ({ drafted: '草稿', pending_decision: '待决策', active: '处理中', completed: '已完成', failed: '失败' })[value] || firstText(value, '-')
+}
 async function submitAwardConfirm() {
   const values = buildAwardValues(activeAwardAction.value)
   if (!values.projectNo) {
@@ -11360,11 +11485,12 @@ async function submitAwardConfirm() {
     scrollToBottom()
   }
 }
-async function handleWidgetAction(action = {}, source = 'primary') {
+async function handleWidgetAction(action = {}, source = 'primary', widget = null) {
   const actionType = firstText(action.actionType, action.action_type, action.type, action.action)
   const prompt = firstText(action.prompt, action.description)
   if (actionType === 'production.cost_sheet.part_outsource_receipt.open') {
-    if (activeCostSheetPreview.value?.inspectionItems?.length) openCostSheetPreview(activeCostSheetPreview.value)
+    if (widget) openCostSheetOutsourceReceipt(widget)
+    else if (activeCostSheetPreview.value?.inspectionItems?.length) openCostSheetPreview(activeCostSheetPreview.value)
     else uni.showToast({ title: '当前会话没有可查看的委外明细', icon: 'none' })
     return
   }
@@ -16130,6 +16256,34 @@ onUnload(() => {
 .widget-row text:last-child { color:#64748b; font-size:19rpx; line-height:1.35; word-break:break-word; }
 .widget-action-row,.message-action-row { margin-top:12rpx; display:flex; flex-wrap:wrap; gap:10rpx; }
 .widget-action-row button,.message-action-row button { width:auto; height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:20rpx; font-weight:900; line-height:44rpx; }
+.outsource-receipt-dialog { width:calc(100vw - 32rpx); max-width:1720rpx; height:84vh; max-height:84vh; border-radius:18rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
+.outsource-receipt-head { flex:0 0 auto; padding:22rpx 24rpx 18rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.outsource-receipt-head > view { flex:1; min-width:0; display:grid; gap:5rpx; }
+.outsource-receipt-head text:first-child { color:#64748b; font-size:20rpx; line-height:1.25; }
+.outsource-receipt-head text:last-child { color:#0f172a; font-size:32rpx; line-height:1.25; font-weight:900; }
+.outsource-receipt-close { flex:0 0 auto; width:56rpx; height:56rpx; min-height:56rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.outsource-receipt-body { flex:1; min-height:0; padding:16rpx 20rpx 28rpx; background:#eef3f8; box-sizing:border-box; }
+.outsource-receipt-stat-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10rpx; }
+.outsource-receipt-stat-grid view { min-width:0; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:6rpx; box-sizing:border-box; }
+.outsource-receipt-stat-grid text:first-child { color:#64748b; font-size:19rpx; line-height:1.25; }
+.outsource-receipt-stat-grid text:last-child { color:#0f172a; font-size:28rpx; line-height:1.2; font-weight:900; }
+.outsource-receipt-stat-grid view.is-success text:last-child { color:#047857; }
+.outsource-receipt-stat-grid view.is-warning text:last-child { color:#b45309; }
+.outsource-receipt-intro { display:block; margin-top:12rpx; padding:12rpx 14rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; color:#1e3a5f; font-size:21rpx; line-height:1.45; word-break:break-word; }
+.outsource-receipt-error { margin-top:10rpx; padding:12rpx 14rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; color:#b91c1c; font-size:20rpx; line-height:1.4; word-break:break-word; }
+.outsource-receipt-section { margin-top:14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-sizing:border-box; }
+.outsource-receipt-section-title { display:block; margin-bottom:10rpx; color:#0f172a; font-size:25rpx; font-weight:900; }
+.outsource-receipt-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.outsource-receipt-table { min-width:1180rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; overflow:hidden; background:#fff; }
+.outsource-receipt-table.project-table { min-width:1060rpx; }
+.outsource-receipt-tr { min-height:58rpx; display:grid; grid-template-columns:1fr 2.4fr 1fr 1.3fr 1.2fr 1fr; border-bottom:1rpx solid #e2e8f0; }
+.outsource-receipt-table.detail-table .outsource-receipt-tr { grid-template-columns:1fr 1fr 1fr 1.35fr 1.35fr 1.25fr 1fr 2fr; }
+.outsource-receipt-tr:last-child { border-bottom:0; }
+.outsource-receipt-tr text { min-width:0; padding:12rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:19rpx; line-height:1.35; word-break:break-word; overflow-wrap:anywhere; }
+.outsource-receipt-tr text:last-child { border-right:0; }
+.outsource-receipt-tr.head { background:#f8fafc; }
+.outsource-receipt-tr.head text { color:#64748b; font-weight:900; }
+.outsource-receipt-empty { padding:20rpx; color:#64748b; font-size:21rpx; }
 .message-action-block { margin-top:12rpx; padding-top:12rpx; border-top:1rpx dashed #dbe4ef; }
 .message-primary-button { width:auto; min-width:180rpx; height:58rpx; min-height:58rpx; margin:0 0 0 auto; padding:0 24rpx; border:0; border-radius:12rpx; background:#2f7a68; color:#fff; font-size:24rpx; font-weight:900; line-height:58rpx; box-shadow:0 10rpx 24rpx rgba(47,122,104,.2); }
 .agent-primary-action { width:100%; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f1f5f9; box-sizing:border-box; text-align:left; }
@@ -17545,6 +17699,13 @@ button::after { border:0; }
   .cost-sheet-section-head > view { display:grid; justify-items:end; gap:4rpx; }
   .bubble-wrap { max-width:88%; }
   .preplan-dialog { width:calc(100vw - 56rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
+  .outsource-receipt-dialog { width:calc(100vw - 24rpx); height:84vh; max-height:84vh; border-radius:16rpx; }
+  .outsource-receipt-head { padding:18rpx 18rpx 14rpx; }
+  .outsource-receipt-head text:last-child { font-size:28rpx; }
+  .outsource-receipt-body { padding:12rpx 14rpx calc(20rpx + env(safe-area-inset-bottom)); }
+  .outsource-receipt-stat-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .outsource-receipt-section { padding:10rpx; }
+  .outsource-receipt-section-title { font-size:23rpx; }
   .preplan-dialog-toolbar { min-height:72rpx; padding:0 22rpx; }
   .preplan-dialog-actions { gap:8rpx; }
   .preplan-dialog-actions button { padding:0 12rpx; font-size:19rpx; }
