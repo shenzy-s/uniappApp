@@ -1,5 +1,5 @@
 <template>
-  <view v-if="canAccess" class="settings-page" :style="safeAreaStyle">
+  <view v-if="canAccess" class="settings-page">
     <view class="page-head">
       <view class="page-title">系统设置</view>
       <view class="page-sub">人员状态管理规则</view>
@@ -26,12 +26,10 @@ import {
   getBackendAttendanceInactivityPolicy,
   updateBackendAttendanceInactivityPolicy
 } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
-const canAccess = computed(() => !!(user && ['admin', 'manager', 'system_admin'].includes(user.role)))
+const canAccess = computed(() => !!(user && ['admin', 'manager', 'system_admin', 'planner'].includes(user.role)))
 const inactiveAfterDays = ref('7')
 const saving = ref(false)
 
@@ -71,11 +69,7 @@ async function save() {
 .settings-page {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 32rpx 24rpx 56rpx;
-  padding-top: calc(32rpx + env(safe-area-inset-top));
-  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
-  padding-bottom: calc(56rpx + env(safe-area-inset-bottom));
-  padding-bottom: calc(56rpx + var(--agent-safe-area-bottom, 0px));
+  padding: 28rpx 24rpx 56rpx;
   background: #f7f8fa;
 }
 

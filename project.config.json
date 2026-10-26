@@ -1,0 +1,38 @@
+{
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "uglifyFileName": false,
+    "enhance": true,
+    "packNpmRelationList": [],
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    },
+    "useCompilerPlugins": false,
+    "compileWorklet": false,
+    "uploadWithSourceMap": true,
+    "packNpmManually": false,
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "condition": false
+  },
+  "compileType": "miniprogram",
+  "simulatorPluginLibVersion": {},
+  "packOptions": {
+    "ignore": [
+      { "type": "file", "value": "api/design/order.js" },
+      { "type": "file", "value": "api/entrust/myOrder.js" },
+      { "type": "file", "value": "api/scheduling/dashboard.js" },
+      { "type": "file", "value": "api/scheduling/exceptions.js" },
+      { "type": "file", "value": "api/scheduling/machineSchedule.js" }
+    ],
+    "include": []
+  },
+  "appid": "wx5abdcb6e7a7a25c7",
+  "editorSetting": {}
+}

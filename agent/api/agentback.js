@@ -3,6 +3,7 @@ import { getCurrentUser, logout } from '../store/userStore'
 
 const PERSON_MAP_KEY = 'zjx_agentback_person_map'
 let expiredSessionHandled = false
+let refreshSessionPromise = null
 
 function handleExpiredSession() {
   if (expiredSessionHandled) return
@@ -14,6 +15,59 @@ function handleExpiredSession() {
     uni.reLaunch({ url: '/agent/pages/login/login' })
     expiredSessionHandled = false
   }, 300)
+}
+
+function handleInvalidSession(reason = '') {
+  if (expiredSessionHandled) return
+  expiredSessionHandled = true
+  logout()
+  uni.removeStorageSync(PERSON_MAP_KEY)
+  const message = String(reason || '').includes('\u5176\u4ed6\u8bbe\u5907')
+    ? '\u8d26\u53f7\u5df2\u5728\u5176\u4ed6\u8bbe\u5907\u767b\u5f55\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55'
+    : '\u767b\u5f55\u5df2\u5931\u6548\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55'
+  uni.showToast({ title: message, icon: 'none' })
+  setTimeout(() => {
+    uni.reLaunch({ url: '/agent/pages/login/login' })
+    expiredSessionHandled = false
+  }, 300)
+}
+
+function storeAuthResult(result) {
+  if (!result || !result.access_token) return
+  uni.setStorageSync('zjx_token', result.access_token)
+  if (result.expires_at) uni.setStorageSync('zjx_token_expires_at', result.expires_at)
+}
+
+function refreshAuthSession() {
+  const token = uni.getStorageSync('zjx_token')
+  if (!token) return Promise.reject(new Error('登录已失效，请重新登录'))
+  if (refreshSessionPromise) return refreshSessionPromise
+  refreshSessionPromise = new Promise((resolve, reject) => {
+    uni.request({
+      url: apiBase() + '/auth/refresh',
+      method: 'POST',
+      timeout: 20000,
+      header: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 300 && res.data && res.data.access_token) {
+          storeAuthResult(res.data)
+          resolve(res.data)
+          return
+        }
+        const error = new Error(localizedRequestError(res.data, res.statusCode, '/auth/refresh'))
+        error.statusCode = res.statusCode
+        error.sessionReason = detailOf(res.data, '')
+        reject(error)
+      },
+      fail: () => reject(new Error(localizedNetworkError()))
+    })
+  })
+  const current = refreshSessionPromise
+  current.then(
+    () => { if (refreshSessionPromise === current) refreshSessionPromise = null },
+    () => { if (refreshSessionPromise === current) refreshSessionPromise = null }
+  )
+  return current
 }
 
 function apiBase() {
@@ -86,7 +140,22 @@ export function agentbackRequest(path, options = {}) {
       data: options.data,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
-        if (res.statusCode === 401 && path !== '/auth/login') handleExpiredSession()
+        if (res.statusCode === 401 && path !== '/auth/login' && path !== '/auth/refresh') {
+          if (!options.sessionRefreshAttempted && uni.getStorageSync('zjx_token')) {
+            refreshAuthSession().then(() => {
+              agentbackRequest(path, { ...options, sessionRefreshAttempted: true })
+                .then(resolve)
+                .catch(reject)
+            }).catch((refreshError) => {
+              if (refreshError && refreshError.statusCode === 401) {
+                handleInvalidSession(refreshError.sessionReason || refreshError.message)
+              }
+              reject(refreshError)
+            })
+            return
+          }
+          handleInvalidSession(detailOf(res.data, ''))
+        }
         reject(new Error(localizedRequestError(res.data, res.statusCode, path)))
       },
       fail: () => reject(new Error(localizedNetworkError()))
@@ -100,8 +169,19 @@ export function authLogin(account, password) {
     timeout: 30000,
     data: { account, password, client: 'wechat_mini_program' }
   }).then((result) => {
-    uni.setStorageSync('zjx_token', result.access_token)
+    storeAuthResult(result)
     return result
+  })
+}
+
+export function refreshBackendSession() {
+  return refreshAuthSession()
+}
+
+export function clearBackendAgentConversations() {
+  return agentbackRequest('/agent/conversations', {
+    method: 'DELETE',
+    timeout: 30000
   })
 }
 
@@ -245,6 +325,13 @@ export function listBackendAgentConversations(limit = 80, offset = 0) {
 export function getBackendAgentConversation(conversationId) {
   return agentbackRequest('/agent/conversations/' + encodeURIComponent(String(conversationId || '')), {
     method: 'GET',
+    timeout: 30000
+  })
+}
+
+export function deleteBackendAgentConversation(conversationId) {
+  return agentbackRequest('/agent/conversations/' + encodeURIComponent(String(conversationId || '')), {
+    method: 'DELETE',
     timeout: 30000
   })
 }
@@ -450,7 +537,11 @@ function agentTaskResponse(started, task) {
     payroll_report: payrollReport,
     personal_wage_report: personalWageReport,
     audit_report: auditReport,
-    task_id: snapshot.public_id || null,
+    task_id: snapshot.public_id
+      || snapshot.task_id
+      || started.task?.public_id
+      || started.task?.task_id
+      || null,
     task_status: snapshot.status || null,
     ui_action: snapshot.ui_action || started.ui_action || null,
     task_events: Array.isArray(snapshot.events) ? snapshot.events : []
@@ -475,6 +566,7 @@ export function sendBackendAgentMessage(message, options = {}) {
 
 function backendRole(role) {
   if (role === 'admin' || role === 'system_admin') return 'system_admin'
+  if (role === 'planner') return 'planner'
   return role === 'manager' ? 'manager' : 'employee'
 }
 
@@ -563,19 +655,38 @@ export async function updateMyBackendProfile(data = {}) {
   })
 }
 
-export async function checkInToBackend(location) {
+export async function checkInToBackend(location, lineCode = '') {
   const people = await agentbackRequest('/people')
   const personId = await ensureBackendPerson(people)
   const person = (people || []).find((item) => Number(item.id) === Number(personId)) || {}
   if (person.status === 'disabled') throw new Error('账号已停用，无法签到')
   if (person.status === 'cancelled') throw new Error('账号已注销，无法签到')
   if (person.status === 'pending_review') throw new Error('账号审核中，无法签到')
+  const isEmployee = person.role === 'employee'
+  let selectedLine = null
+  if (isEmployee && String(lineCode || '').trim()) {
+    const lines = await getBackendLines()
+    const target = String(lineCode).trim().toUpperCase().replace(/^LINE[-_ ]?/, '')
+    selectedLine = (lines || []).find((item) => {
+      const code = String(item.code || '').trim().toUpperCase().replace(/^LINE[-_ ]?/, '')
+      const name = String(item.name || '').trim().toUpperCase()
+      return code === target || name === target + '产线' || name.includes(target + '产线')
+    }) || findLine(lines || [], target)
+    if (!selectedLine || selectedLine.id == null) throw new Error('所选产线不存在或已停用')
+    if (String(selectedLine.status || 'active').toLowerCase() !== 'active') {
+      throw new Error('所选产线已停用，无法签到')
+    }
+  }
+  const assignedLineId = selectedLine ? selectedLine.id : (person.line_id || null)
   return agentbackRequest('/people/self/attendance/check-in', {
     method: 'POST',
     header: identityHeaders(personId),
     data: {
       person_id: personId,
-      line_id: person.line_id || null,
+      line_id: isEmployee ? assignedLineId : null,
+      // Selecting only A/B deliberately clears the previous station binding;
+      // the backend keeps the selected line on the employee profile.
+      workstation_id: isEmployee && !selectedLine ? (person.default_workstation_id || null) : null,
       // The backend resolves the actual active shift at the sign-in time;
       // this is only a fallback when no shift time range matches.
       shift_id: person.default_shift_id || null,
@@ -647,6 +758,7 @@ export function getBackendWorkerWageReport(params = {}) {
   if (params.workDate) query.push('work_date=' + encodeURIComponent(params.workDate))
   if (params.startDate) query.push('start_date=' + encodeURIComponent(params.startDate))
   if (params.endDate) query.push('end_date=' + encodeURIComponent(params.endDate))
+  if (params.includeNotCheckedIn === true) query.push('include_not_checked_in=true')
   return managementRequest('/reports/worker-wages' + (query.length ? '?' + query.join('&') : ''))
 }
 
@@ -663,11 +775,26 @@ export function getBackendAttendanceReport(params = {}) {
   return managementRequest('/reports/attendance' + (query.length ? '?' + query.join('&') : ''))
 }
 
+// 班次盈亏是只读报表。日期均按中国自然日传给测试后端。
+export function getBackendShiftProfitLoss(params = {}) {
+  const query = []
+  if (params.startDate) query.push('start_date=' + encodeURIComponent(params.startDate))
+  if (params.endDate) query.push('end_date=' + encodeURIComponent(params.endDate))
+  return managementRequest('/reports/shift-profit-loss' + (query.length ? '?' + query.join('&') : ''))
+}
+
 export function getBackendPeople(params = {}) {
   const query = []
   if (params.lineId != null) query.push('line_id=' + encodeURIComponent(params.lineId))
   if (params.personName) query.push('person_name=' + encodeURIComponent(params.personName))
+  if (params.status) query.push('status=' + encodeURIComponent(params.status))
   return managementRequest('/people' + (query.length ? '?' + query.join('&') : ''))
+}
+
+export function getBackendAttendanceNotices() {
+  return ensureBackendPerson().then((personId) => agentbackRequest('/people/self/attendance/notices', {
+    header: identityHeaders(personId)
+  }))
 }
 
 export function getBackendPeopleCoefficients(params = {}) {
@@ -884,6 +1011,28 @@ export function getBackendLines() {
   return managementRequest('/lines')
 }
 
+export function getBackendProductionAdjustmentOptions(lineId) {
+  return managementRequest('/adjustments/options?line_id=' + encodeURIComponent(lineId))
+}
+
+export function submitBackendProductionAdjustments(data = {}) {
+  return managementRequest('/adjustments', {
+    method: 'POST',
+    data: {
+      line_id: Number(data.lineId),
+      shift_id: data.shiftId == null ? null : Number(data.shiftId),
+      work_date: data.workDate || null,
+      adjustment_id: data.adjustmentId || null,
+      adjustments: Array.isArray(data.adjustments) ? data.adjustments.map((item) => ({
+        product_code: item.productCode,
+        quantity: Number(item.quantity),
+        direction: item.direction,
+        note: item.note || null
+      })) : []
+    }
+  })
+}
+
 export function createBackendLine(data = {}) {
   return managementRequest('/lines', { method: 'POST', data })
 }
@@ -1018,13 +1167,106 @@ export function getBackendPendingWarehouseReceipts(params = {}) {
   return managementRequest('/management/warehouse-receipts/pending' + query)
 }
 
+export function getBackendGeneratedWarehouseReceipts(params = {}) {
+  const query = params.workDate ? '?work_date=' + encodeURIComponent(params.workDate) : ''
+  return managementRequest('/management/warehouse-receipts' + query)
+}
+
 export function generateBackendWarehouseReceipts(data = {}) {
   return managementRequest('/management/warehouse-receipts/generate', { method: 'POST', data })
+}
+
+export function updateBackendWarehouseReceipt(receiptId, data = {}) {
+  return managementRequest('/management/warehouse-receipts/' + encodeURIComponent(receiptId), {
+    method: 'PATCH',
+    data
+  })
+}
+
+export function createBackendU9WarehouseReceiptLaunch(receiptIds = []) {
+  return managementRequest('/management/warehouse-receipts/u9-launch', {
+    method: 'POST',
+    data: receiptIds
+  })
+}
+
+export function createBackendU9LoginTask(receiptIds = []) {
+  return managementRequest('/management/warehouse-receipts/u9-login-tasks', {
+    method: 'POST',
+    data: receiptIds
+  })
+}
+
+export function getBackendU9LoginTask(taskId) {
+  return managementRequest(
+    '/management/warehouse-receipts/u9-login-tasks/' + encodeURIComponent(taskId)
+  )
+}
+
+export function createBackendU9UploadTask(receiptIds, orderNumber) {
+  return managementRequest('/management/warehouse-receipts/u9-upload-tasks', {
+    method: 'POST',
+    data: { receipt_ids: receiptIds, order_number: orderNumber }
+  })
+}
+
+export function getBackendU9UploadTask(taskId) {
+  return managementRequest('/management/warehouse-receipts/u9-upload-tasks/' + encodeURIComponent(taskId))
 }
 
 export function getBackendPlans(status = '') {
   const query = status ? '?status=' + encodeURIComponent(status) : ''
   return managementRequest('/plans' + query)
+}
+
+export function getBackendSchedulePlans(view = 'active', lineCode = '') {
+  const query = []
+  if (view) query.push('view=' + encodeURIComponent(view))
+  if (lineCode) query.push('line_code=' + encodeURIComponent(lineCode))
+  return managementRequest('/schedule/plans' + (query.length ? '?' + query.join('&') : ''))
+}
+
+export function issueBackendSchedulePlan(planId, data = {}) {
+  return managementRequest('/schedule/plans/' + encodeURIComponent(planId) + '/issue', {
+    method: 'POST',
+    data: {
+      quantity: Number(data.quantity),
+      line_code: data.lineCode || 'A',
+      planned_time: data.plannedTime || null
+    }
+  })
+}
+
+// Move a pending row into the "已下达计划" table.  The page sends the
+// selected quantity through issueBackendSchedulePlan immediately afterwards,
+// so the issued quantity and dispatch batch inherit the pending-row quantity.
+export function assignBackendSchedulePlan(planId, data = {}) {
+  return managementRequest('/schedule/plans/' + encodeURIComponent(planId) + '/assign', {
+    method: 'POST',
+    data: {
+      line_code: data.lineCode || 'A',
+      planned_time: data.plannedTime || null,
+      order_quantity: data.orderQuantity == null ? null : Number(data.orderQuantity)
+    }
+  })
+}
+
+export function confirmBackendSchedulePlan(planId) {
+  return managementRequest('/schedule/plans/' + encodeURIComponent(planId) + '/confirm', {
+    method: 'POST'
+  })
+}
+
+export function cancelBackendSchedulePlan(planId) {
+  return managementRequest('/schedule/plans/' + encodeURIComponent(planId) + '/cancel', {
+    method: 'POST'
+  })
+}
+
+export function stopBackendSchedulePlan(planId) {
+  return managementRequest('/schedule/plans/' + encodeURIComponent(planId) + '/stop', {
+    method: 'POST'
+  })
 }
 
 export function createBackendPlan(data = {}) {
@@ -1041,6 +1283,10 @@ export function stopBackendPlan(planId) {
 
 export function resumeBackendPlan(planId) {
   return managementRequest('/plans/' + planId + '/resume', { method: 'POST' })
+}
+
+export function deleteBackendPlan(planId) {
+  return managementRequest('/plans/' + planId, { method: 'DELETE' })
 }
 
 export function createBackendRun(data = {}) {
@@ -1065,6 +1311,8 @@ export function getBackendDefects(params = {}) {
   if (params.status) query.push('status=' + encodeURIComponent(params.status))
   if (params.kind) query.push('kind=' + encodeURIComponent(params.kind))
   if (params.recordedDate) query.push('recorded_date=' + encodeURIComponent(params.recordedDate))
+  if (params.startDate) query.push('start_date=' + encodeURIComponent(params.startDate))
+  if (params.endDate) query.push('end_date=' + encodeURIComponent(params.endDate))
   return managementRequest('/defects' + (query.length ? '?' + query.join('&') : ''))
 }
 

@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess" :style="safeAreaStyle">
+  <view class="page" v-if="canAccess">
     <view class="head">
       <view>
         <view class="title">产品信息导入</view>
@@ -49,12 +49,10 @@ import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { createBackendProduct, previewBackendProductImport, confirmBackendProductImport } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
-const canAccess = computed(() => !!(user && (user.role === 'admin' || user.role === 'manager')))
+const canAccess = computed(() => !!(user && ['admin', 'manager', 'planner'].includes(user.role)))
 const filePath = ref('')
 const fileName = ref('')
 const preview = ref(null)
@@ -68,22 +66,13 @@ onShow(() => {
   if (!canAccess.value) uni.navigateBack()
 })
 
-const PRODUCT_IMPORT_EXTENSIONS = ['csv', 'xlsx', 'xls']
-
 function chooseFile() {
   uni.chooseMessageFile({
     count: 1,
     type: 'file',
-    extension: PRODUCT_IMPORT_EXTENSIONS,
     success: (result) => {
       const file = result.tempFiles && result.tempFiles[0]
       if (!file) return
-      // 部分微信客户端不严格执行 extension 过滤，选择后再校验
-      const match = String(file.name || file.path || '').toLowerCase().match(/\.([a-z0-9]+)$/)
-      if (!match || !PRODUCT_IMPORT_EXTENSIONS.includes(match[1])) {
-        uni.showToast({ title: '仅支持 CSV、XLSX 或 XLS 文件', icon: 'none' })
-        return
-      }
       filePath.value = file.path
       fileName.value = file.name || '已选择文件'
       preview.value = null
@@ -157,7 +146,7 @@ function rowText(data) { return Object.entries(data || {}).map(([key, value]) =>
 </script>
 
 <style>
-.page { min-height: 100vh; background: #f5f6f8; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; }
+.page { min-height: 100vh; background: #f5f6f8; padding: 24rpx 20rpx 48rpx; box-sizing: border-box; }
 .head { margin-bottom: 18rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .sub { max-width: 650rpx; margin-top: 8rpx; color: #8c959f; font-size: 22rpx; line-height: 1.45; }

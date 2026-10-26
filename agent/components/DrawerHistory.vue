@@ -1,8 +1,8 @@
 <template>
   <view class="mask" @tap="$emit('close')">
-    <view class="panel" :style="safeAreaStyle" @tap.stop>
+    <view class="panel" @tap.stop>
       <view class="panel-header">
-        <text class="panel-title">组装线agent</text>
+        <text class="panel-title">瑞利杰组装线Agent</text>
         <view class="close" @tap="$emit('close')"><image src="/static/agent/icons/x.svg" mode="aspectFit"></image></view>
       </view>
 
@@ -76,9 +76,8 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { formatRelative } from '../utils/time'
-import { useAgentSafeArea } from '../utils/safeArea'
 import { initUserStore, getCurrentUser, roleLabel, lineLabel, logout } from '../store/userStore'
 import { clearAll } from '../store/chatStore'
 import {
@@ -122,7 +121,6 @@ const showCheckin = ref(false)
 const checkinSuccess = ref(false)
 const checkinLoading = ref(false)
 const backendAttendanceId = ref(null)
-const { safeAreaStyle } = useAgentSafeArea()
 
 function isToday(ts) {
   if (!ts) return false
@@ -138,7 +136,12 @@ function formatTime(ts) {
 }
 
 const sorted = computed(() =>
-  [...props.conversations].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  props.conversations
+    .filter((item) => (
+      (Array.isArray(item.messages) && item.messages.length > 0)
+      || item.backendConversationId
+    ))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
 )
 
 function sectionFor(ts) {
@@ -172,7 +175,7 @@ function goMyProfile() {
 
 function goBaseData() { emit('close'); setTimeout(() => uni.navigateTo({ url: '/agent/pages/base-data/base-data' }), 80) }
 function goCommonReports() { emit('close'); setTimeout(() => uni.navigateTo({ url: '/agent/pages/common-reports/common-reports' }), 80) }
-function goProductionPlan() { emit('close'); setTimeout(() => uni.navigateTo({ url: '/agent/pages/production-batch/production-batch' }), 80) }
+function goProductionPlan() { emit('close'); setTimeout(() => uni.navigateTo({ url: '/agent/pages/production-plan-release/production-plan-release' }), 80) }
 function goShiftSettlement() { emit('close'); setTimeout(() => uni.navigateTo({ url: '/agent/pages/shift-settlement/shift-settlement' }), 80) }
 function goMaterialIssues() { emit('close'); setTimeout(() => uni.navigateTo({ url: '/agent/pages/material-issues/material-issues' }), 80) }
 function goWarehouseReceipts() { emit('close'); setTimeout(() => uni.navigateTo({ url: '/agent/pages/warehouse-receipts/warehouse-receipts' }), 80) }
@@ -181,7 +184,13 @@ function goReportMore() { emit('close'); setTimeout(() => uni.navigateTo({ url: 
 function clearLocalData() {
   uni.showModal({ title: '清空对话', content: '将删除本地全部对话记录，确认清空？', success: (res) => {
     if (!res.confirm) return
-    clearAll()
+    clearAll().then((result) => {
+      uni.showToast({
+        title: result && result.ok ? '已全部清除' : '本地已清除，服务器稍后重试',
+        icon: result && result.ok ? 'success' : 'none'
+      })
+    })
+    return
     uni.showToast({ title: '已清空', icon: 'success' })
   } })
 }
@@ -191,7 +200,7 @@ function logoutCurrent() {
     if (!res.confirm) return
     logout()
     emit('close')
-    uni.reLaunch({ url: '/pages/login/login' })
+    uni.reLaunch({ url: '/agent/pages/login/login' })
   } })
 }
 
@@ -200,7 +209,6 @@ function closeCheckin() {
 }
 
 async function syncBackendAttendance() {
-  if (isSystemAdmin.value) return
   try {
     const result = await getCurrentBackendAttendance()
     if (!result.attendance) return
@@ -224,8 +232,9 @@ function getLocation() {
       }
       try {
         const backend = await checkInToBackend(checkinLocation.value)
-        backendAttendanceId.value = backend.attendance && backend.attendance.id
-        checkinTime.value = formatTime(backend.attendance && backend.attendance.check_in_at)
+        const attendance = backend.attendance || backend
+        backendAttendanceId.value = attendance && attendance.id
+        checkinTime.value = formatTime(attendance && attendance.check_in_at)
         checked.value = true
         checkinSuccess.value = true
         checkinLoading.value = false
@@ -329,10 +338,6 @@ function transferWorkstation(workstation) {
   width: 600rpx;
   max-width: 92vw;
   box-sizing: border-box;
-  padding-top: env(safe-area-inset-top);
-  padding-top: var(--agent-safe-area-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom);
-  padding-bottom: var(--agent-safe-area-bottom, 0px);
   background: #ffffff;
   border-radius: 0 24rpx 24rpx 0;
   display: flex;

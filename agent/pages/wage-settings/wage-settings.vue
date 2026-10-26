@@ -1,5 +1,5 @@
 <template>
-  <view class="settings-page" v-if="canAccess" :style="safeAreaStyle">
+  <view class="settings-page" v-if="canAccess">
     <view class="page-head wage-head">
       <view>
         <view class="page-title">工资系数管理</view>
@@ -26,11 +26,15 @@
       <view class="field-row">
         <view class="field-box">
           <text class="field-label">默认系数</text>
-          <input class="field-input" v-model="getDraft(u).base" type="digit" placeholder="0" />
+          <input
+            class="field-input"
+            :value="formatDecimal(u.default_coefficient == null ? 1 : u.default_coefficient)"
+            disabled
+          />
         </view>
         <view class="field-box">
-          <text class="field-label">今日系数</text>
-          <input class="field-input" v-model="getDraft(u).today" type="digit" placeholder="默认" />
+          <text class="field-label">出勤系数</text>
+          <input class="field-input" v-model="getDraft(u).today" type="digit" placeholder="默认 1.0" />
         </view>
       </view>
 
@@ -48,18 +52,17 @@
 import { ref, computed, reactive, onMounted } from 'vue'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import {
-  calculateDailyPayroll,
   getBackendBootstrap,
   getBackendPeople,
+  getBackendPeopleCoefficients,
+  getBackendWorkerWageReport,
   updateBackendPersonCoefficients
 } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 
 const user = getCurrentUser()
-const canAccess = computed(() => !!(user && ['admin', 'manager', 'system_admin'].includes(user.role)))
+const canAccess = computed(() => !!(user && ['admin', 'manager', 'system_admin', 'planner'].includes(user.role)))
 const allUsers = ref([])
 const lines = ref([])
 const shifts = ref([])
@@ -79,8 +82,15 @@ onMounted(async () => {
 
 async function loadBackendData() {
   try {
-    const [people, bootstrap] = await Promise.all([getBackendPeople(), getBackendBootstrap()])
-    allUsers.value = people || []
+    const [people, bootstrap, coefficientReport] = await Promise.all([
+      getBackendPeople(),
+      getBackendBootstrap(),
+      getBackendPeopleCoefficients()
+    ])
+    const attendedIds = new Set(
+      (coefficientReport.records || []).map((item) => Number(item.person_id))
+    )
+    allUsers.value = (people || []).filter((item) => attendedIds.has(Number(item.id)))
     lines.value = bootstrap.lines || []
     shifts.value = bootstrap.shifts || []
     await refreshSettlement()
@@ -90,11 +100,12 @@ async function loadBackendData() {
 }
 
 function getDraft(employee) {
-  if (!drafts[employee.id]) drafts[employee.id] = { base: '', today: '' }
+  if (!drafts[employee.id]) drafts[employee.id] = { today: '' }
   const draft = drafts[employee.id]
   if (!draft.initialized) {
-    draft.base = employee.default_coefficient == null ? '0' : String(employee.default_coefficient)
-    draft.today = employee.today_coefficient == null ? '' : String(employee.today_coefficient)
+    draft.today = employee.today_coefficient == null
+      ? ''
+      : Number(employee.today_coefficient).toFixed(1)
     draft.initialized = true
   }
   return draft
@@ -104,20 +115,25 @@ function numberOrNull(value) {
   const text = String(value == null ? '' : value).trim()
   if (text === '') return null
   const result = Number(text)
-  return Number.isFinite(result) && result >= 0 ? result : undefined
+  return Number.isFinite(result) && result >= 0 ? Math.round(result * 10) / 10 : undefined
 }
 
 function draftCoefficient(employee) {
   const draft = getDraft(employee)
   const today = numberOrNull(draft.today)
-  const base = numberOrNull(draft.base)
   if (today !== null && today !== undefined) return today
-  return base
+  const fallback = Number(employee.default_coefficient)
+  return Number.isFinite(fallback) && fallback >= 0 ? fallback : 1
 }
 
 function coefficientStatus(employee) {
   const coefficient = draftCoefficient(employee)
-  return coefficient == null || coefficient <= 0 ? '不参与计算' : '有效系数 ' + coefficient
+  return coefficient == null || coefficient <= 0 ? '不参与计算' : '有效系数 ' + formatDecimal(coefficient)
+}
+
+function formatDecimal(value) {
+  const number = Number(value || 0)
+  return Number.isFinite(number) ? number.toFixed(1) : '0.0'
 }
 
 function lineName(lineId) {
@@ -132,9 +148,23 @@ function wageAmount(employee) {
 }
 
 async function refreshSettlement() {
-  if (!currentShift.value) return
-  const result = await calculateDailyPayroll({ shift_id: currentShift.value.id, persist: false })
-  settlements.value = Object.fromEntries((result.allocations || []).map((item) => [item.person_id, item]))
+  if (!currentShift.value) {
+    settlements.value = {}
+    return
+  }
+  const report = await getBackendWorkerWageReport()
+  const selected = {}
+  ;(report.rows || [])
+    .filter((item) => (
+      item.settled === true
+      && Number(item.shift_id) === Number(currentShift.value.id)
+    ))
+    .forEach((item) => {
+      const personId = Number(item.person_id)
+      if (!selected[personId]) selected[personId] = { calculated_amount: 0 }
+      selected[personId].calculated_amount += Number(item.calculated_amount || 0)
+    })
+  settlements.value = selected
 }
 
 async function onShiftChange(e) {
@@ -148,32 +178,24 @@ async function onShiftChange(e) {
 
 async function save(employee) {
   const draft = getDraft(employee)
-  const base = numberOrNull(draft.base)
   const today = numberOrNull(draft.today)
-  if (base === undefined || today === undefined) {
+  if (today === undefined) {
     return uni.showToast({ title: '工资系数应为不小于 0 的数字', icon: 'none' })
   }
   try {
-    const nextBase = base == null ? 0 : base
-    const currentBase = Number(employee.default_coefficient == null ? 0 : employee.default_coefficient)
     const currentToday = employee.today_coefficient == null
       ? null
       : Number(employee.today_coefficient)
     const changes = {}
-    if (nextBase !== currentBase) changes.defaultCoefficient = nextBase
     if (today !== currentToday) changes.todayCoefficient = today
     if (!Object.keys(changes).length) {
       return uni.showToast({ title: '系数未修改', icon: 'none' })
     }
     await updateBackendPersonCoefficients(employee.id, changes)
-    if (Object.prototype.hasOwnProperty.call(changes, 'defaultCoefficient')) {
-      employee.default_coefficient = nextBase
-    }
     if (Object.prototype.hasOwnProperty.call(changes, 'todayCoefficient')) {
       employee.today_coefficient = today
     }
-    await refreshSettlement()
-    uni.showToast({ title: '工资系数已保存并重新结算', icon: 'success' })
+    uni.showToast({ title: '工资系数已保存', icon: 'success' })
   } catch (e) {
     uni.showToast({ title: e.message || '工资系数保存失败', icon: 'none' })
   }
@@ -184,11 +206,7 @@ async function save(employee) {
 .settings-page {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 32rpx 20rpx 56rpx;
-  padding-top: calc(32rpx + env(safe-area-inset-top));
-  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
-  padding-bottom: calc(56rpx + env(safe-area-inset-bottom));
-  padding-bottom: calc(56rpx + var(--agent-safe-area-bottom, 0px));
+  padding: 28rpx 20rpx 56rpx;
   background: #f7f8fa;
 }
 

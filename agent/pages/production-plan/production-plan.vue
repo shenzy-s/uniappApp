@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess" :style="safeAreaStyle">
+  <view class="page" v-if="canAccess">
     <view class="head">
       <view>
         <view class="title">生产计划</view>
@@ -44,7 +44,7 @@
       <view class="line-row" v-for="state in lineStates" :key="state.line_id">
         <view class="line-main">
           <view class="line-name">{{ state.line_name || state.line_code }}</view>
-          <view class="line-meta">{{ state.product_name || '未开始' }} · {{ state.shift_name || '未排班' }}</view>
+          <view class="line-meta">{{ state.product_name || '未开始' }} · {{ stateShiftLabel(state) }}</view>
           <view class="line-meta">产量 {{ state.actual_quantity || 0 }}<text v-if="state.target_quantity"> / {{ state.target_quantity }}</text> · 不良品 {{ state.open_defect_quantity || 0 }}</view>
         </view>
         <view class="line-actions" v-if="state.run_id">
@@ -60,7 +60,7 @@
       <view class="plan-row" v-for="plan in plans" :key="plan.id">
         <view class="plan-main">
           <view class="plan-no">{{ plan.plan_no }}</view>
-          <view class="line-meta">{{ productName(plan.product_id) }} · 交期 {{ plan.due_date || '未设置' }}</view>
+          <view class="line-meta">{{ productName(plan.product_id) }} · {{ planShiftLabel(plan) }} · 交期 {{ plan.due_date || '未设置' }}</view>
         </view>
         <view class="plan-status">{{ planStatus(plan.status) }}<text>{{ plan.completed_quantity || 0 }}/{{ plan.planned_quantity }}</text></view>
       </view>
@@ -81,12 +81,10 @@ import {
   countBackendProduction,
   stopBackendRun
 } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
-const canAccess = computed(() => !!(user && (user.role === 'admin' || user.role === 'manager')))
+const canAccess = computed(() => !!(user && ['admin', 'manager', 'planner'].includes(user.role)))
 const lines = ref([])
 const products = ref([])
 const shifts = ref([])
@@ -102,7 +100,7 @@ const runForm = ref({ targetQuantity: '' })
 
 const productLabels = computed(() => products.value.map((item) => item.code + ' ' + item.name))
 const lineLabels = computed(() => lines.value.map((item) => lineDisplayName(item)))
-const shiftLabels = computed(() => shifts.value.map((item) => item.name))
+const shiftLabels = computed(() => shifts.value.map((item) => shiftLabel(item)))
 const planLabels = computed(() => ['不关联计划'].concat(plans.value.map((item) => item.plan_no)))
 const selectedPlanProductLabel = computed(() => productLabels.value[planProductIndex.value] || '请选择产品')
 const selectedRunProductLabel = computed(() => productLabels.value[runProductIndex.value] || '请选择产品')
@@ -153,6 +151,29 @@ function lineDisplayName(line) {
   const match = code.match(/(?:LINE[-_])?([ABC])$/)
   if (match) return `${match[1]}产线`
   return String((line && line.name) || '').trim() || code || '未命名产线'
+}
+
+function shiftLabel(shift) {
+  if (!shift) return '未指定班次'
+  const name = String(shift.name || '未指定班次').trim() || '未指定班次'
+  const starts = String(shift.starts_at || '').slice(0, 5)
+  const ends = String(shift.ends_at || '').slice(0, 5)
+  return starts && ends ? name + ' · ' + starts + '-' + ends : name
+}
+
+function stateShiftLabel(state) {
+  const name = String(state?.shift_name || '').trim()
+  const starts = String(state?.shift_starts_at || '').slice(11, 16) || String(state?.shift_starts_at || '').slice(0, 5)
+  const ends = String(state?.shift_ends_at || '').slice(11, 16) || String(state?.shift_ends_at || '').slice(0, 5)
+  if (name && starts && ends) return name + ' · ' + starts + '-' + ends
+  return name || '未排班'
+}
+
+function planShiftLabel(plan) {
+  const snapshot = String(plan?.external_id || '').match(/(?:^|\|)SHIFTTIME(\d{4})(\d{4})(?:\||$)/i)
+  if (snapshot) return `${snapshot[1].slice(0, 2)}:${snapshot[1].slice(2)}-${snapshot[2].slice(0, 2)}:${snapshot[2].slice(2)}`
+  const shift = shifts.value.find((item) => Number(item.id) === Number(plan?.shift_id))
+  return shift ? shiftLabel(shift) : '未指定班次'
 }
 
 async function createPlan() {
@@ -233,7 +254,7 @@ function planStatus(status) {
 </script>
 
 <style>
-.page { min-height: 100vh; background: #f5f6f8; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; }
+.page { min-height: 100vh; background: #f5f6f8; padding: 24rpx 20rpx 48rpx; box-sizing: border-box; }
 .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .sub { margin-top: 8rpx; color: #8c959f; font-size: 23rpx; }

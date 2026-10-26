@@ -12,26 +12,28 @@
     <view v-else-if="card.type === 'table'" class="table-card">
       <view class="table-card-head">
         <view class="table-card-title">{{ card.title }}</view>
-        <view class="table-export" @tap.stop="exportCard">导出Excel</view>
+        <view class="table-export" @tap.stop="exportCard">瀵煎嚭Excel</view>
       </view>
-      <view class="table">
-      <view class="tr th">
-        <view
-          class="td"
-          v-for="(col, i) in card.columns"
-          :key="i"
-          :style="{ flex: col.width || 1 }"
-        >{{ col.text }}</view>
-      </view>
-      <view class="tr" v-for="(row, r) in card.rows" :key="r">
-        <view
-          class="td"
-          v-for="(cell, i) in row"
-          :key="i"
-          :style="{ flex: (card.columns[i] && card.columns[i].width) || 1 }"
-        >{{ cell }}</view>
-      </view>
-      </view>
+      <scroll-view class="table-scroll" scroll-x>
+        <view class="table">
+          <view class="tr th">
+            <view
+              class="td"
+              v-for="(col, i) in card.columns"
+              :key="i"
+              :style="{ flex: col.width || 1 }"
+            >{{ col.text }}</view>
+          </view>
+          <view class="tr" v-for="(row, r) in card.rows" :key="r">
+            <view
+              class="td"
+              v-for="(cell, i) in row"
+              :key="i"
+              :style="{ flex: (card.columns[i] && card.columns[i].width) || 1 }"
+            >{{ cell }}</view>
+          </view>
+        </view>
+      </scroll-view>
     </view>
 
     <view v-else-if="card.type === 'progress'">
@@ -71,17 +73,17 @@ async function exportCard() {
   const headers = (card.columns || []).map((column) => column.text || '')
   const rows = Array.isArray(card.rows) ? card.rows : []
   if (!headers.length || !rows.length) {
-    uni.showToast({ title: '暂无可导出的表格数据', icon: 'none' })
+    uni.showToast({ title: '鏆傛棤鍙鍑虹殑琛ㄦ牸鏁版嵁', icon: 'none' })
     return
   }
-  uni.showLoading({ title: '正在生成Excel' })
+  uni.showLoading({ title: '姝ｅ湪鐢熸垚Excel' })
   try {
-    const filePath = await downloadBackendTableExcel({ title: card.title || '报表', headers, rows })
+    const filePath = await downloadBackendTableExcel({ title: card.title || '鎶ヨ〃', headers, rows })
     await new Promise((resolve, reject) => {
       uni.openDocument({ filePath, fileType: 'xlsx', showMenu: true, success: resolve, fail: reject })
     })
   } catch (error) {
-    uni.showToast({ title: error.message || 'Excel导出失败', icon: 'none' })
+    uni.showToast({ title: error.message || 'Excel瀵煎嚭澶辫触', icon: 'none' })
   } finally {
     uni.hideLoading()
   }
@@ -135,8 +137,11 @@ function percent(item) {
 }
 
 .table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
 }
+
+.table-scroll { width: 100%; }
 
 .table-card-head {
   display: flex;
@@ -166,7 +171,11 @@ function percent(item) {
 
 .tr {
   display: flex;
-  align-items: center;
+  align-items: stretch;
+  width: max-content;
+  min-width: 680rpx;
+  box-sizing: border-box;
+  overflow: visible;
   padding: 14rpx 0;
   border-bottom: 1rpx solid #efeff2;
 }
@@ -185,11 +194,15 @@ function percent(item) {
 }
 
 .td {
+  min-width: 140rpx;
+  box-sizing: border-box;
   font-size: 25rpx;
   color: #333333;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .prog {
@@ -259,14 +272,21 @@ function percent(item) {
 }
 
 .pname {
+  min-width: 0;
   font-size: 26rpx;
   color: #333333;
   width: 120rpx;
+  overflow: hidden;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
 }
 
 .psub {
+  min-width: 0;
   font-size: 24rpx;
   color: #8c8c8c;
   flex: 1;
+  overflow: hidden;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
 }
 </style>
+

@@ -17,6 +17,14 @@ function reportFromToolCalls(toolCalls, names) {
   return match && match.result ? match.result : null
 }
 
+function defectReportFromToolCalls(toolCalls) {
+  const result = reportFromToolCalls(toolCalls, ['defects'])
+  if (!result || result.presentation === 'analysis' || result.report_mode === 'write_off_summary') {
+    return null
+  }
+  return result
+}
+
 function productionReportFromToolCalls(toolCalls) {
   const result = reportFromToolCalls(toolCalls, ['production_summary'])
   if (!result || typeof result !== 'object') return null
@@ -64,7 +72,7 @@ export async function sendAgentMessage(text, options = {}) {
       || null,
     productionPlanReport: reportFromToolCalls(toolCalls, ['production_plan_summary']),
     attendanceReport: reportFromToolCalls(toolCalls, ['attendance_report']),
-    defectReport: reportFromToolCalls(toolCalls, ['defects']),
+    defectReport: defectReportFromToolCalls(toolCalls),
     payrollReport: result.payroll_report || reportFromToolCalls(toolCalls, ['payroll', 'payroll_report']),
     personalWageReport: result.personal_wage_report || personalWageReportFromToolCalls(toolCalls),
     coefficientReport: reportFromToolCalls(toolCalls, ['people_coefficients']),

@@ -175,11 +175,11 @@ export default {
     }
 
     function goEdit() {
-      uni.navigateTo({ url: '/pages/profile/edit' })
+      uni.navigateTo({ url: '/pages/profile-sub/edit' })
     }
 
     function goPassword() {
-      uni.navigateTo({ url: '/pages/profile/password' })
+      uni.navigateTo({ url: '/pages/profile-sub/password' })
     }
 
     onMounted(async () => {

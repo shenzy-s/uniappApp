@@ -1,5 +1,5 @@
 <template>
-  <view class="users-page" :style="safeAreaStyle">
+  <view class="users-page">
     <!-- 当前用户信息 -->
     <view class="me-card">
       <image v-if="me && me.avatar" class="me-avatar me-avatar-image" :src="me.avatar" mode="aspectFill"></image>
@@ -42,18 +42,19 @@
           </view>
           <view class="user-meta">{{ roleLabel(u.role) }} · {{ u.departmentName || '未分配部门' }}{{ u.leader ? ' · 上级' + u.leader : '' }}</view>
           <view v-if="u.role === 'employee'" class="user-meta">
-            {{ u.shiftName || '未分配班组' }} · {{ u.line ? lineLabel(u.line) : '未分配产线' }} · {{ u.workstationName || '未绑定工位' }}
+            {{ u.teamName || '未分配班组' }} · {{ u.line ? lineLabel(u.line) : '未分配产线' }} · {{ u.workstationName || '未绑定工位' }}
           </view>
           <view class="user-meta" v-if="u.phone">手机 {{ u.phone }}</view>
         </view>
         <view class="status-badge" :class="'st-' + u.status">{{ statusLabel(u.status) }}</view>
 
         <view class="user-actions">
-          <view v-if="canManageBackend(u)" class="act-btn plain" @tap="editUser(u)">{{ u.role === 'employee' ? '设置班组产线' : '编辑资料' }}</view>
+          <view v-if="canManageBackend(u)" class="act-btn plain" @tap="editUser(u)">编辑资料</view>
           <view v-if="u.status === 'pending' && canApprove(u)" class="act-btn ok" @tap="approve(u)">审核通过</view>
           <view v-if="u.status === 'disabled' && canRestore(u)" class="act-btn ok" @tap="setStatus(u, 'normal')">恢复正常</view>
           <view v-if="u.status === 'cancelled' && canManageBackend(u)" class="act-btn ok" @tap="setStatus(u, 'normal')">恢复正常</view>
            <view v-if="u.status === 'normal' && canManageBackend(u) && u.role !== 'admin'" class="act-btn warn" @tap="setStatus(u, 'disabled')">停用</view>
+          <view v-if="u.status !== 'cancelled' && canManageBackend(u)" class="act-btn delete" @tap="cancelUser(u)">注销</view>
           <view v-if="canPromoteBackend(u) && u.role === 'manager'" class="act-btn plain" @tap="setRole(u, 'employee')">设为员工</view>
           <view v-if="canPromoteBackend(u) && u.role === 'employee'" class="act-btn plain" @tap="setRole(u, 'manager')">设为管理员</view>
         </view>
@@ -77,11 +78,10 @@ import {
 import {
   ensureBackendPerson,
   getManagementOverview,
-  updateBackendPerson
+  updateBackendPerson,
+  deleteBackendPerson
 } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const me = ref(getCurrentUser())
 const allUsers = ref([])
@@ -90,17 +90,18 @@ const loadError = ref('')
 const backendMeId = ref(null)
 const lines = ref([])
 const departments = ref([])
-const shifts = ref([])
 const showAllUsers = ref(false)
-const canConfigureInactivity = computed(() => !!(me.value && (me.value.role === 'admin' || me.value.role === 'manager')))
+const canConfigureInactivity = computed(() => !!(me.value && ['admin', 'manager', 'planner'].includes(me.value.role)))
 
 function backendRole(role) {
   if (role === 'admin') return 'system_admin'
+  if (role === 'planner') return 'planner'
   return role === 'manager' ? 'manager' : 'employee'
 }
 
 function localRole(role) {
   if (role === 'system_admin') return 'admin'
+  if (role === 'planner') return 'planner'
   return role === 'manager' ? 'manager' : 'employee'
 }
 
@@ -112,17 +113,17 @@ function localStatus(status) {
 
 function localLine(lineId, lines) {
   const line = lines.find((item) => Number(item.id) === Number(lineId))
-  const code = String(line && line.code || '').toUpperCase()
+  const code = String(line && (line.code || line.line_code || line.name) || '')
+    .toUpperCase().replace(/^LINE-/, '')
   if (code === 'L1' || code === 'A') return 'A'
   if (code === 'L2' || code === 'B') return 'B'
   if (code === 'L3' || code === 'C') return 'C'
   return ''
 }
 
-function mapBackendPerson(person, lines, workstations, departments = [], shifts = []) {
+function mapBackendPerson(person, lines, workstations, departments = []) {
   const workstation = workstations.find((item) => Number(item.id) === Number(person.default_workstation_id))
   const department = departments.find((item) => Number(item.id) === Number(person.department_id))
-  const shift = shifts.find((item) => Number(item.id) === Number(person.default_shift_id))
   return {
     id: person.id,
     account: person.name,
@@ -137,9 +138,9 @@ function mapBackendPerson(person, lines, workstations, departments = [], shifts 
     lineId: person.line_id,
     shiftId: person.default_shift_id,
     workstationId: person.default_workstation_id,
-    workstationName: workstation ? workstation.name : '',
+    teamName: person.team_name || '',
+    workstationName: person.workstation_name || (workstation ? workstation.name : ''),
     departmentName: department ? department.name : '',
-    shiftName: shift ? shift.name : '',
     createdAt: person.created_at || person.registered_at || '',
   }
 }
@@ -157,10 +158,9 @@ async function refresh() {
     const overview = await getManagementOverview()
     lines.value = overview.lines || []
     departments.value = overview.departments || []
-    shifts.value = overview.shifts || []
     const workstations = overview.workstations || []
     allUsers.value = (overview.people || [])
-      .map((person) => mapBackendPerson(person, lines.value, workstations, departments.value, shifts.value))
+      .map((person) => mapBackendPerson(person, lines.value, workstations, departments.value))
       .sort((left, right) => {
         const leftTime = new Date(left.createdAt || 0).getTime() || 0
         const rightTime = new Date(right.createdAt || 0).getTime() || 0
@@ -192,7 +192,7 @@ function onShowAllChange(event) {
 // 管理员和系统管理员均可跨产线、跨班次管理全部人员；员工仅可查看本人。
 const visibleUsers = computed(() => {
   if (!me.value) return []
-  if (me.value.role === 'admin' || me.value.role === 'manager') {
+  if (me.value.role === 'admin' || me.value.role === 'manager' || me.value.role === 'planner') {
     return showAllUsers.value ? allUsers.value : allUsers.value.filter((u) => u.status !== 'cancelled')
   }
   return allUsers.value.filter((u) => u.id === backendMeId.value)
@@ -202,21 +202,21 @@ function canApprove(u) {
   if (!me.value) return false
   if (u.status !== 'pending' || u.id === backendMeId.value) return false
   if (me.value.role === 'admin') return true
-  if (me.value.role === 'manager') return u.backendRole === 'employee'
+  if (me.value.role === 'manager' || me.value.role === 'planner') return u.backendRole === 'employee'
   return false
 }
 
 function canRestore(u) {
   if (!me.value) return false
   if (me.value.role === 'admin') return u.id !== backendMeId.value
-  if (me.value.role === 'manager') return u.id !== backendMeId.value && u.role !== 'admin'
+  if (me.value.role === 'manager' || me.value.role === 'planner') return u.id !== backendMeId.value && u.role !== 'admin'
   return false
 }
 
 function canManageBackend(u) {
   if (!me.value || !u || u.id === backendMeId.value) return false
   if (me.value.role === 'admin') return true
-  return me.value.role === 'manager' && u.role !== 'admin'
+  return (me.value.role === 'manager' || me.value.role === 'planner') && u.role !== 'admin'
 }
 
 function canPromoteBackend(u) {
@@ -234,18 +234,30 @@ async function approve(u) {
 
 function setStatus(u, status) {
   if (status === 'cancelled') {
-    uni.showModal({
-      title: '确认注销',
-      content: '确认将「' + u.account + '」注销？注销后无法登录。',
-      success: (r) => {
-        if (r.confirm) {
-          savePerson(u, { status: 'cancelled' }, '已注销')
-        }
-      }
-    })
+    cancelUser(u)
   } else {
     savePerson(u, { status: status === 'normal' ? 'active' : status }, '已操作')
   }
+}
+
+function cancelUser(u) {
+  if (!u || u.status === 'cancelled' || !canManageBackend(u)) return
+  uni.showModal({
+    title: '确认注销',
+    content: '确认将「' + u.account + '」注销？注销后将无法登录，人员记录会保留用于审计。',
+    confirmText: '注销',
+    cancelText: '取消',
+    success: async (r) => {
+      if (!r.confirm) return
+      try {
+        await deleteBackendPerson(u.id)
+        await refresh()
+        uni.showToast({ title: '已注销', icon: 'success' })
+      } catch (error) {
+        uni.showToast({ title: error.message || '注销失败', icon: 'none' })
+      }
+    }
+  })
 }
 
 async function setRole(u, role) {
@@ -261,7 +273,7 @@ async function savePerson(u, payload, successTitle) {
     const updated = await updateBackendPerson(u.id, payload)
     // Reflect a role/status change immediately; refresh then reconciles the
     // complete list with the database.
-    Object.assign(u, mapBackendPerson(updated, lines.value, [], departments.value, shifts.value))
+    Object.assign(u, mapBackendPerson(updated, lines.value, [], departments.value))
     await refresh()
     uni.showToast({ title: successTitle, icon: 'success' })
   } catch (error) {
@@ -276,11 +288,7 @@ onShow(refresh)
 .users-page {
   min-height: 100vh;
   background: #f7f8fa;
-  padding: 32rpx 20rpx 48rpx;
-  padding-top: calc(32rpx + env(safe-area-inset-top));
-  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
-  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
-  padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px));
+  padding: 24rpx 20rpx 48rpx;
   box-sizing: border-box;
 }
 

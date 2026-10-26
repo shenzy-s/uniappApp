@@ -1,5 +1,5 @@
 <template>
-  <view class="page" :style="safeAreaStyle">
+  <view class="page">
     <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
       <view class="nav-side" @tap="openDrawer">
         <view class="burger">
@@ -9,16 +9,21 @@
         </view>
       </view>
       <view class="nav-title">{{ navTitle }}</view>
-      <view class="nav-actions">
-        <view class="nav-action" @tap="newChat">
-        <image class="new-icon" src="/static/agent/icons/plus.svg" mode="aspectFit"></image>
-        </view>
-      </view>
+      <view class="nav-actions" aria-hidden="true"></view>
     </view>
 
-    <view v-if="autoSettlementNotice" class="settlement-notice" @tap="openSettlementDetails(autoSettlementNotice)">
-      <view class="notice-copy"><text class="notice-title">班次自动结算已完成</text><text class="notice-sub">{{ autoSettlementNotice.shift_name }} · {{ formatNoticeTime(autoSettlementNotice.finalizes_at) }}</text></view>
-      <view class="notice-close" @tap.stop="dismissSettlementNotice(autoSettlementNotice)">×</view>
+    <view
+      v-for="notice in topNotices"
+      :key="notice.id"
+      class="settlement-notice"
+      :class="'notice-' + notice.kind"
+      @tap="openTopNotice(notice)"
+    >
+      <view class="notice-copy">
+        <text class="notice-title">{{ notice.title }}</text>
+        <text v-if="notice.message" class="notice-sub">{{ notice.message }}</text>
+      </view>
+      <view class="notice-close" @tap.stop="dismissTopNotice(notice)">×</view>
     </view>
 
     <view v-if="showSettlementList" class="settlement-popover-mask" @tap="showSettlementList = false">
@@ -35,14 +40,14 @@
     <view v-if="settlementDetailsVisible" class="settlement-detail-mask" @tap="settlementDetailsVisible = false">
       <view class="settlement-detail" @tap.stop>
         <view class="detail-head"><view><text class="detail-title">{{ selectedSettlement && selectedSettlement.shift_name }} 结算</text><text class="detail-sub">{{ selectedSettlement && selectedSettlement.work_date }}</text></view><text class="popover-close" @tap="settlementDetailsVisible = false">×</text></view>
+        <view v-if="settlementDetailPeriod" class="detail-period">{{ settlementDetailPeriod }}</view>
         <scroll-view class="detail-table-wrap" scroll-x>
           <view class="detail-table">
-            <view class="detail-row detail-row-head"><text>账号</text><text>产线</text><text>开启时间</text><text>结算时间</text><text>签到</text><text>签退</text><text>今日系数</text><text>工件数量</text><text>计件工资</text><text>状态</text></view>
-            <view v-for="(row, index) in settlementDetailRows" :key="row.person_id + '-' + row.line_id + '-' + index" class="detail-row"><text>{{ row.account || row.person_name || '--' }}</text><text>{{ row.line_code || '--' }}</text><text>{{ formatNoticeTime(row.opened_at) }}</text><text>{{ formatNoticeTime((selectedSettlement && selectedSettlement.settled_at) || (selectedSettlement && selectedSettlement.finalizes_at) || row.closed_at) }}</text><text>{{ formatNoticeTime(row.check_in_at) }}</text><text>{{ formatNoticeTime(row.check_out_at) }}</text><text>{{ Number(row.coefficient || 0).toFixed(1) }}</text><text>{{ row.output_quantity || 0 }}</text><text>¥{{ Number(row.calculated_amount || 0).toFixed(2) }}</text><text>{{ selectedSettlement && selectedSettlement.settlement_status === 'settled' ? '已结算' : '未结算' }}</text></view>
+            <view class="detail-row detail-row-head"><text>产线</text><text>姓名</text><text>角色</text><text>签到时间</text><text>签退时间</text><text>默认系数</text><text>出勤系数</text><text>完工数量</text><text>计件工资</text><text>结算时间</text><text>结算人</text></view>
+            <view v-for="(row, index) in settlementDetailRows" :key="row.person_id + '-' + row.line_id + '-' + index" class="detail-row"><text>{{ settlementLineLabel(row) }}</text><text>{{ settlementPersonLabel(row) }}</text><text>{{ settlementRoleLabel(row.role) }}</text><text>{{ formatNoticeTime(row.check_in_at) }}</text><text>{{ formatNoticeTime(row.check_out_at) }}</text><text>{{ Number(row.default_coefficient ?? 1).toFixed(1) }}</text><text>{{ Number(row.coefficient || 0).toFixed(1) }}</text><text>{{ row.output_quantity ?? 0 }}</text><text>{{ Number(row.calculated_amount || 0).toFixed(2) }}</text><text>{{ formatNoticeTime(row.finalizes_at || (selectedSettlement && selectedSettlement.finalizes_at)) }}</text><text>{{ settlementMethodLabel(row) }}</text></view>
             <view v-if="!settlementDetailRows.length" class="detail-empty">暂无员工工资分配记录</view>
           </view>
         </scroll-view>
-        <view class="detail-foot"><text>结算时间：{{ selectedSettlement && formatNoticeTime(selectedSettlement.settled_at || selectedSettlement.finalizes_at || selectedSettlement.closed_at) }}</text><text>{{ settlementDetailLoading ? '加载中…' : '' }}</text></view>
       </view>
     </view>
 
@@ -61,8 +66,15 @@
       </view>
 
       <view v-for="m in conv.messages" :key="m.id">
-        <MessageItem :msg="m" @confirm="confirmModification(m)" @open="handleUiAction"></MessageItem>
+        <MessageItem :msg="m" @confirm="confirmModification(m)" @open="handleUiAction" @copy-to-input="copyMessageToInput"></MessageItem>
       </view>
+      <LineCheckinPicker
+        :visible="lineCheckinVisible"
+        :selected="lineCheckinSelected"
+        :loading="lineCheckinLoading"
+        :completed="lineCheckinCompleted"
+        @select="confirmLineCheckin"
+      />
       <view id="msg-bottom" class="anchor"></view>
     </scroll-view>
 
@@ -114,10 +126,10 @@
 
     <view v-if="recording" class="rec-mask">
       <view class="rec-box">
-        <view class="rec-wave">◉ ◉ ◉</view>
-        <view class="rec-sec">{{ recSec }}″</view>
+        <view class="rec-wave">● ● ●</view>
+        <view class="rec-sec">{{ recSec }}s</view>
         <view v-if="recText" class="rec-text">{{ recText }}</view>
-        <view class="rec-tip">{{ voiceSupported ? '松开发送 · 识别结果实时显示' : '松开结束 · 当前环境不支持语音识别' }}</view>
+        <view class="rec-tip">{{ voiceSupported ? '松开发送，识别结果实时显示' : '松开结束，当前环境不支持语音识别' }}</view>
       </view>
     </view>
 
@@ -147,7 +159,8 @@ import {
   deleteConversation,
   selectConversation,
   persist,
-  syncBackendConversations
+  syncBackendConversations,
+  getShortTermMemory
 } from '../../store/chatStore'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { sendAgentMessage } from '../../api/agent'
@@ -155,32 +168,55 @@ import {
   getBackendUiConfig,
   getBackendLines,
   getBackendPeople,
+  getBackendAttendanceNotices,
   getBackendPeopleCoefficients,
   getBackendProductionReport,
   getBackendProductionPlanReport,
+  getBackendShiftProfitLoss,
   getBackendWorkerWageReport,
   getBackendAttendanceReport,
   getBackendRecentShiftSettlementNotifications,
   getBackendPayrollReport,
+  checkInToBackend,
   getTransferWorkstations,
   transferToWorkstation,
-  getBackendProducts
+  getBackendProducts,
+  getBackendDefects
 } from '../../api/agentback'
-import { initUserStore, getCurrentUser, syncCurrentWorkAssignment } from '../../store/userStore'
+import { initUserStore, getCurrentUser, syncCurrentWorkAssignment, syncCurrentWorkLine } from '../../store/userStore'
 import { isVoiceSupported, getVoiceSupportMessage, createVoiceRecognizer } from '../../utils/voice'
-import { useAgentSafeArea } from '../../utils/safeArea'
 import MessageItem from '../../components/MessageItem.vue'
 import DrawerHistory from '../../components/DrawerHistory.vue'
+import LineCheckinPicker from '../../components/LineCheckinPicker.vue'
 
-const { statusBarHeight, safeAreaStyle, updateSafeArea } = useAgentSafeArea()
+const statusBarHeight = ref(0)
 const drawerVisible = ref(false)
 const settlementNotices = ref([])
 const autoSettlementNotice = ref(null)
+const attendanceNotices = ref([])
+const registrationNotices = ref([])
 const showSettlementList = ref(false)
 const settlementDetailsVisible = ref(false)
 const settlementDetailLoading = ref(false)
 const selectedSettlement = ref(null)
 const settlementDetailRows = ref([])
+const lineCheckinVisible = ref(false)
+const lineCheckinSelected = ref('')
+const lineCheckinLoading = ref(false)
+const lineCheckinCompleted = ref(false)
+const settlementDetailPeriod = computed(() => {
+  const row = settlementDetailRows.value[0] || {}
+  const notice = selectedSettlement.value || {}
+  const start = row.opened_at || notice.shift_started_at
+  const end = row.finalizes_at || notice.finalizes_at || notice.settled_at
+  if (!start || !end) return ''
+  const startText = formatNoticeTime(start)
+  const endText = formatNoticeTime(end)
+  const endLabel = startText.slice(0, 10) === endText.slice(0, 10)
+    ? endText.slice(11)
+    : endText
+  return `班次结算时间：${startText} - ${endLabel}`
+})
 const inputText = ref('')
 const sending = ref(false)
 const voiceMode = ref(false)
@@ -196,8 +232,23 @@ initUserStore()
 const currentUser = computed(() => getCurrentUser())
 const isEmployee = computed(() => !!(currentUser.value && currentUser.value.role === 'employee'))
 const isManagement = computed(() => !!(
-  currentUser.value && ['admin', 'administrator', 'system_admin', 'manager'].includes(currentUser.value.role)
+  currentUser.value && ['admin', 'administrator', 'system_admin', 'manager', 'planner'].includes(currentUser.value.role)
 ))
+const topNotices = computed(() => {
+  const rows = [...attendanceNotices.value, ...registrationNotices.value]
+  if (autoSettlementNotice.value) {
+    const settlement = autoSettlementNotice.value
+    rows.push({
+      id: `settlement-${settlement.shift_id}-${settlement.work_date}`,
+      kind: 'settlement',
+      title: '班次自动结算已完成',
+      message: `${settlement.shift_name} · ${formatNoticeTime(settlement.finalizes_at || settlement.settled_at)}`,
+      created_at: settlement.settled_at || settlement.finalizes_at || settlement.closed_at,
+      settlement
+    })
+  }
+  return rows.sort((left, right) => noticeTimestamp(right) - noticeTimestamp(left))
+})
 const configuredQuickPrompts = ref([])
 const employeeHiddenQuickPrompts = new Set(['今日产量', '今日工资'])
 const quickPrompts = computed(() => {
@@ -212,33 +263,49 @@ const quickPrompts = computed(() => {
 
 const configuredChatTabs = ref([])
 
-const queryTabs = computed(() => !isManagement.value
-  ? [
-      { id: 'attendance_check_in', label: '签到', prompt: '签到' },
-      { id: 'attendance_check_out', label: '签退', prompt: '签退' },
+const attendanceTabs = [
+  { id: 'attendance_check_in', label: '签到', prompt: '签到' },
+  { id: 'attendance_check_out', label: '签退', prompt: '签退' }
+]
+const queryTabs = computed(() => {
+  if (!isManagement.value) {
+    return [
+      ...attendanceTabs,
       {
         id: 'my_wage_today',
         label: '今日工资',
-        prompt: '查询我今天的工资'
+        prompt: '查询我今天的计件工资'
       }
     ]
-  : [
-      ...configuredChatTabs.value.filter((item) => item.enabled !== false && item.id !== 'settlement'),
-      { id: 'more', label: '更多', prompt: '' }
-    ])
+  }
+  const allConfigured = configuredChatTabs.value.filter((item) => (
+    item && item.id !== 'settlement'
+  ))
+  const configured = allConfigured.filter((item) => (
+    item.enabled !== false && item.id !== 'settlement'
+  ))
+  // 有配置但被管理员关闭的“签到/签退”不应再被临时页签补回，
+  // 否则“更多”页面里的开关看起来无法生效。
+  const configuredIds = new Set(allConfigured.map((item) => item.id))
+  return [
+    ...attendanceTabs.filter((item) => !configuredIds.has(item.id)),
+    ...(!configuredIds.has('adjustment_order') ? [{ id: 'adjustment_order', label: '调整单', prompt: '' }] : []),
+    ...(!configuredIds.has('shift_profit_loss') ? [{ id: 'shift_profit_loss', label: '班次盈亏', prompt: '' }] : []),
+    ...configured,
+    { id: 'more', label: '更多', prompt: '' }
+  ]
+})
 
 const conv = computed(() => {
   const c = chatState.conversations.find((x) => x.id === chatState.currentId)
   return c || { messages: [] }
 })
 
-const navTitle = computed(() => {
-  if (!conv.value.messages || !conv.value.messages.length) return '组装线agent'
-  const t = chatState.conversations.find((x) => x.id === chatState.currentId)
-  return t && t.title !== '新对话' ? t.title : '组装线agent'
-})
+const navTitle = computed(() => '瑞利杰组装线Agent')
 
-const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
+// A task can continue on the backend while the user starts another request.
+// The newest request owns the visible progress state in the chat.
+const canSend = computed(() => inputText.value.trim().length > 0)
 
 const voiceSupported = isVoiceSupported()
 const voiceSupportMessage = getVoiceSupportMessage()
@@ -248,6 +315,29 @@ let recordStartTimer = null
 let closeQuickPromptSync = () => {}
 let conversationSyncTimer = null
 let settlementNoticeTimer = null
+let latestSendId = 0
+
+function detachPreviousTasks() {
+  let changed = false
+  chatState.conversations.forEach((conversation) => {
+    ;(conversation.messages || []).forEach((message) => {
+      if (message && message.role === 'assistant' && message.status === 'thinking') {
+        // Keep a backend task message alive so its eventual report can still
+        // be merged into this message after another request is started.
+        if (message.taskId) {
+          message.taskDetached = true
+          return
+        }
+        message.status = 'done'
+        message.content = message.content || '\u4e0a\u4e00\u4e2a\u4efb\u52a1\u5df2\u8f6c\u5165\u540e\u53f0\u6267\u884c\uff0c\u5f53\u524d\u5bf9\u8bdd\u5df2\u5f00\u59cb\u65b0\u4efb\u52a1\u3002'
+        message.thinking = ''
+        message.taskDetached = true
+        changed = true
+      }
+    })
+  })
+  if (changed) persist()
+}
 
 onLoad((options = {}) => {
   if (options.prompt) {
@@ -263,11 +353,18 @@ onLoad((options = {}) => {
   if (duplicated) {
     uni.navigateBack({ delta: 1 })
   }
+  uni.$on('chat-tabs-updated', onChatTabsUpdated)
 })
 
 onMounted(() => {
   initStore()
   scheduleBackendConversationSync()
+  try {
+    const info = uni.getSystemInfoSync()
+    statusBarHeight.value = info.statusBarHeight || 0
+  } catch (e) {
+    statusBarHeight.value = 0
+  }
   if (voiceSupported) {
     recognizer = createVoiceRecognizer({
       onResult: (text, isFinal) => {
@@ -318,11 +415,15 @@ function applyUiConfig(config) {
       .filter((item) => item && item.id && item.label && item.prompt)
       .map((item) => ({
         id: String(item.id),
-        label: String(item.label),
+        label: item.id === 'payroll' ? '计件工资' : String(item.label),
         prompt: String(item.prompt),
         enabled: item.enabled !== false
       }))
   }
+}
+
+function onChatTabsUpdated(config) {
+  applyUiConfig(config)
 }
 
 async function refreshQuickPrompts() {
@@ -366,16 +467,13 @@ function resetVoiceState() {
 }
 
 onShow(() => {
-  updateSafeArea()
   void refreshQuickPrompts()
   startQuickPromptSync()
   scheduleBackendConversationSync(1200)
   consumePendingTabPrompt()
-  if (isManagement.value) {
-    void refreshSettlementNotices()
-    if (settlementNoticeTimer) clearInterval(settlementNoticeTimer)
-    settlementNoticeTimer = setInterval(refreshSettlementNotices, 30000)
-  }
+  void refreshTopNotices()
+  if (settlementNoticeTimer) clearInterval(settlementNoticeTimer)
+  settlementNoticeTimer = setInterval(refreshTopNotices, 30000)
 })
 onHide(() => {
   resetVoiceState()
@@ -385,6 +483,7 @@ onHide(() => {
   settlementNoticeTimer = null
 })
 onUnload(() => {
+  uni.$off('chat-tabs-updated', onChatTabsUpdated)
   resetVoiceState()
   stopQuickPromptSync()
   stopBackendConversationSync()
@@ -393,19 +492,110 @@ onUnload(() => {
 })
 
 async function refreshSettlementNotices() {
-  if (!isManagement.value) return
+  if (!isManagement.value) {
+    settlementNotices.value = []
+    autoSettlementNotice.value = null
+    return
+  }
   try {
     const rows = await getBackendRecentShiftSettlementNotifications(20)
     const dismissed = new Set(uni.getStorageSync('zjx_dismissed_settlement_notices') || [])
-    settlementNotices.value = (rows || []).filter((item) => item && item.settlement_status === 'settled' && item.is_finalized)
+    const recentRows = (rows || [])
+      .filter((item) => item && item.settlement_status === 'settled' && item.is_finalized)
       .filter((item) => !dismissed.has(`${item.shift_id}-${item.work_date}`))
+      .sort((left, right) => settlementNoticeTimestamp(right) - settlementNoticeTimestamp(left))
+      .slice(0, 7)
+    settlementNotices.value = recentRows
     const latestAutoSettlement = settlementNotices.value.find((item) => item.auto_settled)
-    if (!autoSettlementNotice.value && latestAutoSettlement) {
+    if (latestAutoSettlement && (!autoSettlementNotice.value
+      || settlementNoticeTimestamp(latestAutoSettlement) > settlementNoticeTimestamp(autoSettlementNotice.value))) {
       autoSettlementNotice.value = latestAutoSettlement
     }
   } catch (error) {
     console.warn('[settlement] notification refresh failed', error)
   }
+}
+
+function dismissedTopNoticeIds() {
+  return new Set(uni.getStorageSync('zjx_dismissed_top_notices') || [])
+}
+
+async function refreshAttendanceNotices() {
+  try {
+    const dismissed = dismissedTopNoticeIds()
+    const rows = await getBackendAttendanceNotices()
+    attendanceNotices.value = (rows || [])
+      .filter((item) => item && item.id && !dismissed.has(item.id))
+  } catch (error) {
+    console.warn('[attendance] notification refresh failed', error)
+  }
+}
+
+async function refreshRegistrationNotices() {
+  if (!isManagement.value) {
+    registrationNotices.value = []
+    return
+  }
+  try {
+    const dismissed = dismissedTopNoticeIds()
+    const rows = await getBackendPeople({ status: 'pending_review' })
+    registrationNotices.value = (rows || [])
+      .filter((item) => item && item.role === 'employee')
+      .map((item) => ({
+        id: `registration-${item.id}`,
+        kind: 'registration',
+        title: `新员工注册申请：${item.name || item.phone || '未命名员工'}`,
+        message: `${item.phone || '--'} · ${formatNoticeTime(item.registered_at || item.created_at)}`,
+        created_at: item.registered_at || item.created_at
+      }))
+      .filter((item) => !dismissed.has(item.id))
+  } catch (error) {
+    console.warn('[registration] notification refresh failed', error)
+  }
+}
+
+async function refreshTopNotices() {
+  await Promise.all([
+    refreshAttendanceNotices(),
+    refreshRegistrationNotices(),
+    refreshSettlementNotices()
+  ])
+}
+
+function noticeTimestamp(item) {
+  if (!item || !item.created_at) return 0
+  const timestamp = new Date(item.created_at).getTime()
+  return Number.isNaN(timestamp) ? 0 : timestamp
+}
+
+function openTopNotice(notice) {
+  if (notice && notice.kind === 'settlement' && notice.settlement) {
+    void openSettlementDetails(notice.settlement)
+  }
+}
+
+function dismissTopNotice(notice) {
+  if (!notice) return
+  if (notice.kind === 'settlement' && notice.settlement) {
+    dismissSettlementNotice(notice.settlement)
+    return
+  }
+  const dismissed = dismissedTopNoticeIds()
+  dismissed.add(notice.id)
+  uni.setStorageSync('zjx_dismissed_top_notices', [...dismissed].slice(-200))
+  attendanceNotices.value = attendanceNotices.value.filter((item) => item.id !== notice.id)
+  registrationNotices.value = registrationNotices.value.filter((item) => item.id !== notice.id)
+}
+
+function settlementNoticeTimestamp(item) {
+  if (!item) return 0
+  const candidates = [item.settled_at, item.finalizes_at, item.closed_at, item.work_date]
+  for (const value of candidates) {
+    if (!value) continue
+    const timestamp = new Date(value).getTime()
+    if (!Number.isNaN(timestamp)) return timestamp
+  }
+  return 0
 }
 
 function openSettlementList() {
@@ -446,6 +636,29 @@ function formatNoticeTime(value) {
   if (Number.isNaN(date.getTime())) return String(value).replace('T', ' ').slice(0, 16)
   const pad = (item) => String(item).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function settlementLineLabel(row) {
+  const value = String(row && (row.line_code || row.line_name) || '').trim()
+  const match = value.toUpperCase().match(/^(?:LINE-)?([ABC])$/)
+    || value.toUpperCase().match(/^产线([ABC])$/)
+    || value.toUpperCase().match(/^([ABC])产线$/)
+  return match ? `${match[1]}产线` : (value || '--')
+}
+
+function settlementPersonLabel(row) {
+  const account = String(row && row.account || '').trim()
+  const name = String(row && row.person_name || '').trim()
+  return account || name || '--'
+}
+
+function settlementRoleLabel(role) {
+  return { employee: '员工', manager: '管理员', planner: '计划调度员', system_admin: '系统管理员' }[role] || role || '--'
+}
+
+function settlementMethodLabel(row) {
+  const notice = selectedSettlement.value || {}
+  return (row && row.auto_settled) || notice.auto_settled ? '自动结算' : '手动结算'
 }
 
 function scheduleBackendConversationSync(delay = 600) {
@@ -595,6 +808,46 @@ function requestAgentLocation() {
   })
 }
 
+function isDirectCheckinRequest(text) {
+  const normalized = String(text || '').trim().replace(/[\s，。！？、,.!?]/g, '')
+  if (!normalized || /(查询|记录|状态|历史|谁|几人|多少)/.test(normalized)) return false
+  return /^(?:我)?(?:要|想|来)?(?:上班)?(?:签到|打卡)$/.test(normalized)
+}
+
+function openLineCheckinPicker() {
+  if (lineCheckinLoading.value) return
+  lineCheckinSelected.value = ''
+  lineCheckinCompleted.value = false
+  lineCheckinVisible.value = true
+}
+
+function closeLineCheckin() {
+  if (lineCheckinLoading.value) return
+  lineCheckinVisible.value = false
+  lineCheckinSelected.value = ''
+}
+
+async function confirmLineCheckin(lineCode) {
+  if (lineCheckinLoading.value) return
+  const selected = String(lineCode || '').trim().toUpperCase()
+  if (!selected) return
+  lineCheckinSelected.value = selected
+  lineCheckinLoading.value = true
+  try {
+    await checkInToBackend(await requestAgentLocation(), selected)
+    if (currentUser.value && currentUser.value.role === 'employee') {
+      syncCurrentWorkLine(selected)
+    }
+    lineCheckinCompleted.value = true
+    uni.showToast({ title: selected + '产线签到成功', icon: 'success' })
+    void refreshAttendanceNotices()
+  } catch (error) {
+    uni.showToast({ title: error.message || '上班签到失败', icon: 'none' })
+  } finally {
+    lineCheckinLoading.value = false
+  }
+}
+
 function formatScanTime(value) {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return String(value || '').replace('T', ' ').slice(0, 19)
@@ -647,23 +900,119 @@ function parseReportDate(year, month, day) {
     : null
 }
 
+function shortDateFromText(message) {
+  const compact = String(message || '').replace(/\s+/g, '')
+  if (/\d+个月/.test(compact)) return null
+  const numberTokens = compact.match(/\d+/g) || []
+  if (numberTokens.length !== 1 || numberTokens[0].length > 2) return null
+  const match = compact.match(/(?:^|[^0-9])([12][0-9]|3[01]|[1-9])(?:\u53f7|\u65e5)?(?=$|[^0-9])/)
+  if (!match) return null
+  const today = new Date()
+  return parseReportDate(today.getFullYear(), today.getMonth() + 1, Number(match[1]))
+}
+
+function isShortDateFollowUp(message) {
+  const compact = String(message || '').replace(/\s+/g, '')
+  if (/^(?:20\d{2}年)?(?:[1-9]|1[0-2])月(?:[1-9]|[12]\d|3[01])(?:日|号)(?:的)?(?:数据|产量|工资|出勤|签到|不良品|系数|报表|情况|记录)?$/.test(compact)) return true
+  return /^(?:\d{1,2}(?:\u53f7|\u65e5)?(?:-|~|\u81f3|\u5230)\d{1,2}(?:\u53f7|\u65e5)?(?:\u7684)?(?:\u6570\u636e|\u4ea7\u91cf|\u5de5\u8d44|\u51fa\u52e4|\u7b7e\u5230|\u4e0d\u826f\u54c1|\u7cfb\u6570|\u62a5\u8868|\u60c5\u51b5|\u8bb0\u5f55)?|(?:(?:20\d{2})\u5e74)?(?:[1-9]|1[0-2])\u6708(?:\u4efd)?(?:\u7684)?(?:\u6570\u636e|\u4ea7\u91cf|\u5de5\u8d44|\u51fa\u52e4|\u7b7e\u5230|\u4e0d\u826f\u54c1|\u7cfb\u6570|\u62a5\u8868|\u60c5\u51b5|\u8bb0\u5f55)?|\d{1,2}(?:\u53f7|\u65e5)?(?:\u7684)?(?:\u6570\u636e|\u4ea7\u91cf|\u5de5\u8d44|\u51fa\u52e4|\u7b7e\u5230|\u4e0d\u826f\u54c1|\u7cfb\u6570|\u62a5\u8868|\u60c5\u51b5|\u8bb0\u5f55)?|\u4eca\u5929|\u6628\u5929|\u524d\u5929|\u672c\u6708|\u5f53\u6708|\u4e0a\u6708|\u4e0a\u4e2a\u6708|\u4eca\u5e74|\u672c\u5e74)$/.test(compact)
+}
+
+function shortDateHint(message) {
+  const compact = String(message || '').replace(/\s+/g, '')
+  const today = new Date()
+  if (/^\u4eca\u5929$/.test(compact)) return formatReportDate(today)
+  if (/^\u6628\u5929$/.test(compact)) return formatReportDate(addReportDays(today, -1))
+  if (/^\u524d\u5929$/.test(compact)) return formatReportDate(addReportDays(today, -2))
+  const shortDate = shortDateFromText(compact)
+  return shortDate ? formatReportDate(shortDate) : ''
+}
+
+function buildContextualPrompt(message, convId, agentOptions = {}) {
+  const text = String(message || '').trim()
+  if (!text || agentOptions.resumeTaskId || agentOptions.confirmedAction || !isShortDateFollowUp(text)) {
+    return text
+  }
+  const memory = getShortTermMemory(convId)
+  const previousUser = [...memory]
+    .reverse()
+    .find((item) => item && item.role === 'user' && item.content)
+  const dateHint = shortDateHint(text)
+  const dateRangeHint = productionDateRangeFromText(text)
+  const previous = previousUser ? previousUser.content : ''
+  const contextParts = [
+    '[short-term conversation context]',
+    previous ? `Previous user request: ${previous}` : '',
+    `Current follow-up: ${text}`,
+    dateHint ? `Interpret the date as ${dateHint}.` : '',
+    dateRangeHint.scope === 'range'
+      ? `Interpret the date range as ${dateRangeHint.startDate} to ${dateRangeHint.endDate}.`
+      : '',
+    previous ? 'Continue the previous data request and apply the follow-up date.' : 'Treat this as a date shorthand for the current data request.'
+  ].filter(Boolean)
+  return contextParts.join(' ')
+}
+
 function productionDateRangeFromText(message) {
   const text = String(message || '')
   const compact = text.replace(/\s+/g, '')
   const today = new Date()
+  const followUpDate = text.match(/Interpret the date as (20\d{2}-\d{2}-\d{2})/i)
+  if (followUpDate) return { scope: 'day', workDate: followUpDate[1] }
+  const followUpRange = text.match(/Interpret the date range as (20\d{2}-\d{2}-\d{2}) to (20\d{2}-\d{2}-\d{2})/i)
+  if (followUpRange) {
+    return { scope: 'range', startDate: followUpRange[1], endDate: followUpRange[2] }
+  }
   const dateMatches = [...text.matchAll(/(20\d{2})[.\-/年](\d{1,2})[.\-/月](\d{1,2})日?/g)]
     .map((match) => parseReportDate(match[1], match[2], match[3]))
     .filter(Boolean)
-
   if (dateMatches.length >= 2) {
     const [first, second] = dateMatches
     const start = first <= second ? first : second
     const end = first <= second ? second : first
     return { scope: 'range', startDate: formatReportDate(start), endDate: formatReportDate(end) }
   }
-  if (dateMatches.length === 1) {
-    return { scope: 'day', workDate: formatReportDate(dateMatches[0]) }
+
+  const shortRange = compact.match(/(?:(20\d{2})年)?(?:(\d{1,2})月)?(\d{1,2})(?:日|号)?(?:-|~|至|到)(?:(20\d{2})年)?(?:(\d{1,2})月)?(\d{1,2})(?:日|号)?/)
+  if (shortRange) {
+    const startYear = Number(shortRange[1] || today.getFullYear())
+    const startMonth = Number(shortRange[2] || today.getMonth() + 1)
+    let endYear = Number(shortRange[4] || startYear)
+    const endMonth = Number(shortRange[5] || startMonth)
+    let start = parseReportDate(startYear, startMonth, shortRange[3])
+    let end = parseReportDate(endYear, endMonth, shortRange[6])
+    if (!shortRange[4] && shortRange[5] && end && start && end < start && endMonth < startMonth) {
+      endYear += 1
+      end = parseReportDate(endYear, endMonth, shortRange[6])
+    }
+    if (start && end) {
+      if (end < start) [start, end] = [end, start]
+      return { scope: 'range', startDate: formatReportDate(start), endDate: formatReportDate(end) }
+    }
   }
+  const monthDayMatch = compact.match(/(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})(?:日|号)/)
+  if (monthDayMatch) {
+    const workDate = parseReportDate(
+      monthDayMatch[1] || today.getFullYear(),
+      monthDayMatch[2],
+      monthDayMatch[3]
+    )
+    if (workDate) return { scope: 'day', workDate: formatReportDate(workDate) }
+  }
+  const fullMonthMatch = compact.match(/(?:(20\d{2})年)?(\d{1,2})月(?:份)?/)
+  if (fullMonthMatch) {
+    const year = Number(fullMonthMatch[1] || today.getFullYear())
+    const month = Number(fullMonthMatch[2])
+    if (month >= 1 && month <= 12) {
+      return {
+        scope: 'range',
+        startDate: formatReportDate(new Date(year, month - 1, 1)),
+        endDate: formatReportDate(new Date(year, month, 0))
+      }
+    }
+  }
+  if (dateMatches.length === 1) return { scope: 'day', workDate: formatReportDate(dateMatches[0]) }
+  const shortDate = shortDateFromText(compact)
+  if (shortDate) return { scope: 'day', workDate: formatReportDate(shortDate) }
   if (/前天/.test(compact)) return { scope: 'day', workDate: formatReportDate(addReportDays(today, -2)) }
   if (/昨天/.test(compact)) return { scope: 'day', workDate: formatReportDate(addReportDays(today, -1)) }
   if (/(去年|上一年)/.test(compact)) {
@@ -672,20 +1021,20 @@ function productionDateRangeFromText(message) {
   if (/(今年|本年)/.test(compact)) {
     return { scope: 'range', startDate: `${today.getFullYear()}-01-01`, endDate: formatReportDate(today) }
   }
-  if (/(最近|近)(?:一|1)年|一年/.test(compact)) {
+  if (/(最近|过去)(一年|1年)/.test(compact)) {
     return { scope: 'range', startDate: formatReportDate(new Date(today.getFullYear() - 1, today.getMonth() + 1, 1)), endDate: formatReportDate(today) }
   }
-  if (/上(?:一)?周/.test(compact)) {
+  if (/上周/.test(compact)) {
     const monday = addReportDays(today, -((today.getDay() + 6) % 7))
     return { scope: 'range', startDate: formatReportDate(addReportDays(monday, -7)), endDate: formatReportDate(addReportDays(monday, -1)) }
   }
   if (/(本周|这周)/.test(compact)) {
     return { scope: 'range', startDate: formatReportDate(addReportDays(today, -((today.getDay() + 6) % 7))), endDate: formatReportDate(today) }
   }
-  if (/(最近|近)?(?:一周|1周|7天)/.test(compact)) {
+  if (/(最近|过去)(一周|1周|7天)/.test(compact)) {
     return { scope: 'range', startDate: formatReportDate(addReportDays(today, -6)), endDate: formatReportDate(today) }
   }
-  if (/上(?:个)?月/.test(compact)) {
+  if (/(上月|上个月)/.test(compact)) {
     const start = new Date(today.getFullYear(), today.getMonth() - 1, 1)
     const end = new Date(today.getFullYear(), today.getMonth(), 0)
     return { scope: 'range', startDate: formatReportDate(start), endDate: formatReportDate(end) }
@@ -693,15 +1042,68 @@ function productionDateRangeFromText(message) {
   if (/(本月|这个月)/.test(compact)) {
     return { scope: 'range', startDate: formatReportDate(new Date(today.getFullYear(), today.getMonth(), 1)), endDate: formatReportDate(today) }
   }
-  const monthMatch = compact.match(/(?:最近|近)?([1-9]\d*)个?月/)
-    || compact.match(/(?:最近|近)?([一二三四五六七八九十])个?月/)
+  const monthMatch = compact.match(/(?:最近|过去)?(\d+)个月/)
   if (monthMatch) {
-    const chineseMonths = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
-    const months = Number(monthMatch[1]) || chineseMonths[monthMatch[1]] || 1
+    const months = Number(monthMatch[1]) || 1
     const start = new Date(today.getFullYear(), today.getMonth() - months + 1, 1)
     return { scope: 'range', startDate: formatReportDate(start), endDate: formatReportDate(today) }
   }
   return { scope: 'day', workDate: formatReportDate(today) }
+}
+
+function isDefectReportQuery(message) {
+  if (!isManagement.value) return false
+  const compact = String(message || '').replace(/\s+/g, '')
+  return /(不良品|加工不良|来件不良)/.test(compact)
+    && !/(销核|核销|新增|创建|录入|登记|上报)/.test(compact)
+}
+
+async function directDefectReportQuery(message) {
+  if (!isDefectReportQuery(message)) return null
+  const dateQuery = productionDateRangeFromText(message)
+  const compact = String(message || '').replace(/\s+/g, '').toUpperCase()
+  const query = dateQuery.scope === 'range'
+    ? { startDate: dateQuery.startDate, endDate: dateQuery.endDate, status: 'open' }
+    : { recordedDate: dateQuery.workDate, status: 'open' }
+  const hasProcessing = /加工不良/.test(compact)
+  const hasIncoming = /来件不良/.test(compact)
+  if (hasProcessing && !hasIncoming) query.kind = 'processing'
+  if (hasIncoming && !hasProcessing) query.kind = 'incoming'
+
+  const lineMatch = compact.match(/(?:产线|生产线)\s*([ABC])|([ABC])(?:产线|生产线)/)
+  const lineCode = lineMatch && (lineMatch[1] || lineMatch[2])
+  if (lineCode) {
+    const lines = await getBackendLines()
+    const line = (lines || []).find((item) => {
+      const code = String(item.code || '').toUpperCase()
+      const name = String(item.name || '').toUpperCase()
+      return code === lineCode || code === `LINE-${lineCode}` || name.includes(lineCode)
+    })
+    if (!line) throw new Error(`未找到${lineCode}产线`)
+    query.lineId = line.id
+  }
+
+  const records = await getBackendDefects(query)
+  const rows = Array.isArray(records) ? records : []
+  const processing = rows.filter((row) => row && row.kind === 'processing')
+  const incoming = rows.filter((row) => row && row.kind === 'incoming')
+  const total = (items) => items.reduce((sum, row) => (
+    sum + Number(row.remaining_quantity || row.quantity || 0)
+  ), 0)
+  return {
+    scope: dateQuery.scope,
+    work_date: dateQuery.workDate || null,
+    start_date: dateQuery.startDate || dateQuery.workDate,
+    end_date: dateQuery.endDate || dateQuery.workDate,
+    records: rows,
+    processing_records: processing,
+    incoming_records: incoming,
+    processing_total: total(processing),
+    incoming_total: total(incoming),
+    total_defect_quantity: total(rows),
+    total_record_count: rows.length,
+    can_write_off: true
+  }
 }
 
 function isProductionReportQuery(message) {
@@ -713,7 +1115,7 @@ function isProductionReportQuery(message) {
 async function directProductionReportQuery(message) {
   if (!isManagement.value || !isProductionReportQuery(message)) return null
   const compact = String(message || '').replace(/\s+/g, '').toUpperCase()
-  const lineMatch = compact.match(/(?:产线|生产线)([ABC])|([ABC])(?:产线|生产线)/)
+  const lineMatch = compact.match(/(?:产线|生产线)\s*([ABC])|([ABC])(?:产线|生产线)/)
   const lineCode = lineMatch && (lineMatch[1] || lineMatch[2])
   const query = productionDateRangeFromText(message)
   if (lineCode) {
@@ -730,6 +1132,102 @@ async function directProductionReportQuery(message) {
   return query
 }
 
+async function getCompleteProductionReport(query) {
+  const report = await getBackendProductionReport(query)
+  if (query.scope !== 'range' || !query.startDate || !query.endDate) return report
+
+  const dates = []
+  const [startYear, startMonth, startDay] = query.startDate.split('-').map(Number)
+  const [endYear, endMonth, endDay] = query.endDate.split('-').map(Number)
+  let currentDate = new Date(startYear, startMonth - 1, startDay)
+  const finalDate = new Date(endYear, endMonth - 1, endDay)
+  while (currentDate <= finalDate && dates.length <= 366) {
+    dates.push(formatReportDate(currentDate))
+    currentDate = addReportDays(currentDate, 1)
+  }
+  if (dates.length > 366 || !dates.length) return report
+
+  const dailyRows = Array.isArray(report.daily_rows) ? report.daily_rows : []
+  const productRows = Array.isArray(report.product_rows) ? report.product_rows : []
+  const dailyDates = new Set(dailyRows.map((row) => String(row.work_date || '').slice(0, 10)))
+  const datedProductRows = productRows.map((row) => ({
+    ...row,
+    work_date: String(row.work_date || '').slice(0, 10)
+  }))
+  const productDatesByLine = new Set(datedProductRows
+    .filter((row) => row.work_date)
+    .map((row) => `${row.work_date}|${row.line_id}`))
+  const hasUncoveredProduction = dailyRows.some((row) => (
+    Number(row.quantity || 0) > 0
+    && !productDatesByLine.has(`${String(row.work_date || '').slice(0, 10)}|${row.line_id}`)
+  ))
+  const dailyDataComplete = dates.every((workDate) => dailyDates.has(workDate))
+    && !hasUncoveredProduction
+  if (dailyDataComplete) return report
+
+  const dailyReports = []
+  for (let index = 0; index < dates.length; index += 10) {
+    const batch = dates.slice(index, index + 10)
+    dailyReports.push(...await Promise.all(batch.map((workDate) => (
+      getBackendProductionReport({ scope: 'day', workDate, lineId: query.lineId })
+    ))))
+  }
+  const mergedDailyRows = []
+  const mergedProductRows = []
+  const totalsByLine = new Map()
+  dailyReports.forEach((dailyReport, index) => {
+    const workDate = dates[index]
+    ;(Array.isArray(dailyReport.rows) ? dailyReport.rows : []).forEach((row) => {
+      const datedRow = { ...row, work_date: workDate }
+      mergedDailyRows.push(datedRow)
+      const aggregate = totalsByLine.get(row.line_id) || {
+        ...row,
+        quantity: 0,
+        estimated_piece_amount: 0
+      }
+      aggregate.quantity += Number(row.quantity || 0)
+      aggregate.estimated_piece_amount += Number(row.estimated_piece_amount || 0)
+      totalsByLine.set(row.line_id, aggregate)
+    })
+    ;(Array.isArray(dailyReport.product_rows) ? dailyReport.product_rows : []).forEach((row) => {
+      mergedProductRows.push({ ...row, work_date: workDate })
+    })
+  })
+
+  return {
+    ...report,
+    scope: 'range',
+    work_date: null,
+    start_date: query.startDate,
+    end_date: query.endDate,
+    rows: [...totalsByLine.values()],
+    daily_rows: mergedDailyRows,
+    product_rows: mergedProductRows,
+    total_quantity: mergedDailyRows.reduce((sum, row) => sum + Number(row.quantity || 0), 0),
+    total_estimated_piece_amount: mergedDailyRows.reduce(
+      (sum, row) => sum + Number(row.estimated_piece_amount || 0),
+      0
+    )
+  }
+}
+
+async function normalizeRangeProductionReply(reply, requestText) {
+  if (!reply || !reply.productionReport || !isProductionReportQuery(requestText)) return reply
+  const dateQuery = productionDateRangeFromText(requestText)
+  if (dateQuery.scope !== 'range') return reply
+  try {
+    const query = await directProductionReportQuery(requestText) || dateQuery
+    const report = await getCompleteProductionReport(query)
+    report.requested_line_id = query.lineId || null
+    report.requested_line_name = query.requestedLineName || ''
+    reply.productionReport = report
+  } catch (error) {
+    // Keep the AI response available when the optional report refresh fails.
+    console.warn('Failed to normalize range production report', error)
+  }
+  return reply
+}
+
 function isProductionPlanReportQuery(message) {
   const text = String(message || '').replace(/\s+/g, '')
   return /(排产|排程|生产计划|生产安排)/.test(text)
@@ -741,10 +1239,69 @@ function isOpenProductionPlanRequest(message) {
   return /^(?:我要|我想|打开|进入|去|进行)?(?:排产|排程)(?:计划)?(?:页面|界面|管理)?$/.test(text)
 }
 
+function isOpenProductReceiptRequest(message) {
+  const text = String(message || '').replace(/\s+/g, '')
+  return /^(?:我要|我想|打开|进入|去|进行)?(?:产品)?入库(?:页面|界面|管理)?$/.test(text)
+}
+
+function profitLossDateParams(message) {
+  const text = String(message || '').replace(/\s+/g, '')
+  const now = new Date()
+  const format = (value) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
+  const plusDays = (days) => { const value = new Date(now); value.setDate(value.getDate() + days); return value }
+  const parseDate = (raw, fallbackYear = now.getFullYear()) => {
+    const match = String(raw || '').match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日?/)
+    if (!match) return null
+    return new Date(Number(match[1] || fallbackYear), Number(match[2]) - 1, Number(match[3]))
+  }
+  const rangeMatch = text.match(/((?:(?:\d{4})年)?\d{1,2}月\d{1,2}日?)到((?:(?:\d{4})年)?\d{1,2}月\d{1,2}日?)/)
+  if (rangeMatch) {
+    const start = parseDate(rangeMatch[1]); const end = parseDate(rangeMatch[2])
+    if (start && end) return { startDate: format(start), endDate: format(end) }
+  }
+  // 只说“2日到5日”时，年份和月份均使用当前年月。
+  const dayRangeMatch = text.match(/(?:^|[^\d])(\d{1,2})日?到(\d{1,2})日?(?:$|[^\d])/)
+  if (dayRangeMatch) {
+    const start = new Date(now.getFullYear(), now.getMonth(), Number(dayRangeMatch[1]))
+    const end = new Date(now.getFullYear(), now.getMonth(), Number(dayRangeMatch[2]))
+    return { startDate: format(start), endDate: format(end) }
+  }
+  const fullMatch = text.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
+  if (fullMatch) { const value = new Date(Number(fullMatch[1]), Number(fullMatch[2]) - 1, Number(fullMatch[3])); return { startDate: format(value), endDate: format(value) } }
+  // “10月盈亏”默认取当年该月；没有给年份时，按当前年份解释。
+  const monthMatch = text.match(/(?:(\d{4})年)?(\d{1,2})月(?!\d)/)
+  if (monthMatch && !/\d{1,2}月\d{1,2}日?/.test(text)) {
+    const year = Number(monthMatch[1] || now.getFullYear())
+    const month = Number(monthMatch[2]) - 1
+    const start = new Date(year, month, 1)
+    const end = new Date(year, month + 1, 0)
+    return { startDate: format(start), endDate: format(end) }
+  }
+  const chinaDate = parseDate(text)
+  if (chinaDate) return { startDate: format(chinaDate), endDate: format(chinaDate) }
+  // 只说“2日盈亏”时，默认当前年、当前月。
+  const dayMatch = text.match(/(?:^|[^\d])(\d{1,2})日?(?:$|[^\d])/)
+  if (dayMatch) {
+    const value = new Date(now.getFullYear(), now.getMonth(), Number(dayMatch[1]))
+    return { startDate: format(value), endDate: format(value) }
+  }
+  if (/前天/.test(text)) return { startDate: format(plusDays(-2)), endDate: format(plusDays(-2)) }
+  if (/昨天/.test(text)) return { startDate: format(plusDays(-1)), endDate: format(plusDays(-1)) }
+  if (/(一周|本周|近7天|最近7天)/.test(text)) return { startDate: format(plusDays(-6)), endDate: format(now) }
+  if (/(一个月|本月|近30天|最近30天)/.test(text)) return { startDate: /本月/.test(text) ? format(new Date(now.getFullYear(), now.getMonth(), 1)) : format(plusDays(-29)), endDate: format(now) }
+  if (/今年/.test(text)) return { startDate: format(new Date(now.getFullYear(), 0, 1)), endDate: format(now) }
+  return { startDate: format(now), endDate: format(now) }
+}
+
+function isOpenShiftProfitLossRequest(message) {
+  const text = String(message || '').replace(/\s+/g, '')
+  return /(班次)?盈亏|利润|亏损/.test(text) && !/(设置|修改|删除|计算规则)/.test(text)
+}
+
 async function directProductionPlanReportQuery(message) {
   if (!isManagement.value || !isProductionPlanReportQuery(message)) return null
   const compact = String(message || '').replace(/\s+/g, '').toUpperCase()
-  const lineMatch = compact.match(/(?:产线|生产线)([ABC])|([ABC])(?:产线|生产线)/)
+  const lineMatch = compact.match(/(?:产线|生产线)\s*([ABC])|([ABC])(?:产线|生产线)/)
   const lineCode = lineMatch && (lineMatch[1] || lineMatch[2])
   const dateQuery = productionDateRangeFromText(message)
   const query = dateQuery.scope === 'range'
@@ -768,14 +1325,14 @@ function isAttendanceReportQuery(message) {
   const compact = String(message || '').replace(/\s+/g, '')
   if (!/(出勤|考勤|签到人员|打卡人员)/.test(compact)) return false
   return !/^(签到|签退)$/.test(compact)
-    && !/(给.+(签到|签退)|帮.+(签到|签退)|办理.+考勤)/.test(compact)
+    && !/(继续(签到|签退)|帮忙(签到|签退)|办理.+考勤)/.test(compact)
 }
 
 async function directAttendanceReportQuery(message) {
   if (!isAttendanceReportQuery(message)) return null
   const compact = String(message || '').replace(/\s+/g, '').toUpperCase()
   const query = productionDateRangeFromText(message)
-  const lineMatch = compact.match(/(?:产线|生产线)([ABC])|([ABC])(?:产线|生产线)/)
+  const lineMatch = compact.match(/(?:产线|生产线)\s*([ABC])|([ABC])(?:产线|生产线)/)
   const lineCode = lineMatch && (lineMatch[1] || lineMatch[2])
   if (lineCode) {
     const lines = await getBackendLines()
@@ -802,9 +1359,9 @@ async function directAttendanceReportQuery(message) {
     query.personName = person.name || ''
     query.personAccount = person.account || ''
   }
-  const accountMatch = compact.match(/(?:账号|账户|员工账号)[:：]?([A-Z0-9_-]{2,})/)
+  const accountMatch = compact.match(/(?:账号|账户|员工账号)[:：\s]*([A-Z0-9_-]{2,})/)
   if (accountMatch) query.personAccount = accountMatch[1]
-  if (/(已签到|签到中)/.test(String(message || ''))) query.attendanceStatus = 'checked_in'
+  if (/(已签到|签到完成)/.test(String(message || ''))) query.attendanceStatus = 'checked_in'
   if (/(已签退|签退完成)/.test(String(message || ''))) query.attendanceStatus = 'checked_out'
   return query
 }
@@ -821,7 +1378,7 @@ async function directWorkerWageReportQuery(message) {
   const compact = String(message || '').replace(/\s+/g, '').toUpperCase()
   const [lines, people] = await Promise.all([getBackendLines(), getBackendPeople()])
   const query = productionDateRangeFromText(message)
-  const lineMatch = compact.match(/(?:产线|生产线)([ABC])|([ABC])(?:产线|生产线)/)
+  const lineMatch = compact.match(/(?:产线|生产线)\s*([ABC])|([ABC])(?:产线|生产线)/)
   const lineCode = lineMatch && (lineMatch[1] || lineMatch[2])
   if (lineCode) {
     const line = (lines || []).find((item) => {
@@ -860,8 +1417,8 @@ async function directCoefficientReportQuery(message) {
   const query = dateQuery.scope === 'range'
     ? { startDate: dateQuery.startDate, endDate: dateQuery.endDate }
     : { workDate: dateQuery.workDate }
-  const lineMatch = compact.match(/(?:产线|生产线)?([ABC])(?:产线|生产线)/)
-  const lineCode = lineMatch && lineMatch[1]
+  const lineMatch = compact.match(/(?:产线|生产线)\s*([ABC])|([ABC])(?:产线|生产线)/)
+  const lineCode = lineMatch && (lineMatch[1] || lineMatch[2])
   if (lineCode) {
     const line = (lines || []).find((item) => {
       const code = String(item.code || '').toUpperCase()
@@ -877,14 +1434,74 @@ async function directCoefficientReportQuery(message) {
     .sort((left, right) => String(right.name).length - String(left.name).length)
     .find((person) => compact.includes(String(person.name).toUpperCase()))
   if (matchedPerson) query.personName = matchedPerson.name
-  const accountMatch = compact.match(/(?:账号|账户|员工账号)[：: ]*([A-Z0-9_-]{3,})/)
+  const accountMatch = compact.match(/(?:账号|账户|员工账号)[:：\s]*([A-Z0-9_-]{3,})/)
   if (accountMatch) query.personAccount = accountMatch[1]
-  return query
+  return { ...query, peopleSnapshot: candidates }
+}
+
+function hasInlineReport(reply) {
+  return !!(
+    reply.productionReport
+    || reply.productionPlanReport
+    || reply.attendanceReport
+    || reply.defectReport
+    || reply.payrollReport
+    || reply.workerWageReport
+    || reply.shiftProfitLossReport
+    || reply.personalWageReport
+    || reply.coefficientReport
+    || reply.auditReport
+    || reply.shiftSettlementReport
+    || reply.materialIssueReport
+    || reply.warehouseReceiptReport
+    || (Array.isArray(reply.cards) && reply.cards.length)
+  )
+}
+
+async function hydrateInlineReportAction(reply, requestText) {
+  const action = reply && reply.uiAction
+  if (!action || action.name !== 'open_report_dialogs') return reply
+
+  const reports = new Set(Array.isArray(action.arguments && action.arguments.reports)
+    ? action.arguments.reports.map((item) => String(item))
+    : [])
+  if (isProductionReportQuery(requestText)) reports.add('production_summary')
+  if (isWorkerWageReportQuery(requestText)) reports.add('payroll_report')
+  const productionDateQuery = productionDateRangeFromText(requestText)
+
+  const requests = []
+  if (reports.has('production_summary') && !reply.productionReport) {
+    requests.push((async () => {
+      const query = await directProductionReportQuery(requestText) || productionDateQuery
+      const report = await getCompleteProductionReport(query)
+      report.requested_line_id = query.lineId || null
+      report.requested_line_name = query.requestedLineName || ''
+      reply.productionReport = report
+    })())
+  }
+  if (reports.has('payroll_report') && !reply.workerWageReport && !reply.payrollReport) {
+    requests.push((async () => {
+      const query = await directWorkerWageReportQuery(requestText) || productionDateRangeFromText(requestText)
+      reply.workerWageReport = await getBackendWorkerWageReport(query)
+    })())
+  }
+
+  await Promise.all(requests)
+  reply.uiAction = null
+  if (hasInlineReport(reply)) reply.text = '报表已在当前对话中生成。'
+  return reply
 }
 
 async function send(preset, agentOptions = {}) {
   const text = promptText(preset) || promptText(inputText.value)
-  if (!text || sending.value) return
+  if (!text) return
+  if (!agentOptions.resumeTaskId && !agentOptions.confirmedAction && isDirectCheckinRequest(text)) {
+    inputText.value = ''
+    openLineCheckinPicker()
+    return
+  }
+  const sendId = ++latestSendId
+  detachPreviousTasks()
   inputText.value = ''
   sending.value = true
 
@@ -892,11 +1509,13 @@ async function send(preset, agentOptions = {}) {
     createConversation()
   }
   const convId = chatState.currentId
+  const requestText = buildContextualPrompt(text, convId, agentOptions)
 
   appendMessage(convId, {
     id: 'm' + Date.now(),
     role: 'user',
     content: text,
+    backendContent: requestText !== text ? requestText : '',
     createdAt: Date.now()
   })
   scrollToBottom()
@@ -914,6 +1533,22 @@ async function send(preset, agentOptions = {}) {
   scrollToBottom()
 
   try {
+    const shouldOpenProductReceipt = !agentOptions.resumeTaskId
+      && !agentOptions.confirmedAction
+      && isManagement.value
+      && isOpenProductReceiptRequest(text)
+    if (shouldOpenProductReceipt) {
+      updateMessage(convId, aiId, {
+        status: 'done',
+        content: '已打开产品入库。',
+        backend: true
+      })
+      persist()
+      if (sendId === latestSendId) {
+        setTimeout(() => uni.navigateTo({ url: '/agent/pages/product-receipts/product-receipts' }), 120)
+      }
+      return
+    }
     const shouldOpenProductionPlan = !agentOptions.resumeTaskId
       && !agentOptions.confirmedAction
       && isManagement.value
@@ -925,11 +1560,29 @@ async function send(preset, agentOptions = {}) {
         backend: true
       })
       persist()
-      setTimeout(() => uni.navigateTo({ url: '/agent/pages/production-batch/production-batch' }), 120)
+      if (sendId === latestSendId) {
+        setTimeout(() => uni.navigateTo({ url: '/agent/pages/production-plan-release/production-plan-release' }), 120)
+      }
+      return
+    }
+    const shouldOpenShiftProfitLoss = !agentOptions.resumeTaskId
+      && !agentOptions.confirmedAction
+      && isManagement.value
+      && isOpenShiftProfitLossRequest(text)
+    if (shouldOpenShiftProfitLoss) {
+      const dates = profitLossDateParams(text)
+      const report = await getBackendShiftProfitLoss(dates)
+      updateMessage(convId, aiId, {
+        status: 'done',
+        content: '已生成班次盈亏表。',
+        backend: true,
+        shiftProfitLossReport: report
+      })
+      persist()
       return
     }
     const planQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
-      ? await directProductionPlanReportQuery(text)
+      ? await directProductionPlanReportQuery(requestText)
       : null
     if (planQuery) {
       const report = await getBackendProductionPlanReport(planQuery)
@@ -943,7 +1596,7 @@ async function send(preset, agentOptions = {}) {
       return
     }
     const attendanceQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
-      ? await directAttendanceReportQuery(text)
+      ? await directAttendanceReportQuery(requestText)
       : null
     if (attendanceQuery) {
       const report = await getBackendAttendanceReport(attendanceQuery)
@@ -956,11 +1609,41 @@ async function send(preset, agentOptions = {}) {
       persist()
       return
     }
+    const defectReport = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
+      ? await directDefectReportQuery(requestText)
+      : null
+    if (defectReport) {
+      updateMessage(convId, aiId, {
+        status: 'done',
+        content: '已生成不良品明细和汇总表。',
+        backend: true,
+        defectReport
+      })
+      persist()
+      return
+    }
     const coefficientQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
-      ? await directCoefficientReportQuery(text)
+      ? await directCoefficientReportQuery(requestText)
       : null
     if (coefficientQuery) {
-      const report = await getBackendPeopleCoefficients(coefficientQuery)
+      const { peopleSnapshot, ...reportQuery } = coefficientQuery
+      const report = await getBackendPeopleCoefficients(reportQuery)
+      if (Array.isArray(peopleSnapshot) && Array.isArray(report?.records)) {
+        const peopleById = new Map(peopleSnapshot.map((person) => [String(person?.id), person]))
+        report.records = report.records.map((row) => {
+          const person = peopleById.get(String(row.person_id))
+          return {
+            ...row,
+            workstation_name: row.workstation_name
+              || row.workstation
+              || person?.workstation_name
+              || person?.workstation
+              || person?.default_workstation_name
+              || person?.default_workstation
+              || '--'
+          }
+        })
+      }
       updateMessage(convId, aiId, {
         status: 'done',
         content: '已生成工资系数表。',
@@ -971,13 +1654,13 @@ async function send(preset, agentOptions = {}) {
       return
     }
     const workerWageQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
-      ? await directWorkerWageReportQuery(text)
+      ? await directWorkerWageReportQuery(requestText)
       : null
     if (workerWageQuery) {
       const report = await getBackendWorkerWageReport(workerWageQuery)
       updateMessage(convId, aiId, {
         status: 'done',
-        content: '已生成工人工资明细表。',
+        content: '已生成计件工资明细表。',
         backend: true,
         workerWageReport: report
       })
@@ -985,10 +1668,10 @@ async function send(preset, agentOptions = {}) {
       return
     }
     const productionQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
-      ? await directProductionReportQuery(text)
+      ? await directProductionReportQuery(requestText)
       : null
     if (productionQuery) {
-      const report = await getBackendProductionReport(productionQuery)
+      const report = await getCompleteProductionReport(productionQuery)
       report.requested_line_id = productionQuery.lineId || null
       report.requested_line_name = productionQuery.requestedLineName || ''
       updateMessage(convId, aiId, {
@@ -1020,15 +1703,24 @@ async function send(preset, agentOptions = {}) {
     taskOptions.onTaskUpdate = (snapshot) => {
       if (!snapshot) return
       const status = String(snapshot.status || 'running')
+      const currentAssistantMessage = chatState.conversations
+        .find((item) => item.id === convId)
+        ?.messages.find((message) => message.id === aiId)
+      // Keep the task id even when a backend snapshot uses task_id or omits it.
+      const taskId = snapshot.public_id
+        || snapshot.task_id
+        || currentAssistantMessage?.taskId
+        || agentOptions.resumeTaskId
+        || null
       updateMessage(convId, aiId, {
         status: ['waiting_input', 'waiting_confirmation', 'paused', 'completed', 'failed', 'cancelled'].includes(status)
           ? 'streaming'
           : 'thinking',
-        taskId: snapshot.public_id || null,
+        taskId,
         taskStatus: status
       })
       persist()
-      scrollToBottom()
+      if (sendId === latestSendId) scrollToBottom()
     }
     taskOptions.onTaskEvent = (event) => {
       if (!event) return
@@ -1051,8 +1743,18 @@ async function send(preset, agentOptions = {}) {
     ) {
       taskOptions.location = await requestAgentLocation()
     }
-    const reply = await sendAgentMessage(text, taskOptions)
+    const reply = await sendAgentMessage(requestText, taskOptions)
+    await normalizeRangeProductionReply(reply, requestText)
+    await hydrateInlineReportAction(reply, requestText)
     if (currentConversation && reply.conversationId) currentConversation.backendConversationId = reply.conversationId
+    // The realtime callback can receive the task id before the final response.
+    // Keep that id when the response omits it so confirmation can resume the
+    // existing task instead of starting a new one.
+    const currentAssistantMessage = chatState.conversations
+      .find((item) => item.id === convId)
+      ?.messages.find((message) => message.id === aiId)
+    const replyTaskId = reply.taskId || currentAssistantMessage?.taskId || null
+    const replyTaskStatus = reply.taskStatus || currentAssistantMessage?.taskStatus || null
     const coefficientUpdateSucceeded = agentOptions.confirmedAction?.tool_name === 'person_coefficient_update'
       && (reply.toolCalls || []).some((call) => (
         call && call.name === 'person_coefficient_update'
@@ -1075,6 +1777,7 @@ async function send(preset, agentOptions = {}) {
       defectReport: reply.defectReport || null,
       payrollReport: reply.payrollReport || null,
       workerWageReport: reply.workerWageReport || null,
+      shiftProfitLossReport: reply.shiftProfitLossReport || null,
       personalWageReport: reply.personalWageReport || null,
       coefficientReport: reply.coefficientReport || null,
       auditReport: reply.auditReport || null,
@@ -1084,13 +1787,15 @@ async function send(preset, agentOptions = {}) {
       retrievedContext: reply.retrievedContext || [],
       sources: reply.sources || [],
       pendingConfirmation: reply.pendingConfirmation || null,
-      taskId: reply.taskId || null,
-      taskStatus: reply.taskStatus || null,
+      taskId: replyTaskId,
+      taskStatus: replyTaskStatus,
       uiAction: reply.uiAction || null,
       taskEvents: reply.taskEvents || []
     })
     persist()
-    if (reply.uiAction) handleUiAction(reply.uiAction)
+    if (reply.uiAction && reply.uiAction.name !== 'open_report_dialogs' && sendId === latestSendId) {
+      handleUiAction(reply.uiAction)
+    }
   } catch (e) {
     updateMessage(convId, aiId, {
       status: 'done',
@@ -1098,21 +1803,33 @@ async function send(preset, agentOptions = {}) {
     })
     persist()
   } finally {
-    sending.value = false
-    scrollToBottom()
+    if (sendId === latestSendId) {
+      sending.value = false
+      scrollToBottom()
+    }
   }
 }
 
 function handleUiAction(action) {
   if (!action || !action.name) return
+  if (action.name === 'open_report_dialogs') return
   const tab = action.arguments && (action.arguments.tab || action.arguments.page)
+  // 班次盈亏是对话内报表，不跳转到独立页面。
+  if (tab === 'shift_profit_loss' || tab === 'shift-profit-loss') {
+    send('查看今天的班次盈亏')
+    return
+  }
   const managementPages = {
     'line-shift-settings': '/agent/pages/line-settings/line-settings',
     'people-management': '/agent/pages/users/users',
     'person-registration': '/agent/pages/person-entry/person-entry',
-    'production-plans': '/agent/pages/production-batch/production-batch',
+    'production-plans': '/agent/pages/production-plan-release/production-plan-release',
+    'adjustment-order': '/agent/pages/adjustment-order/adjustment-order',
+    'adjustment_order': '/agent/pages/adjustment-order/adjustment-order',
     'product-import': '/agent/pages/product-management/product-management',
     'product-management': '/agent/pages/product-management/product-management',
+    'product_receipt': '/agent/pages/product-receipts/product-receipts',
+    'product-receipt': '/agent/pages/product-receipts/product-receipts',
     'payroll-rules': '/agent/pages/wage-settings/wage-settings',
     'defects': '/agent/pages/defects/defects',
     'warehouse-receipts': '/agent/pages/warehouse-receipts/warehouse-receipts',
@@ -1123,18 +1840,6 @@ function handleUiAction(action) {
   let url = ''
   if (action.name === 'open_interface_settings') url = '/agent/pages/api-settings/api-settings'
   if (action.name === 'open_emergency_production_plan_dialog') url = '/agent/pages/production-plan/production-plan'
-  if (action.name === 'open_report_dialogs') {
-    const reports = Array.isArray(action.arguments && action.arguments.reports)
-      ? action.arguments.reports
-      : []
-    if (reports.length === 1 && reports[0] === 'production_summary') {
-      url = '/agent/pages/production-report/production-report'
-    } else if (reports.length === 1 && reports[0] === 'payroll_report') {
-      url = '/agent/pages/payroll-report/payroll-report'
-    } else {
-      url = '/agent/pages/report-more/report-more'
-    }
-  }
   if (action.name === 'open_management_dialog') url = managementPages[tab] || ''
   if (!url) return
   uni.navigateTo({ url })
@@ -1147,9 +1852,11 @@ function reply0(convId, msgId) {
   return m ? m.content : ''
 }
 
-function newChat() {
-  createConversation()
-  scrollToBottom()
+function copyMessageToInput(message) {
+  const content = promptText(message && message.content)
+  if (!content) return
+  inputText.value = content
+  uni.showToast({ title: '已复制到对话框', icon: 'none' })
 }
 
 function openDrawer() {
@@ -1169,7 +1876,7 @@ function onDrawerSelect(id) {
 
 function onDrawerRemove(id) {
   uni.showModal({
-    title: '删除对话',
+    title: '鍒犻櫎瀵硅瘽',
     content: '删除后无法恢复，确认删除？',
     success: (res) => {
       if (res.confirm) {
@@ -1184,8 +1891,20 @@ function onTabTap(tabId, tabPrompt, i) {
   activeTab.value = i
   const id = typeof tabId === 'string' || typeof tabId === 'number' ? String(tabId) : ''
   const prompt = promptText(tabPrompt)
+  if (id === 'attendance_check_in') {
+    openLineCheckinPicker()
+    return
+  }
   if (id === 'more') {
     uni.navigateTo({ url: '/agent/pages/report-more/report-more' })
+    return
+  }
+  if (id === 'adjustment_order') {
+    uni.navigateTo({ url: '/agent/pages/adjustment-order/adjustment-order' })
+    return
+  }
+  if (id === 'shift_profit_loss') {
+    send(prompt || '查看今天的班次盈亏')
     return
   }
   if (id === 'defects') {
@@ -1206,15 +1925,18 @@ function onTabTap(tabId, tabPrompt, i) {
 
 function confirmModification(message) {
   const pending = message && message.pendingConfirmation
-  if (!pending || sending.value) return
+  if (!pending) return
+  const taskId = message.taskId || null
+  const confirmedAction = {
+    tool_name: pending.tool_name || pending.toolName,
+    arguments: pending.arguments || {}
+  }
   message.pendingConfirmation = null
-  send(pending.action_label || '确认修改', {
-    resumeTaskId: message.taskId || null,
+  persist()
+  send(pending.action_label || pending.actionLabel || '纭淇敼', {
+    resumeTaskId: taskId,
     allowDbWrite: true,
-    confirmedAction: {
-      tool_name: pending.tool_name,
-      arguments: pending.arguments || {}
-    }
+    confirmedAction
   })
 }
 
@@ -1304,7 +2026,7 @@ function getRuntimeAppId(wxApi) {
   try {
     const account = wxApi.getAccountInfoSync && wxApi.getAccountInfoSync()
     return account && account.miniProgram && account.miniProgram.appId
-      ? '运行 AppID: ' + account.miniProgram.appId
+      ? '杩愯 AppID: ' + account.miniProgram.appId
       : ''
   } catch (error) {
     return ''
@@ -1323,7 +2045,7 @@ async function startRecord() {
   if (!voiceSupported || !recognizer) {
     uni.showModal({
       title: '语音识别不可用',
-      content: voiceSupportMessage || '请使用微信真机预览并允许麦克风权限',
+      content: voiceSupportMessage || '请使用微信真机预览并允许麦克风权限。',
       showCancel: false
     })
     return
@@ -1381,7 +2103,6 @@ function stopRecord() {
 }
 
 .nav {
-  box-sizing: content-box;
   background: #ffffff;
   border-bottom: 1rpx solid #f0f1f3;
   display: flex;
@@ -1400,14 +2121,6 @@ function stopRecord() {
 
 .nav-actions {
   width: 192rpx;
-  height: 96rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.nav-action {
-  width: 80rpx;
   height: 96rpx;
   display: flex;
   align-items: center;
@@ -1435,18 +2148,14 @@ function stopRecord() {
   font-weight: 500;
   color: #1a1a1a;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.new-icon {
-  width: 34rpx;
-  height: 34rpx;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
 }
 
 .settlement-notice { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; margin: 10rpx 20rpx 0; padding: 14rpx 18rpx; border-radius: 10rpx; background: #eef8f6; color: #145f59; }
+.notice-attendance_late, .notice-attendance_no_check_out { background: #fff7e6; color: #8a5400; }
+.notice-registration { background: #eef4ff; color: #2456a6; }
 .notice-copy { display: flex; flex-direction: column; min-width: 0; }
-.notice-title { font-size: 23rpx; font-weight: 600; }
+.notice-title { font-size: 23rpx; font-weight: 600; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .notice-sub { margin-top: 4rpx; font-size: 20rpx; color: #6f8582; }
 .notice-close, .notice-remove, .popover-close { width: 48rpx; height: 48rpx; color: #737d88; font-size: 38rpx; line-height: 44rpx; text-align: center; flex-shrink: 0; }
 .settlement-popover-mask, .settlement-detail-mask { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 24rpx; box-sizing: border-box; background: rgba(20, 29, 42, .18); }
@@ -1460,12 +2169,12 @@ function stopRecord() {
 .settlement-detail { width: 100%; max-width: 1000rpx; max-height: 82vh; padding: 24rpx 18rpx 16rpx; box-sizing: border-box; border-radius: 14rpx; background: #fff; }
 .detail-title { display: block; color: #1f2937; font-size: 28rpx; font-weight: 700; }
 .detail-sub { display: block; margin-top: 5rpx; color: #8b949e; font-size: 20rpx; font-weight: 400; }
+.detail-period { margin-top: 14rpx; color: #56616f; font-size: 21rpx; line-height: 1.5; }
 .detail-table-wrap { width: 100%; max-height: 62vh; margin-top: 18rpx; border: 1rpx solid #e7eaee; border-radius: 8rpx; }
-.detail-table { min-width: 1500rpx; }
-.detail-row { display: grid; grid-template-columns: 130rpx 100rpx 190rpx 190rpx 170rpx 170rpx 110rpx 120rpx 140rpx 120rpx; min-height: 68rpx; border-bottom: 1rpx solid #edf0f2; }
-.detail-row text { display: flex; align-items: center; padding: 10rpx; box-sizing: border-box; color: #4e5969; font-size: 19rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail-table { min-width: 1770rpx; }
+.detail-row { display: grid; grid-template-columns: 110rpx 220rpx 110rpx 190rpx 190rpx 110rpx 110rpx 120rpx 140rpx 190rpx 140rpx; min-height: 68rpx; border-bottom: 1rpx solid #edf0f2; }
+.detail-row text { display: flex; align-items: center; min-width: 0; padding: 10rpx; box-sizing: border-box; color: #4e5969; font-size: 19rpx; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .detail-row-head text { background: #f6f7f9; color: #1f2937; font-weight: 600; }
-.detail-foot { display: flex; justify-content: space-between; margin-top: 12rpx; color: #89929c; font-size: 19rpx; }
 
 .scan-icon {
   width: 42rpx;
@@ -1578,7 +2287,6 @@ function stopRecord() {
   border-top: 1rpx solid #f0f1f3;
   padding: 18rpx 24rpx;
   padding-bottom: calc(env(safe-area-inset-bottom) + 22rpx);
-  padding-bottom: calc(var(--agent-safe-area-bottom, 0px) + 22rpx);
   flex-shrink: 0;
 }
 
@@ -1744,3 +2452,4 @@ function stopRecord() {
   margin-top: 16rpx;
 }
 </style>
+

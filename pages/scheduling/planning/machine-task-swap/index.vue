@@ -51,8 +51,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { machineScheduleApi } from '../../../../api/scheduling/machineSchedule'
-import { schedulingDashboardApi } from '../../../../api/scheduling/dashboard'
+import { machineScheduleApi } from '../../api/scheduling/machineSchedule'
+import { schedulingDashboardApi } from '../../api/scheduling/dashboard'
 import { authGuard } from '../../../../router/guard'
 import { useToast } from '../../../../hooks/useToast'
 

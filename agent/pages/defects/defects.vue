@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess" :style="safeAreaStyle">
+  <view class="page" v-if="canAccess">
     <view class="head">
       <view>
         <view class="title">不良品采集</view>
@@ -38,6 +38,7 @@
           <view v-if="isManagement && table.total > 0" class="record-action" @tap="writeOffAll(table.records)">全部销核</view>
         </view>
         <view class="record record-head"><text>产线</text><text>种类</text><text>数量</text><text>销核</text></view>
+        <view v-if="!table.records.length" class="record record-empty"><text>暂无不良品记录</text></view>
         <view class="record" v-for="group in table.records" :key="group.key">
           <text class="record-cell">{{ group.lineName }}</text>
           <text class="record-cell">{{ group.categoryName }}</text>
@@ -68,14 +69,12 @@
 import { ref, computed } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
-import { getBackendBootstrap, getBackendLines, getBackendDefectCategories, getBackendDefects, createBackendDefect, writeOffBackendDefect } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
+import { getBackendLines, getBackendDefectCategories, getBackendDefects, createBackendDefect, writeOffBackendDefect } from '../../api/agentback'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
 const canAccess = computed(() => !!user)
-const isManagement = computed(() => !!(user && ['admin', 'administrator', 'system_admin', 'manager'].includes(user.role)))
+const isManagement = computed(() => !!(user && ['admin', 'administrator', 'system_admin', 'manager', 'planner'].includes(user.role)))
 const lines = ref([])
 const categories = ref([])
 const records = ref([])
@@ -92,17 +91,16 @@ const visibleRecords = computed(() => isManagement.value
   ? records.value.filter((record) => record.kind === kindValues[kindIndex.value])
   : records.value)
 const openCount = computed(() => visibleRecords.value.filter((record) => remaining(record) > 0).length)
-const incomingReasons = ['压伤', '划伤', '掉漆', '原材不良', '其他']
+const standardReasons = ['压伤', '划伤', '掉漆', '原材不良', '其他']
 const defectTables = computed(() => ['processing', 'incoming'].map((kind) => {
   const title = kind === 'incoming' ? '来件不良品' : '加工不良品'
   const sourceRecords = records.value.filter((record) => record.kind === kind)
   const tableLines = isManagement.value ? lines.value : (selectedLine.value ? [selectedLine.value] : [])
-  const names = kind === 'incoming'
-    ? [...new Set([...incomingReasons, ...sourceRecords.map((record) => record.category_name || categoryName(record.category_id))])]
-    : [...new Set([
-      ...categories.value.filter((category) => category.kind === kind).map((category) => category.name),
-      ...sourceRecords.map((record) => record.category_name || categoryName(record.category_id))
-    ])]
+  const names = [...new Set([
+    ...standardReasons,
+    ...categories.value.filter((category) => category.kind === kind).map((category) => category.name),
+    ...sourceRecords.map((record) => record.category_name || categoryName(record.category_id))
+  ])]
   const grouped = tableLines.flatMap((line) => names.map((name) => {
     const matching = sourceRecords.filter((record) => Number(record.line_id) === Number(line.id)
       && (record.category_name || categoryName(record.category_id)) === name)
@@ -130,23 +128,40 @@ onLoad((options = {}) => { if (options.kind === 'processing') kindIndex.value = 
 onShow(async () => { if (!canAccess.value) return uni.navigateBack(); await loadData() })
 
 async function loadData() {
-  try {
-    const [lineList, categoryList] = await Promise.all([
-      isManagement.value ? getBackendBootstrap().then((result) => result.lines || []) : getBackendLines(),
-      getBackendDefectCategories()
-    ])
-    lines.value = (lineList || []).filter((item) => item.status !== 'inactive')
-    categories.value = categoryList || []
+  const lineId = isManagement.value
+    ? undefined
+    : (selectedLine.value && selectedLine.value.id) || user.lineId || -1
+  const results = await Promise.allSettled([
+    getBackendLines(),
+    getBackendDefectCategories(),
+    getBackendDefects({ lineId, recordedDate: todayDate() })
+  ])
+  const errors = []
+
+  if (results[0].status === 'fulfilled') {
+    const previousLineId = selectedLine.value && selectedLine.value.id
+    lines.value = (results[0].value || []).filter((item) => item.status !== 'inactive')
     if (!isManagement.value && user.lineId != null) {
       const ownIndex = lines.value.findIndex((line) => Number(line.id) === Number(user.lineId))
       if (ownIndex >= 0) lineIndex.value = ownIndex
+    } else if (previousLineId != null) {
+      const selectedIndex = lines.value.findIndex((line) => Number(line.id) === Number(previousLineId))
+      if (selectedIndex >= 0) lineIndex.value = selectedIndex
     }
     lineIndex.value = Math.min(lineIndex.value, Math.max(lines.value.length - 1, 0))
-    records.value = await getBackendDefects({
-      lineId: isManagement.value ? undefined : (selectedLine.value && selectedLine.value.id) || -1,
-      recordedDate: todayDate(),
-    })
-  } catch (error) { uni.showToast({ title: error.message || '不良品数据加载失败', icon: 'none' }) }
+  } else {
+    errors.push(results[0].reason)
+  }
+
+  if (results[1].status === 'fulfilled') categories.value = results[1].value || []
+  else errors.push(results[1].reason)
+
+  if (results[2].status === 'fulfilled') records.value = results[2].value || []
+  else errors.push(results[2].reason)
+
+  if (errors.length) {
+    uni.showToast({ title: errors[0].message || '不良品数据加载失败', icon: 'none' })
+  }
 }
 
 function todayDate() {
@@ -217,7 +232,7 @@ function formatTime(value) { return value ? String(value).replace('T', ' ').slic
 </script>
 
 <style>
-.page { min-height: 100vh; background: #f5f6f8; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; }
+.page { min-height: 100vh; background: #f5f6f8; padding: 24rpx 20rpx 48rpx; box-sizing: border-box; }
 .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .sub { margin-top: 8rpx; color: #8c959f; font-size: 23rpx; }
@@ -242,8 +257,9 @@ function formatTime(value) { return value ? String(value).replace('T', ' ').slic
 .record { display: flex; justify-content: space-between; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f0f1f3; }
 .defect-section { overflow-x: auto; }
 .defect-section .record { display: grid; grid-template-columns: 150rpx 220rpx 120rpx 130rpx; min-width: 650rpx; gap: 8rpx; justify-content: initial; }
-.defect-section .record-cell, .defect-section .record-head text, .defect-section .record-total text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.defect-section .record-cell, .defect-section .record-head text, .defect-section .record-total text { min-width: 0; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .defect-section .record-head, .defect-section .record-total { background: #f7f8fa; font-size: 22rpx; font-weight: 600; }
+.defect-section .record-empty { display: block; min-width: 650rpx; color: #8c959f; font-size: 23rpx; text-align: center; }
 .defect-section .record-head text, .defect-section .record-total text { padding: 10rpx 4rpx; }
 .defect-section .record-total { color: #1f2329; }
 .record:last-child { border-bottom: 0; }

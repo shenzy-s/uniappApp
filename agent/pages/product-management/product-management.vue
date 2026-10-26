@@ -1,15 +1,10 @@
 <template>
-  <view class="page" v-if="canAccess" :style="safeAreaStyle">
-    <view class="head">
-      <view>
-        <view class="title">产品管理</view>
-        <view class="sub">新增产品后自动生成条形码，可在产品列表中查看、下载或删除</view>
-      </view>
-      <view class="refresh" @tap="exportProducts">{{ exporting ? '导出中' : '导出' }}</view>
-    </view>
-
+  <view class="page" v-if="canAccess">
     <view class="section">
-      <view class="section-title">新增产品</view>
+      <view class="section-head">
+        <view class="section-title">新增产品</view>
+        <view class="refresh" @tap="exportProducts">{{ exporting ? '导出中' : '导出' }}</view>
+      </view>
       <input class="input" v-model="form.code" placeholder="产品编号" />
       <input class="input" v-model="form.name" placeholder="产品名称" />
       <input class="input" v-model="form.drawingNo" placeholder="规格或图号（可选）" />
@@ -23,7 +18,7 @@
       <view v-for="product in products" :key="product.id" class="product-row">
         <view class="product-main">
           <view class="product-name">{{ product.name }}</view>
-          <view class="meta">{{ product.code }} · 单价 {{ product.labor_piece_rate || product.piece_price || 0 }}</view>
+          <view class="meta">{{ product.code }} · 单价 {{ formatMoney(product.labor_piece_rate || product.piece_price) }}</view>
           <view class="payload">产品码内容：{{ product.barcode_payload }}</view>
           <view class="product-actions">
             <view class="action" @tap="toggleProductStatus(product)">{{ product.status === 'active' ? '停用' : '启用' }}</view>
@@ -56,12 +51,10 @@ import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { getBackendProducts, createBackendProduct, deleteBackendProduct, updateBackendProduct, downloadBackendProductBarcodes } from '../../api/agentback'
 import { getBackendApiBaseUrl } from '../../api/config'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
-const canAccess = computed(() => !!(user && ['admin', 'administrator', 'system_admin', 'manager'].includes(user.role)))
+const canAccess = computed(() => !!(user && ['admin', 'administrator', 'system_admin', 'manager', 'planner'].includes(user.role)))
 const products = ref([])
 const saving = ref(false)
 const exporting = ref(false)
@@ -112,6 +105,11 @@ function numberValue(value, allowEmpty = false) {
   if (!text && allowEmpty) return null
   const number = Number(text)
   return Number.isFinite(number) && number >= 0 ? number : undefined
+}
+
+function formatMoney(value) {
+  const number = Number(value || 0)
+  return Number.isFinite(number) ? number.toFixed(2) : '0.00'
 }
 
 async function createProduct() {
@@ -198,12 +196,14 @@ function saveBarcode(product) {
 </script>
 
 <style>
-.page { min-height: 100vh; background: #f5f6f8; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; }
+.page { min-height: 100vh; background: #f5f6f8; padding: 24rpx 20rpx 48rpx; box-sizing: border-box; }
 .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .sub { max-width: 560rpx; margin-top: 8rpx; color: #8c959f; font-size: 22rpx; line-height: 1.45; }
 .refresh { color: #4d6bfe; font-size: 25rpx; padding: 12rpx; }
 .section { background: #fff; border-radius: 14rpx; padding: 24rpx; margin-bottom: 18rpx; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.section-head .section-title { margin-bottom: 0; }
 .section-title { color: #1f2329; font-size: 29rpx; font-weight: 700; margin-bottom: 18rpx; }
 .input { height: 72rpx; line-height: 72rpx; border-radius: 10rpx; background: #f5f6f8; color: #1f2329; font-size: 25rpx; padding: 0 16rpx; box-sizing: border-box; margin-bottom: 12rpx; }
 .two-fields { display: flex; gap: 12rpx; }
