@@ -68,9 +68,9 @@
               <text class="meta-label">模具</text>
               <text class="meta-value">{{ order.moldCode || '-' }}</text>
             </view>
-            <view :class="isOverdue(order) ? 'hero-meta-item overdue' : 'hero-meta-item'">
+            <view :class="isOverdue(order) ? 'hero-meta-item overdue' : (isPlanDelayed(order) ? 'hero-meta-item delayed' : 'hero-meta-item')">
               <text class="meta-label">计划结束</text>
-              <text class="meta-value">{{ formatDateTime(order.endTime) }}</text>
+              <text class="meta-value">{{ formatDateTime(order.endTime) }}{{ isPlanDelayed(order) && !isOverdue(order) ? ` · 延期${formatDelayDuration(order.planDelayHours)}` : '' }}</text>
             </view>
           </view>
         </view>
@@ -365,7 +365,11 @@ function normalizeOrderRow(row = {}) {
     isSharedMaterialOrder,
     sharedMaterialLabel: normalizeText(row.sharedMaterialLabel ?? row.shared_material_label) || (isSharedMaterialOrder ? '共料板' : '独料板'),
     isOutsourced,
-    outsourceId
+    outsourceId,
+    isDelayed: (row.isDelayed ?? row.is_delayed) === true,
+    planDelayHours: Number.isFinite(Number(row.plan_delay_hours ?? row.planDelayHours)) ? Number(row.plan_delay_hours ?? row.planDelayHours) : 0,
+    planDelayDays: Number.isFinite(Number(row.plan_delay_days ?? row.planDelayDays)) ? Number(row.plan_delay_days ?? row.planDelayDays) : 0,
+    planEndAt: row.plan_end_at ?? row.planEndAt ?? null
   }
 }
 
@@ -456,6 +460,21 @@ function isOverdue(row) {
   const endDate = toDate(row.endTime)
   if (!endDate) return false
   return !isCompletedStatus(statusState(row)) && endDate.getTime() < Date.now()
+}
+
+// 延期（非逾期）：计划起点未超交期，但计划完成时间晚于交期（还可抢）。
+function isPlanDelayed(row) {
+  if (isOverdue(row)) return false
+  if (row.isDelayed === true) return true
+  return Number(row.planDelayHours) > 0
+}
+
+// 计划延期时长：不足 1 天用小时，否则用天。
+function formatDelayDuration(hours) {
+  const hourValue = Number(hours)
+  if (!Number.isFinite(hourValue) || hourValue <= 0) return ''
+  if (hourValue < 24) return `${Math.round(hourValue * 10) / 10}h`
+  return `${Math.round((hourValue / 24) * 10) / 10}天`
 }
 
 function statusTagType(status) {
@@ -931,6 +950,11 @@ onShow(() => {
   border-color: #fecaca;
   background: #fff7f7;
 }
+/* 延期（计划完成晚于交期但可抢）：橙色，低于逾期的红色 */
+.hero-meta-item.delayed {
+  border-color: #ffd591;
+  background: #fffbf2;
+}
 .meta-label,
 .meta-value {
   display: block;
@@ -949,6 +973,9 @@ onShow(() => {
 }
 .hero-meta-item.overdue .meta-value {
   color: #dc2626;
+}
+.hero-meta-item.delayed .meta-value {
+  color: #d46b08;
 }
 .section-head {
   margin-bottom: 20rpx;

@@ -85,13 +85,13 @@
               <view
                 v-for="(item, index) in group.rows"
                 :key="orderKey(item, index)"
-                :class="isOverdue(item) ? 'option-card overdue' : 'option-card'"
+                :class="isOverdue(item) ? 'option-card overdue' : (isPlanDelayed(item) ? 'option-card delayed' : 'option-card')"
                 @click="openOrderDetail(item)"
               >
               <view class="option-head">
                 <view class="option-title-block">
                   <text class="option-title">{{ item.gongdanId || item.reference || '-' }}</text>
-                  <view class="option-subtitle-row"><text>零件：{{ item.partCode || '-' }}</text><text>工序：{{ item.processName || '-' }}</text><text v-if="isOverdue(item) || item.isDelayed" class="delay-tag">延期</text></view>
+                  <view class="option-subtitle-row"><text>零件：{{ item.partCode || '-' }}</text><text>工序：{{ item.processName || '-' }}</text><text v-if="isOverdue(item)" class="delay-tag overdue-tag">逾期</text><text v-else-if="isPlanDelayed(item)" class="delay-tag delayed-tag">延期{{ formatDelayDuration(item.planDelayHours) }}</text></view>
                 </view>
                 <view :class="displayStatusClass(item)">
                   <view class="status-dot"></view>
@@ -575,6 +575,11 @@ function normalizeOrderRow(row = {}) {
     actualEnd: row.actualEnd ?? row.actual_end ?? null,
     isOverdue: (row.isOverdue ?? row.is_overdue) === true,
     isDelayed: (row.isDelayed ?? row.is_delayed) === true,
+    // 计划延期时长/计划完成时间：后端 reports_service.get_dashboard_orders 新增字段，
+    // 用于在卡片上区分「逾期」（计划起点已超交期）与「延期」（计划完成晚于交期但可抢）。
+    planDelayHours: Number.isFinite(Number(row.plan_delay_hours ?? row.planDelayHours)) ? Number(row.plan_delay_hours ?? row.planDelayHours) : 0,
+    planDelayDays: Number.isFinite(Number(row.plan_delay_days ?? row.planDelayDays)) ? Number(row.plan_delay_days ?? row.planDelayDays) : 0,
+    planEndAt: row.plan_end_at ?? row.planEndAt ?? null,
     futureScheduled: Boolean(row.futureScheduled ?? row.future_scheduled),
     startBlocked: Boolean(row.startBlocked ?? row.start_blocked),
     startBlockReason: normalizeText(row.startBlockReason ?? row.start_block_reason),
@@ -615,6 +620,19 @@ function formatDateOnly(value) {
 
 function todayDateText() {
   return formatDate(Date.now(), 'YYYY-MM-DD')
+}
+
+// 计划延期时长展示：不足 1 天用小时，否则用天，避免「0.3 天」这种不直观的写法
+// （对齐 PC 端 DashboardWorkspace.formatDelayDuration 的口径）。
+function formatDelayDuration(hours) {
+  const hourValue = Number(hours)
+  if (!Number.isFinite(hourValue) || hourValue <= 0) return ''
+  if (hourValue < 24) {
+    const rounded = Math.round(hourValue * 10) / 10
+    return `${rounded}h`
+  }
+  const days = Math.round((hourValue / 24) * 10) / 10
+  return `${days}天`
 }
 
 function formatPercent(value) {
@@ -683,6 +701,14 @@ function isOverdue(row) {
   const endDate = toDate(row.endTime)
   if (!endDate) return false
   return !isCompletedStatus(statusState(row)) && endDate.getTime() < Date.now()
+}
+
+// 延期（非逾期）：计划起点未超交期，但排产计划完成时间已晚于交期（还可抢）。
+// 后端 is_delayed 字段，或计划延期时长 > 0 都算延期展示。
+function isPlanDelayed(row) {
+  if (isOverdue(row)) return false
+  if (row.isDelayed === true) return true
+  return Number(row.planDelayHours) > 0
 }
 
 function statusText(status) {
@@ -1387,6 +1413,20 @@ onShow(() => {
   width: 8rpx;
   background: #dc2626;
 }
+/* 延期（计划完成晚于交期但可抢）：橙色，低于逾期的红色 */
+.option-card.delayed {
+  border-color: #ffd591;
+  background: #fffbf2;
+}
+.option-card.delayed::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 8rpx;
+  background: #fa8c16;
+}
 .option-head,
 .option-footer {
   justify-content: space-between;
@@ -1432,6 +1472,15 @@ onShow(() => {
   font-size: 19rpx;
   font-weight: 700;
   line-height: 1.3;
+}
+/* 逾期标签：红色；延期标签：橙色，与卡片左右色条口径一致 */
+.option-subtitle-row .delay-tag.overdue-tag {
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+.option-subtitle-row .delay-tag.delayed-tag {
+  border-color: #ffd591;
+  color: #d46b08;
 }
 .status-pill {
   flex-shrink: 0;
