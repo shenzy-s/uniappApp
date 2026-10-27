@@ -7,7 +7,6 @@ function source(path) {
 }
 
 const warehouse = source('pages/warehouse/aiConversation/index.vue')
-const quality = source('pages/quality/aiConversation/index.vue')
 const finance = source('pages/finance/aiConversation/index.vue')
 const generalManager = source('pages/generalManager/aiConversation/index.vue')
 const purchaseManager = source('pages/purchase/managerAiConversation/index.vue')
@@ -48,8 +47,6 @@ test('a 52-row warehouse response is counted and rendered from the same untrunca
 })
 
 test('other reconciliation detail lists also keep unique render keys when business ids repeat or are missing', () => {
-  assert.match(quality, /`preview-\$\{reconcileDetailId\(row\) \|\| 'row'\}-\$\{index\}`/)
-  assert.match(quality, /`review-\$\{reconcileDetailId\(row\) \|\| 'row'\}-\$\{index\}`/)
   assert.match(finance, /`finance-preview-\$\{financeReconcileDetailId\(row\) \|\| 'row'\}-\$\{index\}`/)
   assert.match(finance, /`finance-review-\$\{financeReconcileDetailId\(row\) \|\| 'row'\}-\$\{index\}`/)
   assert.match(generalManager, /`gm-reconcile-\$\{generalManagerReconcileDetailId\(row\) \|\| 'row'\}-\$\{index\}`/)
@@ -61,7 +58,6 @@ test('other reconciliation detail lists also keep unique render keys when busine
 test('role preview arrays are not capped with slice or a display limit', () => {
   for (const [name, page, arrayName] of [
     ['warehouse', warehouse, 'activeReconcileDetailRows'],
-    ['quality', quality, 'activeReconcileDetailRows'],
     ['finance', finance, 'activeFinanceReconcileRows'],
     ['general manager', generalManager, 'activeGeneralManagerReconcileRows'],
     ['supplier', supplier, 'activeArchivedReconcileRows'],

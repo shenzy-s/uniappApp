@@ -15,7 +15,6 @@ const roleConsumers = [
   "../pages/supplier/residentAiConversation/index.vue",
   "../components/external-reconcile-task-panel/external-reconcile-task-panel.vue",
   "../pages/warehouse/aiConversation/index.vue",
-  "../pages/quality/aiConversation/index.vue",
   "../pages/finance/aiConversation/index.vue",
   "../pages/generalManager/aiConversation/index.vue",
 ];
@@ -128,7 +127,6 @@ test("every reconciliation role consumes the shared web-aligned chain builder", 
 
   for (const relativePath of [
     "../pages/warehouse/aiConversation/index.vue",
-    "../pages/quality/aiConversation/index.vue",
     "../pages/finance/aiConversation/index.vue",
     "../pages/generalManager/aiConversation/index.vue",
   ]) {
@@ -147,7 +145,6 @@ test("all role APIs use the formal statement-detail document-chain endpoint", ()
     "../api/supplier/residentAiConversation.js",
     "../api/processor/aiConversation.js",
     "../api/warehouse/aiConversation.js",
-    "../api/quality/aiConversation.js",
     "../api/finance/aiConversation.js",
     "../api/generalManager/aiConversation.js",
   ]) {

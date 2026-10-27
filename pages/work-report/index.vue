@@ -744,7 +744,7 @@ function optionEntryText(item) {
   if (isOverdue(item)) return '逾期工序，点击处理'
   const status = statusState(item)
   if (item.startBlockReason) return item.startBlockReason
-  if (status === 'pending_quality') return '待质检，点击进入'
+  if (status === 'pending_quality') return '待质检'
   if (['running', 'paused'].includes(status)) return '执行中，点击报工'
   if (['completed', 'closed'].includes(status)) return '已完成，点击查看'
   return '点击查看详情并操作'

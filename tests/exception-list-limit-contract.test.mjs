@@ -5,17 +5,14 @@ import { resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const read = (path) => readFileSync(resolve(root, path), 'utf8')
-const normalizeNewlines = (value) => value.replace(/\r\n/g, '\n')
 const scriptOf = (source) => source.match(/<script setup>([\s\S]*?)<\/script>/)?.[1] || ''
 
-test('root and exception-package API wrappers expose the same exception contract', () => {
-  const rootApi = read('api/quality/exception.js')
+test('exception-package API wrapper exposes the shared exception contract', () => {
   const packageApi = read('pages/exception/api/quality/exception.js')
 
-  assert.equal(normalizeNewlines(rootApi), normalizeNewlines(packageApi))
-  assert.match(rootApi, /export const EXCEPTION_LIST_LIMIT = 500/)
-  assert.match(rootApi, /async ensureQualityDispatch\(exceptionId\)/)
-  assert.match(rootApi, /\/system\/repair\/quality\/from-exception\/\$\{encodeURIComponent\(exceptionId\)\}/)
+  assert.match(packageApi, /export const EXCEPTION_LIST_LIMIT = 500/)
+  assert.match(packageApi, /async ensureQualityDispatch\(exceptionId\)/)
+  assert.match(packageApi, /\/system\/repair\/quality\/from-exception\/\$\{encodeURIComponent\(exceptionId\)\}/)
 })
 
 test('mobile exception views honor the backend list cap without pretending to paginate', () => {

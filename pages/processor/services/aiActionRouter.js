@@ -16,8 +16,6 @@ const ROUTES = Object.freeze({
   '/entrust/fulfillment/material-shipment/list': '/pages/processor/material-receipt/index',
   '/warehouse/outsource-delivery': '/pages/warehouse/outsourceDelivery/index',
   '/workflow/todo': '/pages/workflow/todo/index',
-  '/quality/inspection-task': '/pages/quality/inspectionTask/index',
-  '/quality/exception-center': '/pages/quality/exceptionCenter/index',
   '/pages/entrust/project/index': '/pages/entrust/project/index',
   '/pages/entrust/inquiry/index': '/pages/entrust/inquiry/index',
   '/pages/entrust/exception/index': '/pages/entrust/exception/index',
@@ -29,9 +27,7 @@ const ROUTES = Object.freeze({
   '/pages/processor/material-receipt/index': '/pages/processor/material-receipt/index',
   '/pages/processor/progress/index': '/pages/processor/progress/index',
   '/pages/processor/drawing/index': '/pages/processor/drawing/index',
-  '/pages/processor/product-ship/index': '/pages/processor/product-ship/index',
-  '/pages/quality/inspectionTask/index': '/pages/quality/inspectionTask/index',
-  '/pages/quality/exceptionCenter/index': '/pages/quality/exceptionCenter/index'
+  '/pages/processor/product-ship/index': '/pages/processor/product-ship/index'
 })
 
 const ACTION_ROUTES = Object.freeze({
@@ -44,8 +40,6 @@ const ACTION_ROUTES = Object.freeze({
   'outsource.drawing.open': '/pages/processor/drawing/index',
   'file.download': '/pages/processor/drawing/index',
   'procurement.approval_inbox.open': '/pages/workflow/todo/index',
-  'quality.inspection.open': '/pages/quality/inspectionTask/index',
-  'quality.exception.open': '/pages/quality/exceptionCenter/index',
   'processor.inquiry_quote.open': '/pages/processor/inquiry/index',
   'supplier.quote.open': '/pages/entrust/quotation/index',
   'processor.order_accept.open': '/pages/processor/order/index',

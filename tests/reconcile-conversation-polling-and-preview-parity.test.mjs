@@ -6,7 +6,6 @@ import test from 'node:test'
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
 const purchase = read('pages/purchase/managerAiConversation/index.vue')
-const quality = read('pages/quality/aiConversation/index.vue')
 const warehouse = read('pages/warehouse/aiConversation/index.vue')
 const finance = read('pages/finance/aiConversation/index.vue')
 const generalManager = read('pages/generalManager/aiConversation/index.vue')
@@ -30,7 +29,6 @@ test('only purchase manager finance and general manager poll open formal reconci
     assert.match(page, /onHide\(\(\) => pause[A-Za-z]*ReconcileConversationPolling\(\)\)/)
     assert.match(page, /onUnload\(\(\) => pause[A-Za-z]*ReconcileConversationPolling\(\)\)/)
   }
-  assert.doesNotMatch(quality, /reconcileConversationPolling/)
   assert.doesNotMatch(warehouse, /reconcileConversationPolling/)
   assert.match(polling, /'archived'[\s\S]*?'cancelled'[\s\S]*?'confirmed'[\s\S]*?'external_confirmed'[\s\S]*?'internal_withdrawn'/)
 })
@@ -73,7 +71,6 @@ test('purchase workflow previews expose approval actions while read-only preview
   assert.match(purchaseTaskFooter, /approveReconcileWorkflowTask\(activeReconcileWorkflowTask\)/)
 
   for (const [source, marker] of [
-    [quality, '<view class="reconcile-dialog-footer reconcile-preview-footer">'],
     [warehouse, '<view class="reconcile-dialog-footer reconcile-preview-footer">'],
     [finance, '<view class="finance-reconcile-dialog-footer">'],
     [generalManager, '<view class="gm-reconcile-dialog-footer">']
@@ -98,7 +95,6 @@ test('purchase workflow previews expose approval actions while read-only preview
 test('final actions remain on task cards and purchase details while external line drafts remain editable', () => {
   assert.match(purchase, /@click\.stop="approveReconcileWorkflowTask\(task\)"/)
   assert.match(purchase, /@click="approveReconcileWorkflowTask\(activeReconcileWorkflowTask\)"/)
-  assert.match(quality, /@click="handleReconcilePrimaryAction\(task\)"/)
   assert.match(warehouse, /@click="handleReconcilePrimaryAction\(task\)"/)
   assert.match(finance, /@click\.stop="handleFinanceReconcilePrimaryAction\(task\)"/)
   assert.match(generalManager, /@click\.stop="approveGeneralManagerReconcile\(task\)"/)

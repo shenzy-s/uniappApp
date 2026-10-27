@@ -8,8 +8,6 @@ function source(path) {
 
 const purchaseApi = source('api/purchase/managerAiConversation.js')
 const purchasePage = source('pages/purchase/managerAiConversation/index.vue')
-const qualityApi = source('api/quality/aiConversation.js')
-const qualityPage = source('pages/quality/aiConversation/index.vue')
 const warehouseApi = source('api/warehouse/aiConversation.js')
 const warehousePage = source('pages/warehouse/aiConversation/index.vue')
 const financeApi = source('api/finance/aiConversation.js')
@@ -35,10 +33,6 @@ test('purchase launch and generated statement stay on the formal ERP reconciliat
 })
 
 test('internal workflow uses the same five nodes, role scopes, revisions and row reviews as web', () => {
-  assert.match(qualityApi, /roleKey:\s*ROLE_CONTEXT\.key/)
-  assert.match(qualityApi, /reviewRole:\s*'quality'/)
-  assert.match(qualityPage, /businessRevision:\s*revision/)
-
   assert.match(warehouseApi, /key:\s*'warehouse_user'/)
   assert.match(warehouseApi, /reviewRole:\s*'warehouse'/)
   assert.match(warehousePage, /businessRevision:\s*revision/)
@@ -92,7 +86,6 @@ test('external confirm and whole or line dispute use continuation revision and i
 test('all roles open the formal detail document chain rather than reconstructing role-specific chains', () => {
   for (const api of [
     purchaseApi,
-    qualityApi,
     warehouseApi,
     financeApi,
     generalManagerApi,

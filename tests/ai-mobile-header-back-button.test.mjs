@@ -8,7 +8,6 @@ const aiPagesWithNativeBack = [
   "pages/design/managerAiConversation/index.vue",
   "pages/finance/aiConversation/index.vue",
   "pages/processor/aiConversation/index.vue",
-  "pages/quality/aiConversation/index.vue",
   "pages/warehouse/aiConversation/index.vue",
 ];
 

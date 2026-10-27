@@ -8,7 +8,6 @@ const roleTask = await import(`data:text/javascript;base64,${Buffer.from(source)
 const reconcileRoleTaskCopies = [
   '../pages/finance/utils/reconcileRoleTask.js',
   '../pages/generalManager/utils/reconcileRoleTask.js',
-  '../pages/quality/utils/reconcileRoleTask.js',
   '../pages/warehouse/utils/reconcileRoleTask.js'
 ]
 
@@ -269,7 +268,6 @@ test('仅一方缺少 workflow task ID 时仍按对账单身份去重', () => {
 
 test('全部内部角色页面使用共享对账分类和去重后进入专用卡片', () => {
   const pages = [
-    ['pages/quality/aiConversation/index.vue', 'quality_user'],
     ['pages/warehouse/aiConversation/index.vue', 'warehouse_user'],
     ['pages/finance/aiConversation/index.vue', 'finance_user'],
     ['pages/generalManager/aiConversation/index.vue', 'general_manager']

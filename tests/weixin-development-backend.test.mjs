@@ -10,7 +10,7 @@ test('WeChat uses the same explicitly selected environment as other platforms', 
   assert.match(source, /erpWeb: 8815/)
   assert.match(source, /agentWeb: 8817/)
   assert.match(source, /test:[\s\S]*?erpApi: 9099,[\s\S]*?caigouApi: 19080,[\s\S]*?erpWeb: 18080/)
-  assert.match(source, /test:[\s\S]*?host: '192\.168\.3\.99'/)
+  assert.match(source, /test:[\s\S]*?host: '192\.168\.10\.110'/)
   assert.match(source, /export const ERP_WEB_URL = createServiceUrl\(activeConfig\.ports\.erpWeb\)/)
   assert.match(source, /export const SERVICE_ENDPOINTS = Object\.freeze\(createServiceEndpoints\(activeConfig\)\)/)
   assert.doesNotMatch(source, /WEIXIN_DEV_(?:ERP|CAIGOU)_API_URL/)

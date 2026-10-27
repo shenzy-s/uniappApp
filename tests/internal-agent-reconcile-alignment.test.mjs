@@ -8,11 +8,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
 
 const roleSources = {
-  quality: {
-    api: read('api/quality/aiConversation.js'),
-    runtimeApi: read('pages/quality/api/quality/aiConversation.js'),
-    page: read('pages/quality/aiConversation/index.vue')
-  },
   warehouse: {
     api: read('api/warehouse/aiConversation.js'),
     runtimeApi: read('pages/warehouse/api/warehouse/aiConversation.js'),

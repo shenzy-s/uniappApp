@@ -10,7 +10,6 @@ const WORKBENCH_TITLES = Object.freeze({
   supplier: '供应商工作台',
   processor: '加工方工作台',
   material_user: '物料人员工作台',
-  quality_user: '品质人员工作台',
   finance_user: '财务人员工作台',
   general_manager: '董事长工作台',
 })
@@ -27,7 +26,6 @@ const PATH_ROLE_ENTRIES = Object.freeze([
   ['/pages/supplier/residentAiConversation/index', 'supplier'],
   ['/pages/processor/aiConversation/index', 'processor'],
   ['/pages/material/aiConversation/index', 'material_user'],
-  ['/pages/quality/aiConversation/index', 'quality_user'],
   ['/pages/finance/aiConversation/index', 'finance_user'],
   ['/pages/generalManager/aiConversation/index', 'general_manager'],
 ])

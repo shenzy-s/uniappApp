@@ -26,7 +26,6 @@ const ACTIVE_AI_ROLES = [
   ['purchase_manager', 'ai:procurementConversation:purchaseManager', '/pages/purchase/managerAiConversation/index', 'pages/purchase/managerAiConversation/index.vue'],
   ['warehouse_user', 'ai:procurementConversation:warehouseUser', '/pages/warehouse/aiConversation/index', 'pages/warehouse/aiConversation/index.vue'],
   ['production_planner', 'ai:procurementConversation:productionPlanner', '/pages/production/aiConversation/index', 'pages/production/aiConversation/index.vue'],
-  ['quality_user', 'ai:procurementConversation:qualityUser', '/pages/quality/aiConversation/index', 'pages/quality/aiConversation/index.vue'],
   ['supplier', 'ai:procurementConversation:supplier', '/pages/supplier/residentAiConversation/index', 'pages/supplier/residentAiConversation/index.vue'],
   ['processor', 'ai:procurementConversation:processor', '/pages/processor/aiConversation/index', 'pages/processor/aiConversation/index.vue'],
   ['finance_user', 'ai:procurementConversation:financeUser', '/pages/finance/aiConversation/index', 'pages/finance/aiConversation/index.vue'],

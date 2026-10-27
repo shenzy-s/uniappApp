@@ -21,7 +21,7 @@ const subpackageAgentNotification = read('pages/design/api/common/agentNotificat
 
 test('ERP and Agent expose independent primary and LAN fallback endpoints', () => {
   assert.match(constants, /export const SERVICE_ENDPOINTS = Object\.freeze\(createServiceEndpoints\(activeConfig\)\)/)
-  assert.match(constants, /fallback:[\s\S]*?host: '192\.168\.3\.21'[\s\S]*?erpApi: 9099[\s\S]*?caigouApi: 19080/)
+  assert.match(constants, /fallback:[\s\S]*?host: '192\.168\.10\.110'[\s\S]*?erpApi: 9099[\s\S]*?caigouApi: 19080/)
   assert.match(constants, /erp: configs\.map\(\(item\) => createServiceUrl\(item\.ports\.erpApi, item\)\)/)
   assert.match(constants, /agent: configs\.map\(\(item\) => createServiceUrl\(item\.ports\.caigouApi, item\)/)
   assert.match(endpointHelper, /SERVICE_ENDPOINT_FAILOVER_TTL = 5 \* 60 \* 1000/)

@@ -20,7 +20,6 @@ test('purchase manager reconciliation submit state is isolated by statement task
 test('internal reconciliation roles do not disable sibling task cards while one task submits', () => {
   const rolePages = [
     ['pages/warehouse/aiConversation/index.vue', 'reconcileSubmittingState', 'reconcileTaskSubmitting(task)'],
-    ['pages/quality/aiConversation/index.vue', 'reconcileSubmittingState', 'reconcileTaskSubmitting(task)'],
     ['pages/finance/aiConversation/index.vue', 'financeReconcileSubmittingState', 'financeReconcileTaskSubmitting(task)'],
     ['pages/generalManager/aiConversation/index.vue', 'generalManagerReconcileSubmittingState', 'generalManagerReconcileTaskBusy(task)']
   ]

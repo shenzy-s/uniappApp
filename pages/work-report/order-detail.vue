@@ -158,70 +158,6 @@
       </view>
       <view class="page-bottom-space"></view>
     </z-paging>
-
-    <uni-popup ref="qualityPopup" type="bottom" background-color="#ffffff">
-      <view class="popup-panel">
-        <view class="popup-head">
-          <view>
-            <text class="popup-title">工序质检</text>
-            <text class="popup-subtitle">{{ qualityForm.processName || '-' }} / {{ qualityForm.faceDetail || '-' }}</text>
-          </view>
-          <button class="popup-close" @click="closeQualityDialog">
-            <uni-icons type="closeempty" size="24" color="#64748b" />
-          </button>
-        </view>
-
-        <view class="field-block">
-          <text class="field-label">质检结果</text>
-          <uni-data-checkbox
-            v-model="qualityForm.qualityResult"
-            mode="button"
-            :localdata="qualityResultOptions"
-            selected-color="#2f7df6"
-            @change="onQualityResultChange"
-          />
-        </view>
-
-        <view v-if="qualityForm.qualityResult === 'fail'" class="field-block">
-          <text class="field-label">处置方式</text>
-          <uni-data-checkbox
-            v-model="qualityForm.qualityDisposition"
-            mode="button"
-            :localdata="qualityDispositionOptions"
-            selected-color="#2f7df6"
-          />
-        </view>
-
-        <view v-if="qualityForm.qualityResult === 'fail'" class="field-block">
-          <text class="field-label required">不合格原因</text>
-          <uni-easyinput
-            v-model="qualityForm.qualityReason"
-            type="textarea"
-            :input-border="true"
-            placeholder="请输入不合格原因"
-            :styles="easyInputStyles"
-          />
-        </view>
-
-        <view class="field-block">
-          <text class="field-label">备注</text>
-          <uni-easyinput
-            v-model="qualityForm.remark"
-            type="textarea"
-            :input-border="true"
-            placeholder="选填"
-            :styles="easyInputStyles"
-          />
-        </view>
-
-        <view class="popup-actions">
-          <button class="ghost-btn popup-action" :disabled="isActionLoading(qualityForm, 'quality')" @click="closeQualityDialog">取消</button>
-          <button class="primary-btn popup-action" :disabled="isActionLoading(qualityForm, 'quality')" @click="submitQualityDialog">
-            {{ isActionLoading(qualityForm, 'quality') ? '提交中...' : '确定' }}
-          </button>
-        </view>
-      </view>
-    </uni-popup>
   </view>
 </template>
 
@@ -248,7 +184,6 @@ const ACTION_LABEL_MAP = {
   start: '开始',
   sendback: '派回',
   complete: '完成',
-  quality: '质检',
   cancel: '取消',
   pause: '暂停'
 }
@@ -260,7 +195,6 @@ const actionLoading = ref({})
 const loaded = ref(false)
 const paging = ref(null)
 const detailRows = ref([{ id: 'detail' }])
-const qualityPopup = ref(null)
 const topNotice = reactive({
   visible: false,
   expanded: false,
@@ -277,29 +211,6 @@ const actionStateText = computed(() => {
   if (!enabledActions.length) return '暂无可操作'
   return `可${enabledActions.map((item) => item.label).join(' / ')}`
 })
-const qualityForm = reactive({
-  reference: '',
-  processName: '',
-  faceDetail: '',
-  qualityResult: 'pass',
-  qualityDisposition: '',
-  qualityReason: '',
-  remark: ''
-})
-const qualityResultOptions = [
-  { text: '合格', value: 'pass' },
-  { text: '不合格', value: 'fail' }
-]
-const qualityDispositionOptions = [
-  { text: '零件报废', value: 'scrap' },
-  { text: '零件返修', value: 'rework' }
-]
-const easyInputStyles = {
-  color: '#111827',
-  backgroundColor: '#f8fafc',
-  borderColor: '#dce4ef'
-}
-
 function createEmptyOrder() {
   return {
     reference: '',
@@ -601,15 +512,6 @@ function canRowAction(row, actionType) {
   if (actionType === 'complete') {
     return outsourceReadyToComplete || dbStatus === 'confirmed' || ['running', 'paused'].includes(businessStatus)
   }
-  if (actionType === 'quality') {
-    if (row.latestReportType === 'quality' || businessStatus === 'completed') return false
-    return (
-      ['completed', 'closed'].includes(dbStatus) ||
-      ['pending_quality', 'closed'].includes(businessStatus) ||
-      Boolean(row.actualEnd) ||
-      (Number(row.quantity || 0) > 0 && Number(row.quantityCompleted || 0) >= Number(row.quantity || 0))
-    )
-  }
   if (actionType === 'cancel') {
     return dbStatus === 'approved' && !row.actualStart && !row.actualEnd && Number(row.quantityCompleted || 0) <= 0
   }
@@ -642,73 +544,17 @@ function buildActionPayload(row, actionType) {
     start: 'start',
     sendback: 'sendback',
     complete: 'finish',
-    quality: 'quality',
     cancel: 'cancel',
     pause: 'pause'
   }[actionType]
   return {
     reference: row.reference,
-    action: dashboardAction,
-    qualityResult: actionType === 'quality' ? qualityForm.qualityResult : undefined,
-    qualityDisposition: actionType === 'quality' ? qualityForm.qualityDisposition || undefined : undefined,
-    qualityReason: actionType === 'quality' ? qualityForm.qualityReason || undefined : undefined,
-    remark: actionType === 'quality' ? qualityForm.remark || undefined : undefined
+    action: dashboardAction
   }
 }
 
 function handleActionClick(row, actionType) {
-  if (actionType === 'quality') {
-    openQualityDialog(row)
-    return
-  }
   runRowAction(row, actionType)
-}
-
-function openQualityDialog(row) {
-  if (!canOperate.value) {
-    toast.showToast('暂无操作权限')
-    return
-  }
-  if (!row?.reference || !canRowAction(row, 'quality') || isActionLoading(row)) return
-  qualityForm.reference = row.reference
-  qualityForm.processName = row.processName || ''
-  qualityForm.faceDetail = row.faceDetail || ''
-  qualityForm.qualityResult = 'pass'
-  qualityForm.qualityDisposition = ''
-  qualityForm.qualityReason = ''
-  qualityForm.remark = ''
-  if (qualityPopup.value) qualityPopup.value.open('bottom')
-}
-
-function closeQualityDialog() {
-  if (qualityPopup.value) qualityPopup.value.close()
-}
-
-function onQualityResultChange(event) {
-  const value = event?.detail?.value || qualityForm.qualityResult
-  qualityForm.qualityResult = value
-  if (value === 'pass') {
-    qualityForm.qualityDisposition = ''
-    qualityForm.qualityReason = ''
-    return
-  }
-  if (!qualityForm.qualityDisposition) {
-    qualityForm.qualityDisposition = 'scrap'
-  }
-}
-
-function submitQualityDialog() {
-  if (qualityForm.qualityResult === 'fail') {
-    if (!qualityForm.qualityDisposition) {
-      toast.showToast('请选择不合格处置方式')
-      return
-    }
-    if (!normalizeText(qualityForm.qualityReason)) {
-      toast.showToast('请输入不合格原因')
-      return
-    }
-  }
-  runRowAction(order, 'quality')
 }
 
 function showTopNotice(message, title = '提示') {
@@ -760,7 +606,6 @@ async function runRowAction(row, actionType) {
 
     if (res.code === API_CODE_SUCCESS) {
       toast.showSuccessToast(`${ACTION_LABEL_MAP[actionType] || '操作'}成功`)
-      if (actionType === 'quality') closeQualityDialog()
       await refreshDetail()
       return
     }

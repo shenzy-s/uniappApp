@@ -65,7 +65,6 @@ test('all internal Agent roles revalidate continuation before workflow submissio
   assert.match(agentContinuation, /!allowedActions\.includes\(action\)/)
   for (const [path, role] of [
     ['pages/purchase/managerAiConversation/index.vue', 'purchase_manager'],
-    ['pages/quality/aiConversation/index.vue', 'quality_user'],
     ['pages/warehouse/aiConversation/index.vue', 'warehouse_user'],
     ['pages/finance/aiConversation/index.vue', 'finance_user'],
     ['pages/generalManager/aiConversation/index.vue', 'general_manager'],
@@ -79,10 +78,8 @@ test('all internal Agent roles revalidate continuation before workflow submissio
 
 test('Agent launch and external action behavior follows current web authority', () => {
   const purchase = read('pages/purchase/managerAiConversation/index.vue')
-  const quality = read('pages/quality/aiConversation/index.vue')
   const finance = read('pages/finance/aiConversation/index.vue')
   assert.match(purchase, /expectedAssemblyStatus:[\s\S]*?selectedReconcileAssemblyStatus/)
-  assert.doesNotMatch(quality, /reconcileApprovalAmountIssue/)
   assert.doesNotMatch(finance, /reconcileApprovalAmountIssue/)
   assert.doesNotMatch(externalPanel, /verifySubmittedAction|服务器尚未保存异议/)
   assert.doesNotMatch(supplier, /verifySupplierReconcileAction|服务器尚未保存异议/)

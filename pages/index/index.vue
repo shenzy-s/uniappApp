@@ -242,13 +242,11 @@ function getRouteKey(route = {}) {
   if (isAiConversation && query.includes('production_planner')) return 'ai:productionPlanner'
   if (isAiConversation && query.includes('supplier')) return 'ai:supplier'
   if (isAiConversation && query.includes('processor')) return 'ai:processor'
-  if (isAiConversation && query.includes('quality_user')) return 'ai:qualityUser'
   if (isAiConversation && query.includes('finance_user')) return 'ai:financeUser'
   if (
     path === 'inspection-record' ||
     routeName === 'QualityInspectionRecord' ||
-    title === '质检记录' ||
-    ((component === 'quality/inspectionTask' || component === 'quality/inspectionTask/index') && query.includes('finished'))
+    title === '质检记录'
   ) return 'quality:inspectionRecord'
 
   return [
@@ -802,25 +800,6 @@ export default {
         key: 'quality',
         title: '品质管理',
         items: [
-          {
-            name: '质检任务',
-            icon: '检',
-            iconBg: '#eff6ff',
-            iconColor: '#2563eb',
-            path: '/pages/quality/inspectionTask/index',
-            permissions: ['quality:inspection:list'],
-            routeKeys: ['quality/inspectionTask|inspectionTask|QualityInspectionTask|质检任务'],
-            keepName: true,
-          },
-          {
-            name: '质检记录',
-            icon: '录',
-            iconBg: '#f0fdf4',
-            iconColor: '#16a34a',
-            path: '/pages/quality/inspectionRecord/index',
-            permissions: ['quality:inspection:record'],
-            routeKeys: ['quality:inspectionRecord|quality/inspectionRecord|inspection-record|inspectionRecord|QualityInspectionRecord|质检记录'],
-          },
           {
             name: '异常中心',
             icon: '异',
@@ -1698,17 +1677,6 @@ export default {
             permissions: ['ai:procurementConversation:processor'],
             accessRoles: [PROCESSOR_ROLE_KEY],
             exactRoles: [PROCESSOR_ROLE_KEY],
-          },
-          {
-            name: '品质人员工作台',
-            icon: '质',
-            iconBg: '#eefaf4',
-            iconColor: '#16a34a',
-            path: '/pages/quality/aiConversation/index',
-            permissions: ['ai:procurementConversation:qualityUser'],
-            accessRoles: ['quality_user'],
-            exactRoles: ['quality_user'],
-            routeKeys: ['ai:qualityUser'],
           },
           {
             name: '财务人员工作台',
@@ -2746,9 +2714,6 @@ export default {
       ['production/exceptionCenter/index', '/pages/exception/center/index'],
       ['production/workReport', '/pages/work-order-report/index'],
       ['production/procedureWorkReport', '/pages/work-report/index'],
-      ['quality/inspectionTask', '/pages/quality/inspectionTask/index'],
-      ['quality/inspectionRecord', '/pages/quality/inspectionRecord/index'],
-      ['quality/inspection-record', '/pages/quality/inspectionRecord/index'],
       ['purchase/plate', '/pages/purchase/request/index'],
       ['purchase/overview', '/pages/purchase/request/index'],
       ['purchase/priceCompare', '/pages/purchase/splitGroup/index'],
@@ -2826,7 +2791,6 @@ export default {
       ['production_planner', '/pages/production/aiConversation/index'],
       ['supplier', '/pages/supplier/residentAiConversation/index'],
       ['processor', '/pages/processor/aiConversation/index'],
-      ['quality_user', '/pages/quality/aiConversation/index'],
     ])
 
     const iconPalette = [

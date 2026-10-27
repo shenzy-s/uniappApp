@@ -170,17 +170,6 @@ test('exception association, route, entries and action safety match the plan', (
   assert.match(detailPage, /function applyAutoOpenAction\(\)[\s\S]*canAct\('quality_dispatch'\)[\s\S]*openDispatch\(\)/)
   assert.match(detailPage, /shouldAutoOpen && !loadError\.value[\s\S]*applyAutoOpenAction\(\)/)
 
-  const qualityPage = read('pages/quality/aiConversation/index.vue')
-  const qualityPopup = read('pages/quality/components/QualityDispatchPopup.vue')
-  const archivePopup = read('pages/quality/components/QualityArchivePopup.vue')
-  assert.match(qualityPage, /QualityDispatchPopup/)
-  assert.match(qualityPopup, /<uni-popup ref="popup" type="bottom" background-color="#ffffff" safe-area/)
-  assert.match(qualityPopup, /qualityRepairApi\.dispatch\(repairOrderId\.value, payload\)/)
-  assert.match(qualityPopup, /确认分发/)
-  assert.match(qualityPopup, /addInternalNode/)
-  assert.match(qualityPopup, /addExternalNode\('supplier'\)/)
-  assert.match(archivePopup, /function createIdempotencyKey\(\)[\s\S]*?xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx/)
-  assert.doesNotMatch(archivePopup, /quality-archive-\$\{Date\.now\(\)\}/)
   for (const label of ['异常环节', '当前节点', '责任部门', '责任人']) {
     assert.match(detailPage, new RegExp(`<text>${label}<\\/text>`))
   }
@@ -226,7 +215,6 @@ test('quality actions expose server execution modes and stage attachments on App
   const detailPage = read('pages/exception/quality-repair/index.vue')
   const reportPage = read('pages/exception/index.vue')
   const filePicker = read('pages/exception/utils/filePickerCompat.js')
-  const rootExceptionApi = read('api/quality/exception.js')
   const packageExceptionApi = read('pages/exception/api/quality/exception.js')
   const backendModels = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/entity/vo/repair_order_flow_vo.py')
 
@@ -257,7 +245,7 @@ test('quality actions expose server execution modes and stage attachments on App
   assert.match(filePicker, /typeof currentUni\?\.chooseFile === 'function'/)
   assert.match(filePicker, /typeof currentUni\?\.chooseImage === 'function'/)
   assert.doesNotThrow(() => new Function(filePicker.replace(/^export /gm, '')))
-  for (const api of [rootExceptionApi, packageExceptionApi]) {
+  for (const api of [packageExceptionApi]) {
     assert.match(api, /uploadMultipartFile/)
     assert.match(api, /nativeUpload\.then\(normalizeAttachmentUpload\)/)
   }

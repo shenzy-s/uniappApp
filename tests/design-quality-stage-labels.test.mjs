@@ -8,8 +8,7 @@ function read(path) {
 
 const pages = [
   read('pages/design/aiConversation/index.vue'),
-  read('pages/design/managerAiConversation/index.vue'),
-  read('pages/quality/aiConversation/index.vue'),
+  read('pages/design/managerAiConversation/index.vue')
 ]
 const popup = read('pages/design/components/QualityDispatchActionPopup.vue')
 

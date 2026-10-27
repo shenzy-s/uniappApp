@@ -49,7 +49,7 @@ test('未指定扩展名时不传 extension，保持原来的全部文件', asyn
   assert.equal('extension' in calls[0].options, false)
 })
 
-for (const path of ['pages/exception/utils/filePickerCompat.js', 'pages/quality/utils/filePickerCompat.js']) {
+for (const path of ['pages/exception/utils/filePickerCompat.js']) {
   test(`${path} 在微信端传递扩展名并提供选择后校验`, async () => {
     const picker = await load(path)
     const calls = mockUni()
@@ -74,9 +74,7 @@ test('品质分发附件范围与网页端 QualityDispatchDialog 一致', async 
 
 test('品质分发附件的三个入口都按范围过滤并在选择后校验', () => {
   for (const path of [
-    'pages/exception/quality-repair/index.vue',
-    'pages/quality/components/QualityArchivePopup.vue',
-    'pages/quality/components/QualityDispatchPopup.vue'
+    'pages/exception/quality-repair/index.vue'
   ]) {
     const page = read(path)
     assert.match(page, /chooseFilesCompat\(\{ count: [^}]+, extensions: QUALITY_STAGE_ATTACHMENT_EXTENSIONS \}\)/, path)

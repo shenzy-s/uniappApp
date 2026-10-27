@@ -926,38 +926,6 @@
       ]
     },
     {
-      "root": "pages/quality",
-      "pages": [
-        {
-          "path": "aiConversation/index",
-          "style": {
-            "navigationBarTitleText": "品质人员工作台",
-            "app-plus": {
-              "softinputMode": "adjustResize"
-            }
-          }
-        },
-        {
-          "path": "inspectionTask/index",
-          "style": {
-            "navigationBarTitleText": "质检任务"
-          }
-        },
-        {
-          "path": "inspectionRecord/index",
-          "style": {
-            "navigationBarTitleText": "质检记录"
-          }
-        },
-        {
-          "path": "exceptionCenter/index",
-          "style": {
-            "navigationBarTitleText": "异常中心"
-          }
-        }
-      ]
-    },
-    {
       "root": "pages/reconcile",
       "pages": [
         {
