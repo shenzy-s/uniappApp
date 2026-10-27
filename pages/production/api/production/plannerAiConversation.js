@@ -758,6 +758,12 @@ export const productionPlannerAiConversationApi = {
       const plannedDueTime = options.plannedDueTime || options.planned_due_time || ''
       const partOutsourceDueTimes = options.partOutsourceDueTimes || options.part_outsource_due_times || {}
       const moldDueTimes = options.moldDueTimes || options.mold_due_times || {}
+      // 整套模具全部委外的模具号：这类模具不做内制排产，委外交期不受
+      // 「不能晚于模具交期」约束，需显式回传给 Agent/ERP 以同步口径
+      // （对齐 PC 端 CostSheetPartOutsourceBody.wholeOutsourceMoldNos）。
+      const wholeOutsourceMoldNos = Array.isArray(options.wholeOutsourceMoldNos)
+        ? options.wholeOutsourceMoldNos
+        : (Array.isArray(options.whole_outsource_mold_nos) ? options.whole_outsource_mold_nos : [])
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/part-outsource`,
         method: 'POST',
@@ -771,7 +777,9 @@ export const productionPlannerAiConversationApi = {
           moldDueTimes,
           mold_due_times: moldDueTimes,
           partPricing: Array.isArray(options.partPricing) ? options.partPricing : [],
-          part_pricing: Array.isArray(options.partPricing) ? options.partPricing : []
+          part_pricing: Array.isArray(options.partPricing) ? options.partPricing : [],
+          wholeOutsourceMoldNos,
+          whole_outsource_mold_nos: wholeOutsourceMoldNos
         },
         timeout: 120000
       })

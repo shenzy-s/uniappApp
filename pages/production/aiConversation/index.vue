@@ -12523,6 +12523,31 @@ function costSheetPartSelected(item = {}) {
   const key = costSheetPartKey(item)
   return Boolean(key && costSheetSelectedPartKeys.value.includes(key))
 }
+// 整套模具全部委外的模具号集合：该模具号下所有零件（含已提交委外 + 当前勾选）
+// 都已覆盖，才算整套委外。这类模具不做内制排产，委外交期不受
+// 「不能晚于模具交期」约束（对齐 PC 端 CostSheetPreviewModal 的 fullySelectedMoldKeys 口径）。
+function costSheetWholeOutsourceMoldNos() {
+  const selected = new Set(costSheetSelectedPartKeys.value)
+  // 已提交委外的零件不会再出现在当前勾选里，但同样应视为「该模具已被委外覆盖」。
+  const submitted = costSheetSubmittedPartKeySet.value || new Set()
+  const covered = new Set([...selected, ...submitted])
+  const byMold = new Map()
+  activeInspectionItems.value.forEach((item) => {
+    const moldNo = firstText(item.moldNo)
+    const key = costSheetPartKey(item)
+    if (!moldNo || !key) return
+    if (!byMold.has(moldNo)) byMold.set(moldNo, [])
+    byMold.get(moldNo).push(key)
+  })
+  const wholeMolds = []
+  byMold.forEach((keys, moldNo) => {
+    // 模具下所有零件（含共料子板）都已被勾选或已提交，才算整套委外。
+    if (keys.length > 0 && keys.every((key) => covered.has(key))) {
+      wholeMolds.push(moldNo)
+    }
+  })
+  return wholeMolds
+}
 function toggleCostSheetPart(item = {}) {
   const key = costSheetPartKey(item)
   if (!key || costSheetSubmittedPartKeySet.value.has(key)) return
@@ -12675,8 +12700,11 @@ function costSheetDueConfirmationPayload() {
   const invalidMolds = []
   const plannedDueTime = costSheetPlannedDueTimeText()
   const moldNos = Array.from(new Set(items.map((item) => firstText(item.moldNo)).filter(Boolean)))
+  // 整套模具全部委外：不做内制排产，模具交期不参与校验（对齐 PC 端）。
+  const wholeOutsourceMoldSet = new Set(costSheetWholeOutsourceMoldNos())
 
   moldNos.forEach((moldNo) => {
+    if (wholeOutsourceMoldSet.has(moldNo)) return
     const moldDueTime = firstText(costSheetMoldDueTimes.value[moldNo])
     if (!moldDueTime) missingMolds.push(moldNo)
     else moldDueTimes[moldNo] = moldDueTime
@@ -12695,7 +12723,7 @@ function costSheetDueConfirmationPayload() {
       return
     }
     partOutsourceDueTimes[partKey] = outsourceDueTime
-    if (moldDueTime && outsourceDueTime > moldDueTime && !invalidMolds.includes(moldNo)) {
+    if (!wholeOutsourceMoldSet.has(moldNo) && moldDueTime && outsourceDueTime > moldDueTime && !invalidMolds.includes(moldNo)) {
       invalidMolds.push(moldNo)
     }
   })
@@ -12772,7 +12800,13 @@ async function launchSelectedCostSheetOutsource() {
   const plannedDueTime = costSheetPlannedDueTimeText()
   const partOutsourceDueTimes = {}
   const selectedMoldNos = Array.from(new Set(selectedItems.map((item) => firstText(item.moldNo)).filter(Boolean)))
-  const missingMoldDue = selectedMoldNos.filter((moldNo) => !firstText(costSheetMoldDueTimes.value[moldNo]))
+  // 整套模具全部委外的模具：不做内制排产，模具交期不参与校验，
+  // 委外交期允许晚于（可能残留的）模具交期旧值（对齐 PC 端）。
+  const wholeOutsourceMoldNos = costSheetWholeOutsourceMoldNos()
+  const wholeOutsourceMoldSet = new Set(wholeOutsourceMoldNos)
+  const missingMoldDue = selectedMoldNos.filter((moldNo) => (
+    !wholeOutsourceMoldSet.has(moldNo) && !firstText(costSheetMoldDueTimes.value[moldNo])
+  ))
   if (missingMoldDue.length) {
     costSheetOutsourceError.value = `请先填写模具交期：${missingMoldDue.slice(0, 3).join('、')}`
     return
@@ -12786,6 +12820,7 @@ async function launchSelectedCostSheetOutsource() {
     return
   }
   const invalidDueMold = selectedMoldNos.find((moldNo) => {
+    if (wholeOutsourceMoldSet.has(moldNo)) return false
     const outsourceDue = firstText(costSheetPartOutsourceDueTimes.value[moldNo], plannedDueTime)
     const moldDue = firstText(costSheetMoldDueTimes.value[moldNo])
     return outsourceDue && moldDue && outsourceDue > moldDue
@@ -12803,6 +12838,7 @@ async function launchSelectedCostSheetOutsource() {
       plannedDueTime,
       partOutsourceDueTimes,
       moldDueTimes: costSheetMoldDueTimes.value,
+      wholeOutsourceMoldNos,
       partPricing: selectedItems.map((item) => ({
         partKey: costSheetPartKey(item),
         moldNo: item.moldNo,
