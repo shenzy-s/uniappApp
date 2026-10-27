@@ -1,5 +1,5 @@
 <template>
-  <view class="attendance-page" :style="safeAreaStyle">
+  <view class="attendance-page">
     <view class="page-head">
       <view class="page-title">签到</view>
       <view class="head-actions">
@@ -13,6 +13,7 @@
       <view class="person-info">
         <view class="person-name">{{ me ? me.account : '未登录' }}</view>
         <view class="person-meta">{{ me ? roleLabel(me.role) : '' }}</view>
+        <view v-if="me && me.role === 'employee'" class="person-line">{{ me.line ? me.line + '产线' : '未分配产线' }}</view>
       </view>
     </view>
 
@@ -37,6 +38,14 @@
     </view>
 
     <view class="location-tip">签到和签退均使用当前位置，需在管理员设置的范围内</view>
+    <LineCheckinPicker
+      :visible="lineCheckinVisible"
+      :selected="lineCheckinSelected"
+      :loading="loading"
+      :completed="lineCheckinCompleted"
+      @select="confirmLineCheckin"
+      @cancel="closeLineCheckin"
+    />
   </view>
 </template>
 
@@ -44,18 +53,20 @@
 import { computed, ref } from 'vue'
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { getCurrentBackendAttendance, checkInToBackend, checkOutFromBackend } from '../../api/agentback'
-import { getCurrentUser, initUserStore, roleLabel } from '../../store/userStore'
-import { useAgentSafeArea } from '../../utils/safeArea'
+import { getCurrentUser, initUserStore, roleLabel, syncCurrentWorkLine } from '../../store/userStore'
+import LineCheckinPicker from '../../components/LineCheckinPicker.vue'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const me = ref(getCurrentUser())
 const today = ref(null)
 const dayKey = ref(getDateKey(new Date()))
 const loading = ref(false)
+const lineCheckinVisible = ref(false)
+const lineCheckinSelected = ref('')
+const lineCheckinCompleted = ref(false)
 let dayTimer = null
 const canConfigureCheckin = computed(() => !!(
-  me.value && ['admin', 'administrator', 'system_admin', 'manager'].includes(me.value.role)
+  me.value && ['admin', 'administrator', 'system_admin', 'manager', 'planner'].includes(me.value.role)
 ))
 const todayLabel = computed(() => {
   const date = new Date(dayKey.value + 'T00:00:00')
@@ -129,18 +140,42 @@ async function load() {
   }
 }
 
-async function checkIn() {
+function openLineCheckin() {
   if (loading.value || checkInTime.value) return
+  lineCheckinSelected.value = ''
+  lineCheckinCompleted.value = false
+  lineCheckinVisible.value = true
+}
+
+function closeLineCheckin() {
+  if (loading.value) return
+  lineCheckinVisible.value = false
+  lineCheckinSelected.value = ''
+}
+
+async function confirmLineCheckin(lineCode) {
+  if (loading.value || checkInTime.value) return
+  lineCheckinSelected.value = String(lineCode || '').toUpperCase()
+  if (!lineCheckinSelected.value) return
   loading.value = true
   try {
-    await checkInToBackend(await requestLocation())
-    uni.showToast({ title: '上班签到成功', icon: 'success' })
+    await checkInToBackend(await requestLocation(), lineCheckinSelected.value)
+    if (me.value && me.value.role === 'employee') {
+      syncCurrentWorkLine(lineCheckinSelected.value)
+      me.value = getCurrentUser()
+    }
+    lineCheckinCompleted.value = true
+    uni.showToast({ title: lineCheckinSelected.value + '产线签到成功', icon: 'success' })
     await load()
   } catch (error) {
     uni.showToast({ title: error.message || '上班签到失败', icon: 'none' })
   } finally {
     loading.value = false
   }
+}
+
+function checkIn() {
+  openLineCheckin()
 }
 
 async function checkOut() {
@@ -168,7 +203,7 @@ onUnload(stopDayWatcher)
 </script>
 
 <style>
-.attendance-page { min-height: 100vh; padding: 34rpx 24rpx 60rpx; padding-top: calc(34rpx + env(safe-area-inset-top)); padding-top: calc(34rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(60rpx + env(safe-area-inset-bottom)); padding-bottom: calc(60rpx + var(--agent-safe-area-bottom, 0px)); box-sizing: border-box; background: #f5f6f7; }
+.attendance-page { min-height: 100vh; padding: 30rpx 24rpx 60rpx; box-sizing: border-box; background: #f5f6f7; }
 .page-head { display: flex; align-items: center; justify-content: space-between; padding: 8rpx 8rpx 24rpx; }.head-actions { display: flex; align-items: center; gap: 18rpx; }.settings-icon { width: 52rpx; height: 52rpx; display: flex; align-items: center; justify-content: center; color: #1f2329; font-size: 34rpx; }
 .page-title { color: #1f2329; font-size: 38rpx; font-weight: 700; }
 .page-date { color: #8c959f; font-size: 24rpx; }
@@ -178,6 +213,7 @@ onUnload(stopDayWatcher)
 .person-info { margin-left: 18rpx; }
 .person-name { color: #1f2329; font-size: 30rpx; font-weight: 600; }
 .person-meta { margin-top: 6rpx; color: #9aa0a6; font-size: 22rpx; }
+.person-line { margin-top: 4rpx; color: #3478f6; font-size: 22rpx; }
 .timeline { margin-top: 18rpx; padding: 26rpx 24rpx 12rpx; }
 .timeline-title { color: #1f2329; font-size: 28rpx; font-weight: 600; padding-bottom: 12rpx; }
 .timeline-item { position: relative; display: flex; align-items: center; min-height: 104rpx; padding-left: 34rpx; border-top: 1rpx solid #f1f2f4; }

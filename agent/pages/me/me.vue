@@ -1,5 +1,5 @@
 <template>
-  <view class="me-page" :style="safeAreaStyle">
+  <view class="me-page">
     <!-- 当前用户信息 -->
     <view class="profile" v-if="me" @tap="goMyProfile">
       <view class="avatar-wrap" @tap.stop="changeAvatar">
@@ -35,6 +35,10 @@
       </view>
       <view class="cell" @tap="goProductionPlan">
         <text class="cell-label">排产计划管理</text>
+        <text class="cell-arrow">›</text>
+      </view>
+      <view class="cell" @tap="goAdjustmentOrder">
+        <text class="cell-label">调整单</text>
         <text class="cell-arrow">›</text>
       </view>
       <view class="cell" @tap="goBaseData">
@@ -81,9 +85,7 @@ import {
   statusLabel,
   lineLabel
 } from '../../store/userStore'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 const me = ref(getCurrentUser())
 
 const isAdminOrManager = computed(() => !!(
@@ -143,12 +145,17 @@ function goMyProfile() {
 
 function goProductionPlan() {
   if (!isAdminOrManager.value) return
-  uni.navigateTo({ url: '/agent/pages/production-batch/production-batch' })
+  uni.navigateTo({ url: '/agent/pages/production-plan-release/production-plan-release' })
 }
 
 function goProductionBatch() {
   if (!isAdminOrManager.value) return
-  uni.navigateTo({ url: '/agent/pages/production-batch/production-batch' })
+  uni.navigateTo({ url: '/agent/pages/production-plan-release/production-plan-release' })
+}
+
+function goAdjustmentOrder() {
+  if (!isAdminOrManager.value) return
+  uni.navigateTo({ url: '/agent/pages/adjustment-order/adjustment-order' })
 }
 
 function goPayrollReport() {
@@ -202,7 +209,13 @@ function clearData() {
     content: '将删除本地全部对话记录，确认清空？',
     success: (res) => {
       if (res.confirm) {
-        clearAll()
+        clearAll().then((result) => {
+          uni.showToast({
+            title: result && result.ok ? '已全部清除' : '本地已清除，服务器稍后重试',
+            icon: result && result.ok ? 'success' : 'none'
+          })
+        })
+        return
         uni.showToast({ title: '已清空', icon: 'success' })
       }
     }
@@ -216,7 +229,7 @@ function doLogout() {
     success: (res) => {
       if (res.confirm) {
         logout()
-        uni.reLaunch({ url: '/pages/login/login' })
+        uni.reLaunch({ url: '/agent/pages/login/login' })
       }
     }
   })
@@ -227,11 +240,7 @@ function doLogout() {
 .me-page {
   min-height: 100vh;
   background: #f7f8fa;
-  padding: 32rpx 24rpx 48rpx;
-  padding-top: calc(32rpx + env(safe-area-inset-top));
-  padding-top: calc(32rpx + var(--agent-safe-area-top, 0px));
-  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
-  padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px));
+  padding: 28rpx 24rpx 48rpx;
   box-sizing: border-box;
 }
 

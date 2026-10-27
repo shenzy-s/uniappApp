@@ -1,6 +1,8 @@
-﻿import { reactive } from 'vue'
+import { reactive } from 'vue'
 import { getCurrentUser } from './userStore'
 import {
+  clearBackendAgentConversations,
+  deleteBackendAgentConversation,
   getBackendAgentConversation,
   listBackendAgentConversations
 } from '../api/agentback'
@@ -8,10 +10,46 @@ import {
 // 每个用户独立的存储 key，按 userId 隔离对话
 function getStorageKeys() {
   const user = getCurrentUser()
-  const uid = user ? user.id : 'guest'
+  const uid = user
+    ? (user.id ?? user.account ?? user.username ?? 'guest')
+    : 'guest'
   return {
     convKey: 'zjx_conversations_' + uid,
-    curKey: 'zjx_current_conv_' + uid
+    curKey: 'zjx_current_conv_' + uid,
+    deletedKey: 'zjx_deleted_backend_conversations_' + uid,
+    clearPendingKey: 'zjx_clear_backend_conversations_pending_' + uid
+  }
+}
+
+function backendClearPending() {
+  const { clearPendingKey } = getStorageKeys()
+  return uni.getStorageSync(clearPendingKey) === '1'
+}
+
+function setBackendClearPending(value) {
+  const { clearPendingKey } = getStorageKeys()
+  if (value) uni.setStorageSync(clearPendingKey, '1')
+  else uni.removeStorageSync(clearPendingKey)
+}
+
+function readDeletedBackendIds() {
+  const { deletedKey } = getStorageKeys()
+  try {
+    const raw = uni.getStorageSync(deletedKey)
+    const values = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(values) ? values.map((id) => String(id)) : [])
+  } catch (error) {
+    return new Set()
+  }
+}
+
+function persistDeletedBackendIds(ids) {
+  const { deletedKey } = getStorageKeys()
+  try {
+    const values = Array.from(ids).slice(-200)
+    uni.setStorageSync(deletedKey, JSON.stringify(values))
+  } catch (error) {
+    console.warn('[chat-history] persist deleted conversations failed', error)
   }
 }
 
@@ -25,6 +63,53 @@ function textValue(value, fallback = '') {
     return textValue(value.title || value.text || value.content || value.name || value.label, fallback)
   }
   return fallback
+}
+
+const SHORT_TERM_MEMORY_LIMIT = 8
+const SNAPSHOT_REPORT_FIELDS = [
+  'productionReport',
+  'productionPlanReport',
+  'attendanceReport',
+  'defectReport',
+  'payrollReport',
+  'workerWageReport',
+  'personalWageReport',
+  'coefficientReport',
+  'auditReport',
+  'shiftSettlementReport'
+]
+
+function snapshotMessage(message) {
+  if (!message || !message.role) return null
+  const reportTypes = SNAPSHOT_REPORT_FIELDS.filter((field) => message[field])
+  return {
+    role: String(message.role),
+    content: textValue(message.content, '').slice(0, 320),
+    status: message.status || '',
+    taskStatus: message.taskStatus || '',
+    taskId: message.taskId || null,
+    reportTypes,
+    createdAt: message.createdAt || Date.now()
+  }
+}
+
+function refreshConversationSnapshot(conversation) {
+  if (!conversation) return []
+  const messages = Array.isArray(conversation.messages) ? conversation.messages : []
+  conversation.contextSnapshot = messages
+    .map(snapshotMessage)
+    .filter(Boolean)
+    .slice(-SHORT_TERM_MEMORY_LIMIT)
+  return conversation.contextSnapshot
+}
+
+export function getShortTermMemory(convId) {
+  const conversation = getConversation(convId)
+  if (!conversation) return []
+  if (!Array.isArray(conversation.contextSnapshot)) refreshConversationSnapshot(conversation)
+  return Array.isArray(conversation.contextSnapshot)
+    ? conversation.contextSnapshot.slice(-SHORT_TERM_MEMORY_LIMIT)
+    : []
 }
 
 function normalizeConversations(value) {
@@ -41,6 +126,9 @@ function normalizeConversations(value) {
         id: textValue(item.id, 'c' + now + index),
         title: textValue(item.title, '新对话') || '新对话',
         messages,
+        contextSnapshot: Array.isArray(item.contextSnapshot)
+          ? item.contextSnapshot.slice(-SHORT_TERM_MEMORY_LIMIT)
+          : messages.map(snapshotMessage).filter(Boolean).slice(-SHORT_TERM_MEMORY_LIMIT),
         createdAt: Number(item.createdAt) || now,
         updatedAt: Number(item.updatedAt) || Number(item.createdAt) || now
       }
@@ -55,13 +143,24 @@ export const chatState = reactive({
 
 const BACKEND_CONVERSATION_SYNC_LIMIT = 20
 const BACKEND_CONVERSATION_DETAIL_LIMIT = 8
+let historyClearGeneration = 0
+let localMutationGeneration = 0
+
+function markLocalMutation() {
+  localMutationGeneration += 1
+}
 
 export function initStore() {
   if (chatState.initialized) return
   const { convKey, curKey } = getStorageKeys()
   try {
     const raw = uni.getStorageSync(convKey)
+    const deletedIds = readDeletedBackendIds()
     chatState.conversations = normalizeConversations(raw ? JSON.parse(raw) : [])
+      .filter((conversation) => (
+        !conversation.backendConversationId
+        || !deletedIds.has(String(conversation.backendConversationId))
+      ))
   } catch (e) {
     chatState.conversations = []
   }
@@ -82,6 +181,7 @@ export function initStore() {
 
 // 切换用户后重新加载对应用户的对话
 export function reloadForUser() {
+  markLocalMutation()
   chatState.initialized = false
   chatState.conversations = []
   chatState.currentId = null
@@ -98,12 +198,14 @@ export function createConversation() {
     id: 'c' + Date.now() + Math.floor(Math.random() * 1000),
     title: '新对话',
     messages: [],
+    contextSnapshot: [],
     userId: user ? user.id : null,
     createdAt: Date.now(),
     updatedAt: Date.now()
   }
   chatState.conversations.unshift(conv)
   chatState.currentId = conv.id
+  markLocalMutation()
   persist()
   return conv
 }
@@ -111,13 +213,25 @@ export function createConversation() {
 export function selectConversation(id) {
   if (getConversation(id)) {
     chatState.currentId = id
+    markLocalMutation()
     persistCurrent()
   }
 }
 
 export function deleteConversation(id) {
+  markLocalMutation()
+  const conversation = getConversation(id)
   const idx = chatState.conversations.findIndex((c) => c.id === id)
   if (idx >= 0) chatState.conversations.splice(idx, 1)
+  const backendId = conversation && conversation.backendConversationId
+  if (backendId) {
+    const deletedIds = readDeletedBackendIds()
+    deletedIds.add(String(backendId))
+    persistDeletedBackendIds(deletedIds)
+    deleteBackendAgentConversation(backendId).catch((error) => {
+      console.warn('[chat-history] backend conversation delete failed', error)
+    })
+  }
   if (chatState.currentId === id) {
     if (chatState.conversations.length > 0) {
       chatState.currentId = chatState.conversations[0].id
@@ -133,6 +247,8 @@ export function appendMessage(convId, msg) {
   const conv = getConversation(convId)
   if (!conv) return null
   conv.messages.push(msg)
+  markLocalMutation()
+  refreshConversationSnapshot(conv)
   conv.updatedAt = Date.now()
   if (conv.title === '新对话' && msg.role === 'user') {
     conv.title = String(msg.content || '').slice(0, 12) || '新对话'
@@ -145,7 +261,11 @@ export function updateMessage(convId, msgId, patch) {
   const conv = getConversation(convId)
   if (!conv) return
   const msg = conv.messages.find((m) => m.id === msgId)
-  if (msg) Object.assign(msg, patch)
+  if (msg) {
+    Object.assign(msg, patch)
+    markLocalMutation()
+    refreshConversationSnapshot(conv)
+  }
 }
 
 export function persist() {
@@ -167,8 +287,20 @@ function persistCurrent() {
   }
 }
 
-export function clearAll() {
+export async function clearAll() {
   const { convKey, curKey } = getStorageKeys()
+  historyClearGeneration += 1
+  markLocalMutation()
+  setBackendClearPending(true)
+  const backendIds = chatState.conversations
+    .map((conversation) => conversation.backendConversationId)
+    .filter(Boolean)
+    .map((id) => String(id))
+  if (backendIds.length) {
+    const deletedIds = readDeletedBackendIds()
+    backendIds.forEach((id) => deletedIds.add(id))
+    persistDeletedBackendIds(deletedIds)
+  }
   try {
     uni.removeStorageSync(convKey)
     uni.removeStorageSync(curKey)
@@ -179,6 +311,15 @@ export function clearAll() {
   chatState.currentId = null
   chatState.initialized = false
   initStore()
+  let backendClearError = null
+  try {
+    await clearBackendAgentConversations()
+    setBackendClearPending(false)
+  } catch (error) {
+    backendClearError = error
+    console.warn('[chat-history] backend conversation clear failed', error)
+  }
+  return { ok: !backendClearError, error: backendClearError }
 }
 
 function backendTaskMessage(task, fallback = '') {
@@ -196,6 +337,14 @@ function reportFromToolCalls(toolCalls, names) {
   if (!Array.isArray(toolCalls)) return null
   const result = toolCalls.find((call) => call && names.includes(call.name))?.result
   return result && typeof result === 'object' ? result : null
+}
+
+function defectReportFromToolCalls(toolCalls) {
+  const result = reportFromToolCalls(toolCalls, ['defects'])
+  if (!result || result.presentation === 'analysis' || result.report_mode === 'write_off_summary') {
+    return null
+  }
+  return result
 }
 
 function productionReportFromToolCalls(toolCalls) {
@@ -224,7 +373,7 @@ function reportsFromToolCalls(toolCalls) {
     productionReport: productionReportFromToolCalls(toolCalls),
     productionPlanReport: reportFromToolCalls(toolCalls, ['production_plan_summary']),
     attendanceReport: reportFromToolCalls(toolCalls, ['attendance_report']),
-    defectReport: reportFromToolCalls(toolCalls, ['defects']),
+    defectReport: defectReportFromToolCalls(toolCalls),
     payrollReport: reportFromToolCalls(toolCalls, ['payroll', 'payroll_report']),
     personalWageReport: reportFromToolCalls(toolCalls, ['my_work_summary']),
     coefficientReport: reportFromToolCalls(toolCalls, ['people_coefficients']),
@@ -407,22 +556,38 @@ function mergeConversationMessages(localMessages, remoteMessages) {
   const merged = remote.map((remoteMessage, index) => {
     const role = String(remoteMessage && remoteMessage.role || '')
     const content = String(remoteMessage && remoteMessage.content || '')
-    let localIndex = local.findIndex((localMessage, candidateIndex) => (
-      !usedLocal.has(candidateIndex)
-      && String(localMessage && localMessage.role || '') === role
-      && String(localMessage && localMessage.content || '') === content
-    ))
+    const remoteTaskId = remoteMessage && (remoteMessage.taskId || remoteMessage.task_id)
+    let localIndex = remoteTaskId
+      ? local.findIndex((localMessage, candidateIndex) => (
+        !usedLocal.has(candidateIndex)
+        && String(localMessage && (localMessage.taskId || localMessage.task_id) || '') === String(remoteTaskId)
+      ))
+      : -1
     if (localIndex < 0) {
       localIndex = local.findIndex((localMessage, candidateIndex) => (
-        !usedLocal.has(candidateIndex)
-        && String(localMessage && localMessage.role || '') === role
+      !usedLocal.has(candidateIndex)
+      && String(localMessage && localMessage.role || '') === role
+      && String(localMessage && (localMessage.backendContent || localMessage.content) || '') === content
       ))
+    }
+    if (localIndex < 0) {
+      // Assistant messages can have different final text from the local
+      // placeholder (especially failed plans with a returned report). Do not
+      // merge those by role alone, or a later sync can move a report onto the
+      // wrong assistant message. User messages retain the old fallback.
+      if (role !== 'assistant') {
+        localIndex = local.findIndex((localMessage, candidateIndex) => (
+          !usedLocal.has(candidateIndex)
+          && String(localMessage && localMessage.role || '') === role
+        ))
+      }
     }
     if (localIndex < 0) return remoteMessage
 
     usedLocal.add(localIndex)
     const localMessage = local[localIndex]
     const result = { ...localMessage, ...remoteMessage, id: localMessage.id || remoteMessage.id || `message-${index}` }
+    if (role === 'user' && localMessage.content) result.content = localMessage.content
     richMessageFields.forEach((field) => {
       if (hasMessageValue(localMessage[field]) && !hasMessageValue(remoteMessage[field])) {
         result[field] = localMessage[field]
@@ -439,6 +604,17 @@ function mergeConversationMessages(localMessages, remoteMessages) {
 }
 
 export async function syncBackendConversations(options = {}) {
+  const syncGeneration = historyClearGeneration
+  const mutationGeneration = localMutationGeneration
+  if (backendClearPending()) {
+    try {
+      await clearBackendAgentConversations()
+      setBackendClearPending(false)
+    } catch (error) {
+      console.warn('[chat-history] pending backend clear retry failed', error)
+      return []
+    }
+  }
   const requestedLimit = Math.floor(Number(options.limit))
   const requestedDetailLimit = Math.floor(Number(options.detailLimit))
   const limit = requestedLimit > 0
@@ -448,7 +624,14 @@ export async function syncBackendConversations(options = {}) {
     ? Math.min(limit, requestedDetailLimit)
     : BACKEND_CONVERSATION_DETAIL_LIMIT
   const summaries = await listBackendAgentConversations(limit, 0)
-  const items = Array.isArray(summaries) ? summaries : []
+  if (
+    syncGeneration !== historyClearGeneration
+    || mutationGeneration !== localMutationGeneration
+    || backendClearPending()
+  ) return []
+  const deletedIds = readDeletedBackendIds()
+  const items = (Array.isArray(summaries) ? summaries : [])
+    .filter((item) => item && item.public_id && !deletedIds.has(String(item.public_id)))
 
   const activeConversation = getConversation(chatState.currentId)
   const currentBackendId = activeConversation && activeConversation.backendConversationId
@@ -469,13 +652,18 @@ export async function syncBackendConversations(options = {}) {
       console.warn('[chat-sync] conversation detail failed', error)
     }
   }
+  if (
+    syncGeneration !== historyClearGeneration
+    || mutationGeneration !== localMutationGeneration
+    || backendClearPending()
+  ) return []
   const detailedIds = new Set(
     details
       .filter((item) => item && item.public_id)
       .map((item) => String(item.public_id))
   )
   const remoteConversations = details
-    .filter((item) => item && item.public_id)
+    .filter((item) => item && item.public_id && !deletedIds.has(String(item.public_id)))
     .map(conversationFromBackend)
   items.forEach((item) => {
     if (!item || !item.public_id || detailedIds.has(String(item.public_id))) return
@@ -493,7 +681,11 @@ export async function syncBackendConversations(options = {}) {
       const pinned = !!existing.pinned
       const localId = existing.id
       const messages = mergeConversationMessages(existing.messages, remote.messages)
-      Object.assign(existing, remote, { id: localId, pinned, messages })
+      const contextSnapshot = Array.isArray(existing.contextSnapshot)
+        ? existing.contextSnapshot
+        : remote.contextSnapshot
+      Object.assign(existing, remote, { id: localId, pinned, messages, contextSnapshot })
+      refreshConversationSnapshot(existing)
     } else {
       chatState.conversations.push(remote)
     }
@@ -506,7 +698,7 @@ export async function syncBackendConversations(options = {}) {
     ))
 
   const current = getConversation(chatState.currentId)
-  if (!current || (!current.messages.length && remoteConversations.length)) {
+  if (!current) {
     chatState.currentId = remoteConversations[0]
       ? remoteConversations[0].id
       : (chatState.conversations[0] && chatState.conversations[0].id)

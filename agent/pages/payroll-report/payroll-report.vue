@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="canAccess" :style="safeAreaStyle">
+  <view class="page" v-if="canAccess">
     <view class="head">
       <view>
         <view class="title">工资报表</view>
@@ -69,7 +69,7 @@
         <view class="person-main">
           <view class="row-title">{{ row.person_name }}</view>
           <view class="row-meta">{{ row.line_name || row.line_code || '未分配产线' }} · {{ row.shift_name }}</view>
-          <view class="row-meta">产量 {{ row.output_quantity || 0 }} · 系数 {{ row.coefficient }}</view>
+          <view class="row-meta">产量 {{ row.output_quantity || 0 }} · 系数 {{ decimal(row.coefficient) }}</view>
         </view>
         <view class="money">{{ money(row.calculated_amount) }}</view>
       </view>
@@ -82,12 +82,10 @@ import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { downloadBackendReport, getBackendBootstrap, getBackendPayrollReport } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 const user = getCurrentUser()
-const canAccess = computed(() => !!(user && (user.role === 'admin' || user.role === 'manager')))
+const canAccess = computed(() => !!(user && ['admin', 'manager', 'planner'].includes(user.role)))
 const lines = ref([])
 const scopeValues = ['latest_shift', 'day', 'all_time']
 const scopeLabels = ['最近班次', '指定日期', '全部时间']
@@ -135,6 +133,11 @@ function onDateChange(event) {
 function money(value) {
   const number = Number(value || 0)
   return Number.isFinite(number) ? number.toFixed(2) : '0.00'
+}
+
+function decimal(value) {
+  const number = Number(value || 0)
+  return Number.isFinite(number) ? number.toFixed(1) : '0.0'
 }
 
 async function loadReport() {
@@ -191,7 +194,7 @@ async function exportReport() {
 </script>
 
 <style>
-.page { min-height: 100vh; box-sizing: border-box; padding: 32rpx 20rpx 48rpx; padding-top: calc(32rpx + env(safe-area-inset-top)); padding-top: calc(32rpx + var(--agent-safe-area-top, 0px)); padding-bottom: calc(48rpx + env(safe-area-inset-bottom)); padding-bottom: calc(48rpx + var(--agent-safe-area-bottom, 0px)); background: #f5f6f8; }
+.page { min-height: 100vh; box-sizing: border-box; padding: 24rpx 20rpx 48rpx; background: #f5f6f8; }
 .head { display: flex; align-items: flex-start; justify-content: space-between; margin: 4rpx 4rpx 20rpx; }
 .title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
 .sub { margin-top: 8rpx; color: #8c959f; font-size: 22rpx; }

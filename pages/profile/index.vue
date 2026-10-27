@@ -184,15 +184,15 @@ export default {
     }
 
     function goEditProfile() {
-      uni.navigateTo({ url: '/pages/profile/edit' })
+      uni.navigateTo({ url: '/pages/profile-sub/edit' })
     }
 
     function goProfileInfo() {
-      uni.navigateTo({ url: '/pages/profile/info' })
+      uni.navigateTo({ url: '/pages/profile-sub/info' })
     }
 
     function goChangePassword() {
-      uni.navigateTo({ url: '/pages/profile/password' })
+      uni.navigateTo({ url: '/pages/profile-sub/password' })
     }
 
     function goUserAgreement() {

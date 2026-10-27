@@ -1,4 +1,4 @@
-﻿import { reactive } from 'vue'
+import { reactive } from 'vue'
 import { hashPassword } from '../utils/crypto'
 
 // ===== 存储 key =====
@@ -322,9 +322,31 @@ export function syncCurrentWorkAssignment(workstation, startedAt = null) {
   return { ok: true, user }
 }
 
+// A/B 产线签到不绑定具体工位，但要立即把当前账号的所属产线更新到本地，
+// 这样页面刷新、返回首页或后续查询都会使用刚刚选择的产线。
+export function syncCurrentWorkLine(line) {
+  const user = getCurrentUser()
+  if (!user) return { ok: false, msg: '请先登录' }
+  if (user.role !== 'employee') return { ok: false, msg: '只有员工账号可以选择签到产线' }
+  const source = typeof line === 'string' ? line : (line && (line.code || line.line_code || line.name))
+  const code = normalizeLineCode(source)
+  if (!code) return { ok: false, msg: '产线信息不完整' }
+  user.line = code
+  // The A/B picker does not choose a station. Clear a stale station binding so
+  // the local profile cannot show a workstation belonging to another line.
+  user.lineId = line && typeof line === 'object' && line.id != null ? line.id : null
+  user.workstationId = null
+  user.workstationCode = ''
+  user.workstationName = ''
+  user.workstationBoundAt = new Date().toISOString()
+  persist()
+  return { ok: true, user }
+}
+
 export function logout() {
   userState.currentUserId = null
   uni.removeStorageSync('zjx_token')
+  uni.removeStorageSync('zjx_token_expires_at')
   persist()
 }
 

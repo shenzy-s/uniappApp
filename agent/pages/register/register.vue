@@ -1,33 +1,13 @@
-﻿<template>
-  <view class="reg-page" :style="safeAreaStyle">
+<template>
+  <view class="reg-page">
     <view class="head">
       <view class="head-title">人员注册</view>
-      <view class="head-sub">填写信息申请账号，审核通过后可登录</view>
     </view>
 
     <view class="form">
       <view class="field">
         <text class="field-label">账号（姓名）<text class="req">*</text></text>
         <input class="field-input" v-model="account" placeholder="请输入姓名作为账号" placeholder-class="ph" />
-      </view>
-
-      <view class="field">
-        <text class="field-label">角色<text class="req">*</text></text>
-        <picker :range="roleLabels" @change="onRoleChange">
-          <view class="picker-box">
-            <text class="v">{{ roleLabels[roleIndex] }}</text>
-            <text class="arrow">›</text>
-          </view>
-        </picker>
-        <text class="field-hint">员工由系统管理员或管理员审核，管理员只能由系统管理员审核</text>
-      </view>
-
-      <view class="field">
-        <text class="field-label">部门<text class="req">*</text></text>
-        <view class="picker-box readonly-box">
-          <text class="v">{{ departmentName }}</text>
-        </view>
-        <text class="field-hint">默认部门为组装车间，审核通过后由管理员设置班组和产线</text>
       </view>
 
       <view class="field">
@@ -63,34 +43,23 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { initUserStore } from '../../store/userStore'
 import { authRegister, authSendSmsCode } from '../../api/agentback'
-import { useAgentSafeArea } from '../../utils/safeArea'
 
-const { safeAreaStyle } = useAgentSafeArea()
 initUserStore()
 
 const account = ref('')
-const roleIndex = ref(0)
-const departmentName = ref('组装车间')
 const leader = ref('')
 const password = ref('')
 const phone = ref('')
 const code = ref('')
-
-const roleLabels = ['员工', '管理员']
-const selectedRole = computed(() => roleLabels[roleIndex.value] === '管理员' ? 'manager' : 'employee')
 
 const sentPhone = ref('')
 const sentCodeExpiresAt = ref(0)
 const sending = ref(false)
 const codeBtnText = ref('发送验证码')
 let codeTimer = null
-
-function onRoleChange(e) {
-  roleIndex.value = Number(e.detail.value)
-}
 
 async function sendCode() {
   if (sending.value) return
@@ -149,8 +118,7 @@ async function doRegister() {
       name: a,
       password: pwd,
       phone: p,
-      role: selectedRole.value,
-      departmentName: departmentName.value,
+      leader: leader.value.trim(),
       verificationCode: c,
       client: 'wechat_mini_program'
     })
@@ -162,9 +130,7 @@ async function doRegister() {
 
   uni.showModal({
     title: '注册成功',
-    content: selectedRole.value === 'manager'
-      ? '您的管理员账号申请已提交，待系统管理员审核通过后即可登录。'
-      : '您的员工账号申请已提交，待系统管理员或管理员审核通过后即可登录。',
+    content: '您的账号申请已提交，待管理员审核通过后即可登录。',
     showCancel: false,
     success: () => {
       setTimeout(() => {
@@ -183,11 +149,7 @@ function goLogin() {
 .reg-page {
   min-height: 100vh;
   background: #ffffff;
-  padding: 16rpx 40rpx 60rpx;
-  padding-top: calc(16rpx + env(safe-area-inset-top));
-  padding-top: calc(16rpx + var(--agent-safe-area-top, 0px));
-  padding-bottom: calc(60rpx + env(safe-area-inset-bottom));
-  padding-bottom: calc(60rpx + var(--agent-safe-area-bottom, 0px));
+  padding: 0 40rpx 60rpx;
 }
 
 .head {

@@ -682,13 +682,13 @@ export default {
 .agent-entry-button {
     margin-top: 22rpx;
     width: 100%;
-    height: 88rpx;
-    border: 1px solid var(--app-border);
+    height: 96rpx;
+    border: none;
     border-radius: 24rpx;
-    background: #fff;
-    color: var(--app-text);
-    font-size: 28rpx;
-    font-weight: 500;
+    background: #22a06b;
+    color: #fff;
+    font-size: 31rpx;
+    font-weight: 600;
 }
 
 .placeholder {

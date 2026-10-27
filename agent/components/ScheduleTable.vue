@@ -1,0 +1,420 @@
+<template>
+  <scroll-view class="table-scroll" scroll-x scroll-y>
+    <view class="schedule-table" :class="{ 'planner-table': planner, 'manager-table': managerLayout, 'issued-plan-table': managerLayout && issuedPlanLayout, 'manager-pending-table': managerLayout && !showActions && selectable, 'receipt-table': showActualReceipt }">
+      <view class="schedule-tr head" :class="{ 'has-check': selectable, 'no-actions': !showActions }">
+        <template v-if="planner">
+          <text>编号</text><text>订单编号</text><text>产品编号</text><text>数量</text><text>领料数量</text><text>计划时间</text><text>订单完成时间</text><text>产线</text><text v-if="showActions">操作</text>
+        </template>
+        <template v-else-if="managerLayout && issuedPlanLayout">
+          <text>编号</text><text>订单编号</text><text>产品编号</text><text>已下达数量</text><text>领料数量</text><text>实际完成</text><text>计划完成时间</text><text>产线</text><text v-if="showActions">操作</text><text v-if="showActualReceipt">实际入库数量</text>
+        </template>
+        <template v-else-if="managerLayout">
+          <text v-if="selectable" class="check-col"></text><text>编号</text><text>订单编号</text><text>产品编号</text><text>计划数量</text><text>已下达数量</text><text>下达数量</text><text>领料数量</text><text>实际完成</text><text>计划完成时间</text><text>产线</text><text v-if="showActions">操作</text><text v-if="showActualReceipt">实际入库数量</text>
+        </template>
+        <template v-else>
+          <text v-if="selectable" class="check-col"></text><text>编号</text><text>单据编号</text><text>产品编号</text><text>领料数量</text><text>计划数量</text><text>已下达数量</text><text>下达数量</text><text>实际完成</text><text>计划时间</text><text>产线</text><text v-if="showActions">操作</text><text v-if="showActualReceipt">实际入库数量</text>
+        </template>
+      </view>
+      <view v-for="(row, index) in rows" :key="row.id" class="schedule-tr" :class="{ 'has-check': selectable, 'no-actions': !showActions }">
+        <template v-if="planner">
+          <text>{{ index + 1 }}</text>
+          <text>{{ row.plan_no || '--' }}</text>
+          <text>{{ row.product_code || '--' }}</text>
+          <text>{{ row.planned_quantity || 0 }}</text>
+          <text>{{ row.pick_quantity || 0 }}</text>
+          <text>{{ formatShortTime(row.planned_time) }}</text>
+          <text>{{ formatShortTime(row.planned_time) }}</text>
+          <text>{{ row.line_code || 'A' }}</text>
+          <view v-if="showActions" class="schedule-actions">
+            <view v-if="row.status === 'issued'" class="action danger" @tap="$emit('cancel', row)">取消下达</view>
+          </view>
+          <text v-if="showActualReceipt">{{ row.actual_receipt_quantity || 0 }}</text>
+        </template>
+        <template v-else-if="managerLayout && issuedPlanLayout">
+          <text>{{ index + 1 }}</text>
+          <text>{{ displayIssuedOrderNo(row) }}</text>
+          <text>{{ row.product_code || '--' }}</text>
+          <view class="issued-quantity-cell"><text>{{ row.issued_quantity || 0 }}</text><view v-if="row.status === 'issued'" class="action issue-inline" @tap="$emit('confirm', row)">计划下达</view></view>
+          <text>{{ row.pick_quantity || 0 }}</text>
+          <text>{{ row.actual_quantity || 0 }}</text>
+          <text>{{ formatShortTime(row.planned_time) }}</text>
+          <text>{{ row.line_code || 'A' }}</text>
+          <view v-if="showActions" class="schedule-actions">
+            <view v-if="row.status === 'issued'" class="action" @tap="$emit('cancel', row)">取消下达</view>
+            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action danger" @tap="$emit('stop', row)">计划停止</view>
+          </view>
+          <text v-if="showActualReceipt">{{ row.actual_receipt_quantity || 0 }}</text>
+        </template>
+        <template v-else-if="managerLayout">
+          <view v-if="selectable" class="check-col checkbox" :class="{ checked: selectedIds.includes(row.id) }" @tap="$emit('toggle-select', row)">{{ selectedIds.includes(row.id) ? '✓' : '' }}</view>
+          <text>{{ index + 1 }}</text>
+          <text>{{ displayManagerOrderNo(row) }}</text>
+          <text>{{ row.product_code || '--' }}</text>
+          <text>{{ row.planned_quantity || 0 }}</text>
+          <text>{{ row.issued_quantity || 0 }}</text>
+          <input v-if="dispatchable" class="dispatch-input" type="number" :max="row.remaining_quantity || 0" :value="row._dispatchQuantity || ''" placeholder="填写" @input="$emit('change-quantity', row, $event)" />
+          <text v-else>{{ dispatchQuantity(row) }}</text>
+          <text>{{ row.pick_quantity || 0 }}</text>
+          <text>{{ row.actual_quantity || 0 }}</text>
+          <view v-if="editableTime && ['issued', 'in_progress'].includes(row.status)" class="schedule-time-picker"><picker mode="date" :value="planDate(row)" @change="$emit('time-change', row, 'date', $event)"><text class="schedule-date">{{ planDate(row) }}</text></picker><picker mode="time" :value="planTime(row)" @change="$emit('time-change', row, 'time', $event)"><text class="schedule-clock">{{ planTime(row) }}</text></picker></view>
+          <text v-else>{{ formatShortTime(row.planned_time) }}</text>
+          <view v-if="editableLine && lineActionSheet" class="line-select" @tap="chooseLine(row)"><text class="line-choice-text">A/B</text><text class="line-chevron">⌄</text></view>
+          <picker v-else-if="editableLine" :range="lineOptions" :value="lineOptions.indexOf(row.line_code || 'A') < 0 ? 0 : lineOptions.indexOf(row.line_code || 'A')" @change="$emit('line-change', row, $event)"><view class="line-edit">{{ row.line_code || 'A' }}产线⌄</view></picker>
+          <text v-else>{{ row.line_code || 'A' }}</text>
+          <view v-if="showActions" class="schedule-actions">
+            <view v-if="dispatchable && (row.remaining_quantity || 0) > 0" class="action" @tap="$emit('issue', row)">下达计划</view>
+            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action" @tap="$emit('cancel', row)">取消下达</view>
+            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action danger" @tap="$emit('stop', row)">计划停止</view>
+          </view>
+          <text v-if="showActualReceipt">{{ row.actual_receipt_quantity || 0 }}</text>
+        </template>
+        <template v-else>
+          <view v-if="selectable" class="check-col checkbox" :class="{ checked: selectedIds.includes(row.id) }" @tap="$emit('toggle-select', row)">{{ selectedIds.includes(row.id) ? '✓' : '' }}</view>
+          <text>{{ index + 1 }}</text>
+          <text>{{ row.plan_no || '--' }}</text>
+          <text>{{ row.product_code || '--' }}</text>
+          <text>{{ row.pick_quantity || 0 }}</text>
+          <text>{{ row.planned_quantity || 0 }}</text>
+          <text>{{ row.issued_quantity || 0 }}</text>
+          <input v-if="dispatchable" class="dispatch-input" type="number" :max="row.remaining_quantity || 0" :value="row._dispatchQuantity || ''" placeholder="填写" @input="$emit('change-quantity', row, $event)" />
+          <text v-else>{{ dispatchQuantity(row) }}</text>
+          <text>{{ row.actual_quantity || 0 }}</text>
+          <text>{{ formatTime(row.planned_time) }}</text>
+          <picker v-if="editableLine" :range="lineOptions" :value="lineOptions.indexOf(row.line_code || 'A') < 0 ? 0 : lineOptions.indexOf(row.line_code || 'A')" @change="$emit('line-change', row, $event)"><view class="line-edit">{{ row.line_code || 'A' }}产线⌄</view></picker>
+          <text v-else>{{ row.line_code || 'A' }}</text>
+          <view v-if="showActions" class="schedule-actions">
+            <view v-if="dispatchable && (row.remaining_quantity || 0) > 0" class="action" @tap="$emit('issue', row)">下达计划</view>
+            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action" @tap="$emit('cancel', row)">取消</view>
+            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action danger" @tap="$emit('stop', row)">停止</view>
+          </view>
+          <text v-if="showActualReceipt">{{ row.actual_receipt_quantity || 0 }}</text>
+        </template>
+      </view>
+      <view v-if="!rows.length" class="schedule-empty">暂无数据</view>
+    </view>
+  </scroll-view>
+</template>
+
+<script>
+export default {
+  props: {
+    rows: { type: Array, default: () => [] },
+    planner: Boolean,
+    managerLayout: Boolean,
+    executionLayout: Boolean,
+    issuedPlanLayout: Boolean,
+    dispatchable: Boolean,
+    manager: Boolean,
+    showActions: { type: Boolean, default: true },
+    editableLine: Boolean,
+    lineActionSheet: Boolean,
+    editableTime: Boolean,
+    selectable: Boolean,
+    selectedIds: { type: Array, default: () => [] },
+    showActualReceipt: Boolean
+  },
+  emits: ['issue', 'confirm', 'change-quantity', 'cancel', 'stop', 'toggle-select', 'line-change', 'time-change'],
+  data() {
+    return { lineOptions: ['A', 'B'] }
+  },
+  methods: {
+    formatTime(value) {
+      // Search and history tables display date and minute only.
+      return value ? String(value).replace('T', ' ').slice(0, 16) : '--'
+    },
+    formatShortTime(value) {
+      return value ? String(value).replace('T', ' ').slice(0, 16) : '--'
+    },
+    planDate(row) {
+      const value = String(row && row.planned_time || '').replace('T', ' ')
+      return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : new Date().toISOString().slice(0, 10)
+    },
+    planTime(row) {
+      const value = String(row && row.planned_time || '').replace('T', ' ')
+      return /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(value) ? value.slice(11, 16) : '00:00'
+    },
+    chooseLine(row) {
+      uni.showActionSheet({
+        itemList: this.lineOptions,
+        success: (result) => this.$emit('line-change', row, { detail: { value: Number(result.tapIndex) } })
+      })
+    },
+    displayManagerOrderNo(row) {
+      const value = String(row && row.plan_no || '').trim()
+      if (!value) return '--'
+      if (!this.executionLayout || !['in_progress', 'completed', 'stopped'].includes(String(row && row.status))) return value
+      return value.split('|').map((item) => item.replace(/^MO(?=[-_0-9])/, 'JH')).join('|')
+    },
+    displayIssuedOrderNo(row) {
+      const members = Array.isArray(row && row._members) && row._members.length ? row._members : [row]
+      const dispatchNumbers = members.flatMap((member) => Array.isArray(member && member.dispatches) ? member.dispatches.filter((item) => item && item.status !== 'cancelled').map((item) => item.dispatch_plan_no).filter(Boolean) : [])
+      const unique = [...new Set(dispatchNumbers)]
+      if (unique.length) return unique.join('|')
+      return String(row && row.plan_no || '--').split('|').map((item) => item.replace(/^MO(?=[-_0-9])/, 'JH')).join('|')
+    },
+    dispatchQuantity(row) {
+      if (row && row.dispatch_quantity != null) return Number(row.dispatch_quantity || 0)
+      const dispatches = Array.isArray(row && row.dispatches) ? row.dispatches.filter((item) => item && item.status !== 'cancelled') : []
+      const latest = dispatches.length ? dispatches[dispatches.length - 1] : null
+      return Number(latest && latest.dispatch_quantity || 0)
+    },
+    statusText(value) {
+      return {
+        pending: '未下达',
+        issued: '未执行',
+        in_progress: '排产中',
+        completed: '已完成',
+        stopped: '停止',
+        cancelled: '已取消'
+      }[value] || value || '--'
+    }
+  }
+}
+</script>
+
+<style>
+/* 表格组件自带布局，避免微信小程序编译时只继承到文字而丢失网格结构。 */
+.table-scroll {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+.schedule-table {
+  display: block;
+  width: max-content;
+  min-width: 1850rpx;
+  min-height: 112rpx;
+  background: #fff;
+}
+.schedule-table .schedule-tr {
+  display: grid;
+  grid-template-columns: 64rpx 220rpx 205rpx 125rpx 145rpx 145rpx 145rpx 145rpx 190rpx 170rpx 240rpx;
+  min-height: 82rpx;
+  box-sizing: border-box;
+  align-items: center;
+  border-bottom: 1rpx solid #edf0f2;
+  background: #fff;
+}
+.schedule-table .schedule-tr.has-check {
+  grid-template-columns: 64rpx 64rpx 220rpx 205rpx 125rpx 145rpx 145rpx 145rpx 145rpx 190rpx 170rpx 240rpx;
+}
+.schedule-table .schedule-tr.no-actions {
+  grid-template-columns: 64rpx 220rpx 205rpx 125rpx 145rpx 145rpx 145rpx 145rpx 155rpx 190rpx;
+}
+.schedule-table .schedule-tr.has-check.no-actions {
+  grid-template-columns: 64rpx 64rpx 220rpx 205rpx 125rpx 145rpx 145rpx 145rpx 145rpx 155rpx 190rpx;
+}
+.schedule-table .schedule-tr.head {
+  min-height: 72rpx;
+  background: #f7f9fc;
+  color: #526170;
+  font-weight: 600;
+}
+.schedule-table .schedule-tr > text,
+.schedule-table .schedule-tr > view,
+.schedule-table .schedule-tr > input,
+.schedule-table .schedule-tr > picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 56rpx;
+  padding: 0 8rpx;
+  box-sizing: border-box;
+  color: #27313b;
+  font-size: 23rpx;
+  text-align: center;
+}
+.schedule-table .schedule-tr > text {
+  white-space: normal;
+  word-break: break-all;
+  line-height: 32rpx;
+}
+.schedule-table .schedule-tr > picker { width: 100%; }
+.schedule-table .schedule-tr .check-col { min-height: 0; }
+.checkbox {
+  width: 38rpx;
+  min-width: 38rpx;
+  height: 38rpx;
+  min-height: 38rpx;
+  margin: auto;
+  padding: 0;
+  border: 2rpx solid #b8c0cc;
+  border-radius: 6rpx;
+  color: #fff;
+  line-height: 34rpx;
+}
+.checkbox.checked { border-color: #1677ff; background: #1677ff; }
+.dispatch-input {
+  width: 118rpx;
+  min-width: 118rpx;
+  height: 54rpx;
+  min-height: 54rpx;
+  margin: auto;
+  padding: 0 8rpx;
+  border: 1rpx solid #d9e2f0;
+  border-radius: 8rpx;
+  color: #1677ff;
+  text-align: center;
+}
+.line-edit {
+  min-width: 140rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  padding: 0 10rpx;
+  box-sizing: border-box;
+  border: 1rpx solid #b7d3ff;
+  border-radius: 12rpx;
+  background: #f4f8ff;
+  color: #1677ff !important;
+  white-space: nowrap !important;
+}
+.schedule-table.manager-pending-table .line-select {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 168rpx;
+  min-width: 168rpx;
+  height: 56rpx;
+  min-height: 56rpx;
+  padding: 0 10rpx;
+  box-sizing: border-box;
+  border: 1rpx solid #b7d3ff;
+  border-radius: 12rpx;
+  background: #f4f8ff;
+  color: #1677ff;
+  white-space: nowrap !important;
+}
+.schedule-table.manager-pending-table .line-choice-text {
+  color: #1677ff !important;
+  font-size: 24rpx !important;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+}
+.schedule-table.manager-pending-table .line-chevron {
+  margin-left: 1rpx;
+  color: #6b8fcf !important;
+  font-size: 24rpx !important;
+  line-height: 1;
+}
+.schedule-time-picker {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  width: 100%;
+  min-width: 0;
+  padding: 0 !important;
+  white-space: nowrap !important;
+}
+.schedule-time-picker picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 54rpx;
+  padding: 0 4rpx;
+  border: 1rpx solid #b7d3ff;
+  border-radius: 8rpx;
+  background: #f4f8ff;
+}
+.schedule-date,
+.schedule-clock {
+  color: #1677ff !important;
+  font-size: 21rpx !important;
+  line-height: 54rpx;
+  white-space: nowrap !important;
+}
+.schedule-date { max-width: 132rpx; }
+.schedule-clock { max-width: 76rpx; }
+.schedule-table.manager-pending-table .schedule-time-picker {
+  width: 210rpx !important;
+  min-width: 210rpx !important;
+  height: 56rpx !important;
+  gap: 4rpx;
+  padding: 0 4rpx !important;
+  box-sizing: border-box;
+  border: 1rpx solid #b7d3ff;
+  border-radius: 10rpx;
+  background: #f4f8ff;
+}
+.schedule-table.manager-pending-table .schedule-time-picker picker {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.schedule-table.manager-pending-table .schedule-time-picker picker:first-child {
+  flex: 0 0 128rpx;
+}
+.schedule-table.manager-pending-table .schedule-time-picker picker:last-child {
+  flex: 0 0 68rpx;
+}
+.schedule-table.manager-pending-table .line-select {
+  width: 132rpx;
+  min-width: 132rpx;
+  margin-left: 0;
+  padding: 0 6rpx;
+}
+.schedule-actions {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  min-width: 220rpx;
+  white-space: normal !important;
+}
+.action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 112rpx;
+  min-height: 52rpx;
+  padding: 8rpx 12rpx;
+  box-sizing: border-box;
+  border-radius: 8rpx;
+  background: #e6f4ff;
+  color: #1677ff !important;
+  font-size: 22rpx !important;
+  white-space: nowrap !important;
+}
+.action.danger { background: #fff1f0; color: #cf1322 !important; }
+.schedule-empty {
+  padding: 34rpx 20rpx;
+  color: #9aa3ad;
+  font-size: 24rpx;
+  text-align: center;
+}
+
+/* 生产订单下达的已下达订单专用列。 */
+.schedule-table.planner-table { min-width: 1640rpx; }
+.schedule-table.planner-table .schedule-tr {
+  grid-template-columns: 64rpx 230rpx 205rpx 140rpx 140rpx 190rpx 220rpx 170rpx 220rpx;
+}
+.schedule-table.planner-table .schedule-tr.no-actions {
+  grid-template-columns: 64rpx 230rpx 205rpx 140rpx 140rpx 190rpx 220rpx 170rpx;
+}
+.schedule-table.receipt-table {
+  min-width: 1680rpx;
+}
+.schedule-table.receipt-table .schedule-tr.no-actions {
+  grid-template-columns: 64rpx 220rpx 205rpx 125rpx 145rpx 145rpx 145rpx 145rpx 190rpx 170rpx 130rpx;
+}
+/* 统一页面的已下达计划：不再展示计划数量，计划下达按钮与已下达数量同列。 */
+.schedule-table.issued-plan-table { min-width: 1640rpx; }
+.schedule-table.issued-plan-table .schedule-tr {
+  grid-template-columns: 64rpx 250rpx 220rpx 220rpx 150rpx 150rpx 190rpx 150rpx 250rpx 130rpx;
+}
+.schedule-table.issued-plan-table .schedule-tr.no-actions {
+  grid-template-columns: 64rpx 250rpx 220rpx 220rpx 150rpx 150rpx 190rpx 150rpx 130rpx;
+}
+.schedule-table.issued-plan-table .issued-quantity-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  white-space: nowrap;
+}
+.schedule-table.issued-plan-table .issued-quantity-cell > text { min-width: 70rpx; }
+.schedule-table.issued-plan-table .issue-inline { min-width: 112rpx; }
+</style>

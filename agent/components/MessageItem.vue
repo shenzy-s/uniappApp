@@ -1,7 +1,10 @@
 <template>
   <view class="msg-wrap">
     <view v-if="msg.role === 'user'" class="row-user">
-      <view class="bubble-user">{{ msg.content }}</view>
+      <view class="user-message-content">
+        <view class="bubble-user">{{ msg.content }}</view>
+        <view class="copy-to-input" @tap.stop="onCopyToInput">复制到对话框</view>
+      </view>
     </view>
 
     <view v-else class="row-ai">
@@ -17,7 +20,7 @@
         </view>
 
         <block v-else>
-          <view v-if="!msg.productionReport && !msg.personalWageReport && !msg.workerWageReport" class="ai-text">
+          <view v-if="!hasRichReport" class="ai-text">
             <text>{{ msg.content }}</text>
             <text v-if="msg.status === 'streaming'" class="cursor"></text>
           </view>
@@ -32,9 +35,10 @@
             </view>
             <scroll-view class="production-table" scroll-x>
               <view class="production-table-row production-table-head">
-                <text>产线</text><text>产品编码</text><text>产品名称</text><text>班次</text><text>产量</text>
+                <text>日期</text><text>产线</text><text>产品编码</text><text>产品名称</text><text>班次</text><text>产量</text>
               </view>
               <view v-for="(row, index) in productionDisplayRows" :key="row.key || index" :class="['production-table-row', { 'production-total-row': row.isLineTotal }]">
+                <text>{{ row.workDate }}</text>
                 <text>{{ row.lineName }}</text>
                 <text>{{ row.productCode }}</text>
                 <text>{{ row.productName }}</text>
@@ -45,21 +49,53 @@
             </scroll-view>
           </view>
 
+          <view v-if="msg.status === 'done' && msg.shiftProfitLossReport" class="shift-profit-loss-report">
+            <view class="report-title-row">
+              <view class="shift-profit-loss-title">组装线班次盈亏日报</view>
+              <view class="report-export" @tap.stop="exportShiftProfitLossReport">导出Excel</view>
+            </view>
+            <view class="shift-profit-loss-meta">报表日期：{{ shiftProfitLossDateLabel }} ｜ 统计口径：自然日 00:00–24:00（Asia/Shanghai）</view>
+            <view v-if="!shiftProfitLossLineGroups.length" class="report-empty">该日期范围暂无班次盈亏数据</view>
+            <view v-for="group in shiftProfitLossLineGroups" :key="group.key" class="shift-profit-loss-line-block">
+              <view class="shift-profit-loss-line-title">{{ group.line_label }}</view>
+              <scroll-view class="shift-profit-loss-table" scroll-x>
+                <view class="shift-profit-loss-row shift-profit-loss-head">
+                  <text>产品编号</text><text>产品物料描述</text><text>产量(件)</text><text>产品单价(元)</text><text>产值(元)</text><text>人员数量</text><text>员工工资(元)</text><text>分摊人工成本(元)</text><text>生产时间(h)</text><text>盈亏(元)</text><text>备注</text>
+                </view>
+                <view v-for="row in group.rows" :key="row.key" class="shift-profit-loss-row">
+                  <text>{{ row.product_code }}</text><text>{{ row.material_description }}</text><text>{{ row.quantity }}</text><text>{{ reportMoney(row.product_unit_price) }}</text><text>{{ reportMoney(row.output_value) }}</text><text>{{ row.firstInLine ? row.staff_count : '' }}</text><text>{{ row.firstInLine ? reportMoney(row.employee_wages) : '' }}</text><text>{{ reportMoney(row.allocated_labor_cost) }}</text><text>{{ row.firstInLine ? reportHours(row.production_hours) : '' }}</text><text :class="profitClass(row.profit_loss)">{{ reportMoney(row.profit_loss) }}</text><text>{{ row.remarks || '--' }}</text>
+                </view>
+                <view class="shift-profit-loss-row shift-profit-loss-summary">
+                  <text>{{ group.line_label }}合计</text><text>-</text><text>{{ group.summary.total_quantity }}</text><text>-</text><text>{{ reportMoney(group.summary.total_output_value) }}</text><text>{{ group.summary.staff_count }}</text><text>{{ reportMoney(group.summary.employee_wages) }}</text><text>{{ reportMoney(group.summary.total_labor_cost) }}</text><text>{{ reportHours(group.summary.production_hours) }}</text><text :class="profitClass(group.summary.total_profit_loss)">{{ reportMoney(group.summary.total_profit_loss) }}</text><text>{{ group.summary.remarks || '-' }}</text>
+                </view>
+              </scroll-view>
+            </view>
+            <view v-if="shiftProfitLossLineGroups.length" class="shift-profit-loss-factory-block">
+              <view class="shift-profit-loss-line-title">全厂汇总</view>
+              <scroll-view class="shift-profit-loss-factory-table" scroll-x>
+                <view class="shift-profit-loss-factory-row shift-profit-loss-factory-head"><text>汇总项</text><text v-for="group in shiftProfitLossLineGroups" :key="group.key">{{ group.line_label }}</text><text>全部产线</text></view>
+                <view v-for="item in shiftProfitLossFactoryRows" :key="item.label" class="shift-profit-loss-factory-row" :class="{ 'factory-profit-row': item.isProfit }"><text>{{ item.label }}</text><text v-for="group in shiftProfitLossLineGroups" :key="group.key">{{ item.value(group.summary, group) }}</text><text>{{ item.total }}</text></view>
+              </scroll-view>
+            </view>
+          </view>
+
           <view v-if="msg.status === 'done' && msg.personalWageReport" class="personal-wage-report">
             <view class="personal-wage-title">{{ personalWageDateLabel }} 工资明细</view>
             <view class="personal-wage-meta">{{ personalWageMeta }}</view>
             <scroll-view :class="['personal-wage-table', { 'is-range': personalWageIsRange }]" scroll-x>
               <view class="personal-wage-row personal-wage-head">
                 <text v-if="personalWageIsRange">日期</text>
-                <text>姓名（员工账号）</text><text>产线</text><text>工件名称（产品编号）</text><text>产量</text><text>单价</text><text>工资</text>
+                <text>账号</text><text>产线</text><text>产品名称</text><text>产量</text><text>单价</text><text>签到</text><text>签退</text><text>工资</text>
               </view>
               <view v-for="(row, index) in personalWageRows" :key="personalWageRowKey(row, index)" class="personal-wage-row">
                 <text v-if="personalWageIsRange">{{ row.work_date || '--' }}</text>
                 <text>{{ personalWagePersonLabel(row) }}</text>
-                <text>{{ row.line_name || row.line_code || '--' }}</text>
+                <text>{{ planLineName(row) }}</text>
                 <text>{{ personalWageWorkpieceLabel(row) }}</text>
                 <text>{{ row.quantity || 0 }} 件</text>
                 <text>{{ formatWageMoney(row.unit_price) }} 元/件</text>
+                <text>{{ row.check_in_at ? formatSettlementTime(row.check_in_at) : '未签到' }}</text>
+                <text>{{ row.check_out_at ? formatSettlementTime(row.check_out_at) : '未签退' }}</text>
                 <text>{{ formatWageMoney(row.calculated_amount) }} 元</text>
               </view>
               <view v-if="!personalWageRows.length" class="report-empty">该日期暂无扫码关联的产品计件记录</view>
@@ -71,29 +107,28 @@
 
           <view v-if="msg.status === 'done' && msg.workerWageReport" class="worker-wage-report">
             <view class="report-title-row">
-              <view class="worker-wage-title">{{ workerWageDateLabel }} 工人工资明细</view>
+              <view class="worker-wage-title">{{ workerWageDateLabel }} 计件工资明细</view>
               <view class="report-export" @tap.stop="exportWorkerWageReport">导出Excel</view>
             </view>
-            <view class="worker-wage-meta">三条产线 · {{ workerWagePeopleCount }} 人 · 总体汇总 {{ formatWageMoney(workerWageTotal) }} 元</view>
+            <view class="worker-wage-meta">三条产线 · {{ workerWagePeopleCount }} 人 · {{ workerWageTotalLabel }}</view>
             <scroll-view class="worker-wage-table" scroll-x>
               <view class="worker-wage-row worker-wage-head">
-                <text>日期</text><text>姓名（员工账号）</text><text>产线</text><text>工件名称（产品编号）</text><text>产量</text><text>单价</text><text>系数</text><text>打卡</text><text>工资</text><text>个人汇总</text>
+                <text>账号</text><text>产线</text><text>产品名称</text><text>产量</text><text>单价</text><text>今日系数</text><text>签到</text><text>签退</text><text>工资</text>
               </view>
               <view v-for="(row, index) in workerWageRows" :key="workerWageRowKey(row, index)" class="worker-wage-row">
-                <text>{{ row.work_date || '--' }}</text>
                 <text>{{ personalWagePersonLabel(row) }}</text>
                 <text>{{ row.line_name || row.line_code || '--' }}</text>
-                <text>{{ personalWageWorkpieceLabel(row) }}</text>
-                <text>{{ row.quantity || 0 }} 件</text>
-                <text>{{ formatWageMoney(row.unit_price) }} 元/件</text>
-                <text>{{ row.coefficient || 0 }}</text>
-                <text>{{ row.attendance_status === 'checked_out' ? '已签退' : (row.attendance_status === 'checked_in' ? '未签退' : '未打卡') }}</text>
-                <text>{{ formatWageMoney(row.calculated_amount) }} 元</text>
-                <text>{{ formatWageMoney(row.personal_total) }} 元</text>
+                <text>{{ row.productNames }}</text>
+                <text>{{ row.quantities }}</text>
+                <text>{{ row.unitPrices }}</text>
+                <text>{{ formatCoefficient(row.today_coefficient ?? row.coefficient) }}</text>
+                <text>{{ formatWorkerWageTime(row.check_in_at) }}</text>
+                <text>{{ formatWorkerWageTime(row.check_out_at) }}</text>
+                <text>{{ workerWageLabel(row) }}</text>
               </view>
-              <view v-if="!workerWageRows.length" class="report-empty">当前条件暂无员工工资明细</view>
+              <view v-if="!workerWageRows.length" class="report-empty">当前条件暂无计件工资记录</view>
               <view class="worker-wage-row worker-wage-total">
-                <text>总体汇总工资</text><text>{{ formatWageMoney(workerWageTotal) }} 元</text>
+                <text>总体汇总工资</text><text>{{ workerWageTotalValue }}</text>
               </view>
             </scroll-view>
           </view>
@@ -103,17 +138,19 @@
               <view class="production-plan-report-title">排产计划表</view>
               <view class="report-export" @tap.stop="exportPlanReport">导出Excel</view>
             </view>
-            <view class="production-plan-report-meta">{{ planReportDate }} · 计划 {{ planReportTotal }} 件 · 已完成 {{ planReportCompleted }} 件</view>
+            <view class="production-plan-report-meta">{{ planReportDate }} · 计划交货时间：{{ planReportDeliveryLabel }} · 计划 {{ planReportTotal }} 件 · 已完成 {{ planReportCompleted }} 件</view>
             <scroll-view class="production-plan-table" scroll-x>
               <view class="production-plan-table-row production-plan-table-head">
-                <text>产线</text><text>班次</text><text>日期</text><text>名称</text><text>数量</text>
+                <text>产线</text><text>班次</text><text>产品编号</text><text>产品名称</text><text>计划数量</text><text>完成数量</text><text>状态</text>
               </view>
               <view v-for="row in planReportRows" :key="row.id" class="production-plan-table-row">
-                <text>{{ row.line_name || row.line_code || '--' }}</text>
-                <text>{{ row.shift_name || '--' }}</text>
-                <text>{{ row.due_date || '--' }}</text>
-                <text>{{ row.product_name || row.product_code || '--' }}</text>
+                <text>{{ planLineName(row) }}</text>
+                <text>{{ planShiftLabel(row) }}</text>
+                <text>{{ row.product_code || '--' }}</text>
+                <text>{{ row.product_name || '--' }}</text>
                 <text>{{ row.planned_quantity || 0 }} 件</text>
+                <text>{{ row.completed_quantity || 0 }} 件</text>
+                <text :class="['plan-status', 'plan-status-' + planProgressStatus(row)]">{{ planProgressLabel(row) }}</text>
               </view>
               <view v-if="!planReportRows.length" class="report-empty">暂无排产计划</view>
             </scroll-view>
@@ -130,7 +167,7 @@
             </view>
             <view class="payroll-summary">
               <text>涉及 {{ msg.payrollReport.total_people_count || 0 }} 人</text>
-              <text>工资合计 {{ msg.payrollReport.total_calculated_amount || '0' }} 元</text>
+              <text>工资合计 {{ formatWageMoney(msg.payrollReport.total_calculated_amount) }} 元</text>
               <text>计件件数 {{ msg.payrollReport.total_output_quantity || 0 }} 件</text>
             </view>
             <scroll-view class="payroll-table" scroll-x>
@@ -139,14 +176,14 @@
               </view>
               <block v-for="line in payrollLineSummaries" :key="line.line_id">
                 <view class="payroll-line-row">
-                  <text>{{ line.line_name || line.line_code }}：件数 {{ line.output_quantity || 0 }}，工资小计 {{ line.total_piece_amount || '0' }} 元</text>
+                  <text>{{ line.line_name || line.line_code }}：件数 {{ line.output_quantity || 0 }}，工资小计 {{ formatWageMoney(line.total_piece_amount) }} 元</text>
                 </view>
                 <view v-for="item in payrollRowsForLine(line.line_id)" :key="payrollRowKey(item)" class="payroll-row">
                   <text>{{ line.line_name || line.line_code }}</text>
                   <text>{{ item.person_name }}</text>
-                  <text>{{ item.coefficient }}</text>
+                  <text>{{ formatCoefficient(item.coefficient) }}</text>
                   <text>{{ item.output_quantity || 0 }}</text>
-                  <text>{{ item.calculated_amount || '0' }}</text>
+                  <text>{{ formatWageMoney(item.calculated_amount) }}</text>
                 </view>
               </block>
               <view v-if="!payrollLineSummaries.length" class="report-empty">暂无工资明细</view>
@@ -164,13 +201,15 @@
             </view>
             <scroll-view class="coefficient-table" scroll-x>
               <view class="coefficient-row coefficient-head">
-                <text>账号</text><text>产线</text><text>今日系数</text><text>默认系数</text>
+                <text>账号</text><text>产线</text><text>签到时间</text><text>工位</text><text>今日系数</text><text>默认系数</text>
               </view>
               <view v-for="row in coefficientRows" :key="coefficientRowKey(row)" class="coefficient-row">
                 <text>{{ row.account || row.person_name || '--' }}</text>
                 <text>{{ row.line_name || row.line_code || '--' }}</text>
-                <text>{{ formatCoefficient(row.effective_coefficient) }}</text>
-                <text>{{ formatCoefficient(row.default_coefficient) }}</text>
+                <text>{{ formatCoefficientCheckIn(row.check_in_at) }}</text>
+                <text>{{ coefficientWorkstation(row) }}</text>
+                <input class="coefficient-input" type="digit" :value="coefficientInputValue(row, 'today')" @input="onCoefficientInput(row, 'today', $event)" @blur="saveCoefficient(row, 'today')" @confirm="saveCoefficient(row, 'today')" />
+                <input class="coefficient-input" type="digit" :value="coefficientInputValue(row, 'default')" @input="onCoefficientInput(row, 'default', $event)" @blur="saveCoefficient(row, 'default')" @confirm="saveCoefficient(row, 'default')" />
               </view>
               <view v-if="!coefficientRows.length" class="report-empty">该日期范围暂无工资系数记录</view>
             </scroll-view>
@@ -186,12 +225,13 @@
             </view>
             <scroll-view class="attendance-table" scroll-x>
               <view class="attendance-row attendance-head">
-                <text>产线</text><text>账号</text><text>出勤时间</text>
+                <text>产线</text><text>账号</text><text>签到时间</text><text>签退时间</text>
               </view>
               <view v-for="row in attendanceReportRows" :key="attendanceRowKey(row)" class="attendance-row">
                 <text>{{ row.line_name || row.line_code || '--' }}</text>
                 <text>{{ row.account || row.person_name || '--' }}</text>
                 <text>{{ row.check_in_at || '--' }}</text>
+                <text>{{ row.check_out_at || '--' }}</text>
               </view>
               <view v-if="!attendanceReportRows.length" class="report-empty">该日期范围暂无出勤记录</view>
               <view class="attendance-row attendance-total">
@@ -206,29 +246,38 @@
               <view class="report-export" @tap.stop="exportDefectReport">导出Excel</view>
             </view>
             <view class="defect-summary">
-              <text>加工不良品 {{ defectProcessingTotal }} 件</text>
-              <text>来件不良品 {{ defectIncomingTotal }} 件</text>
+              <text v-if="!msg.defectReport.kind || msg.defectReport.kind === 'processing'">加工不良品 {{ defectProcessingTotal }} 件</text>
+              <text v-if="!msg.defectReport.kind || msg.defectReport.kind === 'incoming'">来件不良品 {{ defectIncomingTotal }} 件</text>
               <text>记录 {{ defectRecordCount }} 条</text>
               <view v-if="defectCanWriteOff && defectOpenRecords.length" class="defect-write-all" @tap.stop="writeOffAllDefects">全部销核</view>
             </view>
             <view v-for="table in defectTables" :key="table.kind" class="defect-kind-table">
-              <view class="defect-kind-title">{{ table.title }} <text>{{ table.total }} 件</text></view>
-              <scroll-view class="defect-table" scroll-x>
-                <view class="defect-row defect-head">
-                  <text>编号</text><text>产线</text><text>不合格原因</text><text>出现时间</text><text>数量</text><text>操作</text>
+              <view class="defect-tree-kind">
+                <text class="defect-tree-bullet">•</text>
+                <text class="defect-kind-title">{{ table.title }} <text>{{ table.total }} 件</text></text>
+              </view>
+              <view v-for="lineGroup in table.lineGroups" :key="lineGroup.key" class="defect-tree-line">
+                <view class="defect-tree-line-title"><text class="defect-tree-bullet">○</text><text>{{ lineGroup.label }}</text><text class="defect-tree-count">{{ lineGroup.total }} 件</text></view>
+                <view v-for="categoryGroup in lineGroup.categoryGroups" :key="categoryGroup.name" class="defect-tree-category">
+                  <view class="defect-tree-category-title">
+                    <text class="defect-tree-bullet">◇</text>
+                    <text>{{ categoryGroup.name }}</text>
+                    <text class="defect-tree-count">{{ categoryGroup.records.length }} 条</text>
+                  </view>
+                  <view v-for="row in categoryGroup.records" :key="row.id" class="defect-tree-record">
+                    <text class="defect-tree-bullet">▪</text>
+                    <view class="defect-tree-record-body">
+                      <view class="defect-tree-record-title">明细记录</view>
+                      <view class="defect-tree-record-meta">编号 {{ defectDisplayNumber(row) }} · {{ formatDefectTime(row.recorded_at) }}</view>
+                    </view>
+                    <view v-if="defectCanWriteOff && row.remaining_quantity > 0" class="defect-write-btn" @tap.stop="writeOffDefectRecord(row)">销核</view>
+                    <text v-else class="defect-tree-written-off">已销核</text>
+                  </view>
+                  <view v-if="!categoryGroup.records.length" class="defect-category-empty">暂无记录</view>
                 </view>
-                <view v-for="row in table.records" :key="row.id" class="defect-row">
-                  <text>{{ row.id }}</text>
-                  <text>{{ row.line_name || row.line_code || '--' }}</text>
-                  <text>{{ row.category_name || '--' }}</text>
-                  <text>{{ formatDefectTime(row.recorded_at) }}</text>
-                  <text>{{ row.remaining_quantity || 0 }} 件</text>
-                  <view v-if="defectCanWriteOff && row.remaining_quantity > 0" class="defect-write-btn" @tap.stop="writeOffDefectRecord(row)">销核</view>
-                  <text v-else>已销核</text>
-                </view>
-                <view v-if="!table.records.length" class="report-empty">暂无{{ table.title }}记录</view>
-                <view class="defect-total-row"><text>汇总</text><text>{{ table.total }} 件</text><view v-if="defectCanWriteOff && table.records.length" class="defect-write-btn" @tap.stop="writeOffDefectRecords(table.records)">全部销核</view></view>
-              </scroll-view>
+              </view>
+              <view v-if="!table.records.length" class="report-empty">暂无{{ table.title }}记录</view>
+              <view class="defect-tree-total"><text>汇总 {{ table.total }} 件</text><view v-if="defectCanWriteOff && table.records.length" class="defect-write-btn" @tap.stop="writeOffDefectRecords(table.records)">全部销核</view></view>
             </view>
           </view>
 
@@ -252,21 +301,23 @@
               <view class="settlement-title">{{ msg.shiftSettlementReport.work_date }} 班次结算表</view>
               <view class="report-export" @tap.stop="exportSettlementReport">导出Excel</view>
             </view>
+            <view v-if="settlementPeriods.length" class="settlement-periods">
+              <view v-for="period in settlementPeriods" :key="period.key">{{ period.label }}</view>
+            </view>
             <view class="settlement-summary">
               <text>已结算 {{ msg.shiftSettlementReport.settlement_count || 0 }} 个班次</text>
               <text>总产量 {{ msg.shiftSettlementReport.total_output_quantity || 0 }} 件</text>
-              <text>计件总额 {{ msg.shiftSettlementReport.total_piece_amount || '0' }} 元</text>
+              <text>计件总额 {{ formatWageMoney(msg.shiftSettlementReport.total_piece_amount) }} 元</text>
             </view>
             <scroll-view class="settlement-table" scroll-x>
               <view class="settlement-row settlement-head">
-                <text>结算时间</text><text>班次</text><text>产线</text><text>产量</text><text>计件总额</text><text>方式</text>
+                <text>班次</text><text>产线</text><text>产量</text><text>计件总额</text><text>方式</text>
               </view>
               <view v-for="row in settlementRows" :key="row.settlement_id + '-' + row.line_id" class="settlement-row">
-                <text>{{ formatSettlementTime(row.settled_at) }}</text>
                 <text>{{ row.shift_name || '--' }}</text>
-                <text>{{ row.line_code || row.line_name || '--' }}</text>
+                <text>{{ settlementLineLabel(row) }}</text>
                 <text>{{ row.output_quantity || 0 }}</text>
-                <text>{{ row.total_piece_amount || '0' }}</text>
+                <text>{{ formatWageMoney(row.total_piece_amount) }}</text>
                 <text>{{ row.auto_settled ? '自动' : '手动' }}</text>
               </view>
               <view v-if="!settlementRows.length" class="report-empty">该时间范围暂无已完成的班次结算</view>
@@ -278,7 +329,7 @@
                   <text>班次</text><text>产线</text><text>账号</text><text>员工</text><text>系数</text><text>单价</text><text>件数</text><text>工资</text><text>签到情况</text>
                 </view>
                 <view v-for="item in settlementAllocationRows" :key="settlementAllocationKey(item)" class="settlement-allocation-row">
-                  <text>{{ item.shift_name || '--' }}</text><text>{{ item.line_code || item.line_name || '--' }}</text><text>{{ item.account || '--' }}</text><text>{{ item.person_name || '--' }}</text><text>{{ item.coefficient || 0 }}</text><text>{{ item.unit_price || 0 }}</text><text>{{ item.output_quantity || 0 }}</text><text>{{ item.calculated_amount || 0 }}</text><text>{{ item.attendance_status || '未签到' }}</text>
+                  <text>{{ item.shift_name || '--' }}</text><text>{{ settlementLineLabel(item) }}</text><text>{{ item.account || '--' }}</text><text>{{ item.person_name || '--' }}</text><text>{{ formatCoefficient(item.coefficient) }}</text><text>{{ formatWageMoney(item.unit_price) }}</text><text>{{ item.output_quantity || 0 }}</text><text>{{ formatWageMoney(item.calculated_amount) }}</text><text>{{ item.attendance_status || '未签到' }}</text>
                 </view>
               </scroll-view>
             </view>
@@ -353,7 +404,7 @@
           </view>
 
           <view v-if="msg.status === 'done' && msg.content" class="actions">
-            <view v-if="msg.uiAction" class="act" @tap="onOpenUiAction">{{ uiActionLabel }}</view>
+            <view v-if="msg.uiAction && msg.uiAction.name !== 'open_report_dialogs'" class="act" @tap="onOpenUiAction">{{ uiActionLabel }}</view>
             <view class="act" @tap="onCopy">复制</view>
           </view>
         </block>
@@ -365,8 +416,9 @@
 <script setup>
 import { computed, ref } from 'vue'
 import DataCard from './DataCard.vue'
-import { downloadBackendTableExcel, writeOffBackendDefect } from '../api/agentback'
+import { downloadBackendTableExcel, updateBackendPersonCoefficients, writeOffBackendDefect } from '../api/agentback'
 import { getCurrentUser } from '../store/userStore'
+import { groupWorkerWageRows, formatWorkerWageTime, workerWageLabel } from '../utils/workerWageReport'
 
 const props = defineProps({
   msg: {
@@ -375,7 +427,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['copy', 'confirm', 'open'])
+const emit = defineEmits(['copy', 'copy-to-input', 'confirm', 'open'])
 const materialScrollPercent = ref(0)
 const materialScrollLeft = ref(0)
 const receiptScrollPercent = ref(0)
@@ -386,15 +438,116 @@ const systemMessageLabel = computed(() => {
   if (props.msg.pendingConfirmation) return '系统提示'
   return '系统已完成'
 })
-const uiActionLabel = computed(() => (
-  props.msg.uiAction && props.msg.uiAction.name === 'open_report_dialogs'
-    ? '重新打开报表'
-    : '打开页面'
-))
+// A report is the useful result of a tool call.  Do not show a stale agent
+// planning/error sentence above it when the same message already contains a
+// rendered report (for example, a defect report returned with a failed plan
+// summary).
+const hasRichReport = computed(() => {
+  const message = props.msg || {}
+  return !!(
+    message.productionReport
+    || message.productionPlanReport
+    || message.attendanceReport
+    || message.defectReport
+    || message.payrollReport
+    || message.workerWageReport
+    || message.shiftProfitLossReport
+    || message.personalWageReport
+    || message.coefficientReport
+    || message.auditReport
+    || message.shiftSettlementReport
+    || message.materialIssueReport
+    || message.warehouseReceiptReport
+    || (Array.isArray(message.cards) && message.cards.length)
+  )
+})
+const uiActionLabel = computed(() => '打开页面')
 
 const reportRows = computed(() => {
   const rows = props.msg.productionReport && props.msg.productionReport.rows
   return Array.isArray(rows) ? rows : []
+})
+
+const shiftProfitLossReport = computed(() => props.msg.shiftProfitLossReport || {})
+const shiftProfitLossDateLabel = computed(() => {
+  const report = shiftProfitLossReport.value
+  return report.start_date && report.end_date && report.start_date !== report.end_date
+    ? `${report.start_date} 至 ${report.end_date}`
+    : (report.start_date || report.end_date || '今日')
+})
+function shiftProfitLossLineCode(value) {
+  return String(value || '').trim().toUpperCase().replace(/^LINE-/, '')
+}
+function emptyShiftProfitLossSummary(lineCode) {
+  return {
+    line_code: lineCode,
+    line_name: `${lineCode}线`,
+    staff_count: 0,
+    employee_wages: 0,
+    production_hours: 0,
+    total_quantity: 0,
+    total_output_value: 0,
+    total_labor_cost: 0,
+    total_profit_loss: 0,
+    remarks: ''
+  }
+}
+function mergeShiftProfitLossSummaries(lineCode, summaries) {
+  const merged = emptyShiftProfitLossSummary(lineCode)
+  const remarks = new Set()
+  summaries.forEach((summary) => {
+    merged.line_name = summary.line_name || merged.line_name
+    merged.staff_count += Number(summary.staff_count || 0)
+    merged.employee_wages += Number(summary.employee_wages || 0)
+    merged.production_hours += Number(summary.production_hours || 0)
+    merged.total_quantity += Number(summary.total_quantity || 0)
+    merged.total_output_value += Number(summary.total_output_value || 0)
+    merged.total_labor_cost += Number(summary.total_labor_cost || 0)
+    merged.total_profit_loss += Number(summary.total_profit_loss || 0)
+    if (summary.remarks) remarks.add(String(summary.remarks))
+  })
+  merged.remarks = [...remarks].join('；')
+  return merged
+}
+const shiftProfitLossLineGroups = computed(() => {
+  const report = shiftProfitLossReport.value
+  const summaryByCode = { A: [], B: [] }
+  const rowsByCode = { A: [], B: [] }
+  ;(report.line_summaries || []).forEach((summary) => {
+    const code = shiftProfitLossLineCode(summary.line_code)
+    if (summaryByCode[code]) summaryByCode[code].push(summary)
+  })
+  ;(report.rows || []).forEach((row) => {
+    const code = shiftProfitLossLineCode(row.line_code)
+    if (rowsByCode[code]) rowsByCode[code].push(row)
+  })
+  return ['A', 'B'].map((code) => {
+    const summary = mergeShiftProfitLossSummaries(code, summaryByCode[code])
+    const rows = rowsByCode[code].map((row, index) => ({
+      ...row,
+      key: `${code}-${row.work_date || ''}-${row.product_code || ''}-${index}`,
+      staff_count: summary.staff_count,
+      employee_wages: summary.employee_wages,
+      production_hours: summary.production_hours,
+      firstInLine: index === 0
+    }))
+    return { key: code, line_label: `${code}线`, summary, rows }
+  })
+})
+const shiftProfitLossFactoryRows = computed(() => {
+  const groups = shiftProfitLossLineGroups.value
+  const report = shiftProfitLossReport.value
+  const totalPeople = groups.reduce((total, group) => total + Number(group.summary.staff_count || 0), 0)
+  const materialMissing = (group) => group.rows.filter((row) => /产品未|未关联产品|资料缺失/.test(String(row.remarks || ''))).length
+  return [
+    { label: '总产量（件）', value: (summary) => String(summary.total_quantity || 0), total: String(report.total_quantity || 0) },
+    { label: '总产值（元）', value: (summary) => reportMoney(summary.total_output_value), total: reportMoney(report.total_output_value) },
+    { label: '人员数量', value: (summary) => String(summary.staff_count || 0), total: String(totalPeople) },
+    { label: '人员工资（元）', value: (summary) => reportMoney(summary.employee_wages), total: reportMoney(groups.reduce((total, group) => total + Number(group.summary.employee_wages || 0), 0)) },
+    { label: '生产时间（h）', value: (summary) => reportHours(summary.production_hours), total: reportHours(groups.reduce((total, group) => total + Number(group.summary.production_hours || 0), 0)) },
+    { label: '当日盈亏（元）', value: (summary) => reportMoney(summary.total_profit_loss), total: reportMoney(report.total_profit_loss), isProfit: true },
+    { label: '资料缺失行数', value: (summary, group) => String(materialMissing(group)), total: String(groups.reduce((total, group) => total + materialMissing(group), 0)) }
+  ]
 })
 
 const reportProductRows = computed(() => {
@@ -423,28 +576,28 @@ const reportLineScope = computed(() => {
   return report.requested_line_id != null ? '指定产线' : '三条产线'
 })
 const productionDisplayRows = computed(() => {
+  const report = props.msg.productionReport || {}
+  const isRange = report.scope === 'range'
+    || (report.start_date && report.end_date && report.start_date !== report.end_date)
+  const fallbackDate = report.work_date || (isRange ? report.start_date : '累计') || '--'
+  const summaries = isRange && Array.isArray(report.daily_rows) && report.daily_rows.length
+    ? report.daily_rows
+    : reportRows.value
   const productRowsByLine = new Map()
   reportProductRows.value.forEach((row) => {
-    const key = String(row.line_id || '')
+    const key = `${row.work_date || fallbackDate}|${row.line_id || ''}`
     const rows = productRowsByLine.get(key) || []
     rows.push(row)
     productRowsByLine.set(key, rows)
   })
   const rows = []
-  reportRows.value.forEach((line) => {
+  summaries.forEach((line) => {
     const lineName = line.line_name || line.line_code || '--'
-    rows.push({
-      key: `total-${line.line_id || line.line_code}`,
-      lineName,
-      productCode: '产线总产量',
-      productName: '该产线全部计数',
-      shiftName: '--',
-      quantity: Number(line.quantity || 0),
-      isLineTotal: true
-    })
-    ;(productRowsByLine.get(String(line.line_id || '')) || []).forEach((product, index) => {
+    const workDate = line.work_date || fallbackDate
+    ;(productRowsByLine.get(`${workDate}|${line.line_id || ''}`) || []).forEach((product, index) => {
       rows.push({
-        key: `product-${line.line_id || line.line_code}-${product.product_code || index}-${index}`,
+        key: `product-${workDate}-${line.line_id || line.line_code}-${product.product_code || index}-${index}`,
+        workDate,
         lineName,
         productCode: product.product_code || '--',
         productName: product.product_name || '未关联产品',
@@ -452,6 +605,16 @@ const productionDisplayRows = computed(() => {
         quantity: Number(product.quantity || 0),
         isLineTotal: false
       })
+    })
+    rows.push({
+      key: `total-${workDate}-${line.line_id || line.line_code}`,
+      workDate,
+      lineName,
+      productCode: '产线汇总',
+      productName: '--',
+      shiftName: '--',
+      quantity: Number(line.quantity || 0),
+      isLineTotal: true
     })
   })
   return rows
@@ -472,15 +635,15 @@ const personalWageDateLabel = computed(() => {
 const personalWageMeta = computed(() => {
   const report = personalWageReport.value
   const lineName = report.line_name || report.line_code || '--'
-  const coefficient = report.coefficient == null ? '1.0000' : report.coefficient
-  return `${report.person_name || '--'}（${report.account || '--'}） · ${lineName} · 工资系数 ${coefficient}`
+  const coefficient = formatCoefficient(report.coefficient == null ? 1 : report.coefficient)
+  const name = String(report.person_name || '').trim()
+  const account = String(report.account || '').trim()
+  const personLabel = account && name && account === name ? account : (name || account || '--')
+  return `${personLabel} · ${lineName} · 工资系数 ${coefficient}`
 })
 const personalWageTotal = computed(() => personalWageReport.value.calculated_amount || 0)
 const workerWageReport = computed(() => props.msg.workerWageReport || {})
-const workerWageRows = computed(() => {
-  const rows = workerWageReport.value.rows
-  return Array.isArray(rows) ? rows : []
-})
+const workerWageRows = computed(() => groupWorkerWageRows(workerWageReport.value.rows))
 const workerWageDateLabel = computed(() => {
   const report = workerWageReport.value
   return report.start_date && report.end_date && report.start_date !== report.end_date
@@ -489,15 +652,70 @@ const workerWageDateLabel = computed(() => {
 })
 const workerWagePeopleCount = computed(() => workerWageReport.value.total_people_count || 0)
 const workerWageTotal = computed(() => workerWageReport.value.total_calculated_amount || 0)
+const workerWageHasSettledRows = computed(() => workerWageRows.value.some((row) => row.settled))
+const workerWageTotalValue = computed(() => workerWageHasSettledRows.value
+  ? `${formatWageMoney(workerWageTotal.value)} 元` : '当前班次未结算')
+const workerWageTotalLabel = computed(() => workerWageHasSettledRows.value
+  ? `${workerWageReport.value.settled ? '总体' : '已结算'}汇总 ${workerWageTotalValue.value}`
+  : workerWageTotalValue.value)
 const planReportRows = computed(() => {
   const rows = props.msg.productionPlanReport && props.msg.productionPlanReport.rows
   return Array.isArray(rows) ? rows : []
 })
+function planLineName(row) {
+  const name = String(row?.line_name || '').trim()
+  if (name && !/未知产线|未分配产线/.test(name)) return name
+  const directCode = String(row?.line_code || '').trim().toUpperCase().replace(/^LINE-/, '')
+  if (/^[A-Z]$/.test(directCode)) return `${directCode}产线`
+  const parts = String(row?.external_id || '').split('|')
+  const batchCode = String(parts[1] || '').trim().toUpperCase().replace(/^LINE-/, '')
+  return /^[A-Z]$/.test(batchCode) ? `${batchCode}产线` : (name || '--')
+}
+function planShiftLabel(row) {
+  const snapshot = String(row?.external_id || '').match(/(?:^|\|)SHIFTTIME(\d{4})(\d{4})(?:\||$)/i)
+  if (snapshot) return `${snapshot[1].slice(0, 2)}:${snapshot[1].slice(2)}-${snapshot[2].slice(0, 2)}:${snapshot[2].slice(2)}`
+  const label = String(row?.shift_label || '')
+  const labelTime = label.match(/(\d{1,2}:\d{2})\s*[-至]\s*(\d{1,2}:\d{2})/)
+  if (labelTime) return `${labelTime[1].padStart(5, '0')}-${labelTime[2].padStart(5, '0')}`
+  const starts = String(row?.shift_start || '').slice(0, 5)
+  const ends = String(row?.shift_end || '').slice(0, 5)
+  if (/^\d{2}:\d{2}$/.test(starts) && /^\d{2}:\d{2}$/.test(ends)) return `${starts}-${ends}`
+  return (row?.shift_name || row?.shift_id || row?.shift) ? String(row.shift_name || row.shift || `班次${row.shift_id}`) : '--'
+}
+function planDeliveryLabel(row) {
+  const externalId = String(row?.external_id || '')
+  const delivery = externalId.match(/(?:^|\|)DELIVERY(\d{8})(\d{4})(?:\||$)/i)
+  if (delivery) {
+    const date = `${delivery[1].slice(0, 4)}-${delivery[1].slice(4, 6)}-${delivery[1].slice(6, 8)}`
+    return `${date} ${delivery[2].slice(0, 2)}:${delivery[2].slice(2)}`
+  }
+  const oldTime = externalId.match(/(?:^|\|)DUE(\d{4})(?:\||$)/i)
+  if (oldTime) return `${row?.due_date || '--'} ${oldTime[1].slice(0, 2)}:${oldTime[1].slice(2)}`
+  return row?.due_date || '--'
+}
+function planProgressStatus(row) {
+  const planned = Number(row?.planned_quantity || 0)
+  const completed = Number(row?.completed_quantity || 0)
+  if (planned > 0 && completed >= planned) return 'completed'
+  if (completed > 0) return 'in_progress'
+  return 'pending'
+}
+function planProgressLabel(row) {
+  return {
+    pending: '待排产',
+    in_progress: '排产中',
+    completed: '已完成'
+  }[planProgressStatus(row)]
+}
 const planReportDate = computed(() => {
   const report = props.msg.productionPlanReport || {}
   return report.start_date && report.end_date && report.start_date !== report.end_date
     ? `${report.start_date} 至 ${report.end_date}`
     : (report.work_date || report.start_date || '今日')
+})
+const planReportDeliveryLabel = computed(() => {
+  const labels = [...new Set(planReportRows.value.map(planDeliveryLabel).filter((label) => label && label !== '--'))]
+  return labels.length ? labels.join('、') : '--'
 })
 const planReportTotal = computed(() => props.msg.productionPlanReport?.total_planned_quantity || 0)
 const planReportCompleted = computed(() => props.msg.productionPlanReport?.total_completed_quantity || 0)
@@ -513,6 +731,7 @@ const coefficientRows = computed(() => {
   const rows = props.msg.coefficientReport && props.msg.coefficientReport.records
   return Array.isArray(rows) ? rows : []
 })
+const coefficientDrafts = ref({})
 const coefficientReportDate = computed(() => {
   const report = props.msg.coefficientReport || {}
   return report.start_date === report.end_date
@@ -534,6 +753,55 @@ function formatCoefficient(value) {
   const number = Number(value)
   return Number.isFinite(number) ? number.toFixed(1) : '--'
 }
+function formatCoefficientCheckIn(value) {
+  return value ? String(value).replace('T', ' ').slice(0, 19) : '--'
+}
+function coefficientWorkstation(row) {
+  return row.workstation_name || row.workstation || row.default_workstation_name || row.default_workstation || '--'
+}
+function coefficientDraftKey(row, field) {
+  return `${coefficientRowKey(row)}:${field}`
+}
+function coefficientInputValue(row, field) {
+  const key = coefficientDraftKey(row, field)
+  if (coefficientDrafts.value[key] !== undefined) return coefficientDrafts.value[key]
+  const source = field === 'today' ? (row.today_coefficient ?? row.effective_coefficient) : row.default_coefficient
+  const number = Number(source)
+  return Number.isFinite(number) ? number.toFixed(1) : ''
+}
+function onCoefficientInput(row, field, event) {
+  coefficientDrafts.value[coefficientDraftKey(row, field)] = String(event?.detail?.value ?? event?.target?.value ?? '')
+}
+async function saveCoefficient(row, field) {
+  const key = coefficientDraftKey(row, field)
+  const raw = coefficientDrafts.value[key]
+  if (raw === undefined) return
+  const value = Number(String(raw).trim())
+  if (!Number.isFinite(value) || value < 0) {
+    delete coefficientDrafts.value[key]
+    uni.showToast({ title: '系数必须是非负数字', icon: 'none' })
+    return
+  }
+  try {
+    const payload = field === 'today' ? { todayCoefficient: value } : { defaultCoefficient: value }
+    const savedPerson = await updateBackendPersonCoefficients(row.person_id, payload)
+    if (field === 'today') {
+      row.today_coefficient = value
+      row.effective_coefficient = value
+    } else {
+      row.default_coefficient = savedPerson?.default_coefficient ?? value
+      if (savedPerson?.today_coefficient != null && savedPerson.today_coefficient_date === row.work_date) {
+        row.today_coefficient = savedPerson.today_coefficient
+        row.effective_coefficient = savedPerson.today_coefficient
+      }
+    }
+    delete coefficientDrafts.value[key]
+    uni.showToast({ title: '系数已保存', icon: 'success' })
+  } catch (error) {
+    delete coefficientDrafts.value[key]
+    uni.showToast({ title: error?.message || '系数保存失败', icon: 'none' })
+  }
+}
 function payrollRowsForLine(lineId) {
   return payrollRows.value.filter((row) => row.line_id === lineId)
 }
@@ -543,18 +811,15 @@ function payrollRowKey(row) {
 function personalWageRowKey(row, index) {
   return `${row.work_date || 'date'}-${row.product_id || row.product_code || 'product'}-${index}`
 }
-function workerWageRowKey(row, index) {
-  return `${row.work_date || 'date'}-${row.person_id || 'person'}-${row.product_id || row.product_code || 'product'}-${index}`
+function workerWageRowKey(row) {
+  return row.key
 }
 function personalWagePersonLabel(row) {
-  const name = row.person_name || '--'
-  const account = row.account || '--'
-  return `${name}（${account}）`
+  const account = String(row.account || '').trim()
+  return account || '--'
 }
 function personalWageWorkpieceLabel(row) {
-  const name = row.product_name || '未关联产品'
-  const code = row.product_code || '--'
-  return `${name}（${code}）`
+  return row.product_name || '未关联产品'
 }
 function formatWageMoney(value) {
   const amount = Number(value || 0)
@@ -563,6 +828,18 @@ function formatWageMoney(value) {
 const settlementRows = computed(() => {
   const rows = props.msg.shiftSettlementReport && props.msg.shiftSettlementReport.rows
   return Array.isArray(rows) ? rows : []
+})
+const settlementPeriods = computed(() => {
+  const seen = new Set()
+  return settlementRows.value.flatMap((row) => {
+    const key = `${row.shift_id}-${row.work_date}`
+    if (seen.has(key) || !row.shift_started_at || !row.settlement_deadline_at) return []
+    seen.add(key)
+    const start = formatSettlementTime(row.shift_started_at)
+    const end = formatSettlementTime(row.settlement_deadline_at)
+    const endLabel = start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end
+    return [{ key, label: `班次结算时间：${start} - ${endLabel}` }]
+  })
 })
 const settlementAllocationRows = computed(() => {
   const rows = props.msg.shiftSettlementReport && props.msg.shiftSettlementReport.allocation_rows
@@ -585,24 +862,121 @@ const warehouseReceiptQuantity = computed(() => props.msg.warehouseReceiptReport
 function settlementAllocationKey(row) {
   return `${row.settlement_id || 'settlement'}-${row.line_id || 'line'}-${row.person_id || 'person'}`
 }
+const DEFECT_CATEGORY_NAMES = ['压伤', '划伤', '掉漆', '原材不良', '其他']
+
+function normalizeDefectCategory(value) {
+  const category = String(value || '').trim()
+  return DEFECT_CATEGORY_NAMES.includes(category) ? category : '其他'
+}
+
+function parseDefectTime(value) {
+  if (!value) return null
+  const text = String(value).trim().replace(' ', 'T')
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text : `${text}Z`
+  const parsed = new Date(normalized)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function defectBusinessDate(value) {
+  const parsed = parseDefectTime(value)
+  if (!parsed) return 'unknown'
+  let chinaTime = parsed.getTime() + 8 * 60 * 60 * 1000
+  if (new Date(chinaTime).getUTCHours() < 8) chinaTime -= 24 * 60 * 60 * 1000
+  return new Date(chinaTime).toISOString().slice(0, 10)
+}
+
+function prepareDefectRows(rows) {
+  const prepared = rows.filter(Boolean).map((row) => ({
+    ...row,
+    category_name: normalizeDefectCategory(row.category_name)
+  }))
+  if (prepared.every((row) => Number(row.display_number) > 0)) return prepared
+
+  const counters = new Map()
+  const ordered = [...prepared].sort((left, right) => {
+    const leftTime = parseDefectTime(left.recorded_at)?.getTime() || 0
+    const rightTime = parseDefectTime(right.recorded_at)?.getTime() || 0
+    return leftTime - rightTime || Number(left.id || 0) - Number(right.id || 0)
+  })
+  ordered.forEach((row) => {
+    const workDate = defectBusinessDate(row.recorded_at)
+    const nextNumber = (counters.get(workDate) || 0) + 1
+    counters.set(workDate, nextNumber)
+    row.display_number = nextNumber
+  })
+  return prepared
+}
+
 const defectReportRows = computed(() => {
   const report = props.msg.defectReport || {}
-  const rows = report.records || report.rows
-  return Array.isArray(rows) ? rows : []
+  let rows = report.records || report.rows
+  if (!Array.isArray(rows)) {
+    rows = [...(report.processing_records || []), ...(report.incoming_records || [])]
+  }
+  return prepareDefectRows(Array.isArray(rows) ? rows : [])
 })
 const defectProcessingRecords = computed(() => defectRecordsByKind('processing'))
 const defectIncomingRecords = computed(() => defectRecordsByKind('incoming'))
 const defectProcessingTotal = computed(() => Number(props.msg.defectReport?.processing_total ?? sumDefectRecords(defectProcessingRecords.value)))
 const defectIncomingTotal = computed(() => Number(props.msg.defectReport?.incoming_total ?? sumDefectRecords(defectIncomingRecords.value)))
 const defectOpenRecords = computed(() => [...defectProcessingRecords.value, ...defectIncomingRecords.value].filter((row) => Number(row.remaining_quantity || 0) > 0))
-const defectCanWriteOff = computed(() => !!(props.msg.defectReport?.can_write_off && ['admin', 'manager'].includes(getCurrentUser()?.role)))
+const defectCanWriteOff = computed(() => {
+  const role = getCurrentUser()?.role
+  return !!(
+    props.msg.defectReport?.can_write_off
+    && ['admin', 'administrator', 'system_admin', 'manager', 'planner'].includes(role)
+  )
+})
+function defectLineLabel(row) {
+  return row.line_name || row.line_code || (row.line_id != null ? `产线${row.line_id}` : '未分配产线')
+}
+
+function defectLineSortKey(row) {
+  const code = String(row.line_code || row.line_name || row.line_id || '').toUpperCase()
+  const match = code.match(/(?:LINE[-_ ]*)?([A-Z]+)/)
+  return match ? match[1] : code
+}
+
+function groupDefectRecordsByLine(records) {
+  const groups = new Map()
+  records.forEach((row) => {
+    const key = String(row.line_id ?? row.line_code ?? row.line_name ?? 'unknown')
+    const group = groups.get(key) || {
+      key,
+      label: defectLineLabel(row),
+      sortKey: defectLineSortKey(row),
+      records: [],
+      total: 0
+    }
+    group.records.push(row)
+    group.total += Number(row.remaining_quantity || 0)
+    groups.set(key, group)
+  })
+  return [...groups.values()].map((group) => ({
+    ...group,
+    categoryGroups: DEFECT_CATEGORY_NAMES.map((name) => ({
+      name,
+      records: group.records
+        .filter((row) => normalizeDefectCategory(row.category_name) === name)
+        .sort((left, right) => defectDisplayNumber(left) - defectDisplayNumber(right))
+    }))
+  })).sort((left, right) => (
+    left.sortKey.localeCompare(right.sortKey, 'zh-CN', { numeric: true })
+  ))
+}
+
 const defectTables = computed(() => [
   { kind: 'processing', title: '加工不良品', records: defectProcessingRecords.value, total: defectProcessingTotal.value },
   { kind: 'incoming', title: '来件不良品', records: defectIncomingRecords.value, total: defectIncomingTotal.value }
-])
+].filter((table) => !props.msg.defectReport?.kind || props.msg.defectReport.kind === table.kind).map((table) => ({
+  ...table,
+  lineGroups: groupDefectRecordsByLine(table.records)
+})))
 const attendanceReportRows = computed(() => {
   const rows = props.msg.attendanceReport && props.msg.attendanceReport.records
-  return Array.isArray(rows) ? rows : []
+  return Array.isArray(rows)
+    ? rows.filter((row) => row && String(row.check_in_at || '').trim())
+    : []
 })
 const attendanceReportDate = computed(() => {
   const report = props.msg.attendanceReport || {}
@@ -623,14 +997,30 @@ const attendanceTotalLabel = computed(() => props.msg.attendanceReport?.scope ==
 const attendanceSummaryLabel = computed(() => props.msg.attendanceReport?.scope === 'range'
   ? `日期范围累计出勤 ${attendanceReportTotal.value} 人次`
   : `三条产线共出勤 ${attendanceReportTotal.value} 人`)
-const defectReportDate = computed(() => props.msg.defectReport?.work_date || '今日')
+const defectReportDate = computed(() => {
+  const report = props.msg.defectReport || {}
+  if (report.scope === 'range') return `${report.start_date || '--'} 至 ${report.end_date || '--'}`
+  return report.work_date || report.start_date || '今日'
+})
 const defectReportTotal = computed(() => props.msg.defectReport?.total_defect_quantity || 0)
 const defectRecordCount = computed(() => props.msg.defectReport?.total_record_count || 0)
 const auditRows = computed(() => Array.isArray(props.msg.auditReport?.records) ? props.msg.auditReport.records : [])
 
 function formatSettlementTime(value) {
   if (!value) return '--'
-  return String(value).replace('T', ' ').slice(0, 16)
+  const text = String(value)
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(text)) return text.replace('T', ' ').slice(0, 16)
+  const timestamp = Date.parse(text)
+  if (!Number.isFinite(timestamp)) return '--'
+  return new Date(timestamp + 8 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ')
+}
+
+function settlementLineLabel(row) {
+  const value = String(row && (row.line_code || row.line_name) || '').trim()
+  const match = value.toUpperCase().match(/^(?:LINE-)?([ABC])$/)
+    || value.toUpperCase().match(/^产线([ABC])$/)
+    || value.toUpperCase().match(/^([ABC])产线$/)
+  return match ? `${match[1]}产线` : (value || '--')
 }
 
 function formatU9Time(value) {
@@ -691,19 +1081,74 @@ async function exportTable(title, headers, rows) {
   }
 }
 
+function reportMoney(value) {
+  if (value === '' || value === '-') return value
+  const number = Number(value || 0)
+  return Number.isFinite(number) ? number.toFixed(2) : '0.00'
+}
+
+function reportHours(value) {
+  const number = Number(value || 0)
+  return Number.isFinite(number) ? number.toFixed(2) : '0.00'
+}
+
+function profitClass(value) {
+  return Number(value || 0) < 0 ? 'profit-negative' : 'profit-positive'
+}
+
+function exportShiftProfitLossReport() {
+  const headers = ['产品编号', '产品物料描述', '产量(件)', '产品单价(元)', '产值(元)', '人员数量', '员工工资(元)', '分摊人工成本(元)', '生产时间(h)', '盈亏(元)', '备注']
+  const rows = []
+  shiftProfitLossLineGroups.value.forEach((group) => {
+    rows.push([`${group.line_label}（${shiftProfitLossDateLabel.value}）`])
+    group.rows.forEach((row) => rows.push([
+      row.product_code,
+      row.material_description,
+      row.quantity,
+      reportMoney(row.product_unit_price),
+      reportMoney(row.output_value),
+      row.firstInLine ? row.staff_count : '',
+      row.firstInLine ? reportMoney(row.employee_wages) : '',
+      reportMoney(row.allocated_labor_cost),
+      row.firstInLine ? reportHours(row.production_hours) : '',
+      reportMoney(row.profit_loss),
+      row.remarks || ''
+    ]))
+    rows.push([
+      `${group.line_label}合计`, '-', group.summary.total_quantity, '-',
+      reportMoney(group.summary.total_output_value), group.summary.staff_count,
+      reportMoney(group.summary.employee_wages), reportMoney(group.summary.total_labor_cost),
+      reportHours(group.summary.production_hours), reportMoney(group.summary.total_profit_loss), group.summary.remarks || ''
+    ])
+    rows.push([])
+  })
+  rows.push(['全厂汇总'])
+  shiftProfitLossFactoryRows.value.forEach((item) => rows.push([
+    item.label,
+    ...shiftProfitLossLineGroups.value.map((group) => item.value(group.summary, group)),
+    item.total
+  ]))
+  exportTable(
+    `${shiftProfitLossDateLabel.value}组装线班次盈亏日报`,
+    headers,
+    rows
+  )
+}
+
 function exportProductionReport() {
   exportTable(
     `${reportDate.value}产量报表`,
-    ['产线', '产品编码', '产品名称', '班次', '产量'],
+    ['日期', '产线', '产品编码', '产品名称', '班次', '产量'],
     [
       ...productionDisplayRows.value.map((row) => [
+        row.workDate,
         row.lineName,
         row.productCode,
         row.productName,
         row.shiftName,
         row.quantity
       ]),
-      [reportLineScope.value + '合计', '--', '--', '--', reportTotal.value]
+      [reportDate.value, reportLineScope.value + '合计', '--', '--', '--', reportTotal.value]
     ]
   )
 }
@@ -711,13 +1156,15 @@ function exportProductionReport() {
 function exportPlanReport() {
   exportTable(
     `${planReportDate.value}排产计划表`,
-    ['产线', '班次', '日期', '名称', '数量'],
+    ['产线', '班次', '产品编号', '产品名称', '计划数量', '完成数量', '状态'],
     planReportRows.value.map((row) => [
-      row.line_name || row.line_code || '--',
-      row.shift_name || '--',
-      row.due_date || '--',
-      row.product_name || row.product_code || '--',
-      row.planned_quantity || 0
+      planLineName(row),
+      planShiftLabel(row),
+      row.product_code || '--',
+      row.product_name || '--',
+      row.planned_quantity || 0,
+      row.completed_quantity || 0,
+      planProgressLabel(row)
     ])
   )
 }
@@ -730,26 +1177,26 @@ function exportPayrollReport() {
     payrollRows.value.map((row) => [
       row.line_name || row.line_code || '--',
       row.person_name || '--',
-      row.coefficient || 0,
+      formatCoefficient(row.coefficient),
       row.output_quantity || 0,
-      row.calculated_amount || 0
+      formatWageMoney(row.calculated_amount)
     ])
   )
 }
 
 function exportWorkerWageReport() {
   exportTable(
-    `${workerWageDateLabel.value}工人工资明细`,
-    ['日期', '姓名（员工账号）', '产线', '工件名称（产品编号）', '产量', '单价', '系数', '打卡', '工资', '个人汇总'],
+    `${workerWageDateLabel.value}计件工资明细`,
+    ['账号', '产线', '产品名称', '产量', '单价', '今日系数', '签到', '签退', '工资'],
     [
       ...workerWageRows.value.map((row) => [
-        row.work_date || '--', personalWagePersonLabel(row), row.line_name || row.line_code || '--',
-        personalWageWorkpieceLabel(row), row.quantity || 0,
-        formatWageMoney(row.unit_price), row.coefficient || 0,
-        row.attendance_status === 'checked_out' ? '已签退' : (row.attendance_status === 'checked_in' ? '未签退' : '未打卡'),
-        formatWageMoney(row.calculated_amount), formatWageMoney(row.personal_total)
+        personalWagePersonLabel(row), row.line_name || row.line_code || '--',
+        row.productNames, row.quantities, row.unitPrices,
+        formatCoefficient(row.today_coefficient ?? row.coefficient),
+        formatWorkerWageTime(row.check_in_at), formatWorkerWageTime(row.check_out_at),
+        workerWageLabel(row)
       ]),
-      ['总体汇总工资', '', '', '', '', '', '', '', '', formatWageMoney(workerWageTotal.value)]
+      ['总体汇总工资', '', '', '', '', '', '', '', workerWageTotalValue.value]
     ]
   )
 }
@@ -757,11 +1204,13 @@ function exportWorkerWageReport() {
 function exportCoefficientReport() {
   exportTable(
     `${coefficientReportDate.value}工资系数表`,
-    ['账号', '产线', '今日系数', '默认系数'],
+    ['账号', '产线', '签到时间', '工位', '今日系数', '默认系数'],
     coefficientRows.value.map((row) => [
       row.account || row.person_name || '--',
       row.line_name || row.line_code || '--',
-      formatCoefficient(row.effective_coefficient),
+      formatCoefficientCheckIn(row.check_in_at),
+      coefficientWorkstation(row),
+      formatCoefficient(row.today_coefficient ?? row.effective_coefficient),
       formatCoefficient(row.default_coefficient)
     ])
   )
@@ -774,14 +1223,15 @@ function attendanceRowKey(row) {
 function exportAttendanceReport() {
   exportTable(
     `${attendanceReportDate.value}出勤人员报表`,
-    ['产线', '账号', '出勤时间'],
+    ['产线', '账号', '签到时间', '签退时间'],
     [
       ...attendanceReportRows.value.map((row) => [
         row.line_name || row.line_code || '--',
         row.account || row.person_name || '--',
-        row.check_in_at || '--'
+        row.check_in_at || '--',
+        row.check_out_at || '--'
       ]),
-      ['汇总', attendanceLineSummary.value, attendanceTotalLabel.value]
+      ['汇总', attendanceLineSummary.value, '', attendanceTotalLabel.value]
     ]
   )
 }
@@ -789,18 +1239,15 @@ function exportAttendanceReport() {
 function exportDefectReport() {
   exportTable(
     `${defectReportDate.value}不良品报表`,
-    ['类型', '编号', '产线', '不合格原因', '出现时间', '数量'],
-    defectTables.value.flatMap((table) => table.records.map((row) => [
-      table.title, row.id, row.line_name || row.line_code || '--', row.category_name || '--',
-      formatDefectTime(row.recorded_at), row.remaining_quantity || 0
-    ]))
+    ['类型', '编号', '产线', '不合格原因', '出现时间'],
+    defectTables.value.flatMap((table) => table.lineGroups.flatMap((lineGroup) => lineGroup.records.map((row) => [
+      table.title, defectDisplayNumber(row), row.line_name || row.line_code || '--', row.category_name || '--',
+      formatDefectTime(row.recorded_at)
+    ])))
   )
 }
 
 function defectRecordsByKind(kind) {
-  const report = props.msg.defectReport || {}
-  const direct = report[kind === 'processing' ? 'processing_records' : 'incoming_records']
-  if (Array.isArray(direct)) return direct
   return defectReportRows.value.filter((row) => row.kind === kind)
 }
 
@@ -809,7 +1256,13 @@ function sumDefectRecords(records) {
 }
 
 function formatDefectTime(value) {
-  return value ? String(value).replace('T', ' ').slice(0, 16) : '--'
+  const parsed = parseDefectTime(value)
+  if (!parsed) return '--'
+  return new Date(parsed.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ')
+}
+
+function defectDisplayNumber(row) {
+  return Number(row?.display_number) || '--'
 }
 
 function removeDefectRecord(recordId) {
@@ -830,7 +1283,7 @@ async function writeOffDefectRecord(record) {
   const result = await new Promise((resolve) => {
     uni.showModal({
       title: '确认销核',
-      content: `将编号 ${record.id} 的${record.category_name || '不良品'} ${quantity} 件销核为良品？`,
+      content: `将编号 ${defectDisplayNumber(record)} 的${record.category_name || '不良品'} ${quantity} 件销核为良品？`,
       success: resolve
     })
   })
@@ -856,7 +1309,7 @@ async function writeOffDefectRecords(records) {
       await writeOffBackendDefect({ record_id: row.id, quantity: Number(row.remaining_quantity) })
       removeDefectRecord(row.id)
     } catch (error) {
-      uni.showToast({ title: `编号${row.id}销核失败`, icon: 'none' })
+      uni.showToast({ title: `编号${defectDisplayNumber(row)}销核失败`, icon: 'none' })
       break
     }
   }
@@ -881,17 +1334,16 @@ function exportSettlementReport() {
   if (settlementAllocationRows.value.length) {
     exportTable(
       `${report.work_date || '当天'}班次计件工资分配表`,
-      ['结算时间', '班次', '产线', '账号', '员工', '系数', '单价', '件数', '工资', '签到情况', '结算方式'],
+      ['班次', '产线', '账号', '员工', '系数', '单价', '件数', '工资', '签到情况', '结算方式'],
       settlementAllocationRows.value.map((row) => [
-        formatSettlementTime(row.settled_at),
         row.shift_name || '--',
-        row.line_code || row.line_name || '--',
+        settlementLineLabel(row),
         row.account || '--',
         row.person_name || '--',
-        row.coefficient || 0,
-        row.unit_price || 0,
+        formatCoefficient(row.coefficient),
+        formatWageMoney(row.unit_price),
         row.output_quantity || 0,
-        row.calculated_amount || 0,
+        formatWageMoney(row.calculated_amount),
         row.attendance_status || '未签到',
         row.auto_settled ? '自动' : '手动'
       ])
@@ -900,13 +1352,12 @@ function exportSettlementReport() {
   }
   exportTable(
     `${report.work_date || '当天'}班次结算表`,
-    ['结算时间', '班次', '产线', '产量', '计件总额', '结算方式'],
+    ['班次', '产线', '产量', '计件总额', '结算方式'],
     settlementRows.value.map((row) => [
-      formatSettlementTime(row.settled_at),
       row.shift_name || '--',
-      row.line_code || row.line_name || '--',
+      settlementLineLabel(row),
       row.output_quantity || 0,
-      row.total_piece_amount || 0,
+      formatWageMoney(row.total_piece_amount),
       row.auto_settled ? '自动' : '手动'
     ])
   )
@@ -985,6 +1436,10 @@ function onCopy() {
   emit('copy', props.msg)
 }
 
+function onCopyToInput() {
+  emit('copy-to-input', props.msg)
+}
+
 function onConfirm() {
   emit('confirm', props.msg)
 }
@@ -1005,8 +1460,15 @@ function onOpenUiAction() {
   padding: 10rpx 28rpx;
 }
 
-.bubble-user {
+.user-message-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   max-width: 78%;
+}
+
+.bubble-user {
+  max-width: 100%;
   background: #eef2ff;
   color: #1a1a1a;
   font-size: 29rpx;
@@ -1015,6 +1477,18 @@ function onOpenUiAction() {
   border-radius: 22rpx;
   border-top-right-radius: 6rpx;
   word-break: break-all;
+}
+
+.copy-to-input {
+  margin-top: 8rpx;
+  padding: 3rpx 10rpx;
+  color: #86909c;
+  font-size: 21rpx;
+  line-height: 1.4;
+}
+
+.copy-to-input:active {
+  color: #3563d9;
 }
 
 .row-ai {
@@ -1194,25 +1668,24 @@ function onOpenUiAction() {
 
 .personal-wage-row {
   display: grid;
-  grid-template-columns: 190rpx 150rpx 300rpx 110rpx 150rpx 130rpx;
-  min-width: 1030rpx;
+  grid-template-columns: 190rpx 150rpx 300rpx 110rpx 150rpx 190rpx 190rpx 130rpx;
+  min-width: 1410rpx;
   border-bottom: 1rpx solid #eef2f6;
 }
 
 .personal-wage-table.is-range .personal-wage-row {
-  grid-template-columns: 160rpx 190rpx 150rpx 300rpx 110rpx 150rpx 130rpx;
-  min-width: 1190rpx;
+  grid-template-columns: 160rpx 190rpx 150rpx 300rpx 110rpx 150rpx 190rpx 190rpx 130rpx;
+  min-width: 1570rpx;
 }
 
 .personal-wage-row:last-child { border-bottom: 0; }
 
 .personal-wage-row text {
-  overflow: hidden;
+  overflow: visible;
   padding: 14rpx 10rpx;
   color: #334155;
   font-size: 21rpx;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
 }
 
 .personal-wage-head text {
@@ -1261,20 +1734,19 @@ function onOpenUiAction() {
 
 .worker-wage-row {
   display: grid;
-  grid-template-columns: 150rpx 190rpx 135rpx 310rpx 105rpx 145rpx 105rpx 115rpx 140rpx 150rpx;
-  min-width: 1545rpx;
+  grid-template-columns: 190rpx 135rpx 340rpx 180rpx 220rpx 130rpx 210rpx 210rpx 170rpx;
+  min-width: 1785rpx;
   border-bottom: 1rpx solid #eef2f6;
 }
 
 .worker-wage-row:last-child { border-bottom: 0; }
 
 .worker-wage-row text {
-  overflow: hidden;
+  overflow: visible;
   padding: 14rpx 10rpx;
   color: #334155;
   font-size: 21rpx;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
 }
 
 .worker-wage-head text {
@@ -1321,9 +1793,9 @@ function onOpenUiAction() {
 
 .audit-title { color: #1f2937; font-size: 28rpx; font-weight: 700; }
 .audit-summary { margin: 12rpx 0; color: #475569; font-size: 22rpx; }
-.audit-table { width: 100%; white-space: nowrap; }
+.audit-table { width: 100%; }
 .audit-row { display: grid; grid-template-columns: 250rpx 150rpx 100rpx 220rpx 120rpx 420rpx 420rpx; min-height: 64rpx; border-bottom: 1rpx solid #eef1f4; }
-.audit-row text { overflow: hidden; padding: 12rpx 10rpx; color: #475569; font-size: 20rpx; text-overflow: ellipsis; }
+.audit-row text { overflow: visible; padding: 12rpx 10rpx; color: #475569; font-size: 20rpx; white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .audit-head text { color: #1f2937; font-weight: 700; background: #f7f8fa; }
 
 .u9-title {
@@ -1373,12 +1845,11 @@ function onOpenUiAction() {
 
 .u9-full-issue-row text,
 .u9-full-receipt-row text {
-  overflow: hidden;
+  overflow: visible;
   padding: 14rpx 10rpx;
   color: #4b535c;
   font-size: 21rpx;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
 }
 
 .u9-full-head text {
@@ -1410,12 +1881,11 @@ function onOpenUiAction() {
 
 .material-issue-row text,
 .warehouse-receipt-row text {
-  overflow: hidden;
+  overflow: visible;
   padding: 14rpx 10rpx;
   color: #4b535c;
   font-size: 21rpx;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
 }
 
 .material-issue-head text,
@@ -1444,10 +1914,11 @@ function onOpenUiAction() {
 .coefficient-title { color: #1f2937; font-size: 28rpx; font-weight: 700; }
 .coefficient-summary { display: flex; flex-wrap: wrap; gap: 14rpx; margin: 10rpx 0 14rpx; color: #64748b; font-size: 22rpx; }
 .coefficient-table { width: 100%; border: 1rpx solid #e5e7eb; border-radius: 8rpx; }
-.coefficient-row { display: grid; grid-template-columns: 220rpx 190rpx 180rpx 180rpx; min-width: 770rpx; border-bottom: 1rpx solid #eef2f6; }
+.coefficient-row { display: grid; grid-template-columns: 220rpx 190rpx 300rpx 250rpx 180rpx 180rpx; min-width: 1320rpx; border-bottom: 1rpx solid #eef2f6; }
 .coefficient-row:last-child { border-bottom: 0; }
-.coefficient-row text { overflow: hidden; padding: 14rpx 10rpx; color: #334155; font-size: 21rpx; text-overflow: ellipsis; white-space: nowrap; }
+.coefficient-row text { overflow: visible; padding: 14rpx 10rpx; color: #334155; font-size: 21rpx; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .coefficient-head text { background: #f6f8fb; color: #1f2937; font-weight: 700; }
+.coefficient-input { box-sizing: border-box; width: 160rpx; height: 58rpx; margin: 8rpx 10rpx; padding: 0 12rpx; border: 1rpx solid #cbd5e1; border-radius: 8rpx; color: #1f2937; font-size: 21rpx; background: #fff; }
 
 .attendance-title {
   font-size: 28rpx;
@@ -1468,8 +1939,8 @@ function onOpenUiAction() {
 
 .attendance-row {
   display: grid;
-  grid-template-columns: 190rpx 220rpx 310rpx;
-  min-width: 720rpx;
+  grid-template-columns: 190rpx 220rpx 310rpx 310rpx;
+  min-width: 1030rpx;
   border-bottom: 1rpx solid #eef2f6;
   color: #334155;
   font-size: 23rpx;
@@ -1486,8 +1957,8 @@ function onOpenUiAction() {
 }
 
 .attendance-total {
-  grid-template-columns: 190rpx 500rpx 220rpx;
-  min-width: 910rpx;
+  grid-template-columns: 190rpx 310rpx 310rpx 220rpx;
+  min-width: 1030rpx;
   background: #f8fafc;
   color: #1f2937;
   font-weight: 700;
@@ -1513,9 +1984,11 @@ function onOpenUiAction() {
 .defect-kind-title { margin: 8rpx 0; color: #1f2329; font-size: 23rpx; font-weight: 600; }
 .defect-kind-title text { color: #86909c; font-weight: 400; }
 .defect-table { width: 100%; border: 1rpx solid #e5e6eb; border-radius: 8rpx; }
+.defect-line-title { display: flex; align-items: center; justify-content: space-between; padding: 12rpx 14rpx; background: #f7f8fa; border-top: 1rpx solid #e5e6eb; border-bottom: 1rpx solid #e5e6eb; color: #1f2329; font-size: 22rpx; font-weight: 600; }
+.defect-line-title text + text { color: #86909c; font-weight: 400; }
 .defect-row, .defect-total-row { display: grid; grid-template-columns: 90rpx 130rpx 190rpx 190rpx 110rpx 100rpx; min-width: 810rpx; border-bottom: 1rpx solid #f0f1f3; }
 .defect-row:last-child { border-bottom: 0; }
-.defect-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.defect-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; }
 .defect-head text { color: #1f2329; background: #f7f8fa; font-weight: 600; }
 .defect-write-all, .defect-write-btn { padding: 8rpx 14rpx; border-radius: 6rpx; background: #1f2329; color: #fff; font-size: 21rpx; white-space: nowrap; }
 .defect-write-all { margin-left: auto; }
@@ -1523,19 +1996,129 @@ function onOpenUiAction() {
 .defect-total-row { background: #f8fafc; color: #1f2937; font-size: 21rpx; font-weight: 600; }
 .defect-total-row text { padding: 14rpx 10rpx; }
 
+.defect-tree-kind {
+  display: flex;
+  align-items: center;
+  min-height: 48rpx;
+  color: #1f2329;
+}
+
+.defect-tree-bullet {
+  width: 34rpx;
+  flex: 0 0 34rpx;
+  color: #86909c;
+  font-size: 23rpx;
+  text-align: center;
+}
+
+.defect-tree-kind .defect-tree-bullet {
+  color: #4e5969;
+  font-size: 27rpx;
+}
+
+.defect-tree-line {
+  margin-left: 30rpx;
+  border-left: 1rpx solid #e5e6eb;
+}
+
+.defect-tree-line-title {
+  display: flex;
+  align-items: center;
+  min-height: 46rpx;
+  padding-left: 12rpx;
+  color: #4e5969;
+  font-size: 23rpx;
+}
+
+.defect-tree-count {
+  margin-left: 12rpx;
+  color: #86909c;
+  font-size: 20rpx;
+}
+
+.defect-tree-category {
+  margin-left: 40rpx;
+  border-top: 1rpx solid #f0f1f3;
+}
+
+.defect-tree-category-title {
+  display: flex;
+  align-items: center;
+  min-height: 44rpx;
+  padding-left: 10rpx;
+  color: #4e5969;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.defect-category-empty {
+  padding: 4rpx 12rpx 10rpx 54rpx;
+  color: #c0c4cc;
+  font-size: 19rpx;
+}
+
+.defect-tree-record {
+  display: flex;
+  align-items: flex-start;
+  min-height: 62rpx;
+  margin-left: 42rpx;
+  padding: 8rpx 0 8rpx 12rpx;
+  border-top: 1rpx solid #f0f1f3;
+}
+
+.defect-tree-record-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.defect-tree-record-title {
+  color: #4e5969;
+  font-size: 22rpx;
+  line-height: 1.4;
+}
+
+.defect-tree-record-meta {
+  margin-top: 3rpx;
+  overflow: visible;
+  color: #86909c;
+  font-size: 19rpx;
+  line-height: 1.4;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+}
+
+.defect-tree-written-off {
+  align-self: center;
+  margin: 0 12rpx;
+  color: #86909c;
+  font-size: 19rpx;
+}
+
+.defect-tree-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10rpx 0 0 30rpx;
+  padding: 10rpx 12rpx;
+  background: #f8fafc;
+  color: #1f2937;
+  font-size: 21rpx;
+  font-weight: 600;
+}
+
 .settlement-title { color: #1f2329; font-size: 27rpx; font-weight: 600; }
+.settlement-periods { margin-top: 8rpx; color: #56616f; font-size: 22rpx; line-height: 1.6; }
 .settlement-summary { display: flex; flex-wrap: wrap; gap: 12rpx; margin: 8rpx 0 14rpx; color: #86909c; font-size: 22rpx; }
 .settlement-table { width: 100%; border: 1rpx solid #e5e6eb; border-radius: 8rpx; }
-.settlement-row { display: grid; grid-template-columns: 190rpx 150rpx 110rpx 100rpx 150rpx 90rpx; min-width: 790rpx; border-bottom: 1rpx solid #f0f1f3; }
+.settlement-row { display: grid; grid-template-columns: 150rpx 120rpx 100rpx 150rpx 90rpx; min-width: 610rpx; border-bottom: 1rpx solid #f0f1f3; }
 .settlement-row:last-child { border-bottom: 0; }
-.settlement-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settlement-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .settlement-head text { color: #1f2329; background: #f7f8fa; font-weight: 600; }
 .settlement-allocation { margin-top: 16rpx; }
 .settlement-allocation-title { margin-bottom: 10rpx; color: #4e5969; font-size: 23rpx; font-weight: 600; }
 .settlement-allocation-table { width: 100%; border: 1rpx solid #e5e6eb; border-radius: 8rpx; }
 .settlement-allocation-row { display: grid; grid-template-columns: 130rpx 100rpx 150rpx 140rpx 90rpx 100rpx 100rpx 130rpx 160rpx; min-width: 1100rpx; border-bottom: 1rpx solid #f0f1f3; }
 .settlement-allocation-row:last-child { border-bottom: 0; }
-.settlement-allocation-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settlement-allocation-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .settlement-allocation-head text { color: #1f2329; background: #f7f8fa; font-weight: 600; }
 
 .production-plan-report-title {
@@ -1546,6 +2129,28 @@ function onOpenUiAction() {
 .report-title-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .report-export { flex: 0 0 auto; padding: 8rpx 12rpx; border: 1rpx solid #b9cafc; border-radius: 6rpx; color: #3563d9; font-size: 21rpx; line-height: 1.2; }
 .report-export-modal { align-self: flex-end; margin: 14rpx 0 4rpx; }
+
+.shift-profit-loss-report { margin-top: 14rpx; }
+.shift-profit-loss-title { color: #1f2329; font-size: 27rpx; font-weight: 600; }
+.shift-profit-loss-meta { margin: 8rpx 0 14rpx; color: #86909c; font-size: 21rpx; line-height: 1.5; }
+.shift-profit-loss-line-block { margin-top: 16rpx; }
+.shift-profit-loss-line-title { padding: 10rpx 14rpx; background: #3c68b6; color: #fff; font-size: 24rpx; font-weight: 600; }
+.shift-profit-loss-table { width: 100%; margin-top: 12rpx; border: 1rpx solid #e5e6eb; border-radius: 8rpx; }
+.shift-profit-loss-row { display: grid; grid-template-columns: 150rpx 250rpx 105rpx 135rpx 135rpx 110rpx 145rpx 170rpx 125rpx 135rpx 240rpx; min-width: 1700rpx; border-bottom: 1rpx solid #f0f1f3; }
+.shift-profit-loss-row:last-child { border-bottom: 0; }
+.shift-profit-loss-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
+.shift-profit-loss-head text { color: #1f2329; background: #f7f8fa; font-weight: 600; }
+.shift-profit-loss-summary text { color: #315b8f; background: #f8fbff; font-weight: 600; }
+.shift-profit-loss-factory-block { width: 62%; min-width: 620rpx; margin-top: 20rpx; }
+.shift-profit-loss-factory-table { width: 100%; border: 1rpx solid #e5e6eb; border-radius: 8rpx; }
+.shift-profit-loss-factory-row { display: grid; grid-template-columns: 190rpx repeat(3, 150rpx); min-width: 640rpx; border-bottom: 1rpx solid #edf0f3; }
+.shift-profit-loss-factory-row:last-child { border-bottom: 0; }
+.shift-profit-loss-factory-row text { padding: 12rpx 10rpx; color: #4e5969; font-size: 21rpx; text-align: right; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+.shift-profit-loss-factory-row text:first-child { text-align: left; }
+.shift-profit-loss-factory-head text { background: #f7f8fa; color: #1f2329; font-weight: 600; }
+.factory-profit-row text { background: #fff0e6; color: #1f2329; font-weight: 700; }
+.profit-positive { color: #16803c !important; }
+.profit-negative { color: #d23c3c !important; }
 
 .production-plan-report-meta {
   margin: 8rpx 0 14rpx;
@@ -1561,8 +2166,8 @@ function onOpenUiAction() {
 
 .production-plan-table-row {
   display: grid;
-  grid-template-columns: 150rpx 150rpx 190rpx 360rpx 130rpx;
-  min-width: 980rpx;
+  grid-template-columns: 150rpx 170rpx 180rpx 360rpx 140rpx 140rpx 140rpx;
+  min-width: 1280rpx;
   border-bottom: 1rpx solid #f0f1f3;
 }
 
@@ -1571,15 +2176,20 @@ function onOpenUiAction() {
   padding: 14rpx 10rpx;
   color: #4e5969;
   font-size: 21rpx;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
 }
 .production-plan-table-head text {
   color: #1f2329;
   background: #f7f8fa;
   font-weight: 600;
 }
+.plan-status-pending { color: #b7791f !important; }
+.plan-status-in_progress { color: #4d6bfe !important; }
+.plan-status-completed { color: #2d9b63 !important; }
 
 .production-report-copy {
   flex: 1;
@@ -1628,11 +2238,15 @@ function onOpenUiAction() {
 }
 
 .production-product-row text {
-  overflow: hidden;
+  overflow: visible;
   padding: 14rpx 10rpx;
   color: #4e5969;
   font-size: 21rpx;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .report-modal-mask {
@@ -1709,15 +2323,14 @@ function onOpenUiAction() {
 
 .production-table {
   width: 100%;
-  max-height: 48vh;
   border: 1rpx solid #e5e6eb;
   border-radius: 8rpx;
 }
 
 .production-table-row {
   display: grid;
-  grid-template-columns: 160rpx 190rpx 310rpx 160rpx 130rpx;
-  min-width: 950rpx;
+  grid-template-columns: 190rpx 160rpx 190rpx 310rpx 160rpx 130rpx;
+  min-width: 1140rpx;
   border-bottom: 1rpx solid #f0f1f3;
 }
 
@@ -1729,7 +2342,10 @@ function onOpenUiAction() {
   padding: 18rpx 14rpx;
   color: #4e5969;
   font-size: 23rpx;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .production-table-head text {
@@ -1793,7 +2409,10 @@ function onOpenUiAction() {
   padding: 12rpx 10rpx;
   color: #47505b;
   font-size: 21rpx;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
 }
 .payroll-head text {
   color: #1f2329;
@@ -1861,4 +2480,57 @@ function onOpenUiAction() {
   border: 1rpx solid #e3e5e9;
   border-radius: 10rpx;
 }
+
+/* Keep generated report columns independent when a value is longer than its column. */
+.personal-wage-row text,
+.worker-wage-row text,
+.audit-row text,
+.u9-full-issue-row text,
+.u9-full-receipt-row text,
+.material-issue-row text,
+.warehouse-receipt-row text,
+.coefficient-row text,
+.defect-row text,
+.defect-total-row text,
+.settlement-row text,
+.settlement-allocation-row text,
+.production-plan-table-row text,
+.production-product-row text,
+.production-table-row text,
+.payroll-row text,
+.payroll-line-row text {
+  display: block;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: visible;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35;
+}
+
+.coefficient-row {
+  overflow: hidden;
+}
+
+.coefficient-input {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.attendance-row text {
+  display: block;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: visible;
+  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35;
+}
+
+.attendance-total text {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-all;
+}
 </style>
+
+
