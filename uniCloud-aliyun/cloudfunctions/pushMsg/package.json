@@ -1,7 +1,0 @@
-{
-  "name": "pushMsg",
-  "dependencies": {},
-  "extensions": {
-    "uni-cloud-push": {}
-  }
-}

@@ -3243,16 +3243,35 @@ export default {
         : navKey === 'ai.general-manager'
           ? '董事长工作台'
           : catalogTitle
+      // 后端「导航目录」驱动的菜单项，当其 sourceMenuId/canonicalPath/routeName
+      // 匹配不到 /getRouters 返回的路由时，这里按 navKey 兜底指定本地页面路径。
       const localPathFallbacks = {
         'production.aps.machine-task-swap': '/pages/scheduling/planning/machine-task-swap/index',
       }
-      const localPath = localPathFallbacks[navKey] || ''
+      // 后端目录标识对不上时，按中文标题兜底映射到本地已有页面，避免入口被
+      // 误判为「移动端待适配」或缺失。仅覆盖本地已实现页面的功能。
+      const titlePathFallbacks = {
+        '工序管理': '/pages/equipment/operation/index',
+        '工艺管理': '/pages/equipment/process/index',
+        '报工工作台': '/pages/work-report/index',
+        '报工一览': '/pages/work-report/recent',
+        'BOM管理': '/pages/system/bom/index',
+        '刀具中心': '/pages/scheduling/resource/tooling/index',
+        '设备状态': '/pages/scheduling/production/device-status/index',
+        '排班配置': '/pages/scheduling/resource/worker-coverage/index',
+        '排产工作台': '/pages/scheduling/workbench/index',
+        '紧急插单': '/pages/scheduling/planning/urgent/index',
+        '工单进度': '/pages/scheduling/planning/project/index',
+        '工单维护与执行': '/pages/production/workOrder/index',
+        '排产运营看板': '/pages/scheduling/monitor/index',
+      }
+      const localPath = localPathFallbacks[navKey] || titlePathFallbacks[title] || ''
       const fallbackItem = localPath
         ? {
             ...palette,
             icon: normalizeText(node.icon || title.slice(0, 1) || '菜').slice(0, 1),
             path: localPath,
-            permissions: ['scheduling:machine:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            permissions: [],
             orderPath,
           }
         : null
