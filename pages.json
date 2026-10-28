@@ -1094,6 +1094,12 @@
           "style": {
             "navigationBarTitleText": "工序详情"
           }
+        },
+        {
+          "path": "quick",
+          "style": {
+            "navigationBarTitleText": "快速报工"
+          }
         }
       ]
     },

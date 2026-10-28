@@ -145,6 +145,70 @@ export const workReportApi = {
     }
   },
 
+  /** 报工工作台「选取图纸」：按模具号/零件号检索拆图图纸文件（数据库+目录合并） */
+  async listPartDrawingFiles(query = {}) {
+    try {
+      const params = {}
+      const moldText = normalizeText(query.moldCode ?? query.mold_code)
+      const partText = normalizeText(query.partCode ?? query.part_code)
+      if (moldText.length > 0) params.mold_code = moldText
+      if (partText.length > 0) params.part_code = partText
+      const res = await http.get('/entrust/drawing/part-files', params)
+      const rows = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.rows) ? res.rows : [])
+      return success(rows, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '图纸检索失败'))
+    }
+  },
+
+  /** 报工工作台「选取图纸」：读拆图零件图里的二维码内容（模具号/零件号/工艺代号） */
+  async readDrawingQrContent(query = {}) {
+    try {
+      const params = {}
+      const moldText = normalizeText(query.moldCode ?? query.mold_code)
+      const partText = normalizeText(query.partCode ?? query.part_code)
+      if (moldText.length > 0) params.mold_code = moldText
+      if (partText.length > 0) params.part_code = partText
+      const res = await http.get('/entrust/drawing/qr-content', params)
+      // 后端返回 { code:200, msg, data:{ ok, moldNo, partNo, route, raw, format, message } }
+      const qr = res?.data ?? res ?? {}
+      return success(qr, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '读取图纸二维码失败'))
+    }
+  },
+
+  /** 报工工作台：按模具号/零件号判定数据源阶段（work_order / cost_sheet / drawing） */
+  async fetchScanContext(query = {}) {
+    try {
+      const params = {}
+      const moldText = normalizeText(query.moldNo ?? query.mold_no)
+      const partText = normalizeText(query.partNo ?? query.part_no)
+      if (moldText.length > 0) params.moldNo = moldText
+      if (partText.length > 0) params.partNo = partText
+      const res = await http.get('/scheduling/api/work-reports/scan-context', params)
+      // 后端返回 { success:true, data:{ stage, moldNo, partNo, moldBusinessType, workOrders, processes, stageHint } }
+      const data = res?.data ?? res ?? {}
+      return success(data, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '读取报工上下文失败'))
+    }
+  },
+
+  /** 排产前报工（核算清单尚未转正式工单，转正后自动回填） */
+  async createPreScheduleReport(payload = {}) {
+    try {
+      const res = await http.post('/scheduling/api/work-reports/pre-schedule/', payload)
+      // 后端返回 { success:true, ... } 或 { success:false, message }
+      if (res?.success === false) {
+        return failure(messageText(res?.message || res?.error, '排产前报工提交失败'))
+      }
+      return success(res?.data ?? res, messageText(res?.message, '排产前报工已提交'))
+    } catch (error) {
+      return failure(messageText(error?.message, '排产前报工提交失败'))
+    }
+  },
+
   uploadImage(filePath) {
     return new Promise((resolve, reject) => {
       const token = getUploadToken()

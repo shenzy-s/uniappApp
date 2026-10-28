@@ -8,6 +8,17 @@ export const REPORT_TYPES = [
   { value: 'pause', label: '暂停' }
 ]
 
+// 业务类型：新模 / 修模改模（与后端 mold_business_type 取值一致）
+export const BUSINESS_TYPES = [
+  { value: 'new_mold', label: '新模' },
+  { value: 'repair_modify', label: '修模改模' }
+]
+
+export function businessTypeLabel(value) {
+  const current = trimText(value).toLowerCase()
+  return BUSINESS_TYPES.find((item) => item.value === current)?.label || ''
+}
+
 const STORAGE_SELECTED_ORDER = 'work_report_selected_order'
 const STORAGE_SELECTED_REPORT = 'work_report_selected_report'
 
@@ -41,8 +52,13 @@ export function createDefaultForm(operator = '') {
     reportType: 'progress',
     orderRef: '',
     operationName: '',
+    moldCode: '',
     partCode: '',
     processName: '',
+    // 业务类型：new_mold=新模 / repair_modify=修模改模，空=未选择。
+    // 有正式工单或已上传核算清单时由后端 scan-context 自动匹配并锁定；
+    // 仅设计拆图（drawing）阶段允许手动选择。
+    businessType: '',
     operationplanStatus: '',
     operationStatus: '',
     scheduledResource: '',
@@ -83,6 +99,7 @@ export function normalizeOrderRow(row) {
   return {
     reference: trimText(row.reference),
     operationName: trimText(row.operationName ?? row.operation_name),
+    moldCode: trimText(row.moldCode ?? row.mold_code),
     partCode: trimText(row.partCode ?? row.part_code),
     processName: trimText(row.processName ?? row.process_name),
     operationplanStatus: trimText(row.operationplanStatus ?? row.operationplan_status),
@@ -135,6 +152,10 @@ export function saveSelectedOrder(payload) {
 
 export function getSelectedOrder() {
   return uni.getStorageSync(STORAGE_SELECTED_ORDER) || null
+}
+
+export function clearSelectedOrder() {
+  uni.removeStorageSync(STORAGE_SELECTED_ORDER)
 }
 
 export function saveSelectedReport(payload) {

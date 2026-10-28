@@ -31,6 +31,10 @@
               <uni-icons type="tune" size="18" :color="filterVisible ? '#2f7df6' : '#64748b'" />
               <text>{{ filterButtonText }}</text>
             </button>
+            <button class="preschedule-btn" @click="goPreScheduleReport">
+              <uni-icons type="plusempty" size="18" color="#ffffff" />
+              <text>选图报工</text>
+            </button>
           </view>
 
           <view class="summary-grid">
@@ -255,6 +259,7 @@
               <view><text>单位</text><text>{{ detailOrder.unit || '-' }}</text></view>
               <view><text>计划数</text><text>{{ formatQuantity(detailOrder.quantity) }}</text></view>
               <view><text>共料属性</text><text>{{ detailOrder.sharedMaterialLabel || '-' }}</text></view>
+              <view><text>齐套类型</text><text :class="materialSourceTypeClass(detailOrder)">{{ materialSourceTypeLabel(detailOrder) }}</text></view>
               <view><text>是否委外</text><text>{{ detailOrder.isOutsourced ? '是' : '否' }}</text></view>
               <view class="wide"><text>状态</text><text>{{ displayStatusText(detailOrder) }}</text></view>
             </view>
@@ -430,6 +435,11 @@ function openFilter() {
   if (filterPopup.value) filterPopup.value.open('bottom')
 }
 
+function goPreScheduleReport() {
+  // 排产前报工：无工单、选图发起，自动匹配新模/修模改模类型
+  uni.navigateTo({ url: '/pages/work-report/quick?mode=preschedule' })
+}
+
 function closeFilter() {
   filterVisible.value = false
   if (filterPopup.value) filterPopup.value.close()
@@ -591,6 +601,8 @@ function normalizeOrderRow(row = {}) {
     scheduleCapacityState: normalizeStatus(row.scheduleCapacityState ?? row.schedule_capacity_state),
     isSharedMaterialOrder,
     sharedMaterialLabel: normalizeText(row.sharedMaterialLabel ?? row.shared_material_label) || (isSharedMaterialOrder ? '共料板' : '独料板'),
+    // 齐套类型：后端 reports_service 输出 material_source_type（scrap=闲置料齐套 / supplier=供应商供料齐套 / ""=不适用）
+    materialSourceType: normalizeStatus(row.materialSourceType ?? row.material_source_type),
     isOutsourced,
     outsourceId
   }
@@ -764,6 +776,20 @@ function displayStatusClass(item) {
   if (status === 'paused') return 'status-pill orange'
   if (status === 'canceled') return 'status-pill muted'
   return 'status-pill info'
+}
+
+function materialSourceTypeLabel(item = {}) {
+  const sourceType = normalizeStatus(item?.materialSourceType)
+  if (sourceType === 'scrap') return '闲置料物料齐套'
+  if (sourceType === 'supplier') return '供应商供料齐套'
+  return '-'
+}
+
+function materialSourceTypeClass(item = {}) {
+  const sourceType = normalizeStatus(item?.materialSourceType)
+  if (sourceType === 'scrap') return 'material-source-tag scrap'
+  if (sourceType === 'supplier') return 'material-source-tag supplier'
+  return 'material-source-tag'
 }
 
 function optionEntryText(item) {
@@ -1222,6 +1248,20 @@ onShow(() => {
   border-color: #2f7df6;
   background: #eaf2ff;
   color: #2f7df6;
+}
+.preschedule-btn {
+  flex-shrink: 0;
+  min-width: 132rpx;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  background: #2f7df6;
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 700;
+  line-height: 68rpx;
 }
 .summary-grid {
   display: grid;
@@ -1766,6 +1806,14 @@ button::after {
   margin-left: 8rpx;
 }
 
+.preschedule-btn {
+  gap: 0;
+}
+
+.preschedule-btn > * + * {
+  margin-left: 6rpx;
+}
+
 .summary-grid {
   gap: 0;
 }
@@ -2117,6 +2165,9 @@ button::after {
 .detail-popup-grid text { display:block; }
 .detail-popup-grid text:first-child { color:var(--app-text-muted); font-size:20rpx; }
 .detail-popup-grid text:last-child { margin-top:5rpx; color:var(--app-text); font-size:23rpx; font-weight:700; line-height:1.4; word-break:break-all; }
+.detail-popup-grid .material-source-tag { margin-top:5rpx; width:fit-content; padding:3rpx 14rpx; border-radius:8rpx; font-size:21rpx; font-weight:700; line-height:1.5; }
+.detail-popup-grid .material-source-tag.scrap { color:#d97706; background:rgba(217,119,6,0.12); }
+.detail-popup-grid .material-source-tag.supplier { color:#2563eb; background:rgba(37,99,235,0.12); }
 .detail-popup-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10rpx; }
 .detail-popup-actions .inline-action-button { width:100%; }
 .order-detail-sheet-foot { padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:2rpx solid var(--app-border); }
