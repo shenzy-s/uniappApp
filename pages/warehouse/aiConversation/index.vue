@@ -28,6 +28,19 @@
       </button>
     </view>
 
+    <!-- 快捷入口：与 ERP 仓储角色工作台的能力位对齐（零件库存 / 零件状态 / 齐套 / 入库分配 / 委外发货） -->
+    <scroll-view v-if="quickLinks.length" class="quick-links" scroll-x :show-scrollbar="false">
+      <view
+        v-for="link in quickLinks"
+        :key="link.path"
+        class="quick-link"
+        @click="openQuickLink(link)"
+      >
+        <uni-icons :type="link.icon" size="15" color="#2f7df6" />
+        <text>{{ link.label }}</text>
+      </view>
+    </scroll-view>
+
     <scroll-view class="content-scroll" scroll-y :scroll-into-view="scrollIntoView" :scroll-with-animation="true">
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
@@ -1410,7 +1423,7 @@ import { warehouseAiConversationApi } from '../api/warehouse/aiConversation'
 import { warehouseApi } from '../api/warehouse/warehouse'
 import { materialIOApi } from '../api/warehouse/materialIO'
 import { purchaseOrderMoldNo } from '../api/purchase/orderCenterAdapter'
-import { authGuard } from '../router/guard'
+import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import { isReconcileConversationSession } from '../../../api/reconcile/conversationNavigation'
@@ -1429,6 +1442,25 @@ import {
 } from '../utils/reconcileRoleTask.js'
 
 const toast = useToast()
+
+// 仓储角色工作台的快捷入口：与 ERP「仓储管理」菜单能力位一一对应，按权限显隐
+const WAREHOUSE_QUICK_LINKS = [
+  { label: '零件库存', path: '/pages/warehouse/partInventory/index', icon: 'shop', permissions: ['warehouse:partInventory:list', 'material:scrap:list', 'warehouse:workshopVirtual:list'] },
+  { label: '零件状态', path: '/pages/part-status/query/index', icon: 'search', permissions: ['partStatus:query'] },
+  { label: '齐套检查', path: '/pages/warehouse/materialCheck/index', icon: 'checkbox', permissions: ['material:check:list'] },
+  { label: '入库分配', path: '/pages/warehouse/inboundAllocation/index', icon: 'download', permissions: ['inbound:allocation:list'] },
+  { label: '委外发货', path: '/pages/warehouse/outsourceDelivery/index', icon: 'paperplane', permissions: ['warehouse:outsourceDelivery:list'] }
+]
+
+const quickLinks = computed(() => WAREHOUSE_QUICK_LINKS.filter((link) => hasAnyPermission(link.permissions)))
+
+function openQuickLink(link) {
+  if (!link?.path) return
+  uni.navigateTo({
+    url: link.path,
+    fail: () => uni.showToast({ title: '页面暂时无法打开', icon: 'none' })
+  })
+}
 const currentMode = ref('todo')
 const sessionId = ref('')
 const sessionState = ref({})
@@ -4913,6 +4945,8 @@ onShow(() => {
 .mode-tab { min-width: 0; height: 70rpx; min-height: 70rpx; margin: 0; padding: 0 8rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: center; gap: 8rpx; }
 .mode-tab text { color: #334155; font-size: 24rpx; font-weight: 800; }
 .mode-tab.active { background: #dde7f3; }
+.quick-links { flex: 0 0 auto; padding: 12rpx 20rpx 6rpx; background: #eef3f9; white-space: nowrap; border-bottom: 1rpx solid #dbe4ef; }
+.quick-link { display: inline-flex; align-items: center; gap: 6rpx; margin-right: 12rpx; padding: 8rpx 18rpx; border: 1rpx solid #dbe4ef; border-radius: 999rpx; background: #fff; color: #334155; font-size: 22rpx; font-weight: 700; }
 .content-scroll { flex: 1 1 0; height: 0; min-height: 0; }
 .content-inner { width: 100%; min-height: 100%; padding: 20rpx; box-sizing: border-box; overflow-x: hidden; }
 .page-title-row,.order-panel-head,.task-card-head,.erp-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }

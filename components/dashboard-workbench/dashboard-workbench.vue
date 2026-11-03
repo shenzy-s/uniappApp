@@ -350,6 +350,7 @@ import { useToast } from '../../hooks/useToast'
 import { useUserStore } from '../../store/user'
 import { BASE_URL } from '../../constants/app'
 import { resolveUserPermissionKeys, resolveUserRoleKeys } from '../../utils/userRole'
+import { buildScanReportUrl, parseDrawingQr } from '../../utils/drawingQr'
 import {
   navigateToWithSubpackagePreload,
   preloadSubpackageForPath,
@@ -473,7 +474,7 @@ const defaultQuickSource = [
   { key: 'workOrder', group: 'production', label: '工单管理', desc: '生产工单任务', icon: '单', bg: '#eef4ff', color: '#2563eb', path: '/pages/production/workOrder/index', permissions: ['production:workOrder:list'] },
   { key: 'visualScreen', group: 'production', label: '运营看板', desc: '工单运营数据', icon: '看', bg: '#ecfeff', color: '#0891b2', path: '/pages/production/visualScreen/index', permissions: ['production:visualScreen:list'] },
   { key: 'preplan', group: 'production', label: '预排产工单', desc: '查看预排结果', icon: '预', bg: '#f5f3ff', color: '#7c3aed', path: '/pages/production/preplanOrder/index', permissions: ['production:preplanOrder:list'] },
-  { key: 'procedureReport', group: 'production', label: '工序报工', desc: '移动端快速报工', icon: '序', bg: '#f0fdf4', color: '#16a34a', path: '/pages/work-report/index', permissions: ['production:procedureWorkReport:list'] },
+  { key: 'procedureReport', group: 'production', label: '报工工作台', desc: '报工工作台', icon: '序', bg: '#f0fdf4', color: '#16a34a', path: '/pages/work-report/quick', permissions: ['production:procedureWorkReport:list'] },
   { key: 'workReport', group: 'production', label: '工单报工', desc: '工单报工记录', icon: '报', bg: '#eef4ff', color: '#3a7afe', path: '/pages/work-order-report/index', permissions: ['production:workReport:list'] },
   { key: 'partStatus', group: 'production', label: '零件状态', desc: '多模具协同状态', icon: '追', bg: '#ecfeff', color: '#0891b2', path: '/pages/part-status/query/index', permissions: ['partStatus:query'] },
   { key: 'teamLeaderAiConversation', group: 'ai', label: '班组长工作台', desc: '班组长工作台', icon: '班', bg: '#fff7ed', color: '#ea580c', path: '/pages/production/teamLeaderAiConversation/index', permissions: ['ai:procurementConversation:productionLeader'], exactRoles: ['production_leader'] },
@@ -523,7 +524,7 @@ const quickRouteMappings = [
   routeMapping(['production/workorder', '/production/workorder', '生产工单'], '/pages/production/workOrder/index', '生产工单任务', ['production:workOrder:list'], '#eef4ff', '#2563eb'),
   routeMapping(['visualscreen', '运营看板'], '/pages/production/visualScreen/index', '工单运营数据', ['production:visualScreen:list'], '#ecfeff', '#0891b2'),
   routeMapping(['preplanorder', '预排产工单'], '/pages/production/preplanOrder/index', '查看预排结果', ['production:preplanOrder:list'], '#f5f3ff', '#7c3aed'),
-  routeMapping(['procedureworkreport', '工序报工'], '/pages/work-report/index', '移动端快速报工', ['production:procedureWorkReport:list'], '#f0fdf4', '#16a34a'),
+  routeMapping(['procedureworkreport', 'workreportworkbench', '工序报工', '报工工作台'], '/pages/work-report/quick', '报工工作台', ['production:procedureWorkReport:list'], '#f0fdf4', '#16a34a'),
   routeMapping(['workorderreport', '工单报工'], '/pages/work-order-report/index', '工单报工记录', ['production:workReport:list'], '#eef4ff', '#3a7afe'),
   routeMapping(['part-status', 'partstatus', '零件状态', '多模具'], '/pages/part-status/query/index', '多模具协同状态', ['partStatus:query'], '#ecfeff', '#0891b2'),
   routeMapping(['workflow/todo', 'mytodo', '我的待办'], '/pages/workflow/todo/index', '流程待办处理', ['workflow:todo:list'], '#fff1f2', '#e11d48'),
@@ -1059,7 +1060,7 @@ function normalizeScheduleTodo(row = {}, index = 0) {
     activityText: first(row.endTime, row.deadline, row.planEndTime, ''),
     remark: first(row.faceDetail, row.remark, row.processRoute, ''),
     raw: row,
-    path: '/pages/work-report/index',
+    path: '/pages/work-report/quick',
   }
 }
 
@@ -1349,11 +1350,31 @@ function saveQuickConfig() {
 function openTool(tool) {
   if (tool.action === 'scan') {
     uni.scanCode({
+      scanType: ['qrCode'],
       success: (res) => {
-        const value = res.result || ''
-        if (value) {
-          uni.showModal({ title: '扫码结果', content: value, showCancel: false })
+        const value = String(res.result || '').trim()
+        if (!value) {
+          toast.showErrorToast('未读到二维码内容')
+          return
         }
+        const qr = parseDrawingQr(value)
+        if (!qr.ok) {
+          uni.showModal({
+            title: '二维码未识别',
+            content: `未读出模具号/零件号，请确认扫的是零件图纸二维码。\n\n原始内容：${value.slice(0, 80)}`,
+            showCancel: false,
+          })
+          return
+        }
+        const url = buildScanReportUrl(qr)
+        uni.navigateTo({
+          url,
+          success: () => {
+            const scope = [qr.moldNo, qr.partNo].filter(Boolean).join(' / ')
+            toast.showSuccessToast(`已带入 ${scope}${qr.route ? ` · ${qr.route}` : ''}`)
+          },
+          fail: () => toast.showErrorToast('打开报工工作台失败'),
+        })
       },
       fail: () => toast.showErrorToast('扫码失败'),
     })

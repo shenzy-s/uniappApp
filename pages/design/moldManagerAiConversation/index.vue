@@ -322,7 +322,8 @@
                     <text>{{ displayValue(firstText(task.title, task.name, approvalRequestNo(task)), '设计主管任务') }}</text>
                     <text>{{ displayValue(firstText(task.summary, task.description, approvalTitle(task)), '待处理') }}</text>
                   </view>
-                  <text v-if="isAttachedOrderCostingTask(task)" class="task-action-label">进入核价</text>
+                  <text v-if="isMoldPilotLaneTask(task)" class="task-action-label">排产</text>
+                  <text v-else-if="isAttachedOrderCostingTask(task)" class="task-action-label">进入核价</text>
                   <uni-icons type="right" size="15" color="#94a3b8" />
                 </button>
               </view>
@@ -1416,6 +1417,7 @@
     </uni-popup>
     <QualityDispatchActionPopup ref="qualityDispatchActionPopup" @updated="loadQualityDispatchTodos" />
     <AttachedOrderCostingPopup ref="attachedOrderCostingPopup" @updated="handleAttachedOrderCostingUpdated" />
+    <MoldPilotLaneTodoPopup ref="moldPilotLanePopup" @updated="handleMoldPilotLaneUpdated" />
 
     <!-- #ifdef H5 -->
     <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
@@ -1441,6 +1443,7 @@ import { authGuard } from '../router/guard'
 import { resolveUserRoleKeys } from '../../../utils/userRole'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 import AttachedOrderCostingPopup from '../components/AttachedOrderCostingPopup.vue'
+import MoldPilotLaneTodoPopup from '../components/MoldPilotLaneTodoPopup.vue'
 import DesignUploadProgressCard from '../components/DesignUploadProgressCard.vue'
 import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
@@ -1638,6 +1641,7 @@ const qualityDispatchFilterMoldNo = ref('')
 const qualityDispatchFilterDepartment = ref('')
 const qualityDispatchFilterStage = ref('')
 const attachedOrderCostingPopup = ref(null)
+const moldPilotLanePopup = ref(null)
 let todoLoadPromise = null
 const roleQueueItems = ref([])
 const roleQueuePendingCount = ref(0)
@@ -2664,7 +2668,28 @@ function attachedOrderCostingTaskId(task = {}) {
     payload.business_id
   )
 }
+/**
+ * MoldPilot 部门排产待办。
+ *
+ * 由 ERP 角色队列 adapter 下发，payload 里带 lane + schedule 结构；
+ * 它与审批单不同，需要专用的两段式卡片（确认交期 → 编排节点）。
+ */
+function isMoldPilotLaneTask(task = {}) {
+  const source = record(task)
+  const payload = payloadOf(task)
+  const kind = firstText(
+    source.kind, source.taskType, source.task_type, source.type,
+    payload.kind, payload.taskType, payload.task_type
+  )
+  if (kind === 'moldpilot_lane_schedule_todo') return true
+  return Boolean(firstText(payload.lane) && payload.schedule)
+}
+
 async function openRoleQueueTask(task = {}) {
+  if (isMoldPilotLaneTask(task)) {
+    moldPilotLanePopup.value?.open(task)
+    return
+  }
   if (isAttachedOrderCostingTask(task)) {
     const todoId = attachedOrderCostingTodoId(task)
     const taskId = attachedOrderCostingTaskId(task)
@@ -2679,6 +2704,10 @@ async function openRoleQueueTask(task = {}) {
 }
 async function handleAttachedOrderCostingUpdated() {
   await loadTodoPage()
+}
+/** 排产待办提交后刷新待办队列：确认窗口的卡片仍留在队列里等节点编排。 */
+async function handleMoldPilotLaneUpdated() {
+  await Promise.allSettled([loadRoleQueue(), loadTodoPage()])
 }
 function designOrderId(row) { return firstText(row.requestId, row.request_id, row.id, row.requestNo, row.request_no) }
 function designOrderNo(row) {

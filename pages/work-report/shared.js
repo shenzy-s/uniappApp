@@ -4,8 +4,8 @@ import { formatDate } from './utils/index'
 export const REPORT_TYPES = [
   { value: 'start', label: '开工' },
   { value: 'progress', label: '进度更新' },
-  { value: 'complete', label: '完工' },
-  { value: 'pause', label: '暂停' }
+  { value: 'pause', label: '暂停' },
+  { value: 'complete', label: '完工' }
 ]
 
 // 业务类型：新模 / 修模改模（与后端 mold_business_type 取值一致）
@@ -35,8 +35,8 @@ export function formatPercent(value) { return value == null || value === '' || N
 export function clampProgress(value, reportType) { const n = normalizeNumber(value, 0); if (reportType === 'complete') return 100; if (reportType === 'start') return 0; if (reportType === 'pause') return Math.max(0, Math.min(99, Math.round(n))); return Math.max(0, Math.min(100, Math.round(n))) }
 export function reportTypeLabel(value) { return REPORT_TYPES.find((item) => item.value === trimText(value).toLowerCase())?.label || '报工' }
 export function reportTypeClass(value) { const current = trimText(value).toLowerCase(); if (current === 'complete') return 'tag tag-success'; if (current === 'progress') return 'tag tag-warning'; if (current === 'start') return 'tag tag-primary'; return 'tag tag-muted' }
-export function operationStatusLabel(value) { const current = trimText(value).toLowerCase(); return { scheduled: '已排未开工', approved: '已批准', running: '执行中', paused: '暂停中', completed: '已完成', closed: '已关闭', pending: '待处理' }[current] || '-' }
-export function operationStatusClass(value) { const current = trimText(value).toLowerCase(); if (current === 'running') return 'tag tag-success'; if (current === 'paused') return 'tag tag-warning'; if (current === 'completed') return 'tag tag-primary'; return 'tag tag-muted' }
+export function operationStatusLabel(value) { const current = trimText(value).toLowerCase(); return { scheduled: '已排未开工', approved: '已批准', confirmed: '执行中', running: '执行中', in_progress: '执行中', paused: '暂停中', pending_quality: '待质检', completed: '已完成', closed: '已关闭', canceled: '已取消', cancelled: '已取消', pending: '待处理' }[current] || '-' }
+export function operationStatusClass(value) { const current = trimText(value).toLowerCase(); if (['confirmed', 'running', 'in_progress'].includes(current)) return 'tag tag-success'; if (current === 'paused') return 'tag tag-warning'; if (['completed', 'closed', 'pending_quality'].includes(current)) return 'tag tag-primary'; return 'tag tag-muted' }
 export function scheduleStatusLabel(value) { const current = trimText(value).toLowerCase(); return { proposed: '待排', approved: '已批准', confirmed: '已确认', completed: '已完成', closed: '已关闭' }[current] || '-' }
 export function extractDatePart(value) { const text = normalizeDateTimeText(value); return text ? text.slice(0, 10) : '' }
 export function extractTimePart(value) { const text = normalizeDateTimeText(value); return text ? text.slice(11, 16) : '' }
@@ -51,6 +51,7 @@ export function createDefaultForm(operator = '') {
   return {
     reportType: 'progress',
     orderRef: '',
+    workOrderNo: '',
     operationName: '',
     moldCode: '',
     partCode: '',
@@ -58,9 +59,16 @@ export function createDefaultForm(operator = '') {
     // 业务类型：new_mold=新模 / repair_modify=修模改模，空=未选择。
     // 有正式工单或已上传核算清单时由后端 scan-context 自动匹配并锁定；
     // 仅设计拆图（drawing）阶段允许手动选择。
-    businessType: '',
+    businessType: 'new_mold',
     operationplanStatus: '',
     operationStatus: '',
+    actualStart: '',
+    reportedProgress: 0,
+    latestReportType: '',
+    autoReportPending: false,
+    autoReportHint: '',
+    autoReportDevice: '',
+    isOutsourced: false,
     scheduledResource: '',
     resource: '',
     operator,
@@ -98,12 +106,20 @@ export function parseImageUrls(value) {
 export function normalizeOrderRow(row) {
   return {
     reference: trimText(row.reference),
+    workOrderNo: trimText(row.workOrderNo ?? row.gongdan_id ?? row.order_no),
     operationName: trimText(row.operationName ?? row.operation_name),
     moldCode: trimText(row.moldCode ?? row.mold_code),
     partCode: trimText(row.partCode ?? row.part_code),
     processName: trimText(row.processName ?? row.process_name),
     operationplanStatus: trimText(row.operationplanStatus ?? row.operationplan_status),
     operationStatus: trimText(row.operationStatus ?? row.operation_status),
+    actualStart: normalizeDateTimeText(row.actualStart ?? row.actual_start),
+    reportedProgress: normalizeNumber(row.reportedProgress ?? row.reported_progress, 0),
+    latestReportType: trimText(row.latestReportType ?? row.latest_report_type),
+    autoReportPending: Boolean(row.autoReportPending ?? row.auto_report_pending),
+    autoReportHint: trimText(row.autoReportHint ?? row.auto_report_hint),
+    autoReportDevice: trimText(row.autoReportDevice ?? row.auto_report_device),
+    isOutsourced: Boolean(row.isOutsourced ?? row.is_outsourced),
     scheduledResource: trimText(row.scheduledResource ?? row.scheduled_resource),
     planHours: row.planHours ?? row.plan_hours ?? '',
     quantity: row.quantity ?? '',

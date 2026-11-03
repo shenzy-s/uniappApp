@@ -3108,7 +3108,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { productionPlannerAiConversationApi } from '../api/production/plannerAiConversation'
@@ -12548,6 +12548,23 @@ function costSheetWholeOutsourceMoldNos() {
   })
   return wholeMolds
 }
+// 整模全部零件都委外后，该模具不做内制排产，先前带入/填写的模具交期要清掉。
+// 只让界面显示为空不够：提交与落库读的是 costSheetMoldDueTimes，旧值留着会被写回
+// 核算清单档案，下次上传又被当成权威交期带回来（对齐 PC 端 CostSheetPreview）。
+const costSheetWholeOutsourceMoldNoList = computed(() => costSheetWholeOutsourceMoldNos())
+watch(costSheetWholeOutsourceMoldNoList, (moldNos) => {
+  if (!moldNos || !moldNos.length) return
+  const current = costSheetMoldDueTimes.value || {}
+  const next = { ...current }
+  let changed = false
+  moldNos.forEach((moldNo) => {
+    if (firstText(next[moldNo])) {
+      delete next[moldNo]
+      changed = true
+    }
+  })
+  if (changed) costSheetMoldDueTimes.value = next
+})
 function toggleCostSheetPart(item = {}) {
   const key = costSheetPartKey(item)
   if (!key || costSheetSubmittedPartKeySet.value.has(key)) return
@@ -12935,7 +12952,25 @@ function costSheetCardRows(preview = {}) {
   return normalizeList(costSheetCardSheet(preview).rows).slice(0, 5)
 }
 function costSheetCanLaunchPreplan(preview = {}) {
-  return Boolean(firstText(preview.uploadId, preview.upload_id))
+  if (!firstText(preview.uploadId, preview.upload_id)) return false
+  // 全部零件都已提交提前零件委外时，本批清单没有可预排产的数据：
+  // 按钮必须禁用，避免对已委外零件重复生成预排产工单（对齐 PC 端）。
+  return !costSheetPreviewAllPartsOutsourced(preview)
+}
+/** 该份核算清单的零件是否已全部提交提前零件委外（对齐 PC 端 allPartsOutsourced）。 */
+function costSheetPreviewAllPartsOutsourced(preview = {}) {
+  const items = normalizeList(preview?.inspectionItems || preview?.inspection_items)
+  if (!items.length) return false
+  const submitted = new Set(
+    normalizeList(preview?.partOutsourceSubmittedKeys || preview?.part_outsource_submitted_keys)
+      .map((key) => String(key ?? '').trim().toUpperCase())
+      .filter(Boolean)
+  )
+  // 一份都没提交过时不可能「全部委外」，直接放行，省掉逐件比对。
+  if (!submitted.size) return false
+  const keys = items.map((item) => costSheetPartKey(item)).filter(Boolean)
+  if (!keys.length) return false
+  return keys.every((key) => submitted.has(key.toUpperCase()))
 }
 function costSheetPreviewMoldDueTimes(preview = {}) {
   const explicit = record(preview.moldDueTimes || preview.mold_due_times) || {}

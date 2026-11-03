@@ -1,19 +1,19 @@
 <template>
   <workbench-reminder />
-  <scroll-view class="page" scroll-y>
+  <scroll-view class="page" scroll-y @scrolltolower="loadMoreReports">
     <view class="card section-card">
       <view class="section-head">
         <view>
           <text class="section-title">报工记录</text>
-          <text class="section-tip">保留最近 20 条，便于重复报工</text>
+          <text class="section-tip">{{ totalCount > 0 ? `共 ${totalCount} 条，每页 15 条` : '分页展示报工记录' }}</text>
         </view>
-      <button class="ghost-btn app-refresh-button" :disabled="loadingReports" @click="loadReports"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ loadingReports ? '刷新中...' : '刷新' }}</text></button>
+      <button class="ghost-btn app-refresh-button" :disabled="loadingReports" @click="refreshReports"><uni-icons type="refreshempty" size="15" color="#334155" /><text>{{ loadingReports ? '刷新中...' : '刷新' }}</text></button>
       </view>
 
       <view v-if="loadingReports && reportRows.length === 0" class="empty-box"><text class="empty-text">报工记录加载中...</text></view>
-      <view v-else-if="visibleReports.length === 0" class="empty-box"><text class="empty-text">暂无报工记录。</text></view>
+      <view v-else-if="reportRows.length === 0" class="empty-box"><text class="empty-text">暂无报工记录。</text></view>
       <view v-else class="report-list">
-        <view v-for="(item, index) in visibleReports" :key="reportKey(item, index)" class="report-card" @click="openDetail(item)">
+        <view v-for="(item, index) in reportRows" :key="reportKey(item, index)" class="report-card" @click="openDetail(item)">
           <view class="report-head">
             <text class="report-main">{{ `${displayText(item.partCode)} / ${displayText(item.processName)}` }}</text>
             <text class="report-time">{{ formatDateTime(item.reportTime) }}</text>
@@ -29,13 +29,18 @@
             <image v-for="(imageItem, imageIndex) in item.images.slice(0, 3)" :key="imageItem.path" class="thumb-mini" :src="imageItem.url" mode="aspectFill" @click.stop="previewReportImages(item, imageIndex)" />
           </view>
         </view>
+        <view class="load-status">
+          <text v-if="loadingMore" class="load-status-text">加载中...</text>
+          <text v-else-if="!hasMore" class="load-status-text">已加载全部 {{ totalCount }} 条</text>
+          <text v-else class="load-status-text">上拉加载更多</text>
+        </view>
       </view>
     </view>
   </scroll-view>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from './constants/app'
 import { workReportApi } from './api/work/workReport'
@@ -55,29 +60,57 @@ import {
 } from './shared'
 
 const toast = useToast()
+const PAGE_SIZE = 15
 const reportRows = ref([])
 const loadingReports = ref(false)
+const loadingMore = ref(false)
+const pageNum = ref(1)
+const totalCount = ref(0)
+const hasMore = ref(true)
 const loaded = ref(false)
 
-const visibleReports = computed(() => reportRows.value.slice(0, 20))
-
-async function loadReports() {
+async function loadReports(reset = true) {
   if (loadingReports.value) return
   loadingReports.value = true
   try {
-    const res = await workReportApi.list(100)
-    if (res.code === API_CODE_SUCCESS && Array.isArray(res.data)) {
-      reportRows.value = res.data.map((item) => normalizeReportRow(item))
+    const page = reset ? 1 : pageNum.value
+    const res = await workReportApi.list(200, page, PAGE_SIZE)
+    if (res.code === API_CODE_SUCCESS && res.data) {
+      const payload = res.data
+      const rows = (Array.isArray(payload.rows) ? payload.rows : []).map((item) => normalizeReportRow(item))
+      totalCount.value = Number(payload.total ?? rows.length)
+      if (reset) {
+        reportRows.value = rows
+        pageNum.value = 1
+      } else {
+        reportRows.value = reportRows.value.concat(rows)
+      }
+      hasMore.value = reportRows.value.length < totalCount.value
       return
     }
-    reportRows.value = []
+    if (reset) reportRows.value = []
     toast.showErrorToast(res.message || '加载工序报工记录失败')
   } catch (error) {
-    reportRows.value = []
+    if (reset) reportRows.value = []
     toast.showErrorToast(error.message || '加载工序报工记录失败')
   } finally {
     loadingReports.value = false
   }
+}
+
+async function loadMoreReports() {
+  if (loadingMore.value || loadingReports.value || !hasMore.value) return
+  loadingMore.value = true
+  try {
+    pageNum.value += 1
+    await loadReports(false)
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+function refreshReports() {
+  loadReports(true)
 }
 
 function openDetail(item) {
@@ -93,12 +126,12 @@ function previewReportImages(item, index) {
 onLoad(async () => {
   const ok = await authGuard(['production:workReport:list', 'work:report:list'])
   if (!ok) return
-  await loadReports()
+  await loadReports(true)
   loaded.value = true
 })
 
 onShow(() => {
-  if (loaded.value) loadReports()
+  if (loaded.value) loadReports(true)
 })
 </script>
 
@@ -119,6 +152,8 @@ onShow(() => {
 .empty-box { padding: 22rpx; border-radius: 20rpx; background: var(--app-surface-soft); border: 2rpx solid var(--app-border); }
 .empty-text,.report-time,.report-meta { color: var(--app-text-muted); }
 .report-list { display: flex; flex-direction: column; gap: 12rpx; }
+.load-status { padding: 20rpx 0 4rpx; text-align: center; }
+.load-status-text { font-size: 22rpx; color: var(--app-text-muted); }
 .report-card { background: var(--app-surface-soft); border: 2rpx solid var(--app-border); border-radius: 20rpx; padding: 20rpx; }
 .report-main { flex: 1; min-width: 0; font-size: 26rpx; font-weight: 600; color: var(--app-text); }
 .report-time { margin-left: 16rpx; font-size: 22rpx; }

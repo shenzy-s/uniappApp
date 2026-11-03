@@ -12,7 +12,14 @@
       <button :class="['mode-tab', { active: mode === 'orderCenter' }]" @click="openOrderCenter"><uni-icons type="list" size="16" color="#334155" /><text>订单中心</text></button>
       <button :class="['mode-tab', { active: mode === 'chat' }]" @click="startNewChat"><uni-icons type="plusempty" size="16" color="#334155" /><text>新对话</text></button>
     </view>
-    <scroll-view :class="['content-scroll', { 'chat-content': mode === 'chat' && !messages.length && !sending, 'is-static': mode === 'chat' && !messages.length && !sending }]" :scroll-y="mode !== 'chat' || messages.length > 0 || sending" :scroll-into-view="scrollIntoView" :show-scrollbar="false">
+    <!-- 快捷入口：物料角色工作台能力位（物料管理 / 批次 / 齐套 / 入出库），按权限显隐 -->
+    <scroll-view v-if="quickLinks.length" class="quick-links" scroll-x :show-scrollbar="false">
+      <view v-for="link in quickLinks" :key="link.path" class="quick-link" @click="openQuickLink(link)">
+        <uni-icons :type="link.icon" size="15" color="#2f7df6" />
+        <text>{{ link.label }}</text>
+      </view>
+    </scroll-view>
+    <scroll-view :class="['content-scroll', { 'with-quick': quickLinks.length > 0, 'chat-content': mode === 'chat' && !messages.length && !sending, 'is-static': mode === 'chat' && !messages.length && !sending }]" :scroll-y="mode !== 'chat' || messages.length > 0 || sending" :scroll-into-view="scrollIntoView" :show-scrollbar="false">
       <view class="content-inner">
       <view v-if="mode === 'todo'" class="agent-task-panel">
         <view class="panel-head"><view><text class="panel-title">当前待办任务</text><text class="panel-subtitle">{{ loading && todoRows.length ? '正在刷新，当前列表已保留' : `${todoCount} 项需要处理` }}</text></view><button class="small-btn app-refresh-button" :disabled="loading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#2563eb" /><text>{{ loading ? '刷新中' : '刷新' }}</text></button></view>
@@ -504,9 +511,28 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { authGuard } from '../../../router/guard'
+import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { materialAiConversationApi } from '../api/aiConversation'
 import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
+
+// 物料角色工作台的快捷入口：对齐 ERP 物料/仓储菜单能力位，按权限显隐
+const MATERIAL_QUICK_LINKS = [
+  { label: '物料管理', path: '/pages/warehouse/material/index', icon: 'list', permissions: ['system:material:list'] },
+  { label: '物料批次', path: '/pages/warehouse/batch/index', icon: 'bars', permissions: ['material:batch:list'] },
+  { label: '齐套检查', path: '/pages/warehouse/materialCheck/index', icon: 'checkbox', permissions: ['material:check:list'] },
+  { label: '物料入库', path: '/pages/material-inbound/index', icon: 'download', permissions: ['material:inbound:list'] },
+  { label: '物料出库', path: '/pages/material-outbound/index', icon: 'upload', permissions: ['material:outbound:list'] }
+]
+
+const quickLinks = computed(() => MATERIAL_QUICK_LINKS.filter((link) => hasAnyPermission(link.permissions)))
+
+function openQuickLink(link) {
+  if (!link?.path) return
+  uni.navigateTo({
+    url: link.path,
+    fail: () => uni.showToast({ title: '页面暂时无法打开', icon: 'none' })
+  })
+}
 
 const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const selectedFinishedInboundIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const expandedOutsourceTransferProcesses = ref({}); const expandedOutsourceTransferSections = ref({}); const expandedFinishedInboundProjects = ref({}); const expandedFinishedInboundMolds = ref({}); const finishedInboundSwitches = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
 const pageAuthorized = ref(false)
@@ -1744,6 +1770,10 @@ onUnload(() => {
 .head-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 12rpx; }
 .icon-btn { width: 60rpx; height: 60rpx; min-height: 60rpx; margin: 0; padding: 0; border: 0; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: center; }.menu-btn { background: transparent; }
 .mode-tabs { position: fixed; left: 0; right: 0; top: calc(44px + 108rpx); z-index: 79; height: 112rpx; padding: 24rpx 20rpx 14rpx; background: #eef3f9; border-bottom: 1rpx solid #dbe4ef; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; box-sizing: border-box; }.mode-tab { min-width: 0; height: 70rpx; min-height: 70rpx; margin: 0; padding: 0 8rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: center; gap: 8rpx; }.mode-tab text { color: #334155; font-size: 24rpx; font-weight: 800; }.mode-tab.active { background: #dde7f3; }.mode-tab-placeholder { min-width: 0; }
+.quick-links { position: fixed; left: 0; right: 0; top: calc(44px + 220rpx); z-index: 78; height: 64rpx; padding: 8rpx 20rpx; background: #eef3f9; border-bottom: 1rpx solid #dbe4ef; white-space: nowrap; box-sizing: border-box; }
+.quick-link { display: inline-flex; align-items: center; gap: 6rpx; margin-right: 12rpx; padding: 8rpx 18rpx; border: 1rpx solid #dbe4ef; border-radius: 999rpx; background: #fff; color: #334155; font-size: 22rpx; font-weight: 700; }
+.content-scroll.with-quick { top: calc(44px + 284rpx); }
+.content-scroll.with-quick .new-chat-home { min-height: calc(100vh - 44px - 284rpx - env(safe-area-inset-bottom) - 40rpx); }
 .content-scroll { position: fixed; left: 0; right: 0; top: calc(44px + 220rpx); bottom: 0; z-index: 1; height: auto; min-height: 0; margin-top: 0; box-sizing: border-box; overflow: hidden; scrollbar-width: none; -ms-overflow-style: none; }.content-inner { width: 100%; min-height: 100%; padding: 20rpx; box-sizing: border-box; overflow-x: hidden; }
 .agent-task-panel { margin-top: 18rpx; border: 0; border-radius: 0; background: transparent; overflow: visible; }.panel-head { padding: 20rpx 22rpx; border: 1rpx solid #dbe4ef; border-radius: 18rpx; background: #fff; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }.panel-head > view { flex: 1; min-width: 0; }.panel-title { display: block; color: #0f172a; font-size: 28rpx; font-weight: 900; }.panel-subtitle { display: block; margin-top: 4rpx; color: #64748b; font-size: 21rpx; line-height: 1.4; }
 .small-btn { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; display: flex; align-items: center; justify-content: center; gap: 8rpx; color: #2563eb; font-size: 22rpx; font-weight: 800; }.agent-task-panel .empty,.agent-task-panel .error { margin: 14rpx; padding: 24rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; }.error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
@@ -1766,8 +1796,8 @@ onUnload(() => {
 .drawer { width: 580rpx; max-width: 84vw; height: 100vh; padding: 24rpx 20rpx; box-sizing: border-box; background: #f8fafc; }.drawer-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 18rpx; border-bottom: 1rpx solid #e2e8f0; }.drawer-head text { font-size: 30rpx; font-weight: 900; }.new-session { width: 100%; height: 58rpx; min-height: 58rpx; margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; font-size: 22rpx; }.session { min-height: 70rpx; padding: 12rpx 8rpx; display: flex; align-items: center; gap: 10rpx; border-bottom: 1rpx solid #e2e8f0; }.session > text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 23rpx; }.delete { height: 46rpx; min-height: 46rpx; margin: 0; padding: 0 10rpx; border: 0; background: transparent; color: #b91c1c; font-size: 20rpx; }
 .session-drawer { width: 560rpx; max-width: 82vw; height: 100vh; padding: 24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background: #f8fafc; box-sizing: border-box; display: flex; flex-direction: column; }.session-drawer .drawer-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding-bottom: 18rpx; border-bottom: 1rpx solid #e2e8f0; }.drawer-title { color: #0f172a; font-size: 30rpx; font-weight: 900; }.session-drawer .icon-btn { background: #eff6ff; }.session-drawer .drawer-nav { flex: 0 0 auto; padding: 18rpx 0; border-bottom: 1rpx solid #e2e8f0; }.session-drawer .drawer-link { width: 100%; height: 72rpx; min-height: 72rpx; margin: 0 0 10rpx; padding: 0 18rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: flex-start; gap: 12rpx; color: #334155; font-size: 25rpx; font-weight: 800; }.session-drawer .drawer-link:last-child { margin-bottom: 0; }.session-drawer .drawer-link.active { background: #dde7f3; }.session-drawer .drawer-section { flex: 1; min-height: 0; padding: 0 0 calc(36rpx + env(safe-area-inset-bottom)); overflow-y: auto; box-sizing: border-box; }.session-drawer .drawer-section-title { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; padding: 18rpx 14rpx 12rpx; background: #f8fafc; box-shadow: 0 1rpx 0 #e2e8f0; color: #64748b; font-size: 24rpx; font-weight: 900; }.session-drawer .drawer-section-title text { margin-left: 10rpx; }.session-empty { padding: 22rpx 14rpx; color: #94a3b8; font-size: 23rpx; }.session-item { position: relative; min-height: 72rpx; padding: 12rpx 8rpx 12rpx 18rpx; border-radius: 14rpx; display: flex; align-items: center; gap: 8rpx; background: transparent; box-sizing: border-box; }.session-item:active { background: #eaf2ff; }.session-item-main { flex: 1; min-width: 0; }.session-title { display: block; color: #0f172a; font-size: 25rpx; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.session-time { display: block; margin-top: 4rpx; color: #94a3b8; font-size: 21rpx; }.session-delete { flex: 0 0 auto; width: 54rpx; height: 54rpx; min-height: 54rpx; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; display: flex; align-items: center; justify-content: center; }
 @media screen and (max-width: 480px) { .bubble { max-width: calc(100% - 86rpx); } .task-time { flex-basis: 140rpx; max-width: 140rpx; } }
-/* #ifdef MP-WEIXIN */ .chat-head { top: 0; } .mode-tabs { top: 108rpx; } .content-scroll { top: 220rpx; } /* #endif */
-/* #ifdef APP-PLUS */ .chat-head { top: 0; } .mode-tabs { top: 108rpx; } .content-scroll { top: 220rpx; } /* #endif */
+/* #ifdef MP-WEIXIN */ .chat-head { top: 0; } .mode-tabs { top: 108rpx; } .content-scroll { top: 220rpx; } .quick-links { top: 220rpx; } .content-scroll.with-quick { top: 284rpx; } /* #endif */
+/* #ifdef APP-PLUS */ .chat-head { top: 0; } .mode-tabs { top: 108rpx; } .content-scroll { top: 220rpx; } .quick-links { top: 220rpx; } .content-scroll.with-quick { top: 284rpx; } /* #endif */
 .composer { left: 20rpx; right: 20rpx; bottom: calc(16rpx + env(safe-area-inset-bottom)); min-height: 150rpx; padding: 18rpx 22rpx; border: 1rpx solid #dbe4ef; border-radius: 28rpx; background: #fff; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.06); box-sizing: border-box; }
 .composer .input { flex: 1; width: 100%; min-height: 100rpx; max-height: 180px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #334155; font-size: 27rpx; line-height: 1.45; }
 .composer .send { align-self: flex-end; flex: 0 0 auto; width: 64rpx; height: 64rpx; min-height: 64rpx; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #111827; color: #fff; font-size: 0; }

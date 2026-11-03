@@ -141,6 +141,11 @@
               </view>
             </template>
 
+            <view v-if="showRepairInventoryHint" class="repair-inventory-hint">
+              <uni-icons type="info" size="16" color="#2563eb" />
+              <text class="repair-hint-text">改模完工沿用原零件成品库存，不再新建成品入库单</text>
+            </view>
+
             <template v-if="showFinishedInventoryFields">
               <view class="divider-row">
                 <text>成品入库</text>
@@ -247,7 +252,17 @@ const finishedWarehouseOptions = ref([])
 
 const showReportQuantity = computed(() => [3, 5].includes(Number(reportForm.reportType)))
 const showInspectionFields = computed(() => Number(reportForm.reportType) === 5)
-const showFinishedInventoryFields = computed(() => Number(reportForm.reportType) === 5 && normalizeNumber(reportForm.qualifiedQuantity) > 0)
+const isRepairModifyOrder = computed(() => {
+  const normalized = normalizeText(workOrder.moldBusinessType).toLowerCase()
+  return ['repair_modify', 'repair', 'modify', '修模改模', '修模开发', '模具改模'].includes(normalized)
+})
+const showFinishedInventoryFields = computed(() => (
+  Number(reportForm.reportType) === 5
+  && normalizeNumber(reportForm.qualifiedQuantity) > 0
+  && !isRepairModifyOrder.value
+))
+// 改模/修模工单完工只刷新原零件成品库存，页面上不再要求选成品仓库/入库数量。
+const showRepairInventoryHint = computed(() => Number(reportForm.reportType) === 5 && isRepairModifyOrder.value)
 const reportQuantityLabel = computed(() => (Number(reportForm.reportType) === 5 ? '质检数量' : '完工数量'))
 const reportQuantityMax = computed(() => {
   return Number(reportForm.reportType) === 5
@@ -300,6 +315,7 @@ function createEmptyWorkOrder() {
     partName: '',
     processName: '',
     equipmentName: '',
+    moldBusinessType: '',
     status: undefined,
     planQuantity: 0,
     completedQuantity: 0,
@@ -358,6 +374,7 @@ function normalizeRow(row = {}) {
     partName: normalizeText(row.partName ?? row.part_name),
     processName: normalizeText(row.processName ?? row.process_name),
     equipmentName: normalizeText(row.equipmentName ?? row.equipment_name),
+    moldBusinessType: normalizeText(row.moldBusinessType ?? row.mold_business_type),
     status: normalizeNumber(row.status),
     planQuantity,
     completedQuantity,
@@ -582,6 +599,7 @@ async function refreshLatestWorkOrderForSubmit() {
 
 async function hasExistingFinishedInventoryForQuality(targetWorkOrder) {
   const warehouseId = Number(reportForm.finishedInventoryWarehouseId || 0)
+  if (isRepairModifyOrder.value) return false
   if (Number(reportForm.reportType) !== 5 || normalizeNumber(reportForm.qualifiedQuantity) <= 0 || !warehouseId) {
     return false
   }
@@ -666,7 +684,7 @@ function validateReportForm() {
       toast.showToast(`合格数量 + 不合格数量必须等于本次质检数量（${reportQuantity}）`)
       return false
     }
-    if (qualifiedQuantity > 0) {
+    if (qualifiedQuantity > 0 && !isRepairModifyOrder.value) {
       const inventoryQuantity = normalizeNumber(reportForm.finishedInventoryQuantity)
       if (!reportForm.finishedInventoryWarehouseId) {
         toast.showToast('请选择成品入库仓库')
@@ -737,10 +755,10 @@ async function submitReport() {
       reportQuantity: quantityRequired ? normalizeNumber(reportForm.reportQuantity) : 0,
       qualifiedQuantity: reportType === 5 ? normalizeNumber(reportForm.qualifiedQuantity) : 0,
       unqualifiedQuantity: reportType === 5 ? normalizeNumber(reportForm.unqualifiedQuantity) : 0,
-      finishedInventoryWarehouseId: reportType === 5 && normalizeNumber(reportForm.qualifiedQuantity) > 0
+      finishedInventoryWarehouseId: reportType === 5 && !isRepairModifyOrder.value && normalizeNumber(reportForm.qualifiedQuantity) > 0
         ? reportForm.finishedInventoryWarehouseId
         : undefined,
-      finishedInventoryQuantity: reportType === 5 && normalizeNumber(reportForm.qualifiedQuantity) > 0
+      finishedInventoryQuantity: reportType === 5 && !isRepairModifyOrder.value && normalizeNumber(reportForm.qualifiedQuantity) > 0
         ? normalizeNumber(reportForm.finishedInventoryQuantity || reportForm.qualifiedQuantity)
         : undefined,
       remark: normalizeText(reportForm.remark).trim() || undefined
@@ -1040,6 +1058,23 @@ onShow(() => {
   font-size: 24rpx;
   line-height: 1.55;
   color: #b45309;
+}
+.repair-inventory-hint {
+  margin-top: 24rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 16rpx;
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  background: #eff6ff;
+  border: 2rpx solid #bfdbfe;
+}
+.repair-hint-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 24rpx;
+  line-height: 1.55;
+  color: #1d4ed8;
 }
 .field-block {
   margin-top: 24rpx;

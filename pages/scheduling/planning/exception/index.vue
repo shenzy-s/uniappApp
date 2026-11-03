@@ -155,7 +155,7 @@
 
           <template v-if="requiresDevice">
             <text class="field-label required">设备</text>
-            <uni-data-select v-model="form.affected_resource" :localdata="resourceOptions" placeholder="选择设备" @change="loadDeviceContext" />
+            <uni-data-select v-model="form.affected_resource" :disabled="Boolean(reportContext?.affected_resource)" :localdata="resourceOptions" placeholder="选择设备" @change="loadDeviceContext" />
             <view v-if="showDeviceContext" class="context-card">
               <text class="context-title">当前受影响工单</text>
               <view v-if="deviceContextLoading" class="inline-empty">加载中...</view>
@@ -173,14 +173,14 @@
           <template v-if="requiresWorkOrder">
             <text class="field-label required">工单</text>
             <view class="select-row">
-              <uni-data-select v-model="form.work_id" :localdata="workOrderOptions" placeholder="选择工单" @change="onWorkOrderChange" />
+              <uni-data-select v-model="form.work_id" :disabled="Boolean(reportContext)" :localdata="workOrderOptions" placeholder="选择工单" @change="onWorkOrderChange" />
               <button class="icon-btn app-refresh-button" @click="loadPartLinks">
                 <uni-icons type="refresh" size="18" color="#2563eb" />
                 <text>刷新</text>
               </button>
             </view>
             <text class="field-label required">零件</text>
-            <uni-data-select v-model="form.part_id" :localdata="partOptions" placeholder="选择零件" />
+            <uni-data-select v-model="form.part_id" :disabled="Boolean(reportContext)" :localdata="partOptions" placeholder="选择零件" />
           </template>
 
           <text class="field-label">处理方式</text>
@@ -227,6 +227,7 @@
           <view><text>人员</text><text>{{ displayText(detailRecord.worker_name) }}</text></view>
           <view><text>责任部门</text><text>{{ displayText(detailRecord.owner_dept) }}</text></view>
           <view><text>工单</text><text>{{ displayText(detailRecord.work_id) }}</text></view>
+          <view v-if="detailRecord.source_record_table === 'operationplan'"><text>工序节点</text><text>{{ detailRecord.source_record_no }}</text></view>
           <view><text>零件</text><text>{{ displayText(partText(detailRecord)) }}</text></view>
           <view><text>模具号</text><text>{{ displayText(detailRecord.mold_no) }}</text></view>
           <view><text>受影响数量</text><text>{{ displayText(detailRecord.affected_qty) }}</text></view>
@@ -290,6 +291,7 @@ const selectedScheduleAdjustmentStrategyId = ref('')
 const pendingAdjustmentCaseId = ref('')
 
 const form = ref(defaultForm())
+const reportContext = ref(null)
 
 const typeOptions = [
   { text: '机台故障', value: 'machine_fault' },
@@ -331,7 +333,7 @@ const processingCount = computed(() => summarySourceRows.value.filter((item) => 
 const urgentCount = computed(() => summarySourceRows.value.filter((item) => ['urgent', 'high', 'warning'].includes(canonicalLevel(item.level))).length)
 const requiresWorkOrder = computed(() => ['scrap', 'rework'].includes(String(form.value.type || '').trim()))
 const requiresDevice = computed(() => !requiresWorkOrder.value)
-const showDeviceContext = computed(() => form.value.type === 'machine_fault' && Boolean(form.value.affected_resource))
+const showDeviceContext = computed(() => !reportContext.value && form.value.type === 'machine_fault' && Boolean(form.value.affected_resource))
 const resourceOptions = computed(() => resourceRows.value.map((row) => ({
   text: resourceLabel(row),
   value: row.resource_id,
@@ -508,11 +510,11 @@ function onTypeChange() {
   deviceContext.value = null
   if (requiresWorkOrder.value) {
     form.value.handle_type = 'work_order_reschedule'
-    form.value.affected_resource = ''
+    form.value.affected_resource = reportContext.value?.affected_resource || ''
     loadPartLinks()
   } else {
-    form.value.work_id = ''
-    form.value.part_id = ''
+    form.value.work_id = reportContext.value?.work_id || ''
+    form.value.part_id = reportContext.value?.part_id || ''
     if (form.value.handle_type === 'work_order_reschedule') form.value.handle_type = 'manual_followup'
   }
 }
@@ -521,7 +523,7 @@ function onWorkOrderChange() {
   if (!valid) form.value.part_id = ''
 }
 async function openReportPopup() {
-  form.value = defaultForm()
+  form.value = { ...defaultForm(), ...(reportContext.value || {}) }
   deviceContext.value = null
   partLinks.value = []
   if (!resourceRows.value.length) loadResources()
@@ -650,7 +652,7 @@ async function submitException() {
     toast.showToast(requiresDevice.value ? '请选择设备并填写异常类型和描述' : '请填写异常类型和描述')
     return
   }
-  if (requiresWorkOrder.value && (!form.value.work_id || !form.value.part_id)) {
+  if (requiresWorkOrder.value && !form.value.operation_reference && (!form.value.work_id || !form.value.part_id)) {
     toast.showToast('零件报废或返修必须选择工单和零件')
     return
   }
@@ -734,6 +736,7 @@ onMounted(async () => {
   if (initialized.value) {
     loadResources()
     reloadList()
+    if (reportContext.value) await openReportPopup()
     if (pendingAdjustmentCaseId.value) loadScheduleAdjustmentCase(String(pendingAdjustmentCaseId.value))
   }
 })
@@ -741,6 +744,11 @@ onShow(() => {
   if (initialized.value && !exceptionRows.value.length) reloadList()
 })
 onLoad((options = {}) => {
+  if (options.operation) {
+    reportContext.value = { operation_reference: String(options.operation),
+      work_id: String(options.order || ''), part_id: String(options.part || ''), affected_resource: String(options.device || '') }
+    if (initialized.value) openReportPopup()
+  }
   const caseId = options.adjustmentCase || options.adjustment_case || options.adjustmentCaseId || options.adjustment_case_id
   if (caseId) {
     pendingAdjustmentCaseId.value = String(caseId)

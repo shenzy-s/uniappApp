@@ -464,6 +464,47 @@ export const designManagerAiConversationApi = {
     }
   },
 
+  /**
+   * 读取 MoldPilot 部门排产待办的处理上下文（ERP 权威接口）。
+   *
+   * 返回 taskStatus / version / segments / feedback，提交前必须先取版本号，
+   * 否则 ERP 会以 expectedVersion 不匹配为由拒绝。
+   */
+  async getMoldPilotLaneContext(notificationId) {
+    const id = String(notificationId || '').trim()
+    if (!id) return failure(new Error('缺少待办 ID'), '缺少待办 ID，请刷新后重试')
+    try {
+      const data = await caigouRequest({
+        url: `/api/production/moldpilot-lane-todos/${encodeURIComponent(id)}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取排产待办详情失败')
+    }
+  },
+
+  /**
+   * 提交 MoldPilot 部门排产待办的处理结果（ERP 权威契约，一次性提交）。
+   *
+   * payload 必须包含：decision、comment、segments（采购三类日期）、
+   * expectedVersion、idempotencyKey；采购单外送 proposedStart/proposedEnd。
+   * 旧的 finalize / nodes 两段式字段已停用，多传会被 ERP 以 extra=forbid 拒绝。
+   */
+  async submitMoldPilotLaneFeedback(notificationId, payload = {}) {
+    const id = String(notificationId || '').trim()
+    if (!id) return failure(new Error('缺少待办 ID'), '缺少待办 ID，请刷新后重试')
+    try {
+      const data = await caigouRequest({
+        url: `/api/production/moldpilot-lane-todos/${encodeURIComponent(id)}/feedback`,
+        method: 'POST',
+        data: payload
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '提交排产待办失败')
+    }
+  },
+
   async listAgentTasks(params = {}) {
     try {
       const data = await caigouRequest({

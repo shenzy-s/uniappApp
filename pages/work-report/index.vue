@@ -74,7 +74,7 @@
                   <uni-icons :type="isMoldGroupCollapsed(group.key) ? 'down' : 'up'" size="16" color="#2563eb" />
                   <text class="mold-group-title">模具号：{{ group.moldCode }}</text>
                 </view>
-                <text class="mold-group-tip">{{ group.orderCount }} 张工单 · {{ group.rows.length }} 道工序</text>
+                <text class="mold-group-tip">{{ group.orderCount }} 张工单 · {{ group.rows.length }} 道工序 · 已完工 {{ group.completedCount }}</text>
               </view>
               <view class="mold-group-actions" @tap.stop>
                 <text>交期</text>
@@ -109,8 +109,13 @@
                 <view class="option-meta-item"><text class="meta-label">面别明细</text><text class="meta-value">{{ item.faceDetail || '-' }}</text></view>
                 <view class="option-meta-item"><text class="meta-label">设备</text><text class="meta-value">{{ formatEquipment(item) }}</text></view>
                 <view class="option-meta-item"><text class="meta-label">共料属性</text><text class="meta-value">{{ item.sharedMaterialLabel }}</text></view>
+                <view v-if="formatPlanHours(item) !== '-'" class="option-meta-item"><text class="meta-label">计划工时</text><text class="meta-value">{{ formatPlanHours(item) }}</text></view>
                 <view class="option-meta-item"><text class="meta-label">是否委外</text><text class="meta-value">{{ item.isOutsourced ? '是' : '否' }}</text></view>
                 <view class="option-meta-item"><text class="meta-label">状态</text><text class="meta-value">{{ displayStatusText(item) }}</text></view>
+              </view>
+              <view v-if="item.isOutsourced" class="outsource-strip">
+                <text class="outsource-strip__tag">委外</text>
+                <text class="outsource-strip__text">{{ outsourceSummaryText(item) }}</text>
               </view>
               <view class="inline-action-row" @click.stop>
                 <button
@@ -261,6 +266,10 @@
               <view><text>共料属性</text><text>{{ detailOrder.sharedMaterialLabel || '-' }}</text></view>
               <view><text>齐套类型</text><text :class="materialSourceTypeClass(detailOrder)">{{ materialSourceTypeLabel(detailOrder) }}</text></view>
               <view><text>是否委外</text><text>{{ detailOrder.isOutsourced ? '是' : '否' }}</text></view>
+              <view><text>计划工时</text><text>{{ formatPlanHours(detailOrder) }}</text></view>
+              <view v-if="detailOrder.isOutsourced" class="wide"><text>加工商</text><text>{{ detailOrder.outsourceSupplierName || '加工商未定' }}</text></view>
+              <view v-if="detailOrder.isOutsourced"><text>是否接单</text><text>{{ formatOutsourceAcceptance(detailOrder) }}</text></view>
+              <view v-if="detailOrder.isOutsourced"><text>预计完成</text><text>{{ formatOutsourceDueDate(detailOrder) }}</text></view>
               <view class="wide"><text>状态</text><text>{{ displayStatusText(detailOrder) }}</text></view>
             </view>
           </view>
@@ -604,7 +613,21 @@ function normalizeOrderRow(row = {}) {
     // 齐套类型：后端 reports_service 输出 material_source_type（scrap=闲置料齐套 / supplier=供应商供料齐套 / ""=不适用）
     materialSourceType: normalizeStatus(row.materialSourceType ?? row.material_source_type),
     isOutsourced,
-    outsourceId
+    outsourceId,
+    // 委外三要素（与 Web 端工单进度报表口径一致）：
+    // 加工商名称、加工商是否接单、加工商侧预计完成时间
+    outsourceSupplierName: normalizeText(
+      row.outsourceSupplierName ?? row.outsource_supplier_name ??
+      row.outsourceIntentSupplierName ?? row.outsource_intent_supplier_name
+    ),
+    outsourceAcceptanceStatus: normalizeText(
+      row.outsourceAcceptanceStatus ?? row.outsource_acceptance_status
+    ),
+    outsourcePlanDeliveryDate:
+      row.outsourcePlanDeliveryDate ?? row.outsource_plan_delivery_date ??
+      row.outsourceOrderRequiredReceiveDate ?? row.outsource_order_required_receive_date ?? null,
+    // 本工序计划工时（后端 estimated_hours），卡片上跟进度一起显示
+    estimatedHours: Number(row.estimatedHours ?? row.estimated_hours) || 0
   }
 }
 
@@ -661,6 +684,47 @@ function formatQuantity(value) {
 
 function formatEquipment(row = {}) {
   return normalizeText(row.scheduledResource || row.resourceName) || '-'
+}
+
+// 计划工时：后端 estimated_hours，0/空显示 '-'，避免卡片上一片 0h
+function formatPlanHours(row = {}) {
+  const hours = Number(row.estimatedHours)
+  if (!Number.isFinite(hours) || hours <= 0) return '-'
+  return `${hours % 1 === 0 ? hours : hours.toFixed(1)}h`
+}
+
+// 加工商是否接单（与 Web 端同一套枚举口径）
+function formatOutsourceAcceptance(row = {}) {
+  const status = normalizeStatus(row.outsourceAcceptanceStatus)
+  const map = {
+    not_sent: '未发单',
+    pending: '待接单',
+    accepted: '已接单',
+    canceled: '已取消',
+    cancelled: '已取消'
+  }
+  if (map[status]) return map[status]
+  const text = normalizeText(row.outsourceAcceptanceStatus)
+  return text || '-'
+}
+
+// 加工商侧预计完成时间：只到日期，手机上一行放得下
+function formatOutsourceDueDate(row = {}) {
+  return formatDateOnly(row.outsourcePlanDeliveryDate) || '-'
+}
+
+// 一行式委外摘要：加工商 · 接单状态 · 预计完成
+// 窄屏下不放 3 个独立格子（1/3 宽度会被长加工商名挤成竖排），
+// 改为整行横条 + 单行省略，点卡片进详情看全称。
+function outsourceSummaryText(row = {}) {
+  const supplier = normalizeText(row.outsourceSupplierName) || '加工商未定'
+  const acceptance = formatOutsourceAcceptance(row)
+  const due = formatOutsourceDueDate(row)
+  const parts = [supplier]
+  // 未派单时接单状态为空，不硬塞一个「-」占位
+  if (acceptance && acceptance !== '-') parts.push(acceptance)
+  parts.push(due === '-' ? '预计完成待定' : `预计 ${due}`)
+  return parts.join(' · ')
 }
 
 function isSameDay(left, right) {
@@ -1584,6 +1648,36 @@ onShow(() => {
 }
 .option-meta-item:last-child .meta-value {
   color: var(--app-danger);
+}
+/* 委外信息整行横条：加工商名可能很长，单行省略，详情弹窗里看全称 */
+.outsource-strip {
+  display: flex;
+  align-items: center;
+  margin-top: 10rpx;
+  padding: 10rpx 12rpx;
+  border: 2rpx solid #ddd6fe;
+  border-radius: 14rpx;
+  background: #f5f3ff;
+}
+.outsource-strip__tag {
+  flex: none;
+  margin-right: 10rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: #ede9fe;
+  color: #6d28d9;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+.outsource-strip__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #5b21b6;
 }
 .inline-action-row {
   display: grid;

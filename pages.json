@@ -288,6 +288,13 @@
           "style": {
             "navigationBarTitleText": "工单运营看板"
           }
+        },
+        {
+          "path": "workerTasks/index",
+          "style": {
+            "navigationBarTitleText": "人员加工任务",
+            "enablePullDownRefresh": true
+          }
         }
       ]
     },
@@ -301,6 +308,12 @@
             "app-plus": {
               "softinputMode": "adjustResize"
             }
+          }
+        },
+        {
+          "path": "partInventory/index",
+          "style": {
+            "navigationBarTitleText": "零件库存"
           }
         },
         {
@@ -1098,7 +1111,20 @@
         {
           "path": "quick",
           "style": {
-            "navigationBarTitleText": "快速报工"
+            "navigationBarTitleText": "报工工作台"
+          }
+        },
+        {
+          "path": "adjustment-history/index",
+          "style": {
+            "navigationBarTitleText": "历史调整记录",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "drawing-preview/index",
+          "style": {
+            "navigationBarTitleText": "图纸预览"
           }
         }
       ]

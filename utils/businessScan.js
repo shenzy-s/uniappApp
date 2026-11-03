@@ -9,6 +9,7 @@ import {
   parseWorkOrderScanResult,
 } from './scanWorkOrder'
 import { showPlatformNotice } from './platformNotice'
+import { buildScanReportUrl, parseDrawingQr } from './drawingQr'
 
 export function canScanBusinessCode(userInfo = {}) {
   return canScanSupplierDeliveryCode(userInfo) || canScanWorkOrderCode(userInfo)
@@ -36,6 +37,12 @@ export function scanBusinessCode(userInfo = {}) {
       }
       if (canScanWorkOrder && parseWorkOrderScanResult(rawValue)) {
         openWorkOrderFromScanText(rawValue)
+        return
+      }
+      // 零件图纸二维码：模具号 / 零件号 / 工艺代号直接带入报工工作台
+      const drawingQr = parseDrawingQr(rawValue)
+      if (drawingQr.ok) {
+        uni.navigateTo({ url: buildScanReportUrl(drawingQr) })
         return
       }
       showPlatformNotice('未识别到可处理的业务二维码', { icon: 'none' })

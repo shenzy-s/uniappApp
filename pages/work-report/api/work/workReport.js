@@ -52,10 +52,14 @@ function getUploadToken() {
 }
 
 export const workReportApi = {
-  async list(limit = 50) {
+  async list(limit = 50, pageNum = 1, pageSize = 15) {
     try {
-      const res = await http.get('/production/workReport/mobile/list', { limit })
-      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+      const params = { limit, pageNum, pageSize }
+      const res = await http.get('/production/workReport/mobile/list', params)
+      // 后端返回 { rows, total }；旧版本可能只返回 rows 数组，做兼容。
+      const rows = Array.isArray(res?.rows) ? res.rows : []
+      const total = Number(res?.total ?? rows.length)
+      return success({ rows, total }, 'success')
     } catch (error) {
       return failure(messageText(error?.message, '加载工序报工记录失败'))
     }
@@ -137,7 +141,7 @@ export const workReportApi = {
     try {
       const res = await http.post('/production/workReport/mobile/save', payload)
       if (res?.code === API_CODE_SUCCESS && res?.success === true) {
-        return success(res, 'success')
+        return success(res?.data?.confirmationRequired ? res.data : res, 'success')
       }
       return failure(messageText(res?.msg || res?.message, '工序报工提交失败'))
     } catch (error) {
@@ -186,6 +190,8 @@ export const workReportApi = {
       const partText = normalizeText(query.partNo ?? query.part_no)
       if (moldText.length > 0) params.moldNo = moldText
       if (partText.length > 0) params.partNo = partText
+      const businessTypeText = normalizeText(query.businessType ?? query.business_type)
+      if (businessTypeText.length > 0) params.businessType = businessTypeText
       const res = await http.get('/scheduling/api/work-reports/scan-context', params)
       // 后端返回 { success:true, data:{ stage, moldNo, partNo, moldBusinessType, workOrders, processes, stageHint } }
       const data = res?.data ?? res ?? {}
@@ -195,10 +201,101 @@ export const workReportApi = {
     }
   },
 
+  /** 报工台模具号下拉候选：支持关键字模糊筛选，也可留空取最近可报工模具 */
+  async fetchMoldOptions(query = {}) {
+    try {
+      const params = {}
+      const businessType = normalizeText(query.businessType ?? query.business_type)
+      if (businessType) params.businessType = businessType
+      const keywordText = normalizeText(query.keyword)
+      if (keywordText) params.keyword = keywordText
+      if (Number(query.limit) > 0) params.limit = Number(query.limit)
+      const res = await http.get('/scheduling/api/work-reports/mold-options', params)
+      const rows = Array.isArray(res?.rows)
+        ? res.rows
+        : (Array.isArray(res?.data?.rows) ? res.data.rows : [])
+      return success(rows, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '读取模具号候选失败'))
+    }
+  },
+
+  /** 报工台零件号下拉候选：按模具号与业务类型返回，支持关键字模糊筛选 */
+  async fetchPartOptions(query = {}) {
+    try {
+      const params = {}
+      const moldText = normalizeText(query.moldNo ?? query.mold_no)
+      if (moldText) params.moldNo = moldText
+      const keywordText = normalizeText(query.keyword)
+      if (keywordText) params.keyword = keywordText
+      const businessTypeText = normalizeText(query.businessType ?? query.business_type)
+      if (businessTypeText) params.businessType = businessTypeText
+      if (Number(query.limit) > 0) params.limit = Number(query.limit)
+      const res = await http.get('/scheduling/api/work-reports/part-options', params)
+      const rows = Array.isArray(res?.rows)
+        ? res.rows
+        : (Array.isArray(res?.data?.rows) ? res.data.rows : [])
+      return success(rows, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '读取零件号候选失败'))
+    }
+  },
+
+  /**
+   * 工艺调整历史记录：跨工单分页，可按 new_mold / repair_modify 筛选。
+   * 后端返回 { success, total, pageNum, pageSize, hasMore, rows[] }。
+   */
+  async fetchRouteAdjustmentHistory(query = {}) {
+    try {
+      const params = {
+        pageNum: Number(query.pageNum) > 0 ? Number(query.pageNum) : 1,
+        pageSize: Number(query.pageSize) > 0 ? Number(query.pageSize) : 10,
+      }
+      const businessType = normalizeText(query.businessType)
+      if (businessType) params.businessType = businessType
+      const keywordText = normalizeText(query.keyword)
+      if (keywordText) params.keyword = keywordText
+      const res = await http.get('/scheduling/api/route-adjustment/history-list/', params)
+      const data = res?.data ?? res ?? {}
+      const rows = Array.isArray(data.rows) ? data.rows : []
+      return success(
+        {
+          rows,
+          total: Number(data.total) || 0,
+          pageNum: Number(data.pageNum) || params.pageNum,
+          pageSize: Number(data.pageSize) || params.pageSize,
+          hasMore: Boolean(data.hasMore),
+        },
+        'success',
+      )
+    } catch (error) {
+      return failure(messageText(error?.message, '读取工艺调整历史失败'))
+    }
+  },
+
   /** 排产前报工（核算清单尚未转正式工单，转正后自动回填） */
+  async fetchReportWorkers() {
+    const res = await http.get('/scheduling/api/worker-config/workers/')
+    return res?.workers ?? res?.data?.workers ?? res?.rows ?? []
+  },
+
+  async fetchMachineOptions(processCode = '') {
+    try {
+      const params = normalizeText(processCode) ? { processCode: normalizeText(processCode) } : {}
+      const res = await http.get('/scheduling/api/work-reports/machine-options', params)
+      const rows = Array.isArray(res?.rows)
+        ? res.rows
+        : (Array.isArray(res?.data?.rows) ? res.data.rows : [])
+      return success(rows, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '读取可用机台失败'))
+    }
+  },
+
   async createPreScheduleReport(payload = {}) {
     try {
       const res = await http.post('/scheduling/api/work-reports/pre-schedule/', payload)
+      if (res?.confirmationRequired) return success(res)
       // 后端返回 { success:true, ... } 或 { success:false, message }
       if (res?.success === false) {
         return failure(messageText(res?.message || res?.error, '排产前报工提交失败'))
