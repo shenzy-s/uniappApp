@@ -24,7 +24,9 @@ test("material AI keeps handoff and finished-inbound todo data separate", () => 
   assert.match(pageSource, /task\.summary \|\| task\.description/);
   assert.match(contractSource, /task\.subtitle/);
   assert.match(pageSource, /selectHandoffTasks\(ids, selecting\)/);
-  assert.match(pageSource, /confirmHandoffTasks\('material', handledIds\)/);
+  // 委外转库按 6 条小批提交，且只移除真正处理成功的待办
+  assert.match(pageSource, /confirmHandoffTasks\('material', batch\)/);
+  assert.match(pageSource, /removeLocalHandoffItems\(\[\.\.\.processedIds, \.\.\.finishedInboundIds\]\)/);
   assert.match(pageSource, /type="checkbox"/);
   assert.match(pageSource, /已处理/);
   assert.match(pageSource, /selectedHandoffItemIds\.value = todoRows\.value\.flatMap/);

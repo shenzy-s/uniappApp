@@ -258,6 +258,7 @@
                                                   <view><text>交期</text><text>{{ formatHandoffTime(warehouseHandoffDueTime(item)) }}</text></view>
                                                   <view><text>APS加工时间</text><text>{{ formatHandoffRange(warehouseHandoffScheduleStart(item), warehouseHandoffScheduleEnd(item)) }}</text></view>
                                                   <view><text>物料人员</text><text>{{ firstText(item.materialHandlerName, item.material_handler_name, '-') }}</text></view>
+                                                  <view><text>委外绑定</text><text>{{ warehouseHandoffOutsourceText(item) }}</text></view>
                                                   <view class="task-material-link-row" @click.stop="openWarehouseHandoffMaterialDetails(item)"><text>物料明细</text><text :class="warehouseHandoffMaterialLines(item).length ? 'task-material-link' : ''">共 {{ warehouseHandoffMaterialLines(item).length }} 项，点击查看</text></view>
                                                 </view>
                                               </view>
@@ -2885,6 +2886,17 @@ function warehouseHandoffRecordType(item = {}) {
 }
 function warehouseHandoffCategoryLabel(item = {}) {
   return warehouseHandoffRecordType(item) === 'outsource_supplier_dispatch' ? '委外发货' : '备料'
+}
+// 仓储二次确认必须能看出这条待办来自哪张委外单、哪个委外项目，
+// 否则同一模具下多条备料无法判断先后与归属。
+function warehouseHandoffOutsourceText(item = {}) {
+  const orderNo = compactText(
+    warehouseHandoffItemField(item, 'outsourceOrderNo', 'outsource_order_no')
+    || warehouseHandoffItemField(item, 'sourceOutsourceOrderNo', 'source_outsource_order_no')
+  )
+  const projectNo = compactText(warehouseHandoffItemField(item, 'projectNo', 'project_no'))
+  if (!orderNo && !projectNo) return '-'
+  return [orderNo ? `委外单 ${orderNo}` : '', projectNo ? `项目 ${projectNo}` : ''].filter(Boolean).join(' · ')
 }
 function warehouseHandoffTaskStateKey(task, suffix) { return `${taskKey(task)}::${suffix}` }
 function warehouseHandoffSectionOpen(task, section) {

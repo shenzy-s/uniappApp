@@ -263,6 +263,8 @@
                                               <view><text>模具号</text><text>{{ outsourceTransferItemView(rawItem).mold }}</text></view>
                                               <view><text>交期</text><text>{{ outsourceTransferItemView(rawItem).due }}</text></view>
                                               <view><text>APS 加工时间</text><text>{{ outsourceTransferItemView(rawItem).schedule }}</text></view>
+                                              <view><text>委外单号</text><text>{{ outsourceTransferItemView(rawItem).outsourceOrder }}</text></view>
+                                              <view><text>下一道工序</text><text>{{ outsourceTransferItemView(rawItem).nextOperation }}</text></view>
                                             </view>
                                             <view class="machine-transfer-detail" @click.stop="openMaterialDetail(rawItem)"><text>{{ outsourceTransferDetailLabel(category.key) }}</text><text :class="hasMaterialDetailRows(rawItem) ? 'task-material-link' : ''">{{ outsourceTransferItemView(rawItem).materialSummary }}</text></view>
                                           </view>
@@ -946,6 +948,11 @@ const outsourceTransferItemView = item => {
     mold: preparationMoldValue(item),
     due: formatTaskTime(itemField(item, 'dueTime', 'due_time')),
     schedule: start && end ? `${formatTaskTime(start)} ~ ${formatTaskTime(end)}` : '-',
+    outsourceOrder: itemField(item, 'outsourceOrderNo', 'outsource_order_no')
+      || itemField(item, 'sourceOutsourceOrderNo', 'source_outsource_order_no')
+      || (itemField(item, 'entrustOrderId', 'entrust_order_id') ? `#${itemField(item, 'entrustOrderId', 'entrust_order_id')}` : '')
+      || '未绑定委外单',
+    nextOperation: itemField(item, 'nextOperation', 'next_operation') || '无（末道工序）',
     materialSummary: materialSummaryText(item)
   }
 }
@@ -1714,10 +1721,28 @@ async function confirmSelectedHandoff() {
   const handledIds = [...selectedHandoffItemIds.value]
   const finishedInboundIds = [...selectedFinishedInboundIds.value]
   submitting.value = true
+  const processedIds = []
+  const skipMessages = []
   try {
-    if (handledIds.length) {
-      const response = await materialAiConversationApi.confirmHandoffTasks('material', handledIds)
-      if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
+    // 委外转库要逐条转库存并回写排产，整批提交容易超时；
+    // 按小批串行提交，每批只移除真正处理成功的待办，中断也不会丢结果。
+    const batchSize = 6
+    for (let index = 0; index < handledIds.length; index += batchSize) {
+      const batch = handledIds.slice(index, index + batchSize)
+      const response = await materialAiConversationApi.confirmHandoffTasks('material', batch)
+      if (response.code !== 200) {
+        if (!processedIds.length) return uni.showToast({ title: response.message, icon: 'none' })
+        skipMessages.push(response.message || '后续批次未处理')
+        break
+      }
+      const data = response.data || {}
+      const batchProcessed = Array.isArray(data.processedTaskIds) && data.processedTaskIds.length
+        ? data.processedTaskIds
+        : (Array.isArray(data.taskIds) ? data.taskIds : batch)
+      processedIds.push(...batchProcessed.map(Number).filter(Boolean))
+      if (Array.isArray(data.skippedTaskIds) && data.skippedTaskIds.length) {
+        skipMessages.push(String(data.message || `${data.skippedTaskIds.length} 项待办已跳过`).trim())
+      }
     }
     if (finishedInboundIds.length) {
       const response = await materialAiConversationApi.confirmFinishedInboundTasks(finishedInboundIds)
@@ -1725,8 +1750,9 @@ async function confirmSelectedHandoff() {
     }
     selectedHandoffItemIds.value = []
     selectedFinishedInboundIds.value = []
-    removeLocalHandoffItems([...handledIds, ...finishedInboundIds])
-    uni.showToast({ title: '物料待办已处理', icon: 'success' })
+    removeLocalHandoffItems([...processedIds, ...finishedInboundIds])
+    const skippedText = [...new Set(skipMessages)].filter(Boolean).join('；')
+    uni.showToast({ title: skippedText || '物料待办已处理', icon: 'none' })
     await loadTodo(true)
   } finally {
     submitting.value = false
