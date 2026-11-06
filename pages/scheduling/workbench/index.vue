@@ -2121,7 +2121,10 @@ export default {
 
     onMounted(start)
 
-    onShow(start)
+    onShow(() => {
+      if (initialized) refreshCurrentList()
+      else start()
+    })
 
     onPullDownRefresh(async () => {
       reload()

@@ -11,7 +11,8 @@ export const REPORT_TYPES = [
 // 业务类型：新模 / 修模改模（与后端 mold_business_type 取值一致）
 export const BUSINESS_TYPES = [
   { value: 'new_mold', label: '新模' },
-  { value: 'repair_modify', label: '修模改模' }
+  { value: 'repair_modify', label: '修模改模' },
+  { value: 'urgent_order', label: '紧急工单' }
 ]
 
 export function businessTypeLabel(value) {
@@ -82,7 +83,6 @@ export function createDefaultForm(operator = '') {
     delayEndTime: '',
     estimatedCompletion: '',
     actualHours: '',
-    setupHours: '',
     remark: '',
     imageUrls: '',
     images: []

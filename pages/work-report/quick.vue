@@ -1,6 +1,6 @@
 <template>
   <workbench-reminder />
-  <scroll-view class="page" scroll-y>
+  <scroll-view class="page" scroll-y @click="closeCodePanels">
     <view class="card section-card">
       <view class="section-head">
         <view>
@@ -24,67 +24,6 @@
         </view>
       </view>
 
-      <view class="form-item field-auto">
-        <text class="label required">模具号</text>
-        <view class="ac-wrap">
-          <input
-            v-model="form.moldCode"
-            class="input"
-            placeholder="输入或下拉选择模具号"
-            placeholder-class="placeholder"
-            confirm-type="search"
-            @input="handleMoldInput"
-            @focus="openMoldPanel"
-            @blur="scheduleClosePanel('mold')"
-          />
-          <view v-if="moldPanelOpen" class="ac-panel">
-            <scroll-view scroll-y class="ac-scroll">
-              <view v-if="!visibleMoldOptions.length" class="ac-empty">没有匹配的模具号</view>
-              <view
-                v-for="item in visibleMoldOptions"
-                :key="item.moldNo"
-                class="ac-item"
-                @click="pickMold(item)"
-              >
-                <text class="ac-main">{{ item.moldNo }}</text>
-                <text class="ac-sub">{{ item.moldSubtitle }}</text>
-              </view>
-            </scroll-view>
-          </view>
-        </view>
-      </view>
-
-      <view class="form-item field-auto">
-        <text class="label required">零件号</text>
-        <view class="ac-wrap">
-          <input
-            v-model="form.partCode"
-            class="input"
-            placeholder="输入或下拉选择零件号"
-            placeholder-class="placeholder"
-            confirm-type="search"
-            @input="handlePartInput"
-            @confirm="resolveManualPart"
-            @focus="openPartPanel"
-            @blur="scheduleClosePanel('part')"
-          />
-          <view v-if="partPanelOpen" class="ac-panel">
-            <scroll-view scroll-y class="ac-scroll">
-              <view v-if="!visiblePartOptions.length" class="ac-empty">没有匹配的零件号</view>
-              <view
-                v-for="item in visiblePartOptions"
-                :key="item.partNo"
-                class="ac-item"
-                @click="pickPart(item)"
-              >
-                <text class="ac-main">{{ item.partNo }}</text>
-                <text class="ac-sub">{{ item.partSubtitle }}</text>
-              </view>
-            </scroll-view>
-          </view>
-        </view>
-      </view>
-
       <view class="form-item">
         <view class="between">
           <text class="label required">业务类型</text>
@@ -103,8 +42,67 @@
         <text v-if="businessTypeLockTip" class="business-type-lock-tip">{{ businessTypeLockTip }}</text>
       </view>
 
+      <view v-if="isUrgentReport" class="form-item">
+        <text class="label required">紧急工单号</text>
+        <uni-data-select :model-value="urgentOrderNo" :localdata="urgentOrders" :clear="false"
+          placeholder="请选择已排产的紧急工单" @change="selectUrgentOrder" />
+      </view>
+
+      <view class="form-item field-auto" @click.stop>
+        <text class="label required">模具号</text>
+        <view class="picker-box" @click="toggleCodePanel('mold')">
+          <text>{{ form.moldCode || '请选择模具号' }}</text>
+          <text class="picker-arrow">{{ moldPanelOpen ? '收起' : '选择' }}</text>
+        </view>
+        <view class="ac-wrap">
+          <view v-if="moldPanelOpen" class="code-panel">
+            <input :value="moldKeyword" class="input" placeholder="输入模具号筛选"
+              confirm-type="search" @input="handleMoldInput" @confirm="confirmCodeSearch('mold')" />
+            <scroll-view scroll-y class="ac-scroll">
+              <view v-if="!visibleMoldOptions.length" class="ac-empty">没有匹配的模具号</view>
+              <view
+                v-for="item in visibleMoldOptions"
+                :key="item.moldNo"
+                class="ac-item"
+                @click="pickMold(item)"
+              >
+                <text class="ac-main">{{ item.moldNo }}</text>
+                <text class="ac-sub">{{ item.moldSubtitle }}</text>
+              </view>
+            </scroll-view>
+          </view>
+        </view>
+      </view>
+
+      <view class="form-item field-auto" @click.stop>
+        <text class="label required">零件号</text>
+        <view class="picker-box" @click="toggleCodePanel('part')">
+          <text>{{ form.partCode || '请选择零件号' }}</text>
+          <text class="picker-arrow">{{ partPanelOpen ? '收起' : '选择' }}</text>
+        </view>
+        <view class="ac-wrap">
+          <view v-if="partPanelOpen" class="code-panel">
+            <input :value="partKeyword" class="input" placeholder="输入零件号筛选"
+              confirm-type="search" @input="handlePartInput" @confirm="confirmCodeSearch('part')" />
+            <scroll-view scroll-y class="ac-scroll">
+              <view v-if="!visiblePartOptions.length" class="ac-empty">没有匹配的零件号</view>
+              <view
+                v-for="item in visiblePartOptions"
+                :key="item.partNo"
+                class="ac-item"
+                @click="pickPart(item)"
+              >
+                <text class="ac-main">{{ item.partNo }}</text>
+                <text class="ac-sub">{{ item.partSubtitle }}</text>
+              </view>
+            </scroll-view>
+          </view>
+        </view>
+      </view>
+
       <view class="form-item">
         <view class="between"><text class="label">工艺路线</text><text class="mini-link">{{ preScheduleOperations.length }} 道工序</text></view>
+        <button v-if="canAdjustRoute && adjustmentOrderNo" class="ghost-btn" @click="openRouteAdjustment">工艺调整</button>
         <scroll-view v-if="preScheduleOperations.length" scroll-x class="route-scroll">
           <view class="route-list">
             <view v-for="(item, index) in preScheduleOperations" :key="item.reference || index"
@@ -115,7 +113,10 @@
             </view>
           </view>
         </scroll-view>
-        <text v-else class="section-tip">选择模具号、零件号及业务类型后显示对应工艺路线</text>
+        <view v-else class="section-tip">
+          <text>{{ routeLoading ? '正在读取工艺路线…' : routeError || scanContext.stageHint || '选择模具号、零件号及业务类型后显示对应工艺路线' }}</text>
+          <text v-if="form.moldCode && form.partCode && !routeLoading" class="mini-link" @click="resolveManualPart">重新读取</text>
+        </view>
       </view>
 
       <view v-if="preScheduleOperations.length" class="form-item field-auto">
@@ -163,6 +164,7 @@
           v-model="form.resource"
           :localdata="machineSelectOptions"
           placeholder="选择现场实际机台"
+          @open="retryMachineOptions"
         />
       </view>
       <view v-if="form.autoReportPending" class="auto-report-tip">
@@ -187,51 +189,10 @@
         </view>
       </view>
 
-      <view class="row">
-        <view class="col"><text class="label">实际工时(h)</text><input v-model="form.actualHours" class="input" type="digit" placeholder="例如 2.5" placeholder-class="placeholder" /></view>
-        <view class="col"><text class="label">准备工时(h)</text><input v-model="form.setupHours" class="input" type="digit" placeholder="例如 0.5" placeholder-class="placeholder" /></view>
-      </view>
-
-      <view v-if="form.reportType === 'progress' || form.reportType === 'pause' || form.reportType === 'complete'" class="form-item">
-        <view class="between"><text class="label">当前进度</text><text class="progress-text">{{ form.progress }}%</text></view>
-        <slider :value="Number(form.progress)" :min="0" :max="100" :step="1" activeColor="#2563eb" backgroundColor="#dbeafe" block-color="#2563eb" @changing="handleProgressChanging" @change="handleProgressChange" />
-      </view>
-
-      <view class="datetime-row">
-        <view class="datetime-col">
-          <view class="between"><text class="label">开始时间</text><text class="mini-link" @click="clearDateTime('delayStartTime')">清空</text></view>
-          <view class="row">
-            <picker class="col" mode="date" :value="getDateValue(form.delayStartTime)" @change="handleDateChange('delayStartTime', $event)">
-              <view class="picker-box"><text :class="extractDatePart(form.delayStartTime) ? 'picker-text' : 'picker-placeholder'">{{ extractDatePart(form.delayStartTime) || '选择日期' }}</text><text class="picker-arrow">›</text></view>
-            </picker>
-            <picker class="col" mode="time" :value="getTimeValue(form.delayStartTime)" @change="handleTimeChange('delayStartTime', $event)">
-              <view class="picker-box"><text :class="extractTimePart(form.delayStartTime) ? 'picker-text' : 'picker-placeholder'">{{ extractTimePart(form.delayStartTime) || '选择时间' }}</text><text class="picker-arrow">›</text></view>
-            </picker>
-          </view>
-        </view>
-        <view class="datetime-col">
-          <view class="between"><text class="label">结束时间</text><text class="mini-link" @click="clearDateTime('delayEndTime')">清空</text></view>
-          <view class="row">
-            <picker class="col" mode="date" :value="getDateValue(form.delayEndTime)" @change="handleDateChange('delayEndTime', $event)">
-              <view class="picker-box"><text :class="extractDatePart(form.delayEndTime) ? 'picker-text' : 'picker-placeholder'">{{ extractDatePart(form.delayEndTime) || '选择日期' }}</text><text class="picker-arrow">›</text></view>
-            </picker>
-            <picker class="col" mode="time" :value="getTimeValue(form.delayEndTime)" @change="handleTimeChange('delayEndTime', $event)">
-              <view class="picker-box"><text :class="extractTimePart(form.delayEndTime) ? 'picker-text' : 'picker-placeholder'">{{ extractTimePart(form.delayEndTime) || '选择时间' }}</text><text class="picker-arrow">›</text></view>
-            </picker>
-          </view>
-        </view>
-      </view>
-
       <view v-if="form.reportType === 'progress'" class="form-item">
-        <view class="between"><text class="label">预计完成</text><text class="mini-link" @click="clearDateTime('estimatedCompletion')">清空</text></view>
-        <view class="row">
-          <picker class="col" mode="date" :value="getDateValue(form.estimatedCompletion)" @change="handleDateChange('estimatedCompletion', $event)">
-            <view class="picker-box"><text :class="extractDatePart(form.estimatedCompletion) ? 'picker-text' : 'picker-placeholder'">{{ extractDatePart(form.estimatedCompletion) || '选择日期' }}</text><text class="picker-arrow">›</text></view>
-          </picker>
-          <picker class="col" mode="time" :value="getTimeValue(form.estimatedCompletion)" @change="handleTimeChange('estimatedCompletion', $event)">
-            <view class="picker-box"><text :class="extractTimePart(form.estimatedCompletion) ? 'picker-text' : 'picker-placeholder'">{{ extractTimePart(form.estimatedCompletion) || '选择时间' }}</text><text class="picker-arrow">›</text></view>
-          </picker>
-        </view>
+        <view class="between"><text class="label">当前进度</text><text class="progress-text">{{ form.progress }}%</text></view>
+        <text class="section-tip">上次已报 {{ form.reportedProgress }}%，选择 100% 将按完工报工提交</text>
+        <slider v-if="minimumProgress < 100" :value="Number(form.progress)" :min="minimumProgress" :max="100" :step="1" activeColor="#2563eb" backgroundColor="#dbeafe" block-color="#2563eb" @changing="handleProgressChanging" @change="handleProgressChanging" />
       </view>
 
       <view class="form-item"><text class="label">备注</text><textarea v-model="form.remark" class="textarea" placeholder="补充现场执行说明、异常描述等信息" placeholder-class="placeholder" /></view>
@@ -328,7 +289,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL } from './constants/app'
 import { workReportApi } from './api/work/workReport'
 import { useToast } from './hooks/useToast'
-import { authGuard } from './router/guard'
+import { authGuard, hasAnyRole, navigateTo } from './router/guard'
 import { useUserStore } from './store/user'
 import {
   BUSINESS_TYPES,
@@ -336,28 +297,17 @@ import {
   businessTypeLabel,
   clampProgress,
   clearSelectedOrder,
-  composeDateTime,
   createDefaultForm,
   displayText,
-  extractDatePart,
-  extractPickerValue,
-  extractTimePart,
-  formatHours,
-  getDateValue,
   getSelectedOrder,
-  getTimeValue,
   hasText,
   normalizeDateTimeText,
   operationStatusLabel,
-  parseDateText,
-  parseOptionalNumber,
   scheduleStatusLabel,
   trimText
 } from './shared'
 import {
-  normalizeSchedulingProcessCode,
-  parseRouteCodes,
-  resolveSchedulingProcessLabel
+  normalizeSchedulingProcessCode
 } from './utils/processLabels'
 
 const toast = useToast()
@@ -397,9 +347,6 @@ const scanContext = reactive({
   newMoldCompleted: false,
   repairPrompt: ''
 })
-
-// 选图读码带入的工艺路线（工序代号，按图纸顺序）
-const qrRouteCodes = ref([])
 
 // ==================== 模具号 / 零件号 / 工序：可输入 + 实时模糊筛选 ====================
 // 现场有时拿不到图纸二维码，需要手工输入模具号或零件号；下拉候选按关键字
@@ -502,7 +449,8 @@ async function loadMoldOptions(keyword = '') {
   const requestId = ++moldOptionsRequest
   const businessType = form.businessType
   const res = await workReportApi.fetchMoldOptions({ keyword, businessType: form.businessType, limit: 200 })
-  if (requestId !== moldOptionsRequest || businessType !== form.businessType || res?.code !== API_CODE_SUCCESS) return
+  if (requestId !== moldOptionsRequest || businessType !== form.businessType) return
+  if (res?.code !== API_CODE_SUCCESS) { toast.showErrorToast(res?.message || '候选读取失败'); return }
   const rows = Array.isArray(res.data) ? res.data : []
   moldOptions.value = rows.map(mapMoldOption).filter((item) => hasText(item.moldNo))
 }
@@ -520,24 +468,40 @@ async function loadPartOptions(keyword = '') {
     keyword,
     businessType: trimText(form.businessType)
   })
-  if (requestId !== partOptionsRequest || moldNo !== trimText(form.moldCode) || businessType !== form.businessType || res?.code !== API_CODE_SUCCESS) return
+  if (requestId !== partOptionsRequest || moldNo !== trimText(form.moldCode) || businessType !== form.businessType) return
+  if (res?.code !== API_CODE_SUCCESS) { toast.showErrorToast(res?.message || '候选读取失败'); return }
   const rows = Array.isArray(res.data) ? res.data : []
   partOptions.value = rows.map(mapPartOption).filter((item) => hasText(item.partNo))
 }
 
-function openMoldPanel() {
-  cancelPanelClose()
-  moldPanelOpen.value = true
-  moldKeyword.value = trimText(form.moldCode)
-  if (!moldOptions.value.length) loadMoldOptions('')
+function closeCodePanels() {
+  moldPanelOpen.value = partPanelOpen.value = false
 }
 
-function openPartPanel() {
-  cancelPanelClose()
-  partPanelOpen.value = true
-  partKeyword.value = trimText(form.partCode)
-  const moldNo = trimText(form.moldCode)
-  if (!partOptions.value.length && moldNo) loadPartOptions('')
+function toggleCodePanel(kind) {
+  const wasOpen = kind === 'mold' ? moldPanelOpen.value : partPanelOpen.value
+  closeCodePanels()
+  if (wasOpen) return
+  if (kind === 'mold') {
+    moldKeyword.value = ''
+    moldPanelOpen.value = true
+    clearTimeout(moldSearchTimer)
+    void loadMoldOptions('')
+  } else if (form.moldCode) {
+    partKeyword.value = ''
+    partPanelOpen.value = true
+    clearTimeout(partSearchTimer)
+    void loadPartOptions('')
+  } else {
+    toast.showToast('请先选择模具号')
+  }
+}
+
+async function confirmCodeSearch(kind) {
+  const value = trimText(kind === 'mold' ? moldKeyword.value : partKeyword.value)
+  if (!value) return
+  if (kind === 'mold') await pickMold({ moldNo: value.toUpperCase() })
+  else await pickPart({ partNo: value.toUpperCase() })
 }
 
 function openProcessPanel() {
@@ -557,8 +521,6 @@ function cancelPanelClose() {
 function scheduleClosePanel(panel) {
   cancelPanelClose()
   panelCloseTimer = setTimeout(() => {
-    if (panel === 'mold') moldPanelOpen.value = false
-    if (panel === 'part') partPanelOpen.value = false
     if (panel === 'worker') workerPanelOpen.value = false
     if (panel === 'process') processPanelOpen.value = false
   }, 120)
@@ -567,12 +529,6 @@ function scheduleClosePanel(panel) {
 function handleMoldInput(event) {
   const value = trimText(event?.detail?.value ?? form.moldCode)
   moldKeyword.value = value
-  form.orderRef = ''; form.partCode = ''; form.processName = ''
-  partOptions.value = []
-  partOptionsRequest++
-  qrRouteCodes.value = []
-  resetScanContext()
-  moldPanelOpen.value = true
   if (moldSearchTimer) clearTimeout(moldSearchTimer)
   moldSearchTimer = setTimeout(() => { loadMoldOptions(value) }, 300)
 }
@@ -580,9 +536,6 @@ function handleMoldInput(event) {
 function handlePartInput(event) {
   const value = trimText(event?.detail?.value ?? form.partCode)
   partKeyword.value = value
-  form.orderRef = ''; form.processName = ''
-  resetScanContext()
-  partPanelOpen.value = true
   if (partSearchTimer) clearTimeout(partSearchTimer)
   partSearchTimer = setTimeout(() => { loadPartOptions(value) }, 300)
 }
@@ -599,6 +552,7 @@ async function pickMold(item) {
   const moldNo = trimText(item?.moldNo)
   if (!moldNo) return
   form.moldCode = moldNo
+  partKeyword.value = processKeyword.value = ''
   // 换模具后，原先选的零件、工序和工单都不再适用
   form.partCode = ''
   form.processName = ''
@@ -608,8 +562,9 @@ async function pickMold(item) {
   form.operationplanStatus = ''
   partOptions.value = []
   resetScanContext()
-  await loadPartOptions('')
+  clearTimeout(partSearchTimer)
   partPanelOpen.value = true
+  await loadPartOptions('')
 }
 
 async function resolveManualPart() {
@@ -623,6 +578,7 @@ async function pickPart(item) {
   partPanelOpen.value = false
   const partNo = trimText(item?.partNo)
   if (!partNo) return
+  resetScanContext()
   form.partCode = partNo
   form.processName = ''
   form.orderRef = ''
@@ -657,36 +613,70 @@ const businessTypeLockTip = computed(() => {
 })
 
 // 是否处于排产前阶段（无正式工单，选图发起报工）
-const isPreScheduleStage = computed(() => scanContext.stage === 'cost_sheet' || scanContext.stage === 'drawing')
+const isUrgentReport = computed(() => form.businessType === 'urgent_order')
+const urgentOrderNo = ref('')
+const urgentOrders = computed(() => scanContext.moldBusinessType === 'urgent_order'
+  ? scanContext.workOrders.map(row => ({ value: row.order_no, text: row.order_no })) : [])
+function selectUrgentOrder(value) {
+  urgentOrderNo.value = value
+  form.orderRef = ''
+  form.processName = ''
+  form.workOrderNo = ''
+  applyFirstPendingOperation()
+}
+const isPreScheduleStage = computed(() => !isUrgentReport.value && ['cost_sheet', 'drawing'].includes(scanContext.stage))
 
-// 排产前工序选项（无正式工单时，从工艺路线/历史报工构建）
-const preScheduleOperations = computed(() => isPreScheduleStage.value
-  ? buildPreScheduleOperations(scanContext.processes || [])
-  : (scanContext.processes || []).filter(row => row.reference))
+// 正式工序使用进度报表的顺序和 reference。未转正时只使用当前清单的路线。
+const preScheduleOperations = computed(() => {
+  const rows = scanContext.processes.filter(row => normalizeSchedulingProcessCode(row.processCode || row.processName) !== 'QC')
+  if (isUrgentReport.value) return rows.filter(row => row.reference && urgentOrderNo.value && row.workOrderNo === urgentOrderNo.value)
+  if (scanContext.stage === 'cost_sheet') return rows.map(preScheduleOperationRow)
+  return scanContext.stage === 'work_order' ? rows.filter(row => row.reference) : []
+})
 
 const availableReportTypes = computed(() => REPORT_TYPES)
 
 const ACTIVE_OPERATION_STATUSES = ['confirmed', 'running', 'in_progress']
 const FINISHED_OPERATION_STATUSES = ['completed', 'closed', 'pending_quality', 'canceled', 'cancelled']
+const OUTSOURCE_STATUSES = ['outsourced', 'outsource_pending_approval', 'outsource_ready', 'outsource_triggering', 'outsource_in_progress']
+function operationStatus(row) {
+  return trimText(row.operationplanStatus || row.status).toLowerCase()
+}
+function outsourcedOperation(row) {
+  return row.isOutsourced || OUTSOURCE_STATUSES.includes(operationStatus(row))
+}
+const minimumProgress = computed(() => Number(form.reportedProgress || 0) + 1)
 const reportBlockingReason = computed(() => {
-  if (!hasSelectedOrder.value) return ''
-  const status = trimText(form.operationplanStatus || form.operationStatus).toLowerCase()
-  if (form.autoReportPending) return form.autoReportHint || '该工序等待数采自动报工'
-  if (form.isOutsourced) return '该工序为委外工序，请在委外流程中报工'
+  if (form.reportType === 'progress' && minimumProgress.value > 100) return '工序已达 100%'
+  if (scanContext.stage === 'drawing' && scanContext.partNo) return '没有匹配的加工路线，请从当前模具的零件候选中重新选择'
+  const operation = selectedRouteOperation()
+  if (!operation) return '请选择当前模具、零件与报工工序'
+  const status = operationStatus(operation)
+  if (operation.autoReportPending) return operation.autoReportHint || '该工序等待数采自动报工'
+  if (outsourcedOperation(operation)) return '该工序为委外工序，请在委外流程中报工'
   if (FINISHED_OPERATION_STATUSES.includes(status)) return '该工序已完工，无需重复报工'
   if (form.reportType === 'start' && ACTIVE_OPERATION_STATUSES.includes(status)) return '当前工序已开工，无需重复开工'
   if (form.reportType === 'progress' && (!ACTIVE_OPERATION_STATUSES.includes(status) || !form.actualStart)) return '请先完成开工报工，再更新进度'
+  if (form.reportType === 'pause' && (!ACTIVE_OPERATION_STATUSES.includes(status) || !form.actualStart)) return '只有已开工的工序可以暂停'
   if (form.reportType === 'complete' && !ACTIVE_OPERATION_STATUSES.includes(status)) return '只有执行中的工序可以完工报工'
   return ''
 })
 
+let machineOptionsRequest = 0
 async function loadMachineOptions(processCode = '') {
-  const res = await workReportApi.fetchMachineOptions(processCode)
+  const requestId = ++machineOptionsRequest
+  const res = await workReportApi.fetchMachineOptions(normalizeSchedulingProcessCode(processCode) || processCode)
+  if (requestId !== machineOptionsRequest) return
   if (res?.code !== API_CODE_SUCCESS) {
     machineOptions.value = []
+    toast.showErrorToast(res?.message || '机台读取失败')
     return
   }
   machineOptions.value = Array.isArray(res.data) ? res.data : []
+}
+
+function retryMachineOptions() {
+  if (!machineOptions.value.length) void loadMachineOptions(form.processName)
 }
 
 function businessTypeChipClass(value) {
@@ -701,6 +691,17 @@ function getCurrentUsername() {
 function syncImageUrls() { form.imageUrls = form.images.map((item) => item.path).join(',') }
 
 // 工艺调整历史：跨工单查看模具主管的路线调整记录
+const canAdjustRoute = computed(() => Boolean(userStore.userInfo.value) && hasAnyRole(['admin', 'mold_manager', 'production_leader']))
+const adjustmentOrderNo = computed(() => {
+  if (scanContext.stage !== 'work_order' || scanContext.moldNo !== form.moldCode || scanContext.partNo !== form.partCode) return ''
+  const selected = scanContext.processes.find(step => step.reference === form.orderRef)
+  return selected?.workOrderNo || (scanContext.workOrders.length === 1 ? scanContext.workOrders[0].order_no : '')
+})
+function openRouteAdjustment() {
+  if (canAdjustRoute.value && adjustmentOrderNo.value) {
+    navigateTo('/pages/scheduling/planning/route/index', { orderNo: adjustmentOrderNo.value, partNo: form.partCode })
+  }
+}
 function openAdjustmentHistory() {
   uni.navigateTo({
     url: '/pages/work-report/adjustment-history/index',
@@ -709,21 +710,20 @@ function openAdjustmentHistory() {
 }
 
 function resetForm() {
-  const selected = getSelectedOrder()
+  clearSelectedOrder()
+  clearTimeout(moldSearchTimer)
+  clearTimeout(partSearchTimer)
+  cancelPanelClose()
   Object.assign(form, createDefaultForm(getCurrentUsername()))
-  applyOrderSnapshot(selected)
-  qrRouteCodes.value = []
+  resetScanContext()
+  moldKeyword.value = partKeyword.value = processKeyword.value = ''
+  moldPanelOpen.value = partPanelOpen.value = processPanelOpen.value = workerPanelOpen.value = false
+  moldOptions.value = []
+  partOptions.value = []
+  partOptionsRequest++
   reservedDrawings.value = []
-  scanContext.stage = 'drawing'
-  scanContext.moldNo = ''
-  scanContext.partNo = ''
-  scanContext.moldBusinessType = ''
-  scanContext.processes = []
-  scanContext.workOrders = []
-  scanContext.stageHint = ''
-  scanContext.processId = null
-  scanContext.newMoldCompleted = false
-  scanContext.repairPrompt = ''
+  void loadMoldOptions()
+  void loadMachineOptions()
 }
 
 function applyOrderSnapshot(payload = {}) {
@@ -755,7 +755,7 @@ function applyOrderSnapshot(payload = {}) {
   // 业务类型：有工单来源时自动匹配；无则保持手动选择
   const payloadBusinessType = trimText(payload.moldBusinessType ?? payload.mold_business_type ?? payload.businessType ?? payload.business_type)
   if (payloadBusinessType) form.businessType = payloadBusinessType
-  if (form.orderRef) void loadMachineOptions(payload.processCode ?? payload.process_code ?? form.processName)
+  if (form.orderRef) void loadMachineOptions(payload.processCode || payload.process_code || form.processName)
 }
 
 function hydrateFromStorage() {
@@ -788,49 +788,13 @@ function preScheduleOperationRow(item, index) {
   }
 }
 
-// 路线里的工序优先并保持图纸顺序；后端返回的工序用来补齐已有报工状态。
-function buildPreScheduleOperations(contextRows) {
-  const codes = qrRouteCodes.value
-  const rows = Array.isArray(contextRows) ? contextRows : []
-  // 已上传清单/正式路线是工序来源；扫码只负责自动填写，不覆盖业务路线。
-  if (rows.length || scanContext.stage !== 'drawing') return rows.map(preScheduleOperationRow)
-  if (!codes.length) return []
-  const byCode = new Map()
-  rows.forEach((row) => {
-    const key = normalizeSchedulingProcessCode(row.processCode || row.processName)
-    if (key && !byCode.has(key)) byCode.set(key, row)
-  })
-  const used = new Set()
-  const merged = []
-  codes.forEach((code, index) => {
-    used.add(code)
-    merged.push(byCode.get(code) || {
-      processName: resolveSchedulingProcessLabel(code, ''),
-      processCode: code,
-      sequence: index + 1,
-      status: 'proposed',
-      reportedProgress: 0,
-      actualStart: null,
-      isOutsourced: false,
-      source: 'qr_route'
-    })
-  })
-  rows.forEach((row) => {
-    const key = normalizeSchedulingProcessCode(row.processCode || row.processName)
-    if (key && used.has(key)) return
-    if (key) used.add(key)
-    merged.push(row)
-  })
-  return merged.map(preScheduleOperationRow)
-}
-
 // 扫码进入后自动选中第一道尚未报完的工序，现场无需再点一次下拉
 function applyFirstPendingOperation() {
   const rows = preScheduleOperations.value
   if (!rows.length) return
-  const pending = rows.find(item => !['completed', 'closed'].includes(item.operationplanStatus || item.status)
-    && Number(item.reportedProgress || 0) < 100) || rows[0]
-  selectReportOperation(pending)
+  const pending = rows.filter(row => !FINISHED_OPERATION_STATUSES.includes(operationStatus(row)))
+  const internal = pending.filter(row => !outsourcedOperation(row))
+  selectReportOperation(internal.find(row => !row.autoReportPending) || internal[0] || pending[0] || rows[0])
 }
 
 function selectReportOperation(row) {
@@ -840,7 +804,6 @@ function selectReportOperation(row) {
     form.reportType = ACTIVE_OPERATION_STATUSES.includes(status) ? 'progress' : 'start'
     if (status === 'paused') form.reportType = 'start'
     syncReportTypeDefaults()
-    void loadMachineOptions(row.processCode || row.processName || row.processLabel)
     return
   }
   form.orderRef = ''
@@ -850,6 +813,7 @@ function selectReportOperation(row) {
   form.progress = form.reportedProgress
   form.actualStart = normalizeDateTimeText(row.actualStart)
   form.reportType = row.status === 'confirmed' ? 'progress' : 'start'
+  syncReportTypeDefaults()
   void loadMachineOptions(row.processCode || row.processName)
 }
 
@@ -871,6 +835,8 @@ async function setBusinessType(value) {
   applyFirstPendingOperation()
 }
 
+const routeLoading = ref(false)
+const routeError = ref('')
 let scanContextRequestId = 0
 // useCurrentType=false 时由后端按「同模号是否上传过改模核算清单」自动判型；
 // 切类型后传 true，让后端只返回该类型下的工单与工序。
@@ -884,7 +850,9 @@ async function refreshScanContext(options = {}) {
   }
   const params = { moldNo, partNo }
   const currentType = trimText(form.businessType)
-  if (useCurrentType && currentType) params.businessType = currentType
+  if ((useCurrentType || isUrgentReport.value) && currentType) params.businessType = currentType
+  routeLoading.value = true
+  routeError.value = ''
   const requestId = ++scanContextRequestId
   try {
     const res = await workReportApi.fetchScanContext(params)
@@ -899,29 +867,53 @@ async function refreshScanContext(options = {}) {
     scanContext.businessTypeAuto = String(data.businessTypeAuto || '')
     scanContext.processes = Array.isArray(data.processes) ? data.processes : []
     scanContext.workOrders = Array.isArray(data.workOrders) ? data.workOrders : []
+    if (data.moldBusinessType && BUSINESS_TYPES.some(item => item.value === data.moldBusinessType)) {
+      form.businessType = data.moldBusinessType
+    }
+    if (isUrgentReport.value && !urgentOrders.value.some(row => row.value === urgentOrderNo.value)) {
+      const selected = scanContext.processes.find(row => row.reference === form.orderRef)
+      urgentOrderNo.value = selected?.workOrderNo || (urgentOrders.value.length === 1 ? urgentOrders.value[0].value : '')
+    }
     scanContext.stageHint = String(data.stageHint || '')
     scanContext.processId = data.processId ?? null
     scanContext.newMoldCompleted = Boolean(data.newMoldCompleted)
     scanContext.repairPrompt = String(data.repairPrompt || '')
-    const selectedFormalOperation = scanContext.processes.find((item) =>
+    const selectedFormalOperation = scanContext.stage === 'work_order' && form.orderRef && scanContext.processes.find((item) =>
       trimText(item.reference ?? item.orderRef ?? item.order_ref) === trimText(form.orderRef)
     )
     if (selectedFormalOperation) {
+      const chosenResource = form.resource
+      const changedResource = chosenResource && chosenResource !== form.scheduledResource
+      const chosenOperator = form.operator
       applyOrderSnapshot({ ...selectedFormalOperation, partCode: scanContext.partNo, moldCode: scanContext.moldNo })
-    }
-    if (data.moldBusinessType && ['new_mold', 'repair_modify'].includes(data.moldBusinessType)) {
-      form.businessType = data.moldBusinessType
+      syncReportTypeDefaults()
+      if (changedResource) form.resource = chosenResource
+      if (chosenOperator) form.operator = chosenOperator
+    } else if (form.orderRef) {
+      form.orderRef = ''
+      form.processName = ''
     }
     return scanContext
   } catch (error) {
     if (requestId === scanContextRequestId) {
-      scanContext.stage = 'drawing'
+      resetScanContext()
+      form.orderRef = ''
+      routeError.value = error.message || '工艺路线读取失败'
+      toast.showErrorToast(routeError.value)
     }
     return null
+  } finally {
+    if (requestId === scanContextRequestId) routeLoading.value = false
   }
 }
 
 function resetScanContext() {
+  urgentOrderNo.value = ''
+  routeLoading.value = false
+  routeError.value = ''
+  scanContext.processId = null
+  scanContext.newMoldCompleted = false
+  scanContext.repairPrompt = ''
   scanContextRequestId++
   scanContext.stage = 'drawing'
   scanContext.moldNo = ''
@@ -940,82 +932,83 @@ function setReportType(value) {
 }
 
 function syncReportTypeDefaults() {
-  form.progress = clampProgress(form.progress, form.reportType)
-  if (form.reportType === 'complete' || form.reportType === 'start') form.estimatedCompletion = ''
+  form.progress = form.reportType === 'progress'
+    ? Math.min(100, Math.max(minimumProgress.value, Number(form.progress) || 0))
+    : clampProgress(form.progress, form.reportType)
 }
 
-function handleDateChange(field, event) { const nextDate = extractPickerValue(event); if (nextDate) form[field] = composeDateTime(nextDate, extractTimePart(form[field]) || '00:00') }
-function handleTimeChange(field, event) { const nextTime = extractPickerValue(event); if (nextTime) form[field] = composeDateTime(extractDatePart(form[field]) || getDateValue(''), nextTime) }
-function clearDateTime(field) { form[field] = '' }
-function handleProgressChanging(event) { form.progress = clampProgress(event?.detail?.value ?? 0, form.reportType) }
-function handleProgressChange(event) { form.progress = clampProgress(event?.detail?.value ?? 0, form.reportType) }
+function handleProgressChanging(event) {
+  form.progress = Number(event?.detail?.value)
+  syncReportTypeDefaults()
+}
 
-function validateNumberText(value, label) {
-  const text = trimText(value)
-  if (!text) return true
-  if (Number.isNaN(Number(text))) {
-    toast.showToast(`${label}必须为数字`)
-    return false
+function selectedRouteOperation() {
+  if (scanContext.moldNo !== trimText(form.moldCode)
+      || scanContext.partNo !== trimText(form.partCode)
+      || scanContext.moldBusinessType !== form.businessType) return null
+  if (scanContext.stage === 'work_order') {
+    return preScheduleOperations.value.find(row => row.reference === form.orderRef) || null
   }
-  return true
+  if (scanContext.stage === 'cost_sheet' && !form.orderRef) {
+    return preScheduleOperations.value.find(row => row.processName === form.processName) || null
+  }
+  return null
 }
 
-function validateForm() {
+function validateForm(operation) {
   if (reportBlockingReason.value) {
     toast.showToast(reportBlockingReason.value)
     return false
   }
-  // 排产前报工（无工序节点）：必须有模具号、零件号、业务类型、工序
-  if (!hasSelectedOrder.value) {
-    if (scanContext.stage === 'work_order' || scanContext.moldNo !== form.moldCode || scanContext.partNo !== form.partCode) {
-      toast.showToast('请从候选中选择当前零件及其工序'); return false
-    }
-    if (!hasText(form.moldCode)) { toast.showToast('请先选取图纸确定模具号'); return false }
-    if (!hasText(form.partCode)) { toast.showToast('请先选取图纸确定零件号'); return false }
-    if (!hasText(form.businessType)) { toast.showToast('请选择业务类型（新模/修模改模）'); return false }
-    if (!hasText(form.processName)) { toast.showToast('请选择报工工序'); return false }
-  } else if (!hasText(form.orderRef)) {
-    toast.showToast('请先选择工序节点'); return false
+  if (form.reportType === 'progress' && (form.progress < minimumProgress.value || form.progress > 100)) {
+    toast.showToast(`进度必须大于上次的 ${form.reportedProgress}%`)
+    return false
   }
-  if (!validateNumberText(form.actualHours, '实际工时')) return false
-  if (!validateNumberText(form.setupHours, '准备工时')) return false
-  const startTimestamp = parseDateText(form.delayStartTime)
-  const endTimestamp = parseDateText(form.delayEndTime)
-  if (startTimestamp != null && endTimestamp != null && startTimestamp > endTimestamp) { toast.showToast('开始时间不能晚于结束时间'); return false }
+  if (!trimText(form.operator)) {
+    toast.showToast('请填写报工人')
+    return false
+  }
+  if (['start', 'complete'].includes(submittedReportType()) && !trimText(form.resource)) {
+    toast.showToast('请选择现场实际机台')
+    return false
+  }
+  if (!operation) {
+    toast.showToast('请核对业务类型、模具号和零件号，并从当前路线选择报工工序')
+    return false
+  }
   if (imageUploading.value) { toast.showToast('图片上传中，请稍候'); return false }
   return true
+}
+
+function submittedReportType() {
+  return form.reportType === 'progress' && Number(form.progress) === 100 ? 'complete' : form.reportType
 }
 
 function buildPayload() {
   syncImageUrls()
   return {
-    report_type: form.reportType,
+    report_type: submittedReportType(),
     order_ref: trimText(form.orderRef),
     resource: trimText(form.resource) || null,
     operator: trimText(form.operator) || null,
-    actual_hours: parseOptionalNumber(form.actualHours),
-    setup_hours: parseOptionalNumber(form.setupHours),
-    progress: clampProgress(form.progress, form.reportType),
-    delay_start_time: normalizeDateTimeText(form.delayStartTime) || null,
-    delay_end_time: normalizeDateTimeText(form.delayEndTime) || null,
-    estimated_completion: form.reportType === 'progress' ? normalizeDateTimeText(form.estimatedCompletion) || null : null,
+    ...(form.reportType === 'pause' ? {} : { progress: clampProgress(form.progress, form.reportType) }),
     image_urls: trimText(form.imageUrls) || null,
     remark: trimText(form.remark) || null
   }
 }
 
-function buildPreSchedulePayload() {
+function buildPreSchedulePayload(operation) {
+  syncImageUrls()
   return {
+    image_urls: trimText(form.imageUrls) || null,
     mold_no: trimText(form.moldCode),
     part_no: trimText(form.partCode),
-    process_name: trimText(form.processName),
+    process_name: operation.processName,
     mold_business_type: form.businessType || 'new_mold',
-    report_type: form.reportType,
-    progress: clampProgress(form.progress, form.reportType),
+    report_type: submittedReportType(),
+    ...(form.reportType === 'pause' ? {} : { progress: clampProgress(form.progress, form.reportType) }),
     operator: trimText(form.operator) || null,
     machine_no: trimText(form.resource) || null,
-    actual_hours: parseOptionalNumber(form.actualHours),
-    setup_hours: parseOptionalNumber(form.setupHours),
     ...(trimText(form.remark) ? { remark: trimText(form.remark) } : {})
   }
 }
@@ -1141,9 +1134,8 @@ async function confirmDrawingPicked() {
   const partChanged = Boolean(first?.partCode && first.partCode !== form.partCode)
   if (first?.moldCode) form.moldCode = first.moldCode
   if (first?.partCode) form.partCode = first.partCode
-  qrRouteCodes.value = []
 
-  // 读图纸二维码：优先用码内内容覆盖模具号/零件号，并带入工艺路线
+  // 读图纸二维码：优先用码内内容覆盖模具号/零件号
   let qrHit = false
   let qrIdentityMismatch = false
   if (first?.moldCode && first?.partCode) {
@@ -1158,10 +1150,9 @@ async function confirmDrawingPicked() {
           showCancel: false
         })
       }
-      if (qr?.ok && (qr.moldNo || qr.partNo || qr.route)) {
+      if (qr?.ok && (qr.moldNo || qr.partNo)) {
         if (qr.moldNo) form.moldCode = qr.moldNo
         if (qr.partNo) form.partCode = qr.partNo
-        if (qr.route) qrRouteCodes.value = parseRouteCodes(qr.route)
         qrHit = true
       }
     } catch (error) {
@@ -1170,8 +1161,7 @@ async function confirmDrawingPicked() {
   }
 
   if (qrHit) {
-    const routeText = qrRouteCodes.value.length ? ` · ${qrRouteCodes.value.join('-')}` : ''
-    toast.showSuccessToast(`已读取图纸二维码：${form.moldCode || ''} / ${form.partCode || ''}${routeText}`)
+    toast.showSuccessToast(`已读取图纸二维码：${form.moldCode || ''} / ${form.partCode || ''}`)
   } else if (!qrIdentityMismatch && (moldChanged || partChanged)) {
     toast.showSuccessToast(`已选取图纸 ${first.partCode || ''}，模具号/零件号已带入`)
   } else if (!qrIdentityMismatch) {
@@ -1180,7 +1170,10 @@ async function confirmDrawingPicked() {
 
   // 匹配业务类型（scan-context），并把排产前工序选项带出来
   if (form.moldCode && form.partCode) {
+    form.orderRef = ''
+    form.processName = ''
     await refreshScanContext()
+    applyFirstPendingOperation()
   }
 }
 
@@ -1206,7 +1199,7 @@ function openWorkException() {
 }
 
 async function verifyAcquisitionRepair() {
-  const payload = { order_ref: trimText(form.orderRef), report_type: 'start' }
+  const payload = { order_ref: trimText(form.orderRef), report_type: 'start', verify_acquisition_only: true }
   const first = await workReportApi.save(payload)
   if (!first.data?.confirmationRequired) {
     toast.showToast(first.message || first.data?.message || '当前无需人工核实')
@@ -1226,13 +1219,14 @@ async function verifyAcquisitionRepair() {
 }
 
 async function submitForm() {
-  if (saving.value || !validateForm()) return
+  if (saving.value) return
+  const operation = selectedRouteOperation()
+  if (!validateForm(operation)) return
   saving.value = true
   try {
-    // 排产前报工：无正式工单（无工序节点，或 scan-context 判定为核算清单/设计拆图阶段）
-    const preSchedule = !hasSelectedOrder.value || isPreScheduleStage.value
+    const preSchedule = scanContext.stage === 'cost_sheet'
     const send = preSchedule ? workReportApi.createPreScheduleReport : workReportApi.save
-    const payload = preSchedule ? buildPreSchedulePayload() : buildPayload()
+    const payload = preSchedule ? buildPreSchedulePayload(operation) : buildPayload()
     let res = await send(payload)
     if (res.data?.confirmationRequired) {
       const confirmed = await new Promise(resolve => uni.showModal({
@@ -1253,8 +1247,12 @@ async function submitForm() {
       else applyFirstPendingOperation()
       return
     }
-    toast.showErrorToast(res.message || '报工提交失败')
+    throw new Error(res.message || '报工提交失败')
   } catch (error) {
+    if (error.message?.includes('上次已报进度')) {
+      await refreshScanContext({ useCurrentType: true })
+      if (isPreScheduleStage.value && selectedRouteOperation()) selectReportOperation(selectedRouteOperation())
+    }
     toast.showErrorToast(error.message || '报工提交失败')
   } finally {
     saving.value = false
@@ -1274,7 +1272,6 @@ onLoad(async (options) => {
   if (!ok) return
   const scanMold = trimText(options?.moldNo)
   const scanPart = trimText(options?.partNo)
-  const scanRoute = trimText(options?.route)
   const fromScan = String(options?.from || '') === 'scan' || Boolean(scanMold || scanPart)
   // 排产前报工（选图发起）或图纸二维码扫码进入：清空已选工序，按带入参数重新开始
   if (options?.mode === 'preschedule' || fromScan) {
@@ -1284,8 +1281,6 @@ onLoad(async (options) => {
     if (fromScan) {
       if (scanMold) form.moldCode = scanMold
       if (scanPart) form.partCode = scanPart
-      // 图纸二维码里的工艺代号按图纸顺序带入，工序下拉据此排列
-      if (scanRoute) qrRouteCodes.value = parseRouteCodes(scanRoute)
       // 每次扫码都重新检测：同模号已上传改模核算清单则自动判为「修模改模」，
       // 只上传过新模清单则为「新模」；判定结果由后端返回，现场仍可手动切换。
       form.businessType = ''
@@ -1312,6 +1307,7 @@ onLoad(async (options) => {
     prescheduleMode.value = false
     hydrateFromStorage()
   }
+  if (!machineOptionsRequest) void loadMachineOptions()
   loaded.value = true
   // 预取模具号候选：现场手输时能立刻看到模糊匹配结果，不必等第一次输入
   loadMoldOptions('')
@@ -1365,7 +1361,7 @@ onShow(() => {
 .report-type-chip-active { background: var(--app-primary-soft); border-color: var(--app-primary); }
 .report-type-text { font-size: 28rpx; font-weight: 600; color: var(--app-text-secondary); }
 .report-type-text-active { color: var(--app-primary); }
-.business-type-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14rpx; }
+.business-type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14rpx; }
 .business-type-chip { min-height: 88rpx; padding: 0 20rpx; border-radius: 20rpx; background: var(--app-surface-soft); border: 2rpx solid var(--app-border); display: flex; align-items: center; justify-content: center; }
 .business-type-chip-active { background: var(--app-primary-soft); border-color: var(--app-primary); }
 .business-type-chip-locked { opacity: 0.75; }
@@ -1384,6 +1380,7 @@ onShow(() => {
 /* 可输入 + 下拉候选：现场手输模具号/零件号/工序时实时模糊筛选 */
 .field-auto { position: relative; }
 .ac-wrap { position: relative; }
+.code-panel { margin-top: 8rpx; border: 2rpx solid var(--app-border); border-radius: 20rpx; overflow: hidden; }
 .ac-panel {
   position: absolute;
   left: 0;
@@ -1458,13 +1455,10 @@ onShow(() => {
   gap: 0;
 }
 
-.business-type-grid > *:not(:nth-child(2n + 1)) {
+.business-type-grid > * + * {
   margin-left: 14rpx;
 }
 
-.business-type-grid > *:nth-child(n + 3) {
-  margin-top: 14rpx;
-}
 
 .row {
   gap: 0;

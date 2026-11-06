@@ -51,6 +51,17 @@ function getUploadToken() {
   return normalizeText(uni.getStorageSync(STORAGE_KEY_TOKEN))
 }
 
+async function submitReport(path, payload) {
+  try {
+    const result = await http.post(path, payload)
+    if (result?.confirmationRequired && result.repairConfirmation) return success(result, result.message)
+    if (result?.success === true) return success(result, result.message || '报工提交成功')
+    return failure(messageText(result?.message || result?.msg || result?.error, '报工提交失败'))
+  } catch (error) {
+    return failure(messageText(error?.message, '报工提交失败'))
+  }
+}
+
 export const workReportApi = {
   async list(limit = 50, pageNum = 1, pageSize = 15) {
     try {
@@ -138,15 +149,7 @@ export const workReportApi = {
   },
 
   async save(payload) {
-    try {
-      const res = await http.post('/production/workReport/mobile/save', payload)
-      if (res?.code === API_CODE_SUCCESS && res?.success === true) {
-        return success(res?.data?.confirmationRequired ? res.data : res, 'success')
-      }
-      return failure(messageText(res?.msg || res?.message, '工序报工提交失败'))
-    } catch (error) {
-      return failure(messageText(error?.message, '工序报工提交失败'))
-    }
+    return submitReport('/scheduling/api/work-reports/', payload)
   },
 
   /** 报工工作台「选取图纸」：按模具号/零件号检索拆图图纸文件（数据库+目录合并） */
@@ -194,8 +197,9 @@ export const workReportApi = {
       if (businessTypeText.length > 0) params.businessType = businessTypeText
       const res = await http.get('/scheduling/api/work-reports/scan-context', params)
       // 后端返回 { success:true, data:{ stage, moldNo, partNo, moldBusinessType, workOrders, processes, stageHint } }
-      const data = res?.data ?? res ?? {}
-      return success(data, 'success')
+      const data = res?.data ?? res
+      if (!data?.stage || res?.success === false) return failure(res?.msg || res?.message || '读取报工上下文失败')
+      return success(data)
     } catch (error) {
       return failure(messageText(error?.message, '读取报工上下文失败'))
     }
@@ -211,10 +215,9 @@ export const workReportApi = {
       if (keywordText) params.keyword = keywordText
       if (Number(query.limit) > 0) params.limit = Number(query.limit)
       const res = await http.get('/scheduling/api/work-reports/mold-options', params)
-      const rows = Array.isArray(res?.rows)
-        ? res.rows
-        : (Array.isArray(res?.data?.rows) ? res.data.rows : [])
-      return success(rows, 'success')
+      const rows = res?.rows ?? res?.data?.rows
+      if (res?.success === false || !Array.isArray(rows)) return failure(res?.msg || res?.message || '候选接口返回异常')
+      return success(rows)
     } catch (error) {
       return failure(messageText(error?.message, '读取模具号候选失败'))
     }
@@ -232,10 +235,9 @@ export const workReportApi = {
       if (businessTypeText) params.businessType = businessTypeText
       if (Number(query.limit) > 0) params.limit = Number(query.limit)
       const res = await http.get('/scheduling/api/work-reports/part-options', params)
-      const rows = Array.isArray(res?.rows)
-        ? res.rows
-        : (Array.isArray(res?.data?.rows) ? res.data.rows : [])
-      return success(rows, 'success')
+      const rows = res?.rows ?? res?.data?.rows
+      if (res?.success === false || !Array.isArray(rows)) return failure(res?.msg || res?.message || '候选接口返回异常')
+      return success(rows)
     } catch (error) {
       return failure(messageText(error?.message, '读取零件号候选失败'))
     }
@@ -283,27 +285,16 @@ export const workReportApi = {
     try {
       const params = normalizeText(processCode) ? { processCode: normalizeText(processCode) } : {}
       const res = await http.get('/scheduling/api/work-reports/machine-options', params)
-      const rows = Array.isArray(res?.rows)
-        ? res.rows
-        : (Array.isArray(res?.data?.rows) ? res.data.rows : [])
-      return success(rows, 'success')
+      const rows = res?.rows ?? res?.data?.rows
+      if (res?.success === false || !Array.isArray(rows)) return failure(res?.msg || res?.message || '候选接口返回异常')
+      return success(rows)
     } catch (error) {
       return failure(messageText(error?.message, '读取可用机台失败'))
     }
   },
 
-  async createPreScheduleReport(payload = {}) {
-    try {
-      const res = await http.post('/scheduling/api/work-reports/pre-schedule/', payload)
-      if (res?.confirmationRequired) return success(res)
-      // 后端返回 { success:true, ... } 或 { success:false, message }
-      if (res?.success === false) {
-        return failure(messageText(res?.message || res?.error, '排产前报工提交失败'))
-      }
-      return success(res?.data ?? res, messageText(res?.message, '排产前报工已提交'))
-    } catch (error) {
-      return failure(messageText(error?.message, '排产前报工提交失败'))
-    }
+  async createPreScheduleReport(payload) {
+    return submitReport('/scheduling/api/work-reports/pre-schedule/', payload)
   },
 
   uploadImage(filePath) {

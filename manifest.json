@@ -102,18 +102,15 @@
     },
     "quickapp" : {},
     "mp-weixin" : {
-        "appid" : "wx5abdcb6e7a7a25c7",
+        "appid" : null,
         "__usePrivacyCheck__" : true,
         "plugins" : {
             "WechatSI" : {
-                "version" : "0.3.6",
+                "version" : "0.3.10",
                 "provider" : "wx069ba97219f66d99"
             }
         },
         "permission" : {
-            "scope.record" : {
-                "desc" : "Microphone access for voice to text"
-            },
             "scope.userLocation" : {
                 "desc" : "Location access for attendance"
             }

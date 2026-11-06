@@ -764,7 +764,7 @@ onMounted(async () => {
   if (initialized.value) reload()
 })
 onShow(() => {
-  if (initialized.value && !machines.value.length) reload()
+  if (initialized.value) reload()
 })
 </script>
 

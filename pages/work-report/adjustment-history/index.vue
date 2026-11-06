@@ -43,6 +43,11 @@
         <text class="route-label">现工艺路线：</text>
         <text class="route-new">{{ item.newRouteText || '—' }}</text>
       </view>
+      <view v-if="item.orderNo" class="route-row">工单号：{{ item.orderNo }}</view>
+      <view v-for="(change, index) in item.changes" :key="index" class="route-row">
+        <text>{{ changeText(change) }}{{ change.reason ? ' · ' + change.reason : '' }}</text>
+      </view>
+      <view v-if="!item.changes?.length && item.reason" class="route-row">调整备注：{{ item.reason }}</view>
     </view>
 
     <view class="footer">
@@ -82,6 +87,17 @@ function formatTime(value) {
   const date = text.slice(0, 10)
   const time = text.slice(11, 16)
   return time ? `${date} ${time}` : date
+}
+
+function changeText(change) {
+  const position = change.targetIndex ? `第 ${change.targetIndex} 道` : ''
+  switch (change.action) {
+    case 'replace': return `将 ${change.oldProcess} 替换为 ${change.newProcess}`
+    case 'insert': return `插入 ${change.newProcess}（${position}）`
+    case 'delete': return `删除 ${change.oldProcess}`
+    case 'move': return `将 ${change.oldProcess} 移至${position}`
+    default: return '调整工序'
+  }
 }
 
 async function loadPage(reset = false) {

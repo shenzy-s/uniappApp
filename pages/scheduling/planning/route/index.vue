@@ -356,7 +356,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { STORAGE_KEY_USER_INFO } from '../../constants/app'
 import { routeAdjustmentApi } from '../../api/scheduling/routeAdjustment'
 import { useToast } from '../../hooks/useToast'
@@ -374,6 +374,12 @@ const previewLoading = ref(false)
 const applyLoading = ref(false)
 const needsInit = ref(false)
 const searchText = ref('')
+const workbenchOrder = ref('')
+const workbenchPart = ref('')
+onLoad((params) => {
+  workbenchOrder.value = String(params?.orderNo || '').trim()
+  workbenchPart.value = String(params?.partNo || '').trim()
+})
 const workOrders = ref([])
 const selectedBusinessType = ref('')
 const expandedWorkOrderGroups = ref(new Set())
@@ -639,6 +645,8 @@ async function queryWorkOrders(pageNo = 1, pageSize = 10) {
     page: pageNo,
     page_size: pageSize,
     q: searchText.value.trim(),
+    orders: workbenchOrder.value || undefined,
+    part_no: workbenchPart.value || undefined,
     business_type: selectedBusinessType.value || undefined,
   })
   needsInit.value = Boolean(response.data?.needs_init)
@@ -740,8 +748,8 @@ async function applyAdjustment() {
       applyLoading.value = true
       const response = await routeAdjustmentApi.apply(payload)
       applyLoading.value = false
-      if (response.code !== 200) {
-        toast.showToast(response.msg || '应用失败')
+      if (response.code !== 200 || response.data?.success !== true) {
+        toast.showToast(response.data?.preview?.errors?.[0]?.message || response.data?.message || response.msg || '应用失败')
         return
       }
       toast.showSuccessToast(`调整已应用，重排 ${response.data?.rescheduled_count || 0} 道工序`)
@@ -793,7 +801,9 @@ async function deleteHistory(row) {
 }
 
 onMounted(async () => {
-  initialized.value = await authGuard(['scheduling:routeAdjustment:list', 'scheduling:smart:list', 'scheduling:preplan:query'])
+  initialized.value = workbenchOrder.value
+    ? await authGuard([], ['admin', 'mold_manager', 'production_leader'])
+    : await authGuard(['scheduling:routeAdjustment:list', 'scheduling:smart:list', 'scheduling:preplan:query'])
   if (initialized.value) reloadList()
 })
 onShow(() => {

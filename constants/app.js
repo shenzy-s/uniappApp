@@ -1,10 +1,15 @@
-// Change only this value when switching the backend used by H5, Android and iOS.
-export const ACTIVE_ENV = 'production'
+// Change only this value when switching the backend used by H5, WeChat, Android and iOS.
+export const ACTIVE_ENV = 'test'
 
 const ENV_CONFIG = Object.freeze({
+  // 本地开发环境：指向运行 management-system 后端的开发机局域网 IP（ERP 9099）。
+  // 手机/模拟器与开发机需在同一局域网，用开发机当前 WLAN IPv4（ipconfig 查看，会随网络变化）。
+  // 后端进程监听 0.0.0.0:9099；ERP/Agent 由服务端连接 127.0.0.1:5432 的 erp/agent 库。
+  // 2026-11-05：开发机局域网 IPv4 为 10.132.21.31，小程序通过下面的 API 地址访问数据。
+  // 换网络后按 ipconfig 的 WLAN IPv4 更新 host，并重新发行、预览小程序。
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.21',
+    host: '10.132.21.31',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080,
@@ -30,7 +35,7 @@ const ENV_CONFIG = Object.freeze({
     }),
     fallback: Object.freeze({
       protocol: 'http',
-      host: '192.168.3.21',
+      host: '192.168.10.110',
       ports: Object.freeze({
         erpApi: 9099,
         caigouApi: 19080
