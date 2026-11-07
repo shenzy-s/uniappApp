@@ -1,8 +1,8 @@
 import { sendBackendAgentMessage } from './agentback'
 
-// The mini-program intentionally shares the Web client's task-oriented Agent
-// flow. Intent recognition, tool selection, permissions, confirmations and
-// report data all belong to the backend Agent task.
+// Keep the chat-facing adapter in its own module. The mini-program chat page
+// resolves this module from its independent subpackage; leaving the adapter
+// there avoids depending on a re-export added to the shared request module.
 function formatToolCalls(toolCalls = []) {
   if (!Array.isArray(toolCalls)) return []
   return toolCalls.map((item) => ({
@@ -76,7 +76,7 @@ export async function sendAgentMessage(text, options = {}) {
     payrollReport: result.payroll_report || reportFromToolCalls(toolCalls, ['payroll', 'payroll_report']),
     personalWageReport: result.personal_wage_report || personalWageReportFromToolCalls(toolCalls),
     coefficientReport: reportFromToolCalls(toolCalls, ['people_coefficients']),
-    auditReport: result.audit_report || reportFromToolCalls(toolCalls, ['audit_log_report']),
+    auditReport: reportFromToolCalls(toolCalls, ['audit_log_report']),
     shiftSettlementReport: reportFromToolCalls(toolCalls, ['shift_settlement_report']),
     materialIssueReport: reportFromToolCalls(toolCalls, ['material_issue_report']),
     warehouseReceiptReport: reportFromToolCalls(toolCalls, ['warehouse_receipt_report']),

@@ -42,12 +42,6 @@
         <text v-if="businessTypeLockTip" class="business-type-lock-tip">{{ businessTypeLockTip }}</text>
       </view>
 
-      <view v-if="isUrgentReport" class="form-item">
-        <text class="label required">紧急工单号</text>
-        <uni-data-select :model-value="urgentOrderNo" :localdata="urgentOrders" :clear="false"
-          placeholder="请选择已排产的紧急工单" @change="selectUrgentOrder" />
-      </view>
-
       <view class="form-item field-auto" @click.stop>
         <text class="label required">模具号</text>
         <view class="picker-box" @click="toggleCodePanel('mold')">
@@ -629,7 +623,6 @@ const isPreScheduleStage = computed(() => !isUrgentReport.value && ['cost_sheet'
 // 正式工序使用进度报表的顺序和 reference。未转正时只使用当前清单的路线。
 const preScheduleOperations = computed(() => {
   const rows = scanContext.processes.filter(row => normalizeSchedulingProcessCode(row.processCode || row.processName) !== 'QC')
-  if (isUrgentReport.value) return rows.filter(row => row.reference && urgentOrderNo.value && row.workOrderNo === urgentOrderNo.value)
   if (scanContext.stage === 'cost_sheet') return rows.map(preScheduleOperationRow)
   return scanContext.stage === 'work_order' ? rows.filter(row => row.reference) : []
 })
@@ -850,7 +843,7 @@ async function refreshScanContext(options = {}) {
   }
   const params = { moldNo, partNo }
   const currentType = trimText(form.businessType)
-  if ((useCurrentType || isUrgentReport.value) && currentType) params.businessType = currentType
+  if (useCurrentType && currentType) params.businessType = currentType
   routeLoading.value = true
   routeError.value = ''
   const requestId = ++scanContextRequestId
@@ -893,6 +886,9 @@ async function refreshScanContext(options = {}) {
       form.orderRef = ''
       form.processName = ''
     }
+    if (data.moldBusinessType && ['new_mold', 'repair_modify'].includes(data.moldBusinessType)) {
+      form.businessType = data.moldBusinessType
+    }
     return scanContext
   } catch (error) {
     if (requestId === scanContextRequestId) {
@@ -908,7 +904,6 @@ async function refreshScanContext(options = {}) {
 }
 
 function resetScanContext() {
-  urgentOrderNo.value = ''
   routeLoading.value = false
   routeError.value = ''
   scanContext.processId = null

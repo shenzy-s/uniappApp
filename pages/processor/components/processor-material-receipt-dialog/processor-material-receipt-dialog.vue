@@ -111,7 +111,7 @@ import {
   formatNumberText,
   receiptStatusText,
   trimText,
-} from '../../pages/processor/shared'
+} from '../../shared'
 
 const props = defineProps({
   todo: {

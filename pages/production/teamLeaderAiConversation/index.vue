@@ -144,7 +144,7 @@
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { authGuard } from '../../../router/guard'
-import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
+import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../utils/aiConversationContract'
 import { teamLeaderAiConversationApi } from '../api/production/teamLeaderAiConversation'
 
 const mode = ref('todo')

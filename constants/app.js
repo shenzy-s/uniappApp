@@ -10,6 +10,7 @@ const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
     host: '10.132.21.31',
+
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080,

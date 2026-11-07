@@ -73,6 +73,7 @@ const SNAPSHOT_REPORT_FIELDS = [
   'defectReport',
   'payrollReport',
   'workerWageReport',
+  'shiftProfitLossReport',
   'personalWageReport',
   'coefficientReport',
   'auditReport',

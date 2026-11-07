@@ -6,16 +6,16 @@
     </view>
 
     <view class="brand">
-      <view class="brand-name">组装线agent</view>
+      <view class="brand-name">瑞利杰组装线Agent</view>
     </view>
 
     <view class="form">
       <view class="field">
-        <text class="field-label">账号（姓名）</text>
+        <text class="field-label">账号（姓名/手机号）</text>
         <input
           class="field-input"
           v-model="account"
-          placeholder="请输入您的姓名"
+          placeholder="请输入账号、姓名或手机号"
           placeholder-class="ph"
         />
       </view>
@@ -62,9 +62,9 @@
 
 <script setup>
 import { ref } from 'vue'
-import { initUserStore, isLoggedIn, markCurrentUserDisabled, setBackendUser } from '../../store/userStore'
+import { initUserStore, setBackendUser } from '../../store/userStore'
 import { reloadForUser } from '../../store/chatStore'
-import { authLogin, getCurrentBackendAttendance } from '../../api/agentback'
+import { authLogin } from '../../api/agentback'
 import { useAgentSafeArea } from '../../utils/safeArea'
 
 const { safeAreaStyle } = useAgentSafeArea()
@@ -74,17 +74,6 @@ const showPwd = ref(false)
 const loggingIn = ref(false)
 const recentCredentials = ref([])
 const LOGIN_MEMORY_KEY = 'zjx_login_credentials'
-
-initUserStore()
-reloadForUser()
-if (isLoggedIn() && uni.getStorageSync('zjx_token')) {
-  getCurrentBackendAttendance().catch((error) => {
-    if (String(error && error.message || '').includes('账号已停用')) {
-      markCurrentUserDisabled()
-      uni.showToast({ title: '账号已停用，无法签到', icon: 'none' })
-    }
-  })
-}
 
 try {
   const stored = uni.getStorageSync(LOGIN_MEMORY_KEY)
@@ -117,7 +106,7 @@ async function doLogin() {
   if (loggingIn.value) return
   const a = account.value.trim()
   const p = password.value
-  if (!a) return uni.showToast({ title: '请输入账号（姓名）', icon: 'none' })
+  if (!a) return uni.showToast({ title: '请输入账号、姓名或手机号', icon: 'none' })
   if (!p) return uni.showToast({ title: '请输入密码', icon: 'none' })
 
   loggingIn.value = true
@@ -172,197 +161,143 @@ function goMainLogin() {
   border: 1rpx solid #d9e4ff;
   border-radius: 16rpx;
   background: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 8rpx 20rpx rgba(55, 84, 150, 0.06);
   color: #4d6bfe;
   font-size: 26rpx;
   font-weight: 600;
-}
-
-.back-home:active {
-  background: #edf2ff;
-  transform: scale(0.98);
 }
 
 .brand {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 72rpx 0 44rpx;
+  padding-top: 72rpx;
+  padding-bottom: 44rpx;
 }
 
 .brand::before {
   content: 'AI';
-  width: 96rpx;
-  height: 96rpx;
+  width: 88rpx;
+  height: 88rpx;
   border-radius: 28rpx;
-  background: #1f2937;
+  background: #1f2329;
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 30rpx;
   font-weight: 700;
-  margin-bottom: 24rpx;
-  box-shadow: 0 16rpx 28rpx rgba(31, 41, 55, 0.16);
+  margin-bottom: 28rpx;
 }
 
 .brand-name {
-  font-size: 40rpx;
-  line-height: 1.25;
+  font-size: 42rpx;
   font-weight: 700;
-  color: #111827;
-  letter-spacing: 1rpx;
+  color: #1a1a1a;
+  letter-spacing: 2rpx;
 }
 
 .form {
-  width: 100%;
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   background: #ffffff;
-  border: 1rpx solid #e7edf5;
-  border-radius: 24rpx;
-  padding: 34rpx 28rpx 32rpx;
-  box-shadow: 0 18rpx 40rpx rgba(31, 41, 55, 0.07);
+  border-radius: 16rpx;
+  padding: 28rpx 24rpx 32rpx;
+  box-shadow: 0 8rpx 26rpx rgba(31, 35, 41, 0.04);
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  margin-bottom: 24rpx;
+  margin-bottom: 28rpx;
 }
 
 .field-label {
-  display: block;
-  margin-bottom: 12rpx;
-  color: #374151;
-  font-size: 26rpx;
-  font-weight: 600;
+  font-size: 28rpx;
+  color: #333333;
+  margin-bottom: 16rpx;
 }
 
 .field-input {
-  width: 100%;
-  box-sizing: border-box;
   height: 88rpx;
-  border: 1rpx solid #e5eaf2;
-  border-radius: 14rpx;
-  background: #f8fafc;
+  background: #f5f6f7;
+  border-radius: 12rpx;
   padding: 0 24rpx;
-  color: #111827;
-  font-size: 29rpx;
-  line-height: 88rpx;
-}
-
-.field-input:focus {
-  border-color: #a9bfff;
-  background: #ffffff;
+  font-size: 30rpx;
+  color: #1a1a1a;
 }
 
 .ph {
-  color: #9aa5b5;
+  color: #b0b3ba;
 }
 
 .pwd-row {
   position: relative;
-  width: 100%;
   display: flex;
   align-items: center;
 }
 
 .pwd-input {
   flex: 1;
-  padding-right: 94rpx;
+  padding-right: 130rpx;
 }
 
 .pwd-toggle {
   position: absolute;
-  right: 14rpx;
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 12rpx;
+  right: 22rpx;
+  width: 56rpx;
+  height: 56rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.pwd-toggle:active {
-  background: #edf2ff;
 }
 
 .eye-icon {
-  width: 36rpx;
-  height: 36rpx;
-  opacity: 0.72;
+  width: 40rpx;
+  height: 40rpx;
 }
 
 .login-btn {
-  width: 100%;
-  box-sizing: border-box;
   height: 88rpx;
-  margin-top: 18rpx;
-  border-radius: 16rpx;
-  background: #1f2937;
+  background: #1f2329;
+  border-radius: 12rpx;
   color: #ffffff;
-  font-size: 30rpx;
+  font-size: 32rpx;
   font-weight: 600;
-  letter-spacing: 2rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 14rpx 24rpx rgba(31, 41, 55, 0.16);
-}
-
-.login-btn:active {
-  background: #111827;
-  transform: translateY(1rpx);
-  box-shadow: 0 8rpx 16rpx rgba(31, 41, 55, 0.14);
+  margin-top: 20rpx;
 }
 
 .memory-section {
-  margin-top: 2rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid #eef1f6;
+  margin-top: -8rpx;
+  margin-bottom: 4rpx;
 }
 
 .memory-title {
-  display: block;
-  margin-bottom: 12rpx;
-  color: #7c8799;
+  color: #8c8c8c;
   font-size: 23rpx;
-  font-weight: 600;
+  margin-bottom: 10rpx;
 }
 
 .memory-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
+  gap: 10rpx;
 }
 
 .memory-item {
-  flex: 1 1 220rpx;
-  min-width: 0;
-  height: 62rpx;
+  min-width: 150rpx;
+  height: 54rpx;
   padding: 0 16rpx;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border: 1rpx solid #dfe7f7;
-  border-radius: 12rpx;
-  background: #f8faff;
+  border: 1rpx solid #e5e7eb;
+  border-radius: 8rpx;
   color: #4d6bfe;
   font-size: 24rpx;
-}
-
-.memory-item:active {
-  background: #edf2ff;
-}
-
-.memory-item > text:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .memory-arrow {
@@ -374,40 +309,17 @@ function goMainLogin() {
 .reg-row {
   display: flex;
   justify-content: center;
-  align-items: center;
-  margin-top: 26rpx;
+  margin-top: 32rpx;
 }
 
 .reg-text {
-  color: #8994a6;
-  font-size: 25rpx;
+  font-size: 28rpx;
+  color: #8c8c8c;
 }
 
 .reg-link {
-  margin-left: 10rpx;
-  padding: 6rpx;
-  color: #3f5ed7;
-  font-size: 25rpx;
+  font-size: 28rpx;
+  color: #4d6bfe;
   font-weight: 600;
-}
-
-.reg-link:active {
-  color: #2946b6;
-}
-
-@media (max-width: 360px) {
-  .login-page {
-    padding-left: 24rpx;
-    padding-right: 24rpx;
-  }
-
-  .brand {
-    padding-top: 56rpx;
-  }
-
-  .form {
-    padding-left: 22rpx;
-    padding-right: 22rpx;
-  }
 }
 </style>

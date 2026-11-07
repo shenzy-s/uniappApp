@@ -1,10 +1,5 @@
 <template>
   <view v-if="canAccess" class="settings-page">
-    <view class="page-head">
-      <view class="page-title">系统设置</view>
-      <view class="page-sub">人员状态管理规则</view>
-    </view>
-
     <view class="card">
       <view class="section-title">连续未出勤自动停用</view>
       <view class="setting-row">
@@ -12,7 +7,15 @@
         <input class="setting-input" v-model="inactiveAfterDays" type="number" maxlength="4" />
         <text class="setting-unit">天</text>
       </view>
-      <view class="setting-hint">员工连续超过此天数未出勤后，系统自动将账号设为停用。默认 7 天。</view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">班次盈亏</view>
+      <view class="setting-row">
+        <text class="setting-label">每天工作时长</text>
+        <input class="setting-input" v-model="dailyWorkHours" type="digit" maxlength="5" />
+        <text class="setting-unit">小时</text>
+      </view>
     </view>
 
     <button class="save-btn" :loading="saving" :disabled="saving" @tap="save">保存设置</button>
@@ -31,6 +34,7 @@ initUserStore()
 const user = getCurrentUser()
 const canAccess = computed(() => !!(user && ['admin', 'manager', 'system_admin', 'planner'].includes(user.role)))
 const inactiveAfterDays = ref('7')
+const dailyWorkHours = ref('10.5')
 const saving = ref(false)
 
 onMounted(async () => {
@@ -41,6 +45,7 @@ onMounted(async () => {
   try {
     const policy = await getBackendAttendanceInactivityPolicy()
     inactiveAfterDays.value = String(policy.inactive_after_days || 7)
+    dailyWorkHours.value = String(policy.daily_work_hours || 10.5)
   } catch (error) {
     uni.showToast({ title: error.message || '规则读取失败', icon: 'none' })
   }
@@ -52,10 +57,16 @@ async function save() {
     uni.showToast({ title: '请输入 1-3650 的整数天数', icon: 'none' })
     return
   }
+  const hours = Number(dailyWorkHours.value)
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 24) {
+    uni.showToast({ title: '请输入大于 0 且不超过 24 的工作时长', icon: 'none' })
+    return
+  }
   saving.value = true
   try {
-    const policy = await updateBackendAttendanceInactivityPolicy(days)
+    const policy = await updateBackendAttendanceInactivityPolicy(days, hours)
     inactiveAfterDays.value = String(policy.inactive_after_days)
+    dailyWorkHours.value = String(policy.daily_work_hours)
     uni.showToast({ title: '设置已保存', icon: 'success' })
   } catch (error) {
     uni.showToast({ title: error.message || '设置保存失败', icon: 'none' })
@@ -75,13 +86,13 @@ async function save() {
 
 .page-head { padding: 8rpx 4rpx 24rpx; }
 .page-title { color: #1f2329; font-size: 36rpx; font-weight: 700; }
-.page-sub { margin-top: 10rpx; color: #9aa0a6; font-size: 23rpx; }
 
 .card {
   padding: 26rpx 24rpx;
   border-radius: 14rpx;
   background: #ffffff;
 }
+.card + .card { margin-top: 20rpx; }
 .section-title { color: #1f2329; font-size: 30rpx; font-weight: 650; }
 .setting-row { display: flex; align-items: center; margin-top: 28rpx; }
 .setting-label { flex: 1; color: #4b5563; font-size: 28rpx; }
@@ -96,8 +107,7 @@ async function save() {
   font-size: 28rpx;
   text-align: center;
 }
-.setting-unit { width: 44rpx; margin-left: 12rpx; color: #8c959f; font-size: 26rpx; }
-.setting-hint { margin-top: 20rpx; color: #8c959f; font-size: 23rpx; line-height: 1.65; }
+.setting-unit { width: 64rpx; margin-left: 12rpx; color: #8c959f; font-size: 26rpx; }
 
 .save-btn {
   margin-top: 28rpx;

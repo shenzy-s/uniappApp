@@ -131,7 +131,7 @@ import {
   formatDateText,
   formatMoney,
   trimText,
-} from '../../pages/processor/shared'
+} from '../../shared'
 
 const props = defineProps({
   todo: {

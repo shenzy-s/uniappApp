@@ -748,7 +748,7 @@ import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmount
 import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
 import ProcurementS10StatusPopup from '../../../components/ai/ProcurementS10StatusPopup.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
-import PurchaseManagerExceptionWorkbench from '../../../components/purchase-manager-exception-workbench/purchase-manager-exception-workbench.vue'
+import PurchaseManagerExceptionWorkbench from '../components/purchase-manager-exception-workbench/purchase-manager-exception-workbench.vue'
 import {
   reconcileConversationNavigationApi,
   reconcileStatementReferenceKey

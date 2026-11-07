@@ -30,7 +30,8 @@
       { "type": "file", "value": "api/entrust/myOrder.js" },
       { "type": "file", "value": "api/scheduling/dashboard.js" },
       { "type": "file", "value": "api/scheduling/exceptions.js" },
-      { "type": "file", "value": "api/scheduling/machineSchedule.js" }
+      { "type": "file", "value": "api/scheduling/machineSchedule.js" },
+      { "type": "file", "value": "utils/aiConversationContract.js" }
     ],
     "include": []
   },

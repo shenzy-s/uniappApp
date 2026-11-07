@@ -515,7 +515,7 @@ import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { materialAiConversationApi } from '../api/aiConversation'
-import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
+import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../utils/aiConversationContract'
 
 // 物料角色工作台的快捷入口：对齐 ERP 物料/仓储菜单能力位，按权限显隐
 const MATERIAL_QUICK_LINKS = [

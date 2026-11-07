@@ -112,17 +112,47 @@ function formatTime(value) {
   return pad(date.getHours()) + ':' + pad(date.getMinutes())
 }
 
-function requestLocation() {
+function requestLocation(action = '签到') {
   return new Promise((resolve, reject) => {
-    uni.getLocation({
+    const readLocation = () => uni.getLocation({
       type: 'gcj02',
       success: (location) => resolve({
         latitude: location.latitude,
         longitude: location.longitude,
         address: location.address || ''
       }),
-      fail: () => reject(new Error('请开启定位权限后再签到'))
+      fail: (error) => {
+        const message = `${action}需要当前位置以校验考勤范围，请开启微信定位权限后重试`
+        if (typeof uni.openSetting !== 'function') {
+          reject(new Error(message))
+          return
+        }
+        uni.showModal({
+          title: '需要位置权限',
+          content: message,
+          confirmText: '去设置',
+          success: (result) => {
+            if (!result.confirm) {
+              reject(new Error(message))
+              return
+            }
+            uni.openSetting({
+              success: (setting) => {
+                if (setting.authSetting && setting.authSetting['scope.userLocation']) {
+                  readLocation()
+                } else {
+                  reject(new Error(message))
+                }
+              },
+              fail: () => reject(new Error(message))
+            })
+          },
+          fail: () => reject(new Error(message))
+        })
+        if (error && error.errMsg) console.warn('[attendance] location unavailable', error.errMsg)
+      }
     })
+    readLocation()
   })
 }
 
@@ -133,7 +163,10 @@ async function load() {
   try {
     const result = await getCurrentBackendAttendance()
     if (requestedDayKey === dayKey.value) {
-      today.value = result.today_attendance || null
+      // An active attendance can belong to the previous calendar day when a
+      // device or service was offline at shift end. Keep it visible so the
+      // employee can still complete the pending check-out.
+      today.value = result.attendance || result.today_attendance || null
     }
   } catch (error) {
     uni.showToast({ title: error.message || '签到记录加载失败', icon: 'none' })
@@ -179,12 +212,16 @@ function checkIn() {
 }
 
 async function checkOut() {
-  if (loading.value || !checkInTime.value || checkOutTime.value) return
+  if (loading.value || checkOutTime.value) return
   loading.value = true
   try {
     const current = await getCurrentBackendAttendance()
-    if (!current.attendance) throw new Error('当前没有可签退的签到记录')
-    await checkOutFromBackend(await requestLocation())
+    const activeAttendance = current.attendance || current.today_attendance
+    if (!activeAttendance || activeAttendance.check_out_at) {
+      throw new Error('当前没有可签退的签到记录')
+    }
+    today.value = activeAttendance
+    await checkOutFromBackend(await requestLocation('签退'), activeAttendance.id)
     uni.showToast({ title: '下班签退成功', icon: 'success' })
     await load()
   } catch (error) {

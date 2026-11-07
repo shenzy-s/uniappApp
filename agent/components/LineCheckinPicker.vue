@@ -1,21 +1,22 @@
 <template>
   <view v-if="visible" class="line-checkin-message">
     <view class="line-checkin-panel">
-      <view class="line-checkin-title">请选择签到产线</view>
+      <view class="line-checkin-title">{{ mode === 'switch' ? '请选择切换后的产线' : '请选择签到产线' }}</view>
       <view class="line-checkin-options">
         <view
           v-for="line in lineOptions"
           :key="line"
           class="line-checkin-option"
-          :class="{ selected: selected === line, disabled: loading || completed }"
+          :class="{ selected: selected === line, disabled: loading || completed || (mode === 'switch' && currentLine === line) }"
           @tap="selectLine(line)"
         >
           <view class="line-checkin-radio"><view v-if="selected === line" class="line-checkin-radio-dot"></view></view>
           <text>{{ line }}产线</text>
+          <text v-if="mode === 'switch' && currentLine === line" class="line-checkin-current">当前产线</text>
           <text v-if="selected === line" class="line-checkin-selected">已选择</text>
         </view>
       </view>
-      <view v-if="completed" class="line-checkin-success">{{ selected }}产线签到成功，当前账号产线已更新。</view>
+      <view v-if="completed" class="line-checkin-success">{{ selected }}产线{{ mode === 'switch' ? '切换' : '签到' }}成功，当前账号产线已更新。</view>
     </view>
   </view>
 </template>
@@ -25,13 +26,15 @@ const props = defineProps({
   visible: { type: Boolean, default: false },
   selected: { type: String, default: '' },
   loading: { type: Boolean, default: false },
-  completed: { type: Boolean, default: false }
+  completed: { type: Boolean, default: false },
+  mode: { type: String, default: 'checkin' },
+  currentLine: { type: String, default: '' }
 })
 const emit = defineEmits(['select'])
 const lineOptions = ['A', 'B']
 
 function selectLine(line) {
-  if (props.loading || props.completed) return
+  if (props.loading || props.completed || (props.mode === 'switch' && props.currentLine === line)) return
   emit('select', line)
 }
 </script>
@@ -49,5 +52,6 @@ function selectLine(line) {
 .selected .line-checkin-radio { border-color: #3478f6; background: #3478f6; }
 .line-checkin-radio-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: #fff; }
 .line-checkin-selected { margin-left: auto; color: #3478f6; font-size: 22rpx; }
+.line-checkin-current { margin-left: auto; color: #8c959f; font-size: 22rpx; }
 .line-checkin-success { margin-top: 22rpx; padding: 16rpx; border-radius: 12rpx; color: #16834b; background: #effaf4; font-size: 24rpx; line-height: 1.5; text-align: center; }
 </style>

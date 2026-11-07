@@ -34,7 +34,7 @@
         <text class="cell-arrow">›</text>
       </view>
       <view class="cell" @tap="goProductionPlan">
-        <text class="cell-label">排产计划管理</text>
+        <text class="cell-label">排产计划</text>
         <text class="cell-arrow">›</text>
       </view>
       <view class="cell" @tap="goAdjustmentOrder">

@@ -20,7 +20,7 @@
         </view>
 
         <block v-else>
-          <view v-if="!hasRichReport" class="ai-text">
+          <view v-if="!hasRichReport || showNarrativeWithReport" class="ai-text">
             <text>{{ msg.content }}</text>
             <text v-if="msg.status === 'streaming'" class="cursor"></text>
           </view>
@@ -51,22 +51,22 @@
 
           <view v-if="msg.status === 'done' && msg.shiftProfitLossReport" class="shift-profit-loss-report">
             <view class="report-title-row">
-              <view class="shift-profit-loss-title">组装线班次盈亏日报</view>
+              <view class="shift-profit-loss-title">组装线班次盈亏报表｜{{ shiftProfitLossDateLabel }}</view>
               <view class="report-export" @tap.stop="exportShiftProfitLossReport">导出Excel</view>
             </view>
-            <view class="shift-profit-loss-meta">报表日期：{{ shiftProfitLossDateLabel }} ｜ 统计口径：自然日 00:00–24:00（Asia/Shanghai）</view>
+            <view class="shift-profit-loss-meta">统计口径：自然日 00:00–24:00（Asia/Shanghai）</view>
             <view v-if="!shiftProfitLossLineGroups.length" class="report-empty">该日期范围暂无班次盈亏数据</view>
             <view v-for="group in shiftProfitLossLineGroups" :key="group.key" class="shift-profit-loss-line-block">
               <view class="shift-profit-loss-line-title">{{ group.line_label }}</view>
               <scroll-view class="shift-profit-loss-table" scroll-x>
                 <view class="shift-profit-loss-row shift-profit-loss-head">
-                  <text>产品编号</text><text>产品物料描述</text><text>产量(件)</text><text>产品单价(元)</text><text>产值(元)</text><text>人员数量</text><text>员工工资(元)</text><text>分摊人工成本(元)</text><text>生产时间(h)</text><text>盈亏(元)</text><text>备注</text>
+                  <text>日期</text><text>产品编号</text><text>物料描述</text><text>产量(件)</text><text>产品单价(元)</text><text>产值(元)</text><text>人员数量</text><text>员工工资(元)</text><text>分摊人工成本(元)</text><text>生产时间(h)</text><text>盈亏(元)</text><text>备注</text>
                 </view>
                 <view v-for="row in group.rows" :key="row.key" class="shift-profit-loss-row">
-                  <text>{{ row.product_code }}</text><text>{{ row.material_description }}</text><text>{{ row.quantity }}</text><text>{{ reportMoney(row.product_unit_price) }}</text><text>{{ reportMoney(row.output_value) }}</text><text>{{ row.firstInLine ? row.staff_count : '' }}</text><text>{{ row.firstInLine ? reportMoney(row.employee_wages) : '' }}</text><text>{{ reportMoney(row.allocated_labor_cost) }}</text><text>{{ row.firstInLine ? reportHours(row.production_hours) : '' }}</text><text :class="profitClass(row.profit_loss)">{{ reportMoney(row.profit_loss) }}</text><text>{{ row.remarks || '--' }}</text>
+                  <text>{{ row.work_date }}</text><text>{{ row.product_code }}</text><text>{{ row.material_description }}</text><text>{{ row.quantity }}</text><text>{{ reportMoney(row.product_unit_price) }}</text><text>{{ reportMoney(row.output_value) }}</text><text>{{ row.firstInLine ? row.staff_count : '' }}</text><text>{{ row.firstInLine ? reportMoney(row.employee_wages) : '' }}</text><text>{{ reportMoney(row.allocated_labor_cost) }}</text><text>{{ reportHours(row.production_hours) }}</text><text :class="profitClass(row.profit_loss)">{{ reportSignedMoney(row.profit_loss) }}</text><text>{{ row.remarks || '--' }}</text>
                 </view>
                 <view class="shift-profit-loss-row shift-profit-loss-summary">
-                  <text>{{ group.line_label }}合计</text><text>-</text><text>{{ group.summary.total_quantity }}</text><text>-</text><text>{{ reportMoney(group.summary.total_output_value) }}</text><text>{{ group.summary.staff_count }}</text><text>{{ reportMoney(group.summary.employee_wages) }}</text><text>{{ reportMoney(group.summary.total_labor_cost) }}</text><text>{{ reportHours(group.summary.production_hours) }}</text><text :class="profitClass(group.summary.total_profit_loss)">{{ reportMoney(group.summary.total_profit_loss) }}</text><text>{{ group.summary.remarks || '-' }}</text>
+                  <text>范围合计</text><text>{{ group.line_label }}合计</text><text>-</text><text>{{ group.summary.total_quantity }}</text><text>-</text><text>{{ reportMoney(group.summary.total_output_value) }}</text><text>{{ group.summary.staff_count }}</text><text>{{ reportMoney(group.summary.employee_wages) }}</text><text>{{ reportMoney(group.summary.total_labor_cost) }}</text><text>{{ reportHours(group.summary.production_hours) }}</text><text :class="profitClass(group.summary.total_profit_loss)">{{ reportSignedMoney(group.summary.total_profit_loss) }}</text><text>{{ group.summary.remarks || '-' }}</text>
                 </view>
               </scroll-view>
             </view>
@@ -432,9 +432,33 @@ const materialScrollPercent = ref(0)
 const materialScrollLeft = ref(0)
 const receiptScrollPercent = ref(0)
 const receiptScrollLeft = ref(0)
+const latestTaskEvent = computed(() => {
+  const events = Array.isArray(props.msg.taskEvents) ? props.msg.taskEvents : []
+  return [...events]
+    .filter(Boolean)
+    .sort((left, right) => Number(left.sequence || 0) - Number(right.sequence || 0))
+    .pop() || null
+})
+const taskProgressLabel = computed(() => {
+  const phase = String(latestTaskEvent.value?.phase || '')
+  const labels = {
+    understand: '正在理解问题',
+    planning: '正在制定任务计划',
+    plan: '正在制定任务计划',
+    step: '正在执行任务步骤',
+    action: '正在选择业务工具',
+    preflight: '正在核对执行条件',
+    tool: '正在查询业务数据',
+    observation: '正在整理查询结果',
+    replan: '正在补充任务计划',
+    review: '正在核对分析证据',
+    compose: '正在生成分析结论'
+  }
+  return labels[phase] || ''
+})
 const systemMessageLabel = computed(() => {
-  if (props.msg.status === 'thinking') return '系统处理中'
-  if (props.msg.status === 'streaming') return '系统回复中'
+  if (props.msg.status === 'thinking') return taskProgressLabel.value || '系统处理中'
+  if (props.msg.status === 'streaming') return taskProgressLabel.value || '系统回复中'
   if (props.msg.pendingConfirmation) return '系统提示'
   return '系统已完成'
 })
@@ -460,6 +484,13 @@ const hasRichReport = computed(() => {
     || message.warehouseReceiptReport
     || (Array.isArray(message.cards) && message.cards.length)
   )
+})
+const showNarrativeWithReport = computed(() => {
+  if (!hasRichReport.value || !String(props.msg.content || '').trim()) return false
+  return (Array.isArray(props.msg.taskEvents) ? props.msg.taskEvents : []).some((event) => {
+    const goal = event && event.detail && event.detail.task_goal
+    return !!(goal && (goal.analysis_required || goal.answer_mode === 'analysis'))
+  })
 })
 const uiActionLabel = computed(() => '打开页面')
 
@@ -522,17 +553,19 @@ const shiftProfitLossLineGroups = computed(() => {
     if (rowsByCode[code]) rowsByCode[code].push(row)
   })
   return ['A', 'B'].map((code) => {
-    const summary = mergeShiftProfitLossSummaries(code, summaryByCode[code])
+    const sourceSummaries = summaryByCode[code]
+    const summary = mergeShiftProfitLossSummaries(code, sourceSummaries)
+    const summaryByDate = new Map(sourceSummaries.map((item) => [String(item.work_date || ''), item]))
     const rows = rowsByCode[code].map((row, index) => ({
       ...row,
       key: `${code}-${row.work_date || ''}-${row.product_code || ''}-${index}`,
-      staff_count: summary.staff_count,
-      employee_wages: summary.employee_wages,
-      production_hours: summary.production_hours,
-      firstInLine: index === 0
+      staff_count: Number(summaryByDate.get(String(row.work_date || ''))?.staff_count ?? row.staff_count ?? 0),
+      employee_wages: Number(summaryByDate.get(String(row.work_date || ''))?.employee_wages || 0),
+      production_hours: Number(row.production_hours || 0),
+      firstInLine: index === 0 || rowsByCode[code][index - 1]?.work_date !== row.work_date
     }))
-    return { key: code, line_label: `${code}线`, summary, rows }
-  })
+    return { key: code, line_label: `${code}线`, summary, rows, hasData: sourceSummaries.length > 0 || rows.length > 0 }
+  }).filter((group) => group.hasData)
 })
 const shiftProfitLossFactoryRows = computed(() => {
   const groups = shiftProfitLossLineGroups.value
@@ -545,7 +578,7 @@ const shiftProfitLossFactoryRows = computed(() => {
     { label: '人员数量', value: (summary) => String(summary.staff_count || 0), total: String(totalPeople) },
     { label: '人员工资（元）', value: (summary) => reportMoney(summary.employee_wages), total: reportMoney(groups.reduce((total, group) => total + Number(group.summary.employee_wages || 0), 0)) },
     { label: '生产时间（h）', value: (summary) => reportHours(summary.production_hours), total: reportHours(groups.reduce((total, group) => total + Number(group.summary.production_hours || 0), 0)) },
-    { label: '当日盈亏（元）', value: (summary) => reportMoney(summary.total_profit_loss), total: reportMoney(report.total_profit_loss), isProfit: true },
+    { label: '当日盈亏（元）', value: (summary) => reportSignedMoney(summary.total_profit_loss), total: reportSignedMoney(report.total_profit_loss), isProfit: true },
     { label: '资料缺失行数', value: (summary, group) => String(materialMissing(group)), total: String(groups.reduce((total, group) => total + materialMissing(group), 0)) }
   ]
 })
@@ -1087,6 +1120,12 @@ function reportMoney(value) {
   return Number.isFinite(number) ? number.toFixed(2) : '0.00'
 }
 
+function reportSignedMoney(value) {
+  const number = Number(value || 0)
+  if (!Number.isFinite(number) || number === 0) return '0.00'
+  return `${number > 0 ? '+' : ''}${number.toFixed(2)}`
+}
+
 function reportHours(value) {
   const number = Number(value || 0)
   return Number.isFinite(number) ? number.toFixed(2) : '0.00'
@@ -1097,11 +1136,12 @@ function profitClass(value) {
 }
 
 function exportShiftProfitLossReport() {
-  const headers = ['产品编号', '产品物料描述', '产量(件)', '产品单价(元)', '产值(元)', '人员数量', '员工工资(元)', '分摊人工成本(元)', '生产时间(h)', '盈亏(元)', '备注']
+  const headers = ['日期', '产品编号', '物料描述', '产量(件)', '产品单价(元)', '产值(元)', '人员数量', '员工工资(元)', '分摊人工成本(元)', '生产时间(h)', '盈亏(元)', '备注']
   const rows = []
   shiftProfitLossLineGroups.value.forEach((group) => {
     rows.push([`${group.line_label}（${shiftProfitLossDateLabel.value}）`])
     group.rows.forEach((row) => rows.push([
+      row.work_date,
       row.product_code,
       row.material_description,
       row.quantity,
@@ -1110,15 +1150,15 @@ function exportShiftProfitLossReport() {
       row.firstInLine ? row.staff_count : '',
       row.firstInLine ? reportMoney(row.employee_wages) : '',
       reportMoney(row.allocated_labor_cost),
-      row.firstInLine ? reportHours(row.production_hours) : '',
-      reportMoney(row.profit_loss),
+      reportHours(row.production_hours),
+      reportSignedMoney(row.profit_loss),
       row.remarks || ''
     ]))
     rows.push([
-      `${group.line_label}合计`, '-', group.summary.total_quantity, '-',
+      '范围合计', `${group.line_label}合计`, '-', group.summary.total_quantity, '-',
       reportMoney(group.summary.total_output_value), group.summary.staff_count,
       reportMoney(group.summary.employee_wages), reportMoney(group.summary.total_labor_cost),
-      reportHours(group.summary.production_hours), reportMoney(group.summary.total_profit_loss), group.summary.remarks || ''
+      reportHours(group.summary.production_hours), reportSignedMoney(group.summary.total_profit_loss), group.summary.remarks || ''
     ])
     rows.push([])
   })
@@ -2136,7 +2176,7 @@ function onOpenUiAction() {
 .shift-profit-loss-line-block { margin-top: 16rpx; }
 .shift-profit-loss-line-title { padding: 10rpx 14rpx; background: #3c68b6; color: #fff; font-size: 24rpx; font-weight: 600; }
 .shift-profit-loss-table { width: 100%; margin-top: 12rpx; border: 1rpx solid #e5e6eb; border-radius: 8rpx; }
-.shift-profit-loss-row { display: grid; grid-template-columns: 150rpx 250rpx 105rpx 135rpx 135rpx 110rpx 145rpx 170rpx 125rpx 135rpx 240rpx; min-width: 1700rpx; border-bottom: 1rpx solid #f0f1f3; }
+.shift-profit-loss-row { display: grid; grid-template-columns: 140rpx 150rpx 250rpx 105rpx 135rpx 135rpx 110rpx 145rpx 170rpx 125rpx 135rpx 240rpx; min-width: 1840rpx; border-bottom: 1rpx solid #f0f1f3; }
 .shift-profit-loss-row:last-child { border-bottom: 0; }
 .shift-profit-loss-row text { padding: 14rpx 10rpx; color: #4e5969; font-size: 21rpx; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .shift-profit-loss-head text { color: #1f2329; background: #f7f8fa; font-weight: 600; }

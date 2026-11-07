@@ -58,7 +58,7 @@
         </view>
 
         <view class="prompt-list">
-          <view class="prompt-card" v-for="p in quickPrompts" :key="p.id" @tap="send(p.message)">
+          <view class="prompt-card" v-for="p in quickPrompts" :key="p.id" @tap="sendFixedPrompt(p.message, 'quick_prompt', p.id)">
             <text class="prompt-text">{{ p.label }}</text>
             <text class="prompt-arrow">›</text>
           </view>
@@ -73,6 +73,8 @@
         :selected="lineCheckinSelected"
         :loading="lineCheckinLoading"
         :completed="lineCheckinCompleted"
+        :mode="lineSelectionMode"
+        :current-line="currentEmployeeLine"
         @select="confirmLineCheckin"
       />
       <view id="msg-bottom" class="anchor"></view>
@@ -163,7 +165,6 @@ import {
   getShortTermMemory
 } from '../../store/chatStore'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
-import { sendAgentMessage } from '../../api/agent'
 import {
   getBackendUiConfig,
   getBackendLines,
@@ -179,12 +180,19 @@ import {
   getBackendPayrollReport,
   checkInToBackend,
   getTransferWorkstations,
+  switchBackendAttendanceLine,
   transferToWorkstation,
   getBackendProducts,
   getBackendDefects
 } from '../../api/agentback'
+import { sendAgentMessage } from '../../api/agent'
 import { initUserStore, getCurrentUser, syncCurrentWorkAssignment, syncCurrentWorkLine } from '../../store/userStore'
 import { isVoiceSupported, getVoiceSupportMessage, createVoiceRecognizer } from '../../utils/voice'
+import {
+  parseShiftProfitLossDateParams,
+  isShiftProfitLossDateFollowUp,
+  hasShiftProfitLossContext
+} from '../../utils/shiftProfitLoss'
 import MessageItem from '../../components/MessageItem.vue'
 import DrawerHistory from '../../components/DrawerHistory.vue'
 import LineCheckinPicker from '../../components/LineCheckinPicker.vue'
@@ -204,6 +212,7 @@ const lineCheckinVisible = ref(false)
 const lineCheckinSelected = ref('')
 const lineCheckinLoading = ref(false)
 const lineCheckinCompleted = ref(false)
+const lineSelectionMode = ref('checkin')
 const settlementDetailPeriod = computed(() => {
   const row = settlementDetailRows.value[0] || {}
   const notice = selectedSettlement.value || {}
@@ -230,6 +239,7 @@ let recordPermissionError = ''
 
 initUserStore()
 const currentUser = computed(() => getCurrentUser())
+const currentEmployeeLine = computed(() => String(currentUser.value && currentUser.value.line || '').trim().toUpperCase())
 const isEmployee = computed(() => !!(currentUser.value && currentUser.value.role === 'employee'))
 const isManagement = computed(() => !!(
   currentUser.value && ['admin', 'administrator', 'system_admin', 'manager', 'planner'].includes(currentUser.value.role)
@@ -267,10 +277,14 @@ const attendanceTabs = [
   { id: 'attendance_check_in', label: '签到', prompt: '签到' },
   { id: 'attendance_check_out', label: '签退', prompt: '签退' }
 ]
+const employeeAttendanceTabs = [
+  ...attendanceTabs,
+  { id: 'attendance_switch_line', label: '切换产线', prompt: '' }
+]
 const queryTabs = computed(() => {
   if (!isManagement.value) {
     return [
-      ...attendanceTabs,
+      ...employeeAttendanceTabs,
       {
         id: 'my_wage_today',
         label: '今日工资',
@@ -814,8 +828,19 @@ function isDirectCheckinRequest(text) {
   return /^(?:我)?(?:要|想|来)?(?:上班)?(?:签到|打卡)$/.test(normalized)
 }
 
-function openLineCheckinPicker() {
+function parseDirectLineSwitchRequest(text) {
+  const normalized = String(text || '').trim().toUpperCase().replace(/[\s，。！？、,.!?]/g, '')
+  if (!normalized || /(查询|记录|历史|为什么|原因|规则|如何|怎么|怎样|能否|是否可以)/.test(normalized)) return null
+  if (!/(?:切换|更换)(?:到|至|为)?(?:产线|[AB])|换线|(?:换到|转到|调到|去)[AB]/.test(normalized)) return null
+  if (/A[\/或和]B|B[\/或和]A/.test(normalized)) return { lineCode: '' }
+  const target = normalized.match(/(?:切换|更换|换到|转到|调到|去)(?:到|至|为)?([AB])(?:产线|线)?/)
+    || normalized.match(/([AB])(?:产线|线)/)
+  return { lineCode: target ? target[1] : '' }
+}
+
+function openLineCheckinPicker(mode = 'checkin') {
   if (lineCheckinLoading.value) return
+  lineSelectionMode.value = mode === 'switch' ? 'switch' : 'checkin'
   lineCheckinSelected.value = ''
   lineCheckinCompleted.value = false
   lineCheckinVisible.value = true
@@ -834,15 +859,25 @@ async function confirmLineCheckin(lineCode) {
   lineCheckinSelected.value = selected
   lineCheckinLoading.value = true
   try {
-    await checkInToBackend(await requestAgentLocation(), selected)
+    const location = await requestAgentLocation()
+    const result = lineSelectionMode.value === 'switch'
+      ? await switchBackendAttendanceLine(selected, location)
+      : await checkInToBackend(location, selected)
     if (currentUser.value && currentUser.value.role === 'employee') {
-      syncCurrentWorkLine(selected)
+      syncCurrentWorkLine(
+        result && result.line_id != null
+          ? { id: result.line_id, code: result.line_code || selected }
+          : selected
+      )
     }
     lineCheckinCompleted.value = true
-    uni.showToast({ title: selected + '产线签到成功', icon: 'success' })
+    uni.showToast({ title: selected + '产线' + (lineSelectionMode.value === 'switch' ? '切换成功' : '签到成功'), icon: 'success' })
     void refreshAttendanceNotices()
   } catch (error) {
-    uni.showToast({ title: error.message || '上班签到失败', icon: 'none' })
+    uni.showToast({
+      title: error.message || (lineSelectionMode.value === 'switch' ? '切换产线失败' : '上班签到失败'),
+      icon: 'none'
+    })
   } finally {
     lineCheckinLoading.value = false
   }
@@ -1212,6 +1247,7 @@ async function getCompleteProductionReport(query) {
 }
 
 async function normalizeRangeProductionReply(reply, requestText) {
+  if (replyRequiresAnalysis(reply)) return reply
   if (!reply || !reply.productionReport || !isProductionReportQuery(requestText)) return reply
   const dateQuery = productionDateRangeFromText(requestText)
   if (dateQuery.scope !== 'range') return reply
@@ -1226,6 +1262,13 @@ async function normalizeRangeProductionReply(reply, requestText) {
     console.warn('Failed to normalize range production report', error)
   }
   return reply
+}
+
+function replyRequiresAnalysis(reply) {
+  return (Array.isArray(reply && reply.taskEvents) ? reply.taskEvents : []).some((event) => {
+    const goal = event && event.detail && event.detail.task_goal
+    return !!(goal && (goal.analysis_required || goal.answer_mode === 'analysis'))
+  })
 }
 
 function isProductionPlanReportQuery(message) {
@@ -1245,52 +1288,7 @@ function isOpenProductReceiptRequest(message) {
 }
 
 function profitLossDateParams(message) {
-  const text = String(message || '').replace(/\s+/g, '')
-  const now = new Date()
-  const format = (value) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
-  const plusDays = (days) => { const value = new Date(now); value.setDate(value.getDate() + days); return value }
-  const parseDate = (raw, fallbackYear = now.getFullYear()) => {
-    const match = String(raw || '').match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日?/)
-    if (!match) return null
-    return new Date(Number(match[1] || fallbackYear), Number(match[2]) - 1, Number(match[3]))
-  }
-  const rangeMatch = text.match(/((?:(?:\d{4})年)?\d{1,2}月\d{1,2}日?)到((?:(?:\d{4})年)?\d{1,2}月\d{1,2}日?)/)
-  if (rangeMatch) {
-    const start = parseDate(rangeMatch[1]); const end = parseDate(rangeMatch[2])
-    if (start && end) return { startDate: format(start), endDate: format(end) }
-  }
-  // 只说“2日到5日”时，年份和月份均使用当前年月。
-  const dayRangeMatch = text.match(/(?:^|[^\d])(\d{1,2})日?到(\d{1,2})日?(?:$|[^\d])/)
-  if (dayRangeMatch) {
-    const start = new Date(now.getFullYear(), now.getMonth(), Number(dayRangeMatch[1]))
-    const end = new Date(now.getFullYear(), now.getMonth(), Number(dayRangeMatch[2]))
-    return { startDate: format(start), endDate: format(end) }
-  }
-  const fullMatch = text.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
-  if (fullMatch) { const value = new Date(Number(fullMatch[1]), Number(fullMatch[2]) - 1, Number(fullMatch[3])); return { startDate: format(value), endDate: format(value) } }
-  // “10月盈亏”默认取当年该月；没有给年份时，按当前年份解释。
-  const monthMatch = text.match(/(?:(\d{4})年)?(\d{1,2})月(?!\d)/)
-  if (monthMatch && !/\d{1,2}月\d{1,2}日?/.test(text)) {
-    const year = Number(monthMatch[1] || now.getFullYear())
-    const month = Number(monthMatch[2]) - 1
-    const start = new Date(year, month, 1)
-    const end = new Date(year, month + 1, 0)
-    return { startDate: format(start), endDate: format(end) }
-  }
-  const chinaDate = parseDate(text)
-  if (chinaDate) return { startDate: format(chinaDate), endDate: format(chinaDate) }
-  // 只说“2日盈亏”时，默认当前年、当前月。
-  const dayMatch = text.match(/(?:^|[^\d])(\d{1,2})日?(?:$|[^\d])/)
-  if (dayMatch) {
-    const value = new Date(now.getFullYear(), now.getMonth(), Number(dayMatch[1]))
-    return { startDate: format(value), endDate: format(value) }
-  }
-  if (/前天/.test(text)) return { startDate: format(plusDays(-2)), endDate: format(plusDays(-2)) }
-  if (/昨天/.test(text)) return { startDate: format(plusDays(-1)), endDate: format(plusDays(-1)) }
-  if (/(一周|本周|近7天|最近7天)/.test(text)) return { startDate: format(plusDays(-6)), endDate: format(now) }
-  if (/(一个月|本月|近30天|最近30天)/.test(text)) return { startDate: /本月/.test(text) ? format(new Date(now.getFullYear(), now.getMonth(), 1)) : format(plusDays(-29)), endDate: format(now) }
-  if (/今年/.test(text)) return { startDate: format(new Date(now.getFullYear(), 0, 1)), endDate: format(now) }
-  return { startDate: format(now), endDate: format(now) }
+  return parseShiftProfitLossDateParams(message)
 }
 
 function isOpenShiftProfitLossRequest(message) {
@@ -1495,6 +1493,20 @@ async function hydrateInlineReportAction(reply, requestText) {
 async function send(preset, agentOptions = {}) {
   const text = promptText(preset) || promptText(inputText.value)
   if (!text) return
+  const fixedReportRequest = agentOptions.fixedReport === true
+  const lineSwitchRequest = isEmployee.value
+    && !agentOptions.resumeTaskId
+    && !agentOptions.confirmedAction
+    ? parseDirectLineSwitchRequest(text)
+    : null
+  if (lineSwitchRequest) {
+    inputText.value = ''
+    openLineCheckinPicker('switch')
+    if (lineSwitchRequest.lineCode) {
+      await confirmLineCheckin(lineSwitchRequest.lineCode)
+    }
+    return
+  }
   if (!agentOptions.resumeTaskId && !agentOptions.confirmedAction && isDirectCheckinRequest(text)) {
     inputText.value = ''
     openLineCheckinPicker()
@@ -1533,7 +1545,8 @@ async function send(preset, agentOptions = {}) {
   scrollToBottom()
 
   try {
-    const shouldOpenProductReceipt = !agentOptions.resumeTaskId
+    const shouldOpenProductReceipt = fixedReportRequest
+      && !agentOptions.resumeTaskId
       && !agentOptions.confirmedAction
       && isManagement.value
       && isOpenProductReceiptRequest(text)
@@ -1549,7 +1562,8 @@ async function send(preset, agentOptions = {}) {
       }
       return
     }
-    const shouldOpenProductionPlan = !agentOptions.resumeTaskId
+    const shouldOpenProductionPlan = fixedReportRequest
+      && !agentOptions.resumeTaskId
       && !agentOptions.confirmedAction
       && isManagement.value
       && isOpenProductionPlanRequest(text)
@@ -1565,10 +1579,13 @@ async function send(preset, agentOptions = {}) {
       }
       return
     }
-    const shouldOpenShiftProfitLoss = !agentOptions.resumeTaskId
+    const shouldContinueShiftProfitLoss = isShiftProfitLossDateFollowUp(text)
+      && hasShiftProfitLossContext(getShortTermMemory(convId))
+    const shouldOpenShiftProfitLoss = fixedReportRequest
+      && !agentOptions.resumeTaskId
       && !agentOptions.confirmedAction
       && isManagement.value
-      && isOpenShiftProfitLossRequest(text)
+      && (isOpenShiftProfitLossRequest(text) || shouldContinueShiftProfitLoss)
     if (shouldOpenShiftProfitLoss) {
       const dates = profitLossDateParams(text)
       const report = await getBackendShiftProfitLoss(dates)
@@ -1581,7 +1598,7 @@ async function send(preset, agentOptions = {}) {
       persist()
       return
     }
-    const planQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
+    const planQuery = (fixedReportRequest && !agentOptions.resumeTaskId && !agentOptions.confirmedAction)
       ? await directProductionPlanReportQuery(requestText)
       : null
     if (planQuery) {
@@ -1595,7 +1612,7 @@ async function send(preset, agentOptions = {}) {
       persist()
       return
     }
-    const attendanceQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
+    const attendanceQuery = (fixedReportRequest && !agentOptions.resumeTaskId && !agentOptions.confirmedAction)
       ? await directAttendanceReportQuery(requestText)
       : null
     if (attendanceQuery) {
@@ -1609,7 +1626,7 @@ async function send(preset, agentOptions = {}) {
       persist()
       return
     }
-    const defectReport = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
+    const defectReport = (fixedReportRequest && !agentOptions.resumeTaskId && !agentOptions.confirmedAction)
       ? await directDefectReportQuery(requestText)
       : null
     if (defectReport) {
@@ -1622,7 +1639,7 @@ async function send(preset, agentOptions = {}) {
       persist()
       return
     }
-    const coefficientQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
+    const coefficientQuery = (fixedReportRequest && !agentOptions.resumeTaskId && !agentOptions.confirmedAction)
       ? await directCoefficientReportQuery(requestText)
       : null
     if (coefficientQuery) {
@@ -1653,7 +1670,7 @@ async function send(preset, agentOptions = {}) {
       persist()
       return
     }
-    const workerWageQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
+    const workerWageQuery = (fixedReportRequest && !agentOptions.resumeTaskId && !agentOptions.confirmedAction)
       ? await directWorkerWageReportQuery(requestText)
       : null
     if (workerWageQuery) {
@@ -1667,7 +1684,7 @@ async function send(preset, agentOptions = {}) {
       persist()
       return
     }
-    const productionQuery = (!agentOptions.resumeTaskId && !agentOptions.confirmedAction)
+    const productionQuery = (fixedReportRequest && !agentOptions.resumeTaskId && !agentOptions.confirmedAction)
       ? await directProductionReportQuery(requestText)
       : null
     if (productionQuery) {
@@ -1717,7 +1734,10 @@ async function send(preset, agentOptions = {}) {
           ? 'streaming'
           : 'thinking',
         taskId,
-        taskStatus: status
+        taskStatus: status,
+        taskEvents: Array.isArray(snapshot.events) && snapshot.events.length
+          ? snapshot.events
+          : (currentAssistantMessage?.taskEvents || [])
       })
       persist()
       if (sendId === latestSendId) scrollToBottom()
@@ -1816,7 +1836,7 @@ function handleUiAction(action) {
   const tab = action.arguments && (action.arguments.tab || action.arguments.page)
   // 班次盈亏是对话内报表，不跳转到独立页面。
   if (tab === 'shift_profit_loss' || tab === 'shift-profit-loss') {
-    send('查看今天的班次盈亏')
+    sendFixedPrompt('查看今天的班次盈亏', 'ui_action', 'shift_profit_loss')
     return
   }
   const managementPages = {
@@ -1843,6 +1863,14 @@ function handleUiAction(action) {
   if (action.name === 'open_management_dialog') url = managementPages[tab] || ''
   if (!url) return
   uni.navigateTo({ url })
+}
+
+function sendFixedPrompt(prompt, requestSource = 'chat_tab', promptId = '') {
+  return send(prompt, {
+    fixedReport: true,
+    requestSource,
+    promptId: String(promptId || '')
+  })
 }
 
 function reply0(convId, msgId) {
@@ -1895,6 +1923,10 @@ function onTabTap(tabId, tabPrompt, i) {
     openLineCheckinPicker()
     return
   }
+  if (id === 'attendance_switch_line') {
+    openLineCheckinPicker('switch')
+    return
+  }
   if (id === 'more') {
     uni.navigateTo({ url: '/agent/pages/report-more/report-more' })
     return
@@ -1904,11 +1936,15 @@ function onTabTap(tabId, tabPrompt, i) {
     return
   }
   if (id === 'shift_profit_loss') {
-    send(prompt || '查看今天的班次盈亏')
+    sendFixedPrompt(prompt || '查看今天的班次盈亏', 'chat_tab', id)
     return
   }
   if (id === 'defects') {
-    send(prompt || '查询今天加工不良品和来件不良品，分别用表格显示明细和汇总。')
+    sendFixedPrompt(
+      prompt || '查询今天加工不良品和来件不良品，分别用表格显示明细和汇总。',
+      'chat_tab',
+      id
+    )
     return
   }
   if (['defect_incoming', 'defect_processing', 'defect_write_off'].includes(id)) {
@@ -1920,7 +1956,7 @@ function onTabTap(tabId, tabPrompt, i) {
     uni.navigateTo({ url: '/agent/pages/product-receipts/product-receipts' })
     return
   }
-  if (prompt) send(prompt)
+  if (prompt) sendFixedPrompt(prompt, 'chat_tab', id)
 }
 
 function confirmModification(message) {
@@ -2107,6 +2143,7 @@ function stopRecord() {
   border-bottom: 1rpx solid #f0f1f3;
   display: flex;
   align-items: center;
+  box-sizing: content-box;
   height: 96rpx;
   flex-shrink: 0;
 }
@@ -2143,12 +2180,17 @@ function stopRecord() {
 
 .nav-title {
   flex: 1;
+  min-width: 0;
+  height: 96rpx;
   text-align: center;
   font-size: 28rpx;
+  line-height: 96rpx;
   font-weight: 500;
   color: #1a1a1a;
   overflow: hidden;
-  text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: keep-all;
 }
 
 .settlement-notice { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; margin: 10rpx 20rpx 0; padding: 14rpx 18rpx; border-radius: 10rpx; background: #eef8f6; color: #145f59; }
@@ -2291,6 +2333,10 @@ function stopRecord() {
 }
 
 .mode-row {
+  display: block;
+  width: 100%;
+  height: 68rpx;
+  flex: 0 0 auto;
   overflow: hidden;
   margin-bottom: 24rpx;
   box-sizing: border-box;
@@ -2298,10 +2344,12 @@ function stopRecord() {
 
 .mode-content {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 9rpx;
+  height: 68rpx;
   width: max-content;
-  min-width: 100%;
+  min-width: max-content;
   padding-right: 4rpx;
   box-sizing: border-box;
   white-space: nowrap;
@@ -2312,6 +2360,7 @@ function stopRecord() {
   align-items: center;
   flex-shrink: 0;
   flex: 0 0 auto;
+  height: 68rpx;
   background: #f4f5f6;
   border-radius: 999rpx;
   min-height: 68rpx;
@@ -2320,6 +2369,8 @@ function stopRecord() {
   color: #656b74;
   font-size: 23rpx;
   line-height: 32rpx;
+  white-space: nowrap;
+  word-break: keep-all;
 }
 
 .tab-item.active {

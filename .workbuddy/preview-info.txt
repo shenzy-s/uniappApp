@@ -1,0 +1,123 @@
+{
+  "size": {
+    "total": 14826680,
+    "packages": [
+      {
+        "name": "TOTAL",
+        "size": 14826680
+      },
+      {
+        "name": "main",
+        "size": 2067155
+      },
+      {
+        "name": "/agent/",
+        "size": 545102
+      },
+      {
+        "name": "/pages/design/",
+        "size": 1922867
+      },
+      {
+        "name": "/pages/entrust/",
+        "size": 529034
+      },
+      {
+        "name": "/pages/equipment/",
+        "size": 180487
+      },
+      {
+        "name": "/pages/exception/",
+        "size": 450105
+      },
+      {
+        "name": "/pages/finance/",
+        "size": 202148
+      },
+      {
+        "name": "/pages/generalManager/",
+        "size": 327980
+      },
+      {
+        "name": "/pages/master/",
+        "size": 242260
+      },
+      {
+        "name": "/pages/material-inbound/",
+        "size": 201221
+      },
+      {
+        "name": "/pages/material-outbound/",
+        "size": 42605
+      },
+      {
+        "name": "/pages/material/",
+        "size": 172836
+      },
+      {
+        "name": "/pages/message/",
+        "size": 47061
+      },
+      {
+        "name": "/pages/part-status/",
+        "size": 42043
+      },
+      {
+        "name": "/pages/press-collection/",
+        "size": 24758
+      },
+      {
+        "name": "/pages/processor/",
+        "size": 423272
+      },
+      {
+        "name": "/pages/production/",
+        "size": 1367794
+      },
+      {
+        "name": "/pages/purchase/",
+        "size": 1632390
+      },
+      {
+        "name": "/pages/reconcile/",
+        "size": 366857
+      },
+      {
+        "name": "/pages/scheduling/",
+        "size": 1018623
+      },
+      {
+        "name": "/pages/supplier/",
+        "size": 702963
+      },
+      {
+        "name": "/pages/supplyChain/",
+        "size": 75540
+      },
+      {
+        "name": "/pages/system/",
+        "size": 695051
+      },
+      {
+        "name": "/pages/warehouse/",
+        "size": 1006453
+      },
+      {
+        "name": "/pages/work-order-report/",
+        "size": 69411
+      },
+      {
+        "name": "/pages/work-order-scan/",
+        "size": 80068
+      },
+      {
+        "name": "/pages/work-report/",
+        "size": 225819
+      },
+      {
+        "name": "/pages/workflow/",
+        "size": 164777
+      }
+    ]
+  }
+}

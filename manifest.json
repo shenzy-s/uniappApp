@@ -433,6 +433,10 @@
                 },
                 {
                     "type" : "file",
+                    "value" : "utils/aiConversationContract.js"
+                },
+                {
+                    "type" : "file",
                     "value" : "utils/common.js"
                 },
                 {

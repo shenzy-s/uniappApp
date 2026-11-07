@@ -127,7 +127,7 @@ import {
   formatNumberText,
   parseNumberInput,
   trimText,
-} from '../../pages/processor/shared'
+} from '../../shared'
 
 const emit = defineEmits(['submitted', 'closed'])
 const props = defineProps({

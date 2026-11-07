@@ -186,9 +186,9 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { API_CODE_SUCCESS } from '../../constants/app'
-import { manualDispatchApi } from '../../api/purchase/manualDispatch'
+import { manualDispatchApi } from '../../../../api/purchase/manualDispatch'
 import { useToast } from '../../hooks/useToast'
-import DrawingPreviewDialog from '../drawing-preview-dialog/drawing-preview-dialog.vue'
+import DrawingPreviewDialog from '../../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
@@ -199,7 +199,7 @@ import {
   isDxfDrawingResource,
   isImageDrawingResource,
   resolveDrawingFileUrl
-} from '../../utils/drawingPreviewResource'
+} from '../../../../utils/drawingPreviewResource'
 
 const props = defineProps({
   orderId: { type: [Number, String], default: '' },

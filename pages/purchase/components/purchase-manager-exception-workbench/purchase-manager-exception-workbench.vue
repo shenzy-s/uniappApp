@@ -156,11 +156,11 @@ import {
   createPurchaseManagerExceptionApprovalForm,
   normalizePurchaseManagerExceptionCards,
   validatePurchaseManagerExceptionApproval
-} from '../../utils/purchaseManagerException.js'
+} from '../../../../utils/purchaseManagerException.js'
 import {
   supplierExceptionEvidenceRows,
   supplierExceptionEvidenceValue
-} from '../../utils/supplierException.js'
+} from '../../../../utils/supplierException.js'
 
 const props = defineProps({
   items: { type: Array, default: () => [] },

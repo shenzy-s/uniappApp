@@ -2,14 +2,15 @@
   <view class="page" v-if="canAccess">
     <view class="section">
       <view class="section-head">
-        <view class="section-title">新增产品</view>
+        <view class="section-title">{{ editingProductId ? '编辑产品' : '新增产品' }}</view>
         <view class="refresh" @tap="exportProducts">{{ exporting ? '导出中' : '导出' }}</view>
       </view>
       <input class="input" v-model="form.code" placeholder="产品编号" />
       <input class="input" v-model="form.name" placeholder="产品名称" />
-      <input class="input" v-model="form.drawingNo" placeholder="规格或图号（可选）" />
+      <input class="input" v-model="form.capacityPerHour" type="digit" placeholder="产能（件/小时）" />
       <input class="input" v-model="form.piecePrice" type="digit" placeholder="计件单价" />
-      <button class="primary" @tap="createProduct" :disabled="saving">{{ saving ? '正在保存' : '保存并生成产品码' }}</button>
+      <view v-if="editingProductId" class="cancel-edit" @tap="resetProductForm">取消编辑</view>
+      <button class="primary" @tap="createProduct" :disabled="saving">{{ saving ? '正在保存' : (editingProductId ? '保存修改' : '保存并生成产品码') }}</button>
     </view>
 
     <view class="section">
@@ -18,10 +19,10 @@
       <view v-for="product in products" :key="product.id" class="product-row">
         <view class="product-main">
           <view class="product-name">{{ product.name }}</view>
-          <view class="meta">{{ product.code }} · 单价 {{ formatMoney(product.labor_piece_rate || product.piece_price) }}</view>
+          <view class="meta">{{ product.code }} · 单价 {{ formatMoney(product.labor_piece_rate || product.piece_price) }} · 产能 {{ formatCapacity(product.capacity_per_hour) }}</view>
           <view class="payload">产品码内容：{{ product.barcode_payload }}</view>
           <view class="product-actions">
-            <view class="action" @tap="toggleProductStatus(product)">{{ product.status === 'active' ? '停用' : '启用' }}</view>
+            <view class="action" @tap="editProduct(product)">编辑</view>
             <view class="action" @tap="showBarcode(product)">条形码</view>
             <view class="action danger" @tap="removeProduct(product)">删除</view>
           </view>
@@ -58,7 +59,9 @@ const canAccess = computed(() => !!(user && ['admin', 'administrator', 'system_a
 const products = ref([])
 const saving = ref(false)
 const exporting = ref(false)
-const form = ref({ code: '', name: '', drawingNo: '', piecePrice: '' })
+const form = ref({ code: '', name: '', capacityPerHour: '', piecePrice: '' })
+const editingProductId = ref(null)
+const editingHasLaborPieceRate = ref(false)
 const barcodeVisible = ref(false)
 const selectedProduct = ref(null)
 
@@ -112,25 +115,52 @@ function formatMoney(value) {
   return Number.isFinite(number) ? number.toFixed(2) : '0.00'
 }
 
+function formatCapacity(value) {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? `${number} 件/小时` : '未配置'
+}
+
+function resetProductForm() {
+  form.value = { code: '', name: '', capacityPerHour: '', piecePrice: '' }
+  editingProductId.value = null
+  editingHasLaborPieceRate.value = false
+}
+
+function editProduct(product) {
+  form.value = {
+    code: String(product.code || ''),
+    name: String(product.name || ''),
+    capacityPerHour: product.capacity_per_hour == null ? '' : String(product.capacity_per_hour),
+    piecePrice: String(product.labor_piece_rate ?? product.piece_price ?? '')
+  }
+  editingProductId.value = product.id
+  editingHasLaborPieceRate.value = product.labor_piece_rate != null
+  uni.pageScrollTo({ scrollTop: 0, duration: 250 })
+}
+
 async function createProduct() {
   const value = form.value
   const piecePrice = numberValue(value.piecePrice)
-  if (!value.code.trim() || !value.name.trim() || piecePrice === undefined) {
+  const capacity = numberValue(value.capacityPerHour, true)
+  if (!value.code.trim() || !value.name.trim() || piecePrice === undefined || capacity === undefined) {
     return uni.showToast({ title: '请填写产品编号、名称和有效单价', icon: 'none' })
   }
   saving.value = true
   try {
-    await createBackendProduct({
+    const payload = {
       code: value.code.trim(),
       name: value.name.trim(),
-      drawing_no: value.drawingNo.trim() || null,
       piece_price: piecePrice,
-      labor_piece_rate: null,
+      capacity_per_hour: capacity,
       status: 'active'
-    })
-    form.value = { code: '', name: '', drawingNo: '', piecePrice: '' }
+    }
+    payload.labor_piece_rate = editingProductId.value && editingHasLaborPieceRate.value ? piecePrice : null
+    if (editingProductId.value) await updateBackendProduct(editingProductId.value, payload)
+    else await createBackendProduct(payload)
+    const updated = !!editingProductId.value
+    resetProductForm()
     await loadProducts()
-    uni.showToast({ title: '产品已保存并生成产品码', icon: 'success' })
+    uni.showToast({ title: updated ? '产品信息已更新' : '产品已保存并生成产品码', icon: 'success' })
   } catch (error) {
     uni.showToast({ title: error.message || '产品保存失败', icon: 'none' })
   } finally {
@@ -141,16 +171,6 @@ async function createProduct() {
 function showBarcode(product) {
   selectedProduct.value = product
   barcodeVisible.value = true
-}
-
-async function toggleProductStatus(product) {
-  try {
-    const updated = await updateBackendProduct(product.id, { status: product.status === 'active' ? 'disabled' : 'active' })
-    product.status = updated.status
-    uni.showToast({ title: product.status === 'active' ? '产品已启用' : '产品已停用', icon: 'success' })
-  } catch (error) {
-    uni.showToast({ title: error.message || '产品状态更新失败', icon: 'none' })
-  }
 }
 
 function closeBarcode() {
@@ -210,6 +230,7 @@ function saveBarcode(product) {
 .primary { width: 100%; height: 72rpx; line-height: 72rpx; border: 0; border-radius: 10rpx; background: #1f2329; color: #fff; font-size: 26rpx; margin-top: 4rpx; }
 .primary::after { border: 0; }
 .primary[disabled] { opacity: .45; }
+.cancel-edit { margin: 2rpx 0 12rpx; color: #697586; font-size: 24rpx; text-align: right; }
 .empty { color: #9aa0a6; font-size: 24rpx; text-align: center; padding: 22rpx 0; }
 .product-row { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f0f1f3; }
 .product-row:last-child { border-bottom: 0; }

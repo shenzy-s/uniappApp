@@ -357,11 +357,11 @@ import {
   reconcileExternalDisputeFingerprint,
   reconcileExternalDisputePayload,
   reconcileWholeDraftComparison
-} from '../../utils/reconcileDispute'
+} from '../../../../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions
-} from '../../utils/reconcileDocumentChain'
+} from '../../../../utils/reconcileDocumentChain'
 
 const props = defineProps({
   tasks: { type: Array, default: () => [] },

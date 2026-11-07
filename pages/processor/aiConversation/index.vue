@@ -607,7 +607,10 @@ import { normalizeAiMessage as contractNormalizeMessage, resolveSessionId, resol
 import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
 import { useRoleAiConversation } from '../hooks/useRoleAiConversation'
-import ExternalReconcileTaskPanel from '../../../components/external-reconcile-task-panel/external-reconcile-task-panel.vue'
+import ExternalReconcileTaskPanel from '../components/external-reconcile-task-panel/external-reconcile-task-panel.vue'
+import ProcessorQuoteDialog from '../components/processor-quote-dialog/processor-quote-dialog.vue'
+import ProcessorOrderDialog from '../components/processor-order-dialog/processor-order-dialog.vue'
+import ProcessorMaterialReceiptDialog from '../components/processor-material-receipt-dialog/processor-material-receipt-dialog.vue'
 
 const toast = useToast()
 const sessionId = ref('')

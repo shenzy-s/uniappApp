@@ -59,7 +59,14 @@ function refreshAuthSession() {
         error.sessionReason = detailOf(res.data, '')
         reject(error)
       },
-      fail: () => reject(new Error(localizedNetworkError()))
+      fail: (error) => {
+        console.error('[agentback] request transport failed', {
+          url: apiBase() + '/auth/refresh',
+          method: 'POST',
+          errMsg: error && (error.errMsg || error.message) || ''
+        })
+        reject(new Error(localizedNetworkError()))
+      }
     })
   })
   const current = refreshSessionPromise
@@ -139,7 +146,9 @@ export function agentbackRequest(path, options = {}) {
       },
       data: options.data,
       success: (res) => {
-        if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          return resolve(options.includeResponse ? res : res.data)
+        }
         if (res.statusCode === 401 && path !== '/auth/login' && path !== '/auth/refresh') {
           if (!options.sessionRefreshAttempted && uni.getStorageSync('zjx_token')) {
             refreshAuthSession().then(() => {
@@ -158,7 +167,14 @@ export function agentbackRequest(path, options = {}) {
         }
         reject(new Error(localizedRequestError(res.data, res.statusCode, path)))
       },
-      fail: () => reject(new Error(localizedNetworkError()))
+      fail: (error) => {
+        console.error('[agentback] request transport failed', {
+          url: base + path,
+          method: options.method || 'GET',
+          errMsg: error && (error.errMsg || error.message) || ''
+        })
+        reject(new Error(localizedNetworkError()))
+      }
     })
   })
 }
@@ -296,7 +312,7 @@ export function startBackendAgentTask(message, options = {}) {
       conversation_id: options.conversationId || null,
       resume_task_id: options.resumeTaskId || null,
       preferred_tool: options.preferredTool || null,
-      thinking_enabled: !!options.thinking,
+      thinking_enabled: options.thinking == null ? null : !!options.thinking,
       allow_db_write: !!options.allowDbWrite,
       confirmed_action: options.confirmedAction || null,
       location: options.location || null
@@ -695,14 +711,40 @@ export async function checkInToBackend(location, lineCode = '') {
   })
 }
 
-export async function checkOutFromBackend(location) {
+export async function checkOutFromBackend(location, attendanceId = null) {
   const personId = await ensureBackendPerson()
-  const current = await getCurrentBackendAttendance()
-  if (!current.attendance) throw new Error('当前没有可签退的签到记录')
+  let attendance = attendanceId ? { id: attendanceId } : null
+  if (!attendance) {
+    const current = await getCurrentBackendAttendance()
+    attendance = current.attendance || current.today_attendance
+  }
+  if (!attendance || attendance.check_out_at) throw new Error('当前没有可签退的签到记录')
   return agentbackRequest('/people/self/attendance/check-out', {
     method: 'POST',
     header: identityHeaders(personId),
-    data: { attendance_id: current.attendance.id, location: location || null }
+    data: { attendance_id: attendance.id, location: location || null }
+  })
+}
+
+export async function switchBackendAttendanceLine(lineCode, location) {
+  const [personId, lines] = await Promise.all([ensureBackendPerson(), getBackendLines()])
+  const target = String(lineCode || '').trim().toUpperCase().replace(/^LINE[-_ ]?/, '')
+  const line = (lines || []).find((item) => {
+    const code = String(item.code || '').trim().toUpperCase().replace(/^LINE[-_ ]?/, '')
+    const name = String(item.name || '').trim().toUpperCase()
+    return code === target || name === target + '产线' || name.includes(target + '产线')
+  }) || findLine(lines || [], target)
+  if (!line || line.id == null) throw new Error('所选产线不存在或已停用')
+  if (String(line.status || 'active').toLowerCase() !== 'active') {
+    throw new Error('所选产线已停用，无法切换')
+  }
+  return agentbackRequest('/people/self/attendance/switch-line', {
+    method: 'POST',
+    header: identityHeaders(personId),
+    data: {
+      line_id: Number(line.id),
+      location: location || null
+    }
   })
 }
 
@@ -775,7 +817,7 @@ export function getBackendAttendanceReport(params = {}) {
   return managementRequest('/reports/attendance' + (query.length ? '?' + query.join('&') : ''))
 }
 
-// 班次盈亏是只读报表。日期均按中国自然日传给测试后端。
+// 班次盈亏是只读报表。日期均按中国自然日传给后端。
 export function getBackendShiftProfitLoss(params = {}) {
   const query = []
   if (params.startDate) query.push('start_date=' + encodeURIComponent(params.startDate))
@@ -982,10 +1024,14 @@ export function getBackendAttendanceInactivityPolicy() {
   return managementRequest('/management/attendance-inactivity-policy')
 }
 
-export function updateBackendAttendanceInactivityPolicy(inactiveAfterDays) {
+export function updateBackendAttendanceInactivityPolicy(inactiveAfterDays, dailyWorkHours) {
+  const data = { inactive_after_days: Number(inactiveAfterDays) }
+  if (dailyWorkHours !== undefined && dailyWorkHours !== null && dailyWorkHours !== '') {
+    data.daily_work_hours = Number(dailyWorkHours)
+  }
   return managementRequest('/management/attendance-inactivity-policy', {
     method: 'PATCH',
-    data: { inactive_after_days: Number(inactiveAfterDays) }
+    data
   })
 }
 
@@ -1011,8 +1057,9 @@ export function getBackendLines() {
   return managementRequest('/lines')
 }
 
-export function getBackendProductionAdjustmentOptions(lineId) {
-  return managementRequest('/adjustments/options?line_id=' + encodeURIComponent(lineId))
+export function getBackendProductionAdjustmentOptions(lineId, workDate = '') {
+  const dateQuery = workDate ? '&work_date=' + encodeURIComponent(workDate) : ''
+  return managementRequest('/adjustments/options?line_id=' + encodeURIComponent(lineId) + dateQuery)
 }
 
 export function submitBackendProductionAdjustments(data = {}) {
@@ -1025,11 +1072,30 @@ export function submitBackendProductionAdjustments(data = {}) {
       adjustment_id: data.adjustmentId || null,
       adjustments: Array.isArray(data.adjustments) ? data.adjustments.map((item) => ({
         product_code: item.productCode,
+        is_unassigned: !!item.isUnassigned,
         quantity: Number(item.quantity),
         direction: item.direction,
         note: item.note || null
       })) : []
     }
+  })
+}
+
+export function assignBackendUnassignedProductCode(data = {}) {
+  return managementRequest('/adjustments/unassigned-product', {
+    method: 'POST',
+    data: {
+      line_id: Number(data.lineId),
+      shift_id: data.shiftId == null ? null : Number(data.shiftId),
+      work_date: data.workDate || null,
+      product_code: data.productCode || ''
+    }
+  })
+}
+
+export function cancelBackendProductionAdjustment(eventId) {
+  return managementRequest('/adjustments/' + encodeURIComponent(eventId) + '/cancel', {
+    method: 'POST'
   })
 }
 
@@ -1156,6 +1222,10 @@ export function getBackendMaterialIssueReport(params = {}) {
 export function getBackendWarehouseReceiptReport(params = {}) {
   const query = []
   if (params.workDate) query.push('work_date=' + encodeURIComponent(params.workDate))
+  if (params.allDates) query.push('all_dates=true')
+  for (const moNo of [...new Set(params.moNos || [])]) {
+    if (moNo) query.push('mo_nos=' + encodeURIComponent(moNo))
+  }
   if (params.docNo) query.push('doc_no=' + encodeURIComponent(params.docNo))
   if (params.moNo) query.push('mo_no=' + encodeURIComponent(params.moNo))
   if (params.itemCode) query.push('item_code=' + encodeURIComponent(params.itemCode))
@@ -1170,6 +1240,13 @@ export function getBackendPendingWarehouseReceipts(params = {}) {
 export function getBackendGeneratedWarehouseReceipts(params = {}) {
   const query = params.workDate ? '?work_date=' + encodeURIComponent(params.workDate) : ''
   return managementRequest('/management/warehouse-receipts' + query)
+}
+
+export function syncBackendScannedWarehouseReceipts(workDate) {
+  const query = workDate ? '?work_date=' + encodeURIComponent(workDate) : ''
+  return managementRequest('/management/warehouse-receipts/sync-scans' + query, {
+    method: 'POST'
+  })
 }
 
 export function generateBackendWarehouseReceipts(data = {}) {
@@ -1203,15 +1280,26 @@ export function getBackendU9LoginTask(taskId) {
   )
 }
 
-export function createBackendU9UploadTask(receiptIds, orderNumber) {
+export function createBackendU9UploadTask(receiptIds) {
   return managementRequest('/management/warehouse-receipts/u9-upload-tasks', {
     method: 'POST',
-    data: { receipt_ids: receiptIds, order_number: orderNumber }
+    data: { receipt_ids: receiptIds }
   })
 }
 
 export function getBackendU9UploadTask(taskId) {
   return managementRequest('/management/warehouse-receipts/u9-upload-tasks/' + encodeURIComponent(taskId))
+}
+
+export function createBackendU9CancelTask(receiptId) {
+  return managementRequest(
+    '/management/warehouse-receipts/' + encodeURIComponent(receiptId) + '/u9-cancel-tasks',
+    { method: 'POST' }
+  )
+}
+
+export function getBackendU9CancelTask(taskId) {
+  return managementRequest('/management/warehouse-receipts/u9-cancel-tasks/' + encodeURIComponent(taskId))
 }
 
 export function getBackendPlans(status = '') {
@@ -1223,7 +1311,66 @@ export function getBackendSchedulePlans(view = 'active', lineCode = '') {
   const query = []
   if (view) query.push('view=' + encodeURIComponent(view))
   if (lineCode) query.push('line_code=' + encodeURIComponent(lineCode))
-  return managementRequest('/schedule/plans' + (query.length ? '?' + query.join('&') : ''))
+  query.push('_t=' + Date.now())
+  // Keep reads on the same authenticated identity chain as the standalone
+  // mini-program and all schedule writes.
+  return managementRequest('/schedule/plans?' + query.join('&'), {
+    header: { 'Cache-Control': 'no-cache' }
+  })
+    .then(extractBackendSchedulePlanRows)
+}
+
+export function syncBackendU9ScheduleSource() {
+  return managementRequest('/schedule/sync-u9', { method: 'POST', timeout: 190000 })
+}
+
+export function getBackendSchedulePlansPage(view = 'releasable', page = 1, pageSize = 10, keyword = '', createdOrder = '', createdStart = '', createdEnd = '') {
+  const query = [
+    'view=' + encodeURIComponent(view || 'releasable'),
+    'page=' + encodeURIComponent(String(Math.max(1, Number(page) || 1))),
+    'page_size=' + encodeURIComponent(String(Math.max(1, Number(pageSize) || 10))),
+    '_t=' + Date.now()
+  ]
+  const normalizedKeyword = String(keyword || '').trim()
+  if (normalizedKeyword) query.push('keyword=' + encodeURIComponent(normalizedKeyword))
+  if (createdOrder === 'asc' || createdOrder === 'desc') query.push('created_order=' + encodeURIComponent(createdOrder))
+  if (createdStart) query.push('created_start=' + encodeURIComponent(createdStart))
+  if (createdEnd) query.push('created_end=' + encodeURIComponent(createdEnd))
+  return managementRequest('/schedule/plans?' + query.join('&'), {
+    header: { 'Cache-Control': 'no-cache' },
+    includeResponse: true
+  }).then((response) => {
+    const rows = extractBackendSchedulePlanRows(response && response.data)
+    const headers = response && response.header && typeof response.header === 'object'
+      ? response.header
+      : {}
+    const rawTotal = headers['X-Total-Count'] ?? headers['x-total-count']
+    const total = Number(rawTotal)
+    return {
+      rows,
+      total: Number.isFinite(total) && total >= 0 ? total : rows.length
+    }
+  })
+}
+
+function extractBackendSchedulePlanRows(response) {
+  let value = response
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (Array.isArray(value)) return value
+    if (typeof value === 'string') {
+      try {
+        value = JSON.parse(value)
+        continue
+      } catch (error) {
+        break
+      }
+    }
+    if (!value || typeof value !== 'object') break
+    const rows = value.items || value.plans || value.rows || value.records || value.results
+    if (Array.isArray(rows)) return rows
+    value = value.data
+  }
+  throw new Error('排产计划接口返回格式异常')
 }
 
 export function issueBackendSchedulePlan(planId, data = {}) {
@@ -1237,9 +1384,23 @@ export function issueBackendSchedulePlan(planId, data = {}) {
   })
 }
 
-// Move a pending row into the "已下达计划" table.  The page sends the
-// selected quantity through issueBackendSchedulePlan immediately afterwards,
-// so the issued quantity and dispatch batch inherit the pending-row quantity.
+export function issueBackendSchedulePlansBatch(items = []) {
+  return managementRequest('/schedule/plans/issue-batch', {
+    method: 'POST',
+    data: {
+      items: (Array.isArray(items) ? items : []).map((item) => ({
+        schedule_plan_id: Number(item.schedulePlanId),
+        quantity: Number(item.quantity),
+        line_code: item.lineCode || 'A',
+        planned_time: item.plannedTime || null,
+        ...(item.orderQuantity == null ? {} : { order_quantity: Number(item.orderQuantity) })
+      }))
+    }
+  })
+}
+
+// Update a single schedule row before release. Multi-row releases use the
+// batch API above so the backend can preserve one-click merge boundaries.
 export function assignBackendSchedulePlan(planId, data = {}) {
   return managementRequest('/schedule/plans/' + encodeURIComponent(planId) + '/assign', {
     method: 'POST',
