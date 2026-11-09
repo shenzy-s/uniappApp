@@ -67,7 +67,7 @@
       <view class="summary-grid">
         <view class="summary-item">
           <text class="summary-value">{{ summary.total }}</text>
-          <text class="summary-label">总任务</text>
+          <text class="summary-label">总任务{{ summary.operations && summary.operations !== summary.total ? `（${summary.operations} 道工序）` : '' }}</text>
         </view>
         <view class="summary-item">
           <text class="summary-value success">{{ summary.completed }}</text>
@@ -146,6 +146,7 @@
           <view v-for="task in person.tasks" :key="task.key" class="task-item">
             <view class="task-head">
               <text class="task-title">{{ task.part_code }} · {{ task.process_label }}</text>
+              <text v-if="task.shared" class="task-collab-flag">协同</text>
               <text :class="['task-status', statusClass(task)]">{{ task.status_label }}</text>
             </view>
             <view class="task-meta">
@@ -226,7 +227,9 @@ const summary = reactive({
   total: 0,
   completed: 0,
   pending: 0,
-  workers: 0
+  workers: 0,
+  // 协同报工让同一道工序挂在多人名下：total 是人员任务行数，operations 是工序数
+  operations: 0
 })
 
 const quickRanges = [
@@ -485,7 +488,8 @@ async function loadTasks(showLoading = false) {
       total: Number(payload.summary?.total) || 0,
       completed: Number(payload.summary?.completed) || 0,
       pending: Number(payload.summary?.pending) || 0,
-      workers: Number(payload.summary?.workers) || 0
+      workers: Number(payload.summary?.workers) || 0,
+      operations: Number(payload.summary?.operations) || 0
     })
     // 数据源换批后收起展开项，避免展开状态挂到别的人员身上
     expandedKeys.value = []
@@ -830,6 +834,14 @@ onShow(() => {
 .task-status.done {
   background: #e8f7ee;
   color: #16a34a;
+}
+/* 协同：这道工序同时挂在多位参与人名下 */
+.task-collab-flag {
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: #fff4e5;
+  font-size: 20rpx;
+  color: #d97706;
 }
 .task-meta {
   display: flex;
