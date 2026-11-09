@@ -7,7 +7,9 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "check:mp-size": "node scripts/check-mp-size.mjs",
+    "check:mp-size:dev": "node scripts/check-mp-size.mjs --dir unpackage/dist/dev/mp-weixin"
   },
   "repository": {
     "type": "git",

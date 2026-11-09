@@ -903,6 +903,24 @@
           }
         },
         {
+          "path": "contact-capture/index",
+          "style": {
+            "navigationBarTitleText": "工程联络单拍照识别"
+          }
+        },
+        {
+          "path": "contact-sheet/index",
+          "style": {
+            "navigationBarTitleText": "填写工程联络单"
+          }
+        },
+        {
+          "path": "contact-approval/index",
+          "style": {
+            "navigationBarTitleText": "工程联络单审批"
+          }
+        },
+        {
           "path": "detail",
           "style": {
             "navigationBarTitleText": "异常详情"

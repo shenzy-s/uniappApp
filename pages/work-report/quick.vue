@@ -1,9 +1,10 @@
 <template>
   <workbench-reminder />
-  <scroll-view class="page" scroll-y @click="closeCodePanels">
+  <!-- 页面级滚动：scroll-view 未设置固定 height 时竖向滚动不可靠，且会裁剪绝对定位的候选下拉 -->
+  <view class="page" :class="{ 'page--with-banner': bannerVisible }" @click="closeCodePanels">
     <view class="card section-card">
       <view class="section-head">
-        <view>
+        <view class="section-head-main">
           <text class="section-title">报工工作台</text>
           <text class="section-tip">{{ hasSelectedOrder ? form.orderRef : (scanContext.stageHint || '选取图纸后自动匹配模具号、零件号与业务类型') }}</text>
         </view>
@@ -45,7 +46,7 @@
       <view class="form-item field-auto" @click.stop>
         <text class="label required">模具号</text>
         <view class="picker-box" @click="toggleCodePanel('mold')">
-          <text>{{ form.moldCode || '请选择模具号' }}</text>
+          <text class="picker-value">{{ form.moldCode || '请选择模具号' }}</text>
           <text class="picker-arrow">{{ moldPanelOpen ? '收起' : '选择' }}</text>
         </view>
         <view class="ac-wrap">
@@ -71,7 +72,7 @@
       <view class="form-item field-auto" @click.stop>
         <text class="label required">零件号</text>
         <view class="picker-box" @click="toggleCodePanel('part')">
-          <text>{{ form.partCode || '请选择零件号' }}</text>
+          <text class="picker-value">{{ form.partCode || '请选择零件号' }}</text>
           <text class="picker-arrow">{{ partPanelOpen ? '收起' : '选择' }}</text>
         </view>
         <view class="ac-wrap">
@@ -229,7 +230,7 @@
       <text v-if="reportBlockingReason" class="form-error">{{ reportBlockingReason }}</text>
       <button class="primary-btn submit-btn" :disabled="saving || imageUploading || Boolean(reportBlockingReason)" @click="submitForm">{{ saving ? '提交中...' : '提交报工' }}</button>
     </view>
-  </scroll-view>
+  </view>
 
   <!-- 选取图纸：检索拆图图纸文件弹窗 -->
   <uni-popup ref="drawingPickerPopup" type="bottom" background-color="#ffffff" @change="onDrawingPickerChange">
@@ -285,6 +286,7 @@ import { workReportApi } from './api/work/workReport'
 import { useToast } from './hooks/useToast'
 import { authGuard, hasAnyRole, navigateTo } from './router/guard'
 import { useUserStore } from './store/user'
+import { useWorkbenchReminderStore } from '../../store/workbenchReminder'
 import {
   BUSINESS_TYPES,
   REPORT_TYPES,
@@ -324,6 +326,10 @@ const drawingFilterPart = ref('')
 const drawingLoading = ref(false)
 
 const hasSelectedOrder = computed(() => hasText(form.orderRef))
+// 待办提醒条是 fixed 浮层（top: 10px），有待办时会盖住页面顶部标题与「历史调整 / 重置」按钮，
+// 因此按提醒条可见状态给页面顶部让出空间。
+const reminderStore = useWorkbenchReminderStore()
+const bannerVisible = computed(() => reminderStore.bannerVisible.value)
 
 // ==================== 报工上下文：业务类型匹配 / 排产前报工 ====================
 
@@ -1318,10 +1324,12 @@ onShow(() => {
 <style scoped>
 .route-scroll { width: 100%; white-space: nowrap; }
 .route-list { display: inline-flex; gap: 14rpx; padding: 10rpx 0; }
-.route-step { display: flex; flex-direction: column; gap: 8rpx; padding: 18rpx; border: 2rpx solid var(--app-border); border-radius: 12rpx; font-size: 25rpx; }
+.route-step { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8rpx; padding: 18rpx; border: 2rpx solid var(--app-border); border-radius: 12rpx; font-size: 25rpx; }
 .route-step-selected { border-color: #2f7df6; background: #eef5ff; }
 .route-step-status { font-size: 22rpx; color: var(--app-text-muted); }
-.page { min-height: 100vh; background: var(--app-bg); padding: 20rpx 0 40rpx; }
+.page { min-height: 100vh; background: var(--app-bg); padding: 20rpx 0 calc(40rpx + env(safe-area-inset-bottom)); }
+/* 待办提醒浮层占位；全面屏底部安全区由上面 padding-bottom 处理 */
+.page--with-banner { padding-top: 120rpx; }
 .page-head,.card { margin: 0 24rpx 20rpx; }
 .page-head { padding: 12rpx 6rpx 4rpx; }
 .page-title { display: block; font-size: 38rpx; font-weight: 700; color: var(--app-text); }
@@ -1331,18 +1339,20 @@ onShow(() => {
 .section-head,.row,.between,.selected-head { display: flex; }
 .section-head,.between,.selected-head { justify-content: space-between; align-items: center; }
 .section-head { margin-bottom: 24rpx; gap: 16rpx; }
+.section-head-main { flex: 1; min-width: 0; }
 .head-actions { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
 .head-btn { width: auto; margin: 0; padding: 0 22rpx; font-size: 24rpx; min-height: 68rpx; }
 .section-title { display: block; font-size: 31rpx; font-weight: 700; color: var(--app-text); }
-.section-tip { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--app-text-muted); }
+.section-tip { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--app-text-muted); word-break: break-all; }
 .ghost-btn,.primary-btn { min-height: 76rpx; border-radius: 18rpx; display: flex; align-items: center; justify-content: center; font-size: 26rpx; font-weight: 600; }
 .ghost-btn { background: var(--app-surface-soft); color: var(--app-text-secondary); border: 2rpx solid var(--app-border); }
 .primary-btn { background: var(--app-primary); color: #fff; }
 .info-box,.empty-box { padding: 22rpx; border-radius: 20rpx; background: var(--app-surface-soft); border: 2rpx solid var(--app-border); }
-.selected-head { margin-bottom: 18rpx; }
-.selected-title { font-size: 30rpx; font-weight: 700; color: var(--app-text); }
+.selected-head { margin-bottom: 18rpx; gap: 12rpx; }
+/* 长模具号 / 零件号 / 工序号不得把右侧工单号顶出卡片 */
+.selected-title { flex: 1; min-width: 0; font-size: 30rpx; font-weight: 700; color: var(--app-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selected-ref,.placeholder,.picker-placeholder,.mini-link,.empty-text { color: var(--app-text-muted); }
-.selected-ref { font-size: 22rpx; }
+.selected-ref { flex-shrink: 0; font-size: 22rpx; }
 .info-grid,.report-type-grid,.image-grid { display: grid; }
 .info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14rpx; }
 .info-item { padding: 16rpx 18rpx; border-radius: 16rpx; background: #fff; }
@@ -1370,7 +1380,8 @@ onShow(() => {
 .col,.datetime-col { flex: 1; min-width: 0; }
 .row { gap: 16rpx; }
 .picker-text { color: var(--app-text); }
-.picker-arrow { margin-left: auto; font-size: 32rpx; color: var(--app-text-muted); }
+.picker-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-arrow { margin-left: auto; flex-shrink: 0; font-size: 32rpx; color: var(--app-text-muted); }
 
 /* 可输入 + 下拉候选：现场手输模具号/零件号/工序时实时模糊筛选 */
 .field-auto { position: relative; }
@@ -1397,8 +1408,8 @@ onShow(() => {
   gap: 6rpx;
 }
 .ac-item:last-child { border-bottom: none; }
-.ac-main { font-size: 28rpx; font-weight: 600; color: var(--app-text); }
-.ac-sub { font-size: 22rpx; color: var(--app-text-secondary); }
+.ac-main { font-size: 28rpx; font-weight: 600; color: var(--app-text); word-break: break-all; }
+.ac-sub { font-size: 22rpx; color: var(--app-text-secondary); word-break: break-all; }
 .ac-empty { padding: 28rpx 24rpx; font-size: 24rpx; color: var(--app-text-muted); text-align: center; }
 .progress-text { font-size: 26rpx; font-weight: 700; color: var(--app-primary); }
 .datetime-row { display: flex; flex-direction: column; gap: 20rpx; margin-top: 24rpx; }
@@ -1638,10 +1649,16 @@ onShow(() => {
   margin-top: 16rpx;
 }
 .drawing-picker-count {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 24rpx;
   color: var(--app-text-muted);
 }
 .drawing-picker-btns {
+  flex-shrink: 0;
   display: flex;
   gap: 16rpx;
 }

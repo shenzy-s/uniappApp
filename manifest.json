@@ -120,7 +120,8 @@
             "urlCheck" : false,
             "minified" : true,
             "ignoreUploadUnusedFiles" : true,
-            "swc" : false
+            "swc" : false,
+            "uploadWithSourceMap" : false
         },
         "optimization" : {
             "subPackages" : true

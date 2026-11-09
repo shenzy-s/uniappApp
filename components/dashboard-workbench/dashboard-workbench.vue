@@ -559,9 +559,11 @@ const quickRouteMappings = [
 ]
 
 const toolEntries = [
+  { key: 'photo', label: '拍照', icon: 'camera', action: 'photo' },
   { key: 'scan', label: '扫码', icon: 'scan', action: 'scan' },
   { key: 'message', label: '消息', icon: 'notification', path: '/pages/exception/index' },
   { key: 'approval', label: '审批', icon: 'checkbox', path: '/pages/purchase/approval/index' },
+  { key: 'contactApproval', label: '联络单审批', icon: 'checkmarkempty', path: '/pages/exception/contact-approval/index' },
   { key: 'partStatus', label: '零件状态', icon: 'search', path: '/pages/part-status/query/index' },
   { key: 'preplan', label: '重置计算', icon: 'refresh', path: '/pages/scheduling/planning/preplan/index' },
   { key: 'calendar', label: '生产日历', icon: 'calendar', path: '/pages/scheduling/planning/gantt/index' },
@@ -1348,6 +1350,31 @@ function saveQuickConfig() {
 }
 
 function openTool(tool) {
+  if (tool.action === 'photo') {
+    // 工程联络单拍照对所有账号开放：只拍照，压缩与识别在结果页完成，
+    // 避免工作台承担长任务与上传进度。
+    uni.chooseImage({
+      count: 1,
+      sizeType: ['original', 'compressed'],
+      sourceType: ['camera'],
+      success: (res) => {
+        const tempFilePath = res?.tempFilePaths?.[0]
+        if (!tempFilePath) {
+          toast.showErrorToast('未获取到照片')
+          return
+        }
+        uni.navigateTo({
+          url: `/pages/exception/contact-capture/index?src=${encodeURIComponent(tempFilePath)}`,
+          fail: () => toast.showErrorToast('打开拍照识别页失败'),
+        })
+      },
+      fail: (error) => {
+        if (String(error?.errMsg || '').includes('cancel')) return
+        toast.showErrorToast('拍照失败')
+      },
+    })
+    return
+  }
   if (tool.action === 'scan') {
     uni.scanCode({
       scanType: ['qrCode'],
