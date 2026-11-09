@@ -171,6 +171,25 @@
               </text>
             </view>
             <view v-if="task.participated" class="participated-tag">参与报工</view>
+            <!-- 协同报工：多人接力完成时列出每人报了什么工、在哪个机台 -->
+            <view v-if="collaborators(task).length > 1" class="collab-block">
+              <view class="collab-head">
+                <text class="collab-title">协同报工</text>
+                <text class="collab-count">{{ collaborators(task).length }} 人</text>
+              </view>
+              <view
+                v-for="person in collaborators(task)"
+                :key="task.key + '-' + person.worker"
+                class="collab-person"
+              >
+                <view class="collab-line">
+                  <text :class="['collab-name', person.is_owner ? 'owner' : '']">{{ person.worker }}</text>
+                  <text class="collab-role">{{ person.role_text }}</text>
+                  <text class="collab-device">{{ (person.devices || []).join('/') || '-' }}</text>
+                </view>
+                <text class="collab-events">{{ participantEventsText(person) }}</text>
+              </view>
+            </view>
           </view>
         </view>
       </view>
@@ -270,15 +289,38 @@ function workerDepartmentLabel(department) {
   return DEPARTMENT_ORDER.includes(text) ? text : ''
 }
 
-/** 关键字命中：人员 / 工单 / 零件 / 工序 / 机台 */
+/** 关键字命中：人员 / 工单 / 零件 / 工序 / 机台 / 协同报工人 */
 function matchKeyword(task) {
   const text = keyword.value.trim().toLowerCase()
   if (!text) return true
-  const haystack = [task.worker, task.order_ref, task.part_code, task.mold_code, task.process_label, task.device]
+  const collaboratorText = collaborators(task)
+    .map((person) => [person.worker, ...(person.devices || [])].filter(Boolean).join(' '))
+    .join(' ')
+  const haystack = [task.worker, task.order_ref, task.part_code, task.mold_code, task.process_label, task.device, collaboratorText]
     .filter(Boolean)
     .join(' ')
     .toLowerCase()
   return haystack.includes(text)
+}
+
+/** 协同报工人员列表（后端 participants，老数据没有该字段时返回空数组） */
+function collaborators(task = {}) {
+  return Array.isArray(task.participants) ? task.participants : []
+}
+
+/** 单个参与人的报工流水，压成一行：08:30 开工 · 11:00 进度 60% */
+function participantEventsText(person = {}) {
+  const events = Array.isArray(person.reports) ? person.reports : []
+  return events
+    .map((event) => {
+      const time = String(event.time || '').slice(11)
+      const percent = event.type === 'progress' && event.progress !== null && event.progress !== undefined
+        ? ` ${event.progress}%`
+        : ''
+      return `${time} ${event.label}${percent}`.trim()
+    })
+    .filter(Boolean)
+    .join(' · ')
 }
 
 // 人员/关键字/分类过滤后的任务（页签不参与，用于计算各页签数量）
@@ -844,5 +886,79 @@ onShow(() => {
   background: #fff1f2;
   font-size: 18rpx;
   color: #e11d48;
+}
+
+/* ── 协同报工 ─────────────────────────────────────────────── */
+.collab-block {
+  margin-top: 12rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 12rpx;
+  background: #f8fafc;
+  border: 2rpx solid #e2e8f0;
+}
+
+.collab-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+
+.collab-title {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #334155;
+}
+
+.collab-count {
+  font-size: 20rpx;
+  color: #94a3b8;
+}
+
+.collab-person {
+  padding: 6rpx 0;
+  border-top: 2rpx dashed #e2e8f0;
+}
+
+.collab-person:first-of-type {
+  border-top: none;
+}
+
+.collab-line {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.collab-name {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.collab-name.owner {
+  color: #2f7df6;
+}
+
+.collab-role {
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background: #e8f1ff;
+  font-size: 20rpx;
+  color: #2f7df6;
+}
+
+.collab-device {
+  margin-left: auto;
+  font-size: 20rpx;
+  color: #64748b;
+}
+
+.collab-events {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: #94a3b8;
+  line-height: 1.5;
 }
 </style>
