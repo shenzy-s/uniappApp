@@ -102,7 +102,7 @@
     },
     "quickapp" : {},
     "mp-weixin" : {
-        "appid" : null,
+        "appid" : "wx5abdcb6e7a7a25c7",
         "__usePrivacyCheck__" : true,
         "plugins" : {
             "WechatSI" : {

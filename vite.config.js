@@ -8,5 +8,7 @@ export default defineConfig({
   plugins: [uni()],
   build: {
     minify: 'esbuild',
+    // 微信真机调试的 JS 解析器不支持 ?? / ?.（ES2020），产物需降到 ES2018。
+    target: 'es2018',
   },
 })
