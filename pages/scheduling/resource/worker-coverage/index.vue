@@ -161,22 +161,56 @@
           <uni-icons type="info" size="17" color="#2563eb" />
           <text>共 {{ workerShiftDetailRows.length }} 条有效班次，逐日数据仅在此处展示。</text>
         </view>
+        <view v-if="selectedOvertimeShifts.length" class="card-actions shift-overtime-toolbar">
+          <button class="mini-btn" :disabled="overtimeSubmitting" @tap="openOvertime(selectedOvertimeShifts)">批量加班（{{ selectedOvertimeShifts.length }}）</button>
+          <button v-if="selectedOvertimeShifts.some(shift => Number(shift.overtime_minutes) > 0)"
+            class="mini-btn danger" :disabled="overtimeSubmitting" @tap="confirmCancelOvertime(selectedOvertimeShifts)">撤销所选加班</button>
+        </view>
         <scroll-view scroll-y class="worker-shift-detail-list">
           <view v-if="!workerShiftDetailRows.length" class="device-picker-empty">暂无有效班次</view>
           <view v-for="shift in workerShiftDetailRows" :key="shift.worker_shift_id" class="worker-shift-detail-card">
-            <text class="worker-shift-detail-date">{{ displayText(shift.shift_date) }}</text>
+            <view class="shift-overtime-select" @tap="toggleOvertimeShift(shift.worker_shift_id)">
+              <uni-icons :type="selectedOvertimeIds.includes(String(shift.worker_shift_id)) ? 'checkbox-filled' : 'circle'" size="19" color="#2563eb" />
+              <text class="worker-shift-detail-date">{{ displayText(shift.shift_date) }}</text>
+            </view>
             <text class="worker-shift-detail-template">{{ formatShiftTemplateLabel(shift.shift_template_id) }}</text>
             <text class="worker-shift-detail-window">{{ dateText(shift.effective_start) }} ~ {{ dateText(shift.effective_end) }}</text>
             <text class="worker-shift-detail-source">来源：{{ displayText(shift.source_type, '-') }}</text>
+            <text v-if="Number(shift.overtime_minutes) > 0" class="worker-shift-detail-source">
+              已加班 {{ shift.overtime_minutes }} 分钟 · 原结束时间 {{ dateText(shift.base_effective_end) }}
+            </text>
+            <text v-if="shift.overtime_reason" class="worker-shift-detail-source">加班原因：{{ shift.overtime_reason }}</text>
             <view class="worker-shift-detail-footer">
               <text>{{ displayText(shift.remark, '暂无备注') }}</text>
               <view class="card-actions">
+                <button class="mini-btn" :disabled="overtimeSubmitting" @tap="openOvertime([shift])">加班</button>
+                <button v-if="Number(shift.overtime_minutes) > 0" class="mini-btn danger"
+                  :disabled="overtimeSubmitting" @tap="confirmCancelOvertime([shift])">撤销加班</button>
                 <button class="mini-btn" @click="editWorkerShift(shift)">编辑</button>
                 <button class="mini-btn danger" @click="removeWorkerShift(shift)">删除</button>
               </view>
             </view>
           </view>
         </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="overtimePopup" type="center" background-color="#ffffff" :is-mask-click="false">
+      <view class="shift-overtime-dialog">
+        <text class="popup-title">延长班次</text>
+        <text class="popup-subtitle">为 {{ overtimeTargetIds.length }} 条班次追加加班时长</text>
+        <view class="shift-overtime-field">
+          <text>追加时长（分钟）</text>
+          <input v-model="overtimeMinutes" type="number" placeholder="5 至 720 分钟" />
+        </view>
+        <view class="shift-overtime-field">
+          <text>加班原因</text>
+          <input v-model="overtimeReason" maxlength="200" placeholder="选填" />
+        </view>
+        <view class="card-actions">
+          <button class="mini-btn" :disabled="overtimeSubmitting" @tap="closeOvertime">取消</button>
+          <button class="mini-btn primary" :disabled="overtimeSubmitting" @tap="submitOvertime">{{ overtimeSubmitting ? '处理中...' : '确认加班' }}</button>
+        </view>
       </view>
     </uni-popup>
 
@@ -529,6 +563,12 @@ import * as XLSXModule from 'xlsx-js-style'
 const paging = ref(null)
 const formPopup = ref(null)
 const workerShiftDetailPopup = ref(null)
+const overtimePopup = ref(null)
+const selectedOvertimeIds = ref([])
+const overtimeTargetIds = ref([])
+const overtimeMinutes = ref('30')
+const overtimeReason = ref('')
+const overtimeSubmitting = ref(false)
 const processingTaskPopup = ref(null)
 const devicePopup = ref(null)
 const optionPopup = ref(null)
@@ -729,6 +769,9 @@ const workerShiftDetailRows = computed(() => lists.value.workerShifts
     String(left.shift_date || '').localeCompare(String(right.shift_date || ''))
     || Number(left.worker_shift_id || 0) - Number(right.worker_shift_id || 0)
   )))
+const selectedOvertimeShifts = computed(() => workerShiftDetailRows.value.filter(
+  shift => selectedOvertimeIds.value.includes(String(shift.worker_shift_id))
+))
 const workerShiftDetailTitle = computed(() => {
   const row = workerShiftDetailRows.value[0]
   return row ? `${row.worker_code} / ${row.worker_name || '-'}` : '暂无人员信息'
@@ -1666,6 +1709,7 @@ function editRow(item) {
 }
 
 function openWorkerShiftDetails(item) {
+  selectedOvertimeIds.value = []
   workerShiftDetailWorkerCode.value = String(item?.worker_code || '').trim()
   if (workerShiftDetailWorkerCode.value) workerShiftDetailPopup.value?.open()
 }
@@ -1696,6 +1740,81 @@ function editWorkerShiftSummary(item) {
     remark: firstShift.remark || item.remark_summary || '',
   }
   formPopup.value?.open()
+}
+
+function toggleOvertimeShift(id) {
+  const value = String(id)
+  selectedOvertimeIds.value = selectedOvertimeIds.value.includes(value)
+    ? selectedOvertimeIds.value.filter(item => item !== value)
+    : [...selectedOvertimeIds.value, value]
+}
+
+function openOvertime(shifts) {
+  if (overtimeSubmitting.value) return
+  const ids = shifts.map(shift => Number(shift.worker_shift_id)).filter(id => id > 0)
+  if (!ids.length) return
+  overtimeTargetIds.value = ids
+  overtimeMinutes.value = '30'
+  overtimeReason.value = ''
+  overtimePopup.value?.open()
+}
+
+function closeOvertime() {
+  if (!overtimeSubmitting.value) overtimePopup.value?.close()
+}
+
+async function submitOvertime() {
+  if (overtimeSubmitting.value || !overtimeTargetIds.value.length) return
+  const minutes = Number(overtimeMinutes.value)
+  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 720) {
+    toast('请输入 5 至 720 的整数分钟')
+    return
+  }
+  await saveOvertime(() => workerConfigApi.applyOvertime({
+    worker_shift_ids: overtimeTargetIds.value,
+    overtime_minutes: minutes,
+    reason: overtimeReason.value.trim(),
+  }), 'updated_count', '已延长', true)
+}
+
+function confirmCancelOvertime(shifts) {
+  if (overtimeSubmitting.value) return
+  const ids = shifts.filter(shift => Number(shift.overtime_minutes) > 0)
+    .map(shift => Number(shift.worker_shift_id)).filter(id => id > 0)
+  if (!ids.length) return
+  uni.showModal({
+    title: '撤销加班',
+    content: '所选班次将恢复加班前的结束时间。',
+    success: ({ confirm }) => {
+      if (confirm) void saveOvertime(() => workerConfigApi.cancelOvertime(ids), 'reverted_count', '已撤销', false)
+    },
+  })
+}
+
+async function saveOvertime(request, countKey, successLabel, closePopup) {
+  if (overtimeSubmitting.value) return
+  overtimeSubmitting.value = true
+  try {
+    const result = await request()
+    const data = result.data || {}
+    const count = Number(data[countKey]) || 0
+    const skipped = Array.isArray(data.skipped) ? data.skipped : []
+    if (Number(result.code) !== API_CODE_SUCCESS || data.success === false || !count) {
+      toast(skipped[0]?.message || data.message || (Number(result.code) !== API_CODE_SUCCESS ? result.msg : '没有班次变更'))
+      return
+    }
+    if (closePopup) overtimePopup.value?.close()
+    selectedOvertimeIds.value = []
+    await loadAll()
+    const message = successLabel === '已延长' ? '已延长 ' + count + ' 条班次' : '已撤销 ' + count + ' 条班次的加班'
+    if (skipped.length) {
+      uni.showModal({ title: message, content: skipped.length + ' 条未处理：' + (skipped[0].message || '请核对班次'), showCancel: false })
+    } else {
+      toast(message)
+    }
+  } finally {
+    overtimeSubmitting.value = false
+  }
 }
 
 function closeWorkerShiftDetails() {
@@ -2141,6 +2260,12 @@ onShow(() => {
 </script>
 
 <style scoped>
+.shift-overtime-select { display: flex; align-items: center; gap: 10rpx; }
+.shift-overtime-toolbar { padding: 12rpx 20rpx; }
+.shift-overtime-dialog { width: 610rpx; max-width: 90vw; padding: 26rpx; box-sizing: border-box; }
+.shift-overtime-field { display: flex; flex-direction: column; gap: 8rpx; margin: 16rpx 0; font-size: 25rpx; }
+.shift-overtime-field input { padding: 12rpx; background: #f1f5f9; border-radius: 8rpx; }
+
 .page { min-height:100vh; background:#f4f7fb; }
 .page-paging { height:100vh; }
 .top-panel { padding:24rpx 24rpx 10rpx; }

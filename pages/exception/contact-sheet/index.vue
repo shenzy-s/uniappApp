@@ -114,6 +114,7 @@
                 <input class="cell-input" :value="unit.remark" maxlength="1000" @input="onUnitInput(unit, 'remark', $event)" />
               </view>
             </view>
+            <text v-if="unit.checked && errors['unitDate_' + unit.label]" class="cell-error">{{ errors['unitDate_' + unit.label] }}</text>
           </view>
         </view>
         <text v-if="errors.hours" class="cell-error">{{ errors.hours }}</text>
@@ -565,6 +566,10 @@ function validate() {
     const hours = String(unit.hours ?? '').trim()
     if (hours && (!Number.isFinite(Number(hours)) || Number(hours) < 0)) {
       errors.hours = '工时须为不小于 0 的数字，可暂时留空'
+    }
+    // 与后端 SheetForm.validate_dates_and_design 同口径：单位完成时间不得早于申请日期。
+    if (unit.checked && unit.completionDate && form.applicationDate && unit.completionDate < form.applicationDate) {
+      errors[`unitDate_${unit.label}`] = `${unit.label}完成时间不能早于申请日期`
     }
   }
   if (form.completionDate && form.completionDate < form.applicationDate) {

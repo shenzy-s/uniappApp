@@ -134,6 +134,8 @@
               <text>{{ group.workOrderCount }} 个工单</text>
               <text>{{ group.partCount }} 个零件</text>
               <text>{{ group.operationCount }} 道工序</text>
+              <text v-if="group.hasOverdue"
+                class="overdue-tag" @tap.stop="openMoldOverdue(group.moldCode)">逾期明细</text>
               <view class="mold-due-action" @tap.stop.prevent="openMoldDueEditor(group)">
                 <text>交期：{{ group.dueDate || '未设置' }}</text>
                 <text class="mold-due-action-link">更改交期</text>
@@ -1307,13 +1309,23 @@ export default {
         workOrderCount: group.workOrderCodes.size || group.rows.length,
         partCount: group.partCodes.size || group.rows.length,
         operationCount: group.rows.length,
+        hasOverdue: group.rows.some(row => row.isOverdue || row.raw?.plan_overdue || Number(row.raw?.operation_delay_hours) > 0),
         dueDate: normalizeDateText(pick(group.rows[0]?.raw || {}, [
           'mold_due_time', 'moldDueTime', 'mold_due_date', 'moldDueDate', 'required_end_time', 'requiredEndTime',
           'work_order_deadline', 'workOrderDeadline', 'demand_due', 'demandDue',
           'plan_delivery_date', 'planDeliveryDate', 'due_date', 'dueDate', 'due',
         ], '')),
-        rows: group.rows,
+        rows: group.rows.slice().sort((left, right) =>
+          getOrderField(left, 'title', ['gongdan_id', 'work_order_no', 'order', 'reference'], '').localeCompare(
+            getOrderField(right, 'title', ['gongdan_id', 'work_order_no', 'order', 'reference'], ''),
+            'zh-CN', { numeric: true }
+          )
+        ),
       }))
+    }
+
+    function openMoldOverdue(moldNo) {
+      uni.navigateTo({ url: '/pages/scheduling/planning/mold-overdue/index?moldNo=' + encodeURIComponent(moldNo) })
     }
 
     function openMoldDueEditor(group = {}) {
@@ -2238,6 +2250,7 @@ export default {
       changeNcSelection,
       confirmNcSend,
       openMoldDueEditor,
+      openMoldOverdue,
       closeMoldDueEditor,
       changeMoldDueDate,
       confirmMoldDueEditor,

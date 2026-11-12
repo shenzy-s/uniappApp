@@ -542,6 +542,13 @@
           }
         },
         {
+          "path": "planning/mold-overdue/index",
+          "style": {
+            "navigationBarTitleText": "模具逾期明细",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
           "path": "planning/urgent/index",
           "style": {
             "navigationBarTitleText": "紧急插单"

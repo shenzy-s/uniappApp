@@ -8,7 +8,7 @@ function success(response = {}, fallback = {}) {
     || Object.prototype.hasOwnProperty.call(response, 'message')
     || Object.prototype.hasOwnProperty.call(response, 'data')
   )
-  const data = hasEnvelope ? (response.data ?? fallback) : (response || fallback)
+  const data = hasEnvelope ? (response.data ?? (typeof response.success === 'boolean' ? response : fallback)) : (response || fallback)
   return {
     code: response?.code ?? API_CODE_SUCCESS,
     msg: response?.msg || response?.message || response?.error || '操作成功',
@@ -70,6 +70,20 @@ export const workerConfigApi = {
     return execute(
       () => schedulingHttp.delete('/scheduling/api/worker-config/worker-shifts/batch/', { worker_shift_ids: workerShiftIds }),
       '批量删除人员排班失败'
+    )
+  },
+
+  applyOvertime(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/worker-config/worker-shifts/overtime/', payload),
+      '设置加班失败'
+    )
+  },
+
+  cancelOvertime(workerShiftIds = []) {
+    return execute(
+      () => schedulingHttp.delete('/scheduling/api/worker-config/worker-shifts/overtime/', { worker_shift_ids: workerShiftIds }),
+      '撤销加班失败'
     )
   },
 

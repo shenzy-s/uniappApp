@@ -9,7 +9,7 @@ function success(response = {}, fallback = {}) {
     || Object.prototype.hasOwnProperty.call(response, 'data')
   )
   const data = hasEnvelope
-    ? (response.data ?? fallback)
+    ? (response.data ?? (typeof response.success === 'boolean' ? response : fallback))
     : (response || fallback)
   return {
     code: response?.code ?? API_CODE_SUCCESS,
@@ -69,6 +69,13 @@ export const schedulingWorkbenchApi = {
       () => schedulingHttp.get('/scheduling/api/dashboard/order-molds/', cleanQuery(query)),
       '加载排产管理工作台模具列表失败',
       { rows: [], total: 0, operation_total: 0, grouped_by_mold: true }
+    )
+  },
+
+  moldOverdueDetail(moldNo) {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/dashboard/mold-overdue-detail/', { mold_no: moldNo }),
+      '加载模具逾期明细失败'
     )
   },
 

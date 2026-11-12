@@ -32,6 +32,18 @@
         </view>
       </view>
 
+      <view v-if="insertTodos.length" class="order-card insert-todo-card">
+        <text class="order-title">MoldPilot 特急件 · 待发起紧急插单</text>
+        <view v-for="todo in insertTodos" :key="todo.id" class="insert-todo-row">
+          <view class="order-main">
+            <text class="order-title">{{ todo.moldNo || '未填写模具号' }}</text>
+            <text class="order-subtitle">{{ todo.projectCode || '未关联项目' }}{{ todo.requiresProjectReplan ? ' · 需重排' : '' }}</text>
+            <text v-if="todo.plannedCompletionDate" class="order-subtitle">计划完成：{{ formatDate(todo.plannedCompletionDate) }}</text>
+          </view>
+          <button class="mini-btn" :disabled="saving" @tap="openTodoInsert(todo)">发起插单</button>
+        </view>
+      </view>
+
       <view v-for="item in visibleOrders" :key="item.id || `${item.item}-${item.created_at}`" class="order-card" @click="openDetail(item)">
         <view class="order-head">
           <view class="order-main">
@@ -84,7 +96,7 @@
           <text class="group-title">基本属性</text>
           <view class="two-grid">
             <view class="field"><text>项目号</text><input v-model="form.project_code" placeholder="M250XXX" /></view>
-            <view class="field"><text>模具号</text><input v-model="form.mold_code" placeholder="M250XXX.P1" /></view>
+            <view class="field"><text>模具号</text><input v-model="form.mold_code" :disabled="Boolean(todoNotificationId)" placeholder="M250XXX.P1" /></view>
           </view>
           <view class="two-grid">
             <view class="field"><text class="field-label required compact-label">零件/物料</text><input v-model="form.item" class="text-input" placeholder="零件名称" /></view>
@@ -254,6 +266,8 @@ const initialized = ref(false)
 const loaded = ref(false)
 const saving = ref(false)
 const allOrders = ref([])
+const insertTodos = ref([])
+const todoNotificationId = ref(null)
 const visibleOrders = ref([])
 const impactData = ref({})
 const impactRecord = ref({})
@@ -416,8 +430,15 @@ function dimensionText(row = {}) {
 function severityTitle(value) {
   return { high: '高风险插单', medium: '中等影响', low: '低风险插单' }[value] || '插单评估'
 }
+async function loadInsertTodos() {
+  const response = await urgentOrderApi.insertTodos()
+  if (Number(response.code) === 200) {
+    insertTodos.value = Array.isArray(response.data?.todos) ? response.data.todos : []
+  }
+}
+
 async function loadData() {
-  const response = await urgentOrderApi.list()
+  const [response] = await Promise.all([urgentOrderApi.list(), loadInsertTodos()])
   allOrders.value = Array.isArray(response.data?.orders) ? response.data.orders : []
   loaded.value = true
 }
@@ -435,10 +456,20 @@ function reloadList() {
   nextTick(() => paging.value?.reload?.())
 }
 function openAddPopup() {
+  todoNotificationId.value = null
   form.value = defaultForm()
   loadMachineOptions()
   addPopup.value?.open?.('bottom')
 }
+
+function openTodoInsert(todo) {
+  openAddPopup()
+  form.value.project_code = todo.projectCode || ''
+  form.value.mold_code = todo.moldNo || ''
+  form.value.priority = 1
+  todoNotificationId.value = todo.id
+}
+
 async function loadMachineOptions() {
   const response = await urgentOrderApi.machineOptions()
   const payload = response.data?.data || response.data || {}
@@ -497,6 +528,7 @@ function buildSchedulePayload(source) {
   }
 }
 async function submitOrder() {
+  if (saving.value) return
   if (!form.value.item || !form.value.quantity || !form.value.due || !form.value.reason) {
     toast.showToast('请填写物料、数量、交付日期和插单原因')
     return
@@ -513,16 +545,24 @@ async function submitOrder() {
     toast.showToast('请为每道工序选择机台，或填写委外交期')
     return
   }
+  const todoId = todoNotificationId.value
   saving.value = true
-  const response = await urgentOrderApi.schedule(buildSchedulePayload(form.value))
-  saving.value = false
-  if (response.code !== 200 || response.data?.success === false) {
-    toast.showToast(response.data?.error || response.msg || '创建失败')
-    return
+  try {
+    const payload = buildSchedulePayload(form.value)
+    if (todoId) payload.todo_notification_id = todoId
+    const response = await urgentOrderApi.schedule(payload)
+    if (Number(response.code) !== 200 || response.data?.success === false) {
+      toast.showToast(response.data?.error || response.msg || '创建失败')
+      return
+    }
+    todoNotificationId.value = null
+    toast.showSuccessToast(response.data?.idempotent_replay ? '该待办已生成插单' : '插单已创建，等待排产')
+    closeAddPopup()
+    if (todoId) insertTodos.value = insertTodos.value.filter(todo => todo.id !== todoId)
+    reloadList()
+  } finally {
+    saving.value = false
   }
-  toast.showSuccessToast(`插单已创建并排产`)
-  closeAddPopup()
-  reloadList()
 }
 async function evaluateOrder(row) {
   impactRecord.value = row
@@ -562,11 +602,16 @@ onMounted(async () => {
   if (initialized.value) reloadList()
 })
 onShow(() => {
-  if (initialized.value && !allOrders.value.length) reloadList()
+  if (!initialized.value) return
+  if (!allOrders.value.length) reloadList()
+  else void loadInsertTodos()
 })
 </script>
 
 <style scoped>
+.insert-todo-row { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 16rpx 0; border-bottom: 1px solid #e2e8f0; }
+.insert-todo-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
 .page,.page-paging { min-height:100vh; background:#f4f7fb; box-sizing:border-box; }
 .top-panel { padding:20rpx 24rpx 8rpx; }
 .summary-card,.order-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); box-sizing:border-box; }

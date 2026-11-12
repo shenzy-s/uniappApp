@@ -560,6 +560,7 @@ const quickRouteMappings = [
 
 const toolEntries = [
   { key: 'photo', label: '拍照', icon: 'camera', action: 'photo' },
+  { key: 'contactSheet', label: '工程联络单', icon: 'compose', action: 'contactSheet' },
   { key: 'scan', label: '扫码', icon: 'scan', action: 'scan' },
   { key: 'message', label: '消息', icon: 'notification', path: '/pages/exception/index' },
   { key: 'approval', label: '审批', icon: 'checkbox', path: '/pages/purchase/approval/index' },
@@ -1372,6 +1373,14 @@ function openTool(tool) {
         if (String(error?.errMsg || '').includes('cancel')) return
         toast.showErrorToast('拍照失败')
       },
+    })
+    return
+  }
+  if (tool.action === 'contactSheet') {
+    // 手动填写工程联络单：直接进入空表格，不拍照、不识别，保存与提交审批复用拍照链路。
+    uni.navigateTo({
+      url: '/pages/exception/contact-sheet/index',
+      fail: () => toast.showErrorToast('打开工程联络单失败'),
     })
     return
   }

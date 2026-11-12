@@ -8,7 +8,7 @@ function success(response = {}, fallback = {}) {
     || Object.prototype.hasOwnProperty.call(response, 'message')
     || Object.prototype.hasOwnProperty.call(response, 'data')
   )
-  const data = hasEnvelope ? (response.data ?? fallback) : (response || fallback)
+  const data = hasEnvelope ? (response.data ?? (typeof response.success === 'boolean' ? response : fallback)) : (response || fallback)
   return {
     code: response?.code ?? API_CODE_SUCCESS,
     msg: response?.msg || response?.message || response?.error || '操作成功',
@@ -39,6 +39,14 @@ export const urgentOrderApi = {
       () => schedulingHttp.get('/scheduling/api/urgent-orders/'),
       '加载紧急插单失败',
       { orders: [] }
+    )
+  },
+
+  insertTodos() {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/urgent-order/insert-todo/'),
+      '加载工程联络单插单待办失败',
+      { todos: [] }
     )
   },
 

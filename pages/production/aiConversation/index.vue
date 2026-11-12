@@ -3053,6 +3053,26 @@
           </view>
           <scroll-view scroll-y class="cost-sheet-directory-body">
             <view class="cost-sheet-directory-group">
+              <button class="cost-sheet-directory-section-toggle" @click="toggleMoldManagerTodos">
+                <text>模具主管确认待办</text><text>{{ moldManagerTodosOpen ? '收起' : '展开' }}</text>
+              </button>
+              <view v-if="moldManagerTodosOpen" class="cost-sheet-directory-options">
+                <view v-if="moldManagerTodosLoading" class="cost-sheet-directory-state">正在读取待办...</view>
+                <button v-else-if="moldManagerTodosError" class="cost-sheet-directory-option" @click="loadMoldManagerTodos">
+                  <text>{{ moldManagerTodosError }}</text><text>重试</text>
+                </button>
+                <view v-else-if="!moldManagerTodoProjects.length" class="cost-sheet-directory-state">暂无模具主管确认待办</view>
+                <view v-for="project in moldManagerTodoProjects" :key="project.projectNo" class="mold-manager-todo-project">
+                  <text class="mold-manager-todo-title">{{ project.projectNo }} {{ project.projectName }} · 已确认 {{ project.confirmedCount }}/{{ project.totalCount }}</text>
+                  <view v-for="mold in project.molds" :key="mold.notificationId" class="mold-manager-todo-row">
+                    <text>{{ mold.moldNo || '未填写模具号' }} · {{ mold.rejected ? '已退回' : mold.confirmed ? '已确认' : '待确认' }}</text>
+                    <text>{{ mold.businessType === 'repair_modify' ? '修模/改模' : '新模' }} · {{ { machining: '加工', fitting: '钳工', manufacturing: '制造' }[mold.lane] || mold.lane || '未填写部门' }}</text>
+                    <text>建议完成：{{ mold.suggestedEnd || '未填写' }}<template v-if="mold.issuedBy"> · 下发人 {{ mold.issuedBy }}</template></text>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <view class="cost-sheet-directory-group">
               <button class="cost-sheet-directory-section-toggle" @click="costSheetDirectoryNewMoldExpanded = !costSheetDirectoryNewMoldExpanded">
                 <text>新模核算清单上级目录</text><text>{{ costSheetDirectoryNewMoldExpanded ? '收起' : '展开' }}</text>
               </button>
@@ -3133,6 +3153,10 @@ toast.error = (title, duration) => toast.showToast(title, 'none', duration)
 const currentMode = ref('todo')
 const sessionId = ref('')
 const directoryMonitorSessionId = ref('')
+const moldManagerTodosOpen = ref(false)
+const moldManagerTodosLoading = ref(false)
+const moldManagerTodosError = ref('')
+const moldManagerTodoProjects = ref([])
 const messages = ref([])
 const inputText = ref('')
 const composerFocused = ref(false)
@@ -12479,7 +12503,28 @@ async function confirmCostSheetDirectorySelection() {
     costSheetDirectorySelecting.value = false
   }
 }
+async function loadMoldManagerTodos() {
+  if (moldManagerTodosLoading.value) return
+  moldManagerTodosLoading.value = true
+  moldManagerTodosError.value = ''
+  try {
+    const data = await productionPlannerAiConversationApi.moldManagerConfirmedTodos()
+    moldManagerTodoProjects.value = normalizeList(data?.projects)
+  } catch (error) {
+    moldManagerTodoProjects.value = []
+    moldManagerTodosError.value = error?.message || '加载待办失败'
+  } finally {
+    moldManagerTodosLoading.value = false
+  }
+}
+
+function toggleMoldManagerTodos() {
+  moldManagerTodosOpen.value = !moldManagerTodosOpen.value
+  if (moldManagerTodosOpen.value) void loadMoldManagerTodos()
+}
+
 async function openCostSheetDirectoryDialog() {
+  moldManagerTodosOpen.value = false
   costSheetDirectoryOptions.value = null
   costSheetDirectoryError.value = ''
   costSheetDirectoryQuery.value = ''
@@ -16094,6 +16139,11 @@ onUnload(() => {
 </script>
 
 <style scoped>
+.mold-manager-todo-project { padding: 16rpx 20rpx; background: #f8fafc; border-radius: 12rpx; }
+.mold-manager-todo-title { display: block; color: #0f172a; font-size: 26rpx; font-weight: 700; }
+.mold-manager-todo-row { display: flex; flex-direction: column; gap: 6rpx; padding: 12rpx 0; color: #475569; font-size: 23rpx; }
+.mold-manager-todo-row + .mold-manager-todo-row { border-top: 1px solid #e2e8f0; }
+
 .page { width:100vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; overflow:hidden; color:#0f172a; box-sizing:border-box; }
 :global(html),:global(body),:global(uni-page-body),:global(uni-page-wrapper),:global(uni-page) { width:100%; height:100%; overflow:hidden !important; }
 :global(::-webkit-scrollbar) { width:0 !important; height:0 !important; display:none !important; }

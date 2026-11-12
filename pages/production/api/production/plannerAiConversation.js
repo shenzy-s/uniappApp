@@ -387,6 +387,14 @@ function schedulingSuccess(response = {}, rows = [], defaults = {}) {
 }
 
 export const productionPlannerAiConversationApi = {
+  async moldManagerConfirmedTodos() {
+    const response = await http.get('/production/moldpilot-lane-todos/mold-manager-confirmed')
+    if (response?.code != null && Number(response.code) !== 200) {
+      throw new Error(response.msg || response.message || '加载模具主管确认待办失败')
+    }
+    return response?.data ?? response
+  },
+
   roleContext: ROLE_CONTEXT,
 
   async createChatSession(title = '排产人员对话') {

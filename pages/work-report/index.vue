@@ -82,6 +82,7 @@
                 <view class="mold-action-links">
                   <button :disabled="group.isCompleted" @tap.stop="openMoldDueEditor(group)">更改交期</button>
                   <button @tap.stop="openMoldPreview(group)">预览</button>
+                  <button v-if="group.hasOverdue" @tap.stop="openMoldOverdue(group.moldCode)">逾期明细</button>
                 </view>
               </view>
             </view>
@@ -417,7 +418,9 @@ const filteredRows = computed(() => {
       default:
         return true
     }
-  })
+  }).sort((left, right) => String(left.gongdanId || '').localeCompare(
+    String(right.gongdanId || ''), 'zh-CN', { numeric: true }
+  ))
 })
 
 const summary = computed(() => ({
@@ -594,6 +597,7 @@ function normalizeOrderRow(row = {}) {
     actualEnd: row.actualEnd ?? row.actual_end ?? null,
     isOverdue: (row.isOverdue ?? row.is_overdue) === true,
     isDelayed: (row.isDelayed ?? row.is_delayed) === true,
+    operationDelayHours: Number(row.operation_delay_hours ?? row.operationDelayHours) || 0,
     // 计划延期时长/计划完成时间：后端 reports_service.get_dashboard_orders 新增字段，
     // 用于在卡片上区分「逾期」（计划起点已超交期）与「延期」（计划完成晚于交期但可抢）。
     planDelayHours: Number.isFinite(Number(row.plan_delay_hours ?? row.planDelayHours)) ? Number(row.plan_delay_hours ?? row.planDelayHours) : 0,
@@ -1034,6 +1038,7 @@ function buildMoldGroups(rows = []) {
     return {
       ...group,
       orderCount: orderMap.size,
+      hasOverdue: group.rows.some(row => row.operationDelayHours > 0 || isOverdue(row) || isPlanDelayed(row)),
       dueTime: group.rows.reduce((value, row) => earliestDateValue(value, row.dueTime || row.endTime), null),
       planStart: group.rows.reduce((value, row) => earliestDateValue(value, row.startTime), null),
       planEnd: group.rows.reduce((value, row) => latestDateValue(value, row.endTime), null),
@@ -1050,6 +1055,10 @@ function buildMoldGroups(rows = []) {
 }
 
 const moldGroups = computed(() => buildMoldGroups(filteredRows.value))
+
+function openMoldOverdue(moldNo) {
+  uni.navigateTo({ url: '/pages/scheduling/planning/mold-overdue/index?moldNo=' + encodeURIComponent(moldNo) })
+}
 
 function earliestDateValue(current, candidate) {
   const currentDate = toDate(current)
