@@ -44,8 +44,8 @@
       <view class="line-row" v-for="state in lineStates" :key="state.line_id">
         <view class="line-main">
           <view class="line-name">{{ state.line_name || state.line_code }}</view>
-          <view class="line-meta">{{ state.product_name || '未开始' }} · {{ stateShiftLabel(state) }}</view>
-          <view class="line-meta">产量 {{ state.actual_quantity || 0 }}<text v-if="state.target_quantity"> / {{ state.target_quantity }}</text> · 不良品 {{ state.open_defect_quantity || 0 }}</view>
+          <ExpandableText class="line-meta" :value="`${state.product_name || '未开始'} · ${stateShiftLabel(state)}`" />
+          <ExpandableText class="line-meta" :value="`产量 ${state.actual_quantity || 0}${state.target_quantity ? ` / ${state.target_quantity}` : ''} · 不良品 ${state.open_defect_quantity || 0}`" />
         </view>
         <view class="line-actions" v-if="state.run_id">
           <view class="small-btn" @tap="countOne(state)">+1</view>
@@ -60,7 +60,7 @@
       <view class="plan-row" v-for="plan in plans" :key="plan.id">
         <view class="plan-main">
           <view class="plan-no">{{ plan.plan_no }}</view>
-          <view class="line-meta">{{ productName(plan.product_id) }} · {{ planShiftLabel(plan) }} · 交期 {{ plan.due_date || '未设置' }}</view>
+          <ExpandableText class="line-meta" :value="`${productName(plan.product_id)} · ${planShiftLabel(plan)} · 交期 ${plan.due_date || '未设置'}`" />
         </view>
         <view class="plan-status">{{ planStatus(plan.status) }}<text>{{ plan.completed_quantity || 0 }}/{{ plan.planned_quantity }}</text></view>
       </view>
@@ -71,6 +71,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import ExpandableText from '../../components/ExpandableText.vue'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import {
   getBackendBootstrap,

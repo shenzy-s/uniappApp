@@ -40,6 +40,8 @@
             </view>
           </view>
 
+          <AlternateResourceScan ref="alternateScanRef" :active="planningActive" @changed="refreshCurrentList" />
+
           <view class="process-grid">
             <view v-for="card in visibleProcessCards" :key="card.code" class="process-card">
               <view class="process-top">
@@ -121,6 +123,7 @@
       </view>
 
       <view v-if="!listLoading" class="mold-report-list">
+        <MoldOutsourceProgress v-if="!orderMoldGroups.length && outsourceOnlyMoldCode" :mold-code="outsourceOnlyMoldCode" :revision="outsourceProgressRevision" />
         <view v-for="(group, groupIndex) in orderMoldGroups" :key="group.key" class="mold-report-card">
           <view class="mold-report-head" @tap="toggleMoldGroup(group.key)">
             <view class="mold-report-identity">
@@ -144,6 +147,7 @@
           </view>
 
           <view v-if="isMoldGroupExpanded(group.key)" :id="moldOrderListId(groupIndex)" class="mold-order-list">
+            <MoldOutsourceProgress v-if="orderFilter === 'all' && !orderMoldBusinessType" :mold-code="group.moldCode" :revision="outsourceProgressRevision" />
             <view v-for="item in visibleMoldOrderRows(group)" :key="item.key" class="mold-order-item">
               <view class="mold-order-top" @tap.stop.prevent="openDetail(item.raw)">
                 <view class="mold-order-index">{{ item.seq }}</view>
@@ -214,6 +218,9 @@
                 </view>
               </view>
 
+              <view v-if="outsourceDelayText(item.raw)" class="planning-notice">{{ outsourceDelayText(item.raw) }}</view>
+              <view v-if="Number(item.raw.reschedule_count) > 0" class="planning-notice" @tap.stop="openDetail(item.raw)">排程变更 {{ item.raw.reschedule_count }} 次 · 查看记录</view>
+              <view v-if="item.raw.alternate_resource_id" class="planning-notice" @tap.stop="openDetail(item.raw)">换台建议：{{ item.raw.alternate_resource_name || item.raw.alternate_resource_id }} · 查看详情</view>
               <view class="mold-order-actions">
                 <button class="table-action-btn info" hover-class="none" @tap.stop.prevent="openDetail(item.raw)">详情</button>
                 <button
@@ -321,18 +328,19 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="detailPopupRef" type="bottom" background-color="#fff">
+    <uni-popup ref="detailPopupRef" type="bottom" background-color="#fff" :is-mask-click="!planningBusy">
       <view class="detail-sheet">
         <view class="sheet-head">
           <view class="sheet-title">工单详情</view>
           <uni-icons type="closeempty" size="22" color="#64748b" @tap="closeDetail" />
         </view>
-        <view v-if="detailRecord" class="detail-body">
+        <scroll-view v-if="detailRecord" class="detail-body" scroll-y>
+          <OperationPlanning :key="detailRecord.reference" :operation="detailRecord" @busy="planningBusy = $event" @changed="handlePlanningChanged" />
           <view v-for="row in detailRows" :key="row.label" class="detail-row">
             <text class="detail-label">{{ row.label }}</text>
             <text class="detail-value">{{ row.value }}</text>
           </view>
-        </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -550,7 +558,11 @@
 
 <script>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import { onHide, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app'
+import OperationPlanning from '../components/OperationPlanning.vue'
+import AlternateResourceScan from '../components/AlternateResourceScan.vue'
+import MoldOutsourceProgress from '../components/MoldOutsourceProgress.vue'
+import { outsourceDelayText } from '../utils/operationPlanning'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { schedulingWorkbenchApi } from '../api/scheduling/workbench'
 import { authGuard } from '../router/guard'
@@ -905,7 +917,11 @@ function normalizeMoldRows(data) {
 }
 
 export default {
+  components: { OperationPlanning, AlternateResourceScan, MoldOutsourceProgress },
   setup() {
+    const alternateScanRef = ref(null)
+    const planningActive = ref(false)
+    const planningBusy = ref(false)
     const toast = useToast({ icon: 'none' })
     const pagingRef = ref(null)
     const moldOrderPageJumpPopupRef = ref(null)
@@ -915,6 +931,7 @@ export default {
     const outsourcePopupRef = ref(null)
     const outsourceBatchPopupRef = ref(null)
     const orderList = ref([])
+    const outsourceProgressRevision = ref(0)
     const overview = ref({ process_cards: {} })
     const totalCount = ref(0)
     const totalMoldCount = ref(0)
@@ -926,6 +943,10 @@ export default {
     const orderFilter = ref('all')
     const orderSearchText = ref('')
     const orderMoldBusinessType = ref('')
+    const outsourceOnlyMoldCode = computed(() => {
+      const mold = orderSearchText.value.trim().toUpperCase()
+      return orderFilter.value === 'all' && !orderMoldBusinessType.value && /^[A-Z]\d{4,}[-_][A-Z0-9]+$/.test(mold) ? mold : ''
+    })
     const expandedMoldGroupKeys = ref([])
     const showAllProcess = ref(false)
     const detailRecord = ref(null)
@@ -1583,7 +1604,7 @@ export default {
             ? Math.max(0, rawMoldTotal)
             : rows.length
       currentPage.value = resolveOrderPage(data?.page || fallbackPage, totalMoldCount.value)
-      if (updateList) orderList.value = rows
+      if (updateList) { orderList.value = rows; outsourceProgressRevision.value++ }
       return rows
     }
 
@@ -1714,6 +1735,7 @@ export default {
     }
 
     async function refreshCurrentList({ preserveScroll = true } = {}) {
+      alternateScanRef.value?.refresh()
       const scrollTop = preserveScroll ? pagingScrollTop.value : 0
       listLoading.value = true
       try {
@@ -1845,7 +1867,16 @@ export default {
     }
 
     function closeDetail() {
+      if (planningBusy.value) return
       detailPopupRef.value?.close()
+    }
+
+    async function handlePlanningChanged() {
+      detailPopupRef.value?.close()
+      detailRecord.value = null
+      planningBusy.value = false
+      toast.showSuccessToast('排产调整已完成')
+      await refreshCurrentList()
     }
 
     function openOutsource(record = {}) {
@@ -2134,9 +2165,13 @@ export default {
     onMounted(start)
 
     onShow(() => {
+      planningActive.value = true
       if (initialized) refreshCurrentList()
       else start()
     })
+
+    onHide(() => { planningActive.value = false })
+    onUnload(() => { planningActive.value = false })
 
     onPullDownRefresh(async () => {
       reload()
@@ -2144,6 +2179,11 @@ export default {
     })
 
     return {
+      alternateScanRef,
+      planningActive,
+      planningBusy,
+      handlePlanningChanged,
+      outsourceDelayText,
       pagingRef,
       moldOrderPageJumpPopupRef,
       detailPopupRef,
@@ -2164,6 +2204,8 @@ export default {
       timeRange,
       rangeOptions,
       orderFilter,
+      outsourceOnlyMoldCode,
+      outsourceProgressRevision,
       orderTabs,
       orderSearchText,
       orderMoldBusinessType,
@@ -3506,6 +3548,19 @@ export default {
 
 .detail-body {
   margin-top: 20rpx;
+  height: 58vh;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
+}
+
+.planning-notice {
+  margin-top: 12rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 10rpx;
+  color: #92400e;
+  background: #fffbeb;
+  font-size: 23rpx;
+  line-height: 1.5;
 }
 
 .detail-row {

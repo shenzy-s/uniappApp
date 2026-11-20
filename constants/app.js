@@ -1,5 +1,5 @@
 // Change only this value when switching the backend used by H5, WeChat, Android and iOS.
-export const ACTIVE_ENV = 'test'
+export const ACTIVE_ENV = 'production'
 
 const ENV_CONFIG = Object.freeze({
   // 本地开发环境：指向运行 management-system 后端的开发机局域网 IP（ERP 9099）。
@@ -28,20 +28,15 @@ const ENV_CONFIG = Object.freeze({
   production: Object.freeze({
     protocol: 'https',
     host: 'www.2007rlj.com',
+    // 正式 ERP 网站是 Docker 前端 https://www.2007rlj.com:8815。
+    // Nginx 只把 /prod-api 转到后端，并去掉这个前缀；8816 不进入这套容器。
     ports: Object.freeze({
-      erpApi: 8816,
+      erpApi: 8815,
       caigouApi: 8818,
       erpWeb: 8815,
       agentWeb: 8817
     }),
-    fallback: Object.freeze({
-      protocol: 'http',
-      host: '192.168.10.110',
-      ports: Object.freeze({
-        erpApi: 9099,
-        caigouApi: 19080
-      })
-    }),
+    erpApiBasePath: '/prod-api',
     services: Object.freeze({
       pressCollectionApi: Object.freeze({
         protocol: 'https',
@@ -59,14 +54,17 @@ if (!activeConfig) {
   throw new Error(`Unknown app environment: ${ACTIVE_ENV}`)
 }
 
-function createServiceUrl(port, config = activeConfig) {
-  return port ? `${config.protocol}://${config.host}:${port}` : ''
+function createServiceUrl(port, config = activeConfig, basePath = '') {
+  if (!port) return ''
+  const suffix = String(basePath || '').trim().replace(/\/+$/, '')
+  const path = suffix ? (suffix.startsWith('/') ? suffix : `/${suffix}`) : ''
+  return `${config.protocol}://${config.host}:${port}${path}`
 }
 
 function createServiceEndpoints(config) {
   const configs = [config, config.fallback].filter(Boolean)
   return {
-    erp: configs.map((item) => createServiceUrl(item.ports.erpApi, item)).filter(Boolean),
+    erp: configs.map((item) => createServiceUrl(item.ports.erpApi, item, item.erpApiBasePath)).filter(Boolean),
     agent: configs.map((item) => createServiceUrl(item.ports.caigouApi, item)).filter(Boolean)
   }
 }

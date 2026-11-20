@@ -8,7 +8,7 @@
           <view class="burger-line"></view>
         </view>
       </view>
-      <view class="nav-title">{{ navTitle }}</view>
+      <ExpandableText class="nav-title" :value="navTitle" />
       <view class="nav-actions" aria-hidden="true"></view>
     </view>
 
@@ -43,11 +43,12 @@
         <view v-if="settlementDetailPeriod" class="detail-period">{{ settlementDetailPeriod }}</view>
         <scroll-view class="detail-table-wrap" scroll-x>
           <view class="detail-table">
-            <view class="detail-row detail-row-head"><text>产线</text><text>姓名</text><text>角色</text><text>签到时间</text><text>签退时间</text><text>默认系数</text><text>出勤系数</text><text>完工数量</text><text>计件工资</text><text>结算时间</text><text>结算人</text></view>
-            <view v-for="(row, index) in settlementDetailRows" :key="row.person_id + '-' + row.line_id + '-' + index" class="detail-row"><text>{{ settlementLineLabel(row) }}</text><text>{{ settlementPersonLabel(row) }}</text><text>{{ settlementRoleLabel(row.role) }}</text><text>{{ formatNoticeTime(row.check_in_at) }}</text><text>{{ formatNoticeTime(row.check_out_at) }}</text><text>{{ Number(row.default_coefficient ?? 1).toFixed(1) }}</text><text>{{ Number(row.coefficient || 0).toFixed(1) }}</text><text>{{ row.output_quantity ?? 0 }}</text><text>{{ Number(row.calculated_amount || 0).toFixed(2) }}</text><text>{{ formatNoticeTime(row.finalizes_at || (selectedSettlement && selectedSettlement.finalizes_at)) }}</text><text>{{ settlementMethodLabel(row) }}</text></view>
+            <view class="detail-row detail-row-head"><text>产线</text><text>姓名</text><text>签到时间</text><text>签退时间</text><text>默认系数</text><text>出勤系数</text><text>完工数量</text><text>计件工资</text><text>结算时间</text><text>结算人</text></view>
+            <view v-for="(row, index) in settlementDetailRows" :key="row.person_id + '-' + row.line_id + '-' + index" class="detail-row"><text>{{ settlementLineLabel(row) }}</text><text>{{ settlementPersonLabel(row) }}</text><text>{{ formatNoticeTime(row.check_in_at) }}</text><text>{{ formatNoticeTime(row.check_out_at) }}</text><text>{{ Number(row.default_coefficient ?? 1).toFixed(1) }}</text><text>{{ Number(row.coefficient || 0).toFixed(1) }}</text><text>{{ row.output_quantity ?? 0 }}</text><text>{{ Number(row.calculated_amount || 0).toFixed(2) }}</text><text>{{ formatNoticeTime(row.finalizes_at || (selectedSettlement && selectedSettlement.finalizes_at)) }}</text><text>{{ settlementMethodLabel(row) }}</text></view>
             <view v-if="!settlementDetailRows.length" class="detail-empty">暂无员工工资分配记录</view>
           </view>
         </scroll-view>
+        <view v-if="settlementExceptionReports.length" class="detail-exceptions"><view class="detail-exception-title">异常上报</view><view v-for="item in settlementExceptionReports" :key="item.id" class="detail-exception-item">{{ item.remark || '未填写异常上报内容' }}</view></view>
       </view>
     </view>
 
@@ -178,7 +179,9 @@ import {
   getBackendAttendanceReport,
   getBackendRecentShiftSettlementNotifications,
   getBackendPayrollReport,
+  getBackendExceptionReports,
   checkInToBackend,
+  checkOutFromBackend,
   getTransferWorkstations,
   switchBackendAttendanceLine,
   transferToWorkstation,
@@ -195,6 +198,7 @@ import {
 } from '../../utils/shiftProfitLoss'
 import MessageItem from '../../components/MessageItem.vue'
 import DrawerHistory from '../../components/DrawerHistory.vue'
+import ExpandableText from '../../components/ExpandableText.vue'
 import LineCheckinPicker from '../../components/LineCheckinPicker.vue'
 
 const statusBarHeight = ref(0)
@@ -208,6 +212,7 @@ const settlementDetailsVisible = ref(false)
 const settlementDetailLoading = ref(false)
 const selectedSettlement = ref(null)
 const settlementDetailRows = ref([])
+const settlementExceptionReports = ref([])
 const lineCheckinVisible = ref(false)
 const lineCheckinSelected = ref('')
 const lineCheckinLoading = ref(false)
@@ -305,7 +310,8 @@ const queryTabs = computed(() => {
     ...attendanceTabs.filter((item) => !configuredIds.has(item.id)),
     ...(!configuredIds.has('adjustment_order') ? [{ id: 'adjustment_order', label: '调整单', prompt: '' }] : []),
     ...(!configuredIds.has('shift_profit_loss') ? [{ id: 'shift_profit_loss', label: '班次盈亏', prompt: '' }] : []),
-    ...configured,
+    { id: 'exception_reports', label: '异常上报', prompt: '打开异常上报。' },
+    ...configured.filter((item) => item.id !== 'exception_reports'),
     { id: 'more', label: '更多', prompt: '' }
   ]
 })
@@ -634,9 +640,11 @@ async function openSettlementDetails(notice) {
   showSettlementList.value = false
   settlementDetailLoading.value = true
   settlementDetailRows.value = []
+  settlementExceptionReports.value = []
   try {
-    const report = await getBackendPayrollReport({ scope: 'day', workDate: notice.work_date, shiftId: notice.shift_id })
+    const [report, exceptions] = await Promise.all([getBackendPayrollReport({ scope: 'day', workDate: notice.work_date, shiftId: notice.shift_id }), getBackendExceptionReports(notice.work_date, 'reported').catch(() => [])])
     settlementDetailRows.value = report && Array.isArray(report.rows) ? report.rows : []
+    settlementExceptionReports.value = Array.isArray(exceptions) ? exceptions : []
   } catch (error) {
     uni.showToast({ title: error.message || '班次结算详情加载失败', icon: 'none' })
   } finally {
@@ -828,6 +836,14 @@ function isDirectCheckinRequest(text) {
   return /^(?:我)?(?:要|想|来)?(?:上班)?(?:签到|打卡)$/.test(normalized)
 }
 
+function isDirectCheckoutRequest(text) {
+  const normalized = String(text || '').trim().replace(/[\s，。！？、,.!?]/g, '')
+  if (!normalized || /(查询|记录|状态|历史|为什么|原因|规则|如何|怎么|怎样|能否|是否可以)/.test(normalized)) {
+    return false
+  }
+  return /^(?:我)?(?:要|想|现在|立即|帮我|请帮我|进行|办理)?(?:下班)?(?:签退|退勤|打下班卡)$/.test(normalized)
+}
+
 function parseDirectLineSwitchRequest(text) {
   const normalized = String(text || '').trim().toUpperCase().replace(/[\s，。！？、,.!?]/g, '')
   if (!normalized || /(查询|记录|历史|为什么|原因|规则|如何|怎么|怎样|能否|是否可以)/.test(normalized)) return null
@@ -840,6 +856,17 @@ function parseDirectLineSwitchRequest(text) {
 
 function openLineCheckinPicker(mode = 'checkin') {
   if (lineCheckinLoading.value) return
+  const optionalLineRole = currentUser.value && ['admin', 'manager', 'planner', 'system_admin'].includes(currentUser.value.role)
+  if (mode !== 'switch' && optionalLineRole && !currentUser.value.line) {
+    lineSelectionMode.value = 'checkin'
+    void confirmLineCheckin('')
+    return
+  }
+  if (mode !== 'switch' && currentUser.value && currentUser.value.line === '\u5168\u90e8\u4ea7\u7ebf') {
+    lineSelectionMode.value = 'checkin'
+    void confirmLineCheckin('')
+    return
+  }
   lineSelectionMode.value = mode === 'switch' ? 'switch' : 'checkin'
   lineCheckinSelected.value = ''
   lineCheckinCompleted.value = false
@@ -855,14 +882,16 @@ function closeLineCheckin() {
 async function confirmLineCheckin(lineCode) {
   if (lineCheckinLoading.value) return
   const selected = String(lineCode || '').trim().toUpperCase()
-  if (!selected) return
+  const optionalLineRole = currentUser.value && ['admin', 'manager', 'planner', 'system_admin'].includes(currentUser.value.role)
+  const allLinesProfile = currentUser.value && currentUser.value.line === '\u5168\u90e8\u4ea7\u7ebf'
+  if (!selected && !allLinesProfile && !(lineSelectionMode.value !== 'switch' && optionalLineRole && !currentUser.value?.line)) return
   lineCheckinSelected.value = selected
   lineCheckinLoading.value = true
   try {
     const location = await requestAgentLocation()
     const result = lineSelectionMode.value === 'switch'
       ? await switchBackendAttendanceLine(selected, location)
-      : await checkInToBackend(location, selected)
+      : await checkInToBackend(location, allLinesProfile ? '' : selected)
     if (currentUser.value && currentUser.value.role === 'employee') {
       syncCurrentWorkLine(
         result && result.line_id != null
@@ -1494,6 +1523,12 @@ async function send(preset, agentOptions = {}) {
   const text = promptText(preset) || promptText(inputText.value)
   if (!text) return
   const fixedReportRequest = agentOptions.fixedReport === true
+  const directCheckoutRequest = !agentOptions.resumeTaskId
+    && !agentOptions.confirmedAction
+    && isDirectCheckoutRequest(text)
+  if (directCheckoutRequest) {
+    closeLineCheckin()
+  }
   const lineSwitchRequest = isEmployee.value
     && !agentOptions.resumeTaskId
     && !agentOptions.confirmedAction
@@ -1545,6 +1580,21 @@ async function send(preset, agentOptions = {}) {
   scrollToBottom()
 
   try {
+    if (directCheckoutRequest) {
+      const attendance = await checkOutFromBackend(await requestAgentLocation())
+      const checkedOutAt = attendance && attendance.check_out_at
+        ? formatNoticeTime(attendance.check_out_at)
+        : ''
+      updateMessage(convId, aiId, {
+        status: 'done',
+        content: checkedOutAt ? `签退成功，签退时间：${checkedOutAt}` : '签退成功。',
+        backend: true
+      })
+      persist()
+      uni.showToast({ title: '签退成功', icon: 'success' })
+      void refreshAttendanceNotices()
+      return
+    }
     const shouldOpenProductReceipt = fixedReportRequest
       && !agentOptions.resumeTaskId
       && !agentOptions.confirmedAction
@@ -1766,6 +1816,22 @@ async function send(preset, agentOptions = {}) {
     const reply = await sendAgentMessage(requestText, taskOptions)
     await normalizeRangeProductionReply(reply, requestText)
     await hydrateInlineReportAction(reply, requestText)
+    if (reply.shiftSettlementReport) {
+      const settlementDate = reply.shiftSettlementReport.work_date || reply.shiftSettlementReport.start_date
+      if (settlementDate) {
+        const currentReport = await getBackendPayrollReport({ scope: 'day', workDate: settlementDate }).catch(() => null)
+        if (currentReport) {
+          reply.payrollReport = currentReport
+          reply.shiftSettlementReport = null
+        }
+      }
+    }
+    for (const report of [reply.payrollReport, reply.shiftSettlementReport]) {
+      if (!report) continue
+      const reportDate = report.work_date || report.shifts?.[0]?.work_date || report.rows?.[0]?.work_date
+      if (!reportDate) continue
+      report.exception_report_entries = await getBackendExceptionReports(reportDate, 'reported').catch(() => [])
+    }
     if (currentConversation && reply.conversationId) currentConversation.backendConversationId = reply.conversationId
     // The realtime callback can receive the task id before the final response.
     // Keep that id when the response omits it so confirmation can resume the
@@ -1834,9 +1900,9 @@ function handleUiAction(action) {
   if (!action || !action.name) return
   if (action.name === 'open_report_dialogs') return
   const tab = action.arguments && (action.arguments.tab || action.arguments.page)
-  // 班次盈亏是对话内报表，不跳转到独立页面。
+  // 报表页签统一打开独立页面，避免在聊天消息中嵌入表格。
   if (tab === 'shift_profit_loss' || tab === 'shift-profit-loss') {
-    sendFixedPrompt('查看今天的班次盈亏', 'ui_action', 'shift_profit_loss')
+    uni.navigateTo({ url: '/agent/pages/shift-profit-loss/shift-profit-loss' })
     return
   }
   const managementPages = {
@@ -1852,6 +1918,8 @@ function handleUiAction(action) {
     'product-receipt': '/agent/pages/product-receipts/product-receipts',
     'payroll-rules': '/agent/pages/wage-settings/wage-settings',
     'defects': '/agent/pages/defects/defects',
+    'exception-reports': '/agent/pages/exception-reports/exception-reports',
+    'exception_reports': '/agent/pages/exception-reports/exception-reports',
     'warehouse-receipts': '/agent/pages/warehouse-receipts/warehouse-receipts',
     'shift-settlement': '/agent/pages/shift-settlement/shift-settlement',
     'feedback': '/agent/pages/feedback/feedback',
@@ -1919,8 +1987,15 @@ function onTabTap(tabId, tabPrompt, i) {
   activeTab.value = i
   const id = typeof tabId === 'string' || typeof tabId === 'number' ? String(tabId) : ''
   const prompt = promptText(tabPrompt)
+  if (id !== 'attendance_check_in' && id !== 'attendance_switch_line') {
+    closeLineCheckin()
+  }
   if (id === 'attendance_check_in') {
     openLineCheckinPicker()
+    return
+  }
+  if (id === 'attendance_check_out') {
+    send(prompt || '签退')
     return
   }
   if (id === 'attendance_switch_line') {
@@ -1935,16 +2010,16 @@ function onTabTap(tabId, tabPrompt, i) {
     uni.navigateTo({ url: '/agent/pages/adjustment-order/adjustment-order' })
     return
   }
-  if (id === 'shift_profit_loss') {
-    sendFixedPrompt(prompt || '查看今天的班次盈亏', 'chat_tab', id)
+  if (id === 'shift_profit_loss' || id === 'shift-profit-loss') {
+    uni.navigateTo({ url: '/agent/pages/shift-profit-loss/shift-profit-loss' })
     return
   }
-  if (id === 'defects') {
-    sendFixedPrompt(
-      prompt || '查询今天加工不良品和来件不良品，分别用表格显示明细和汇总。',
-      'chat_tab',
-      id
-    )
+  if (id === 'exception_reports' || id === 'exception-reports') {
+    uni.navigateTo({ url: '/agent/pages/exception-reports/exception-reports' })
+    return
+  }
+  if (id === 'defects' || id === 'defect-report') {
+    uni.navigateTo({ url: '/agent/pages/defects/defects' })
     return
   }
   if (['defect_incoming', 'defect_processing', 'defect_write_off'].includes(id)) {
@@ -2213,10 +2288,11 @@ function stopRecord() {
 .detail-sub { display: block; margin-top: 5rpx; color: #8b949e; font-size: 20rpx; font-weight: 400; }
 .detail-period { margin-top: 14rpx; color: #56616f; font-size: 21rpx; line-height: 1.5; }
 .detail-table-wrap { width: 100%; max-height: 62vh; margin-top: 18rpx; border: 1rpx solid #e7eaee; border-radius: 8rpx; }
-.detail-table { min-width: 1770rpx; }
-.detail-row { display: grid; grid-template-columns: 110rpx 220rpx 110rpx 190rpx 190rpx 110rpx 110rpx 120rpx 140rpx 190rpx 140rpx; min-height: 68rpx; border-bottom: 1rpx solid #edf0f2; }
+.detail-table { min-width: 1660rpx; }
+.detail-row { display: grid; grid-template-columns: 110rpx 220rpx 190rpx 190rpx 110rpx 110rpx 120rpx 140rpx 190rpx 140rpx; min-height: 68rpx; border-bottom: 1rpx solid #edf0f2; }
 .detail-row text { display: flex; align-items: center; min-width: 0; padding: 10rpx; box-sizing: border-box; color: #4e5969; font-size: 19rpx; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
 .detail-row-head text { background: #f6f7f9; color: #1f2937; font-weight: 600; }
+.detail-exceptions{margin-top:16rpx;padding:16rpx;border-radius:8rpx;background:#fff7e6;color:#7a4d13}.detail-exception-title{margin-bottom:8rpx;font-size:23rpx;font-weight:700}.detail-exception-item{padding:5rpx 0;font-size:20rpx;line-height:1.5;overflow-wrap:anywhere;word-break:break-word}
 
 .scan-icon {
   width: 42rpx;

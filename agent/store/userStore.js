@@ -40,6 +40,8 @@ function normalizeLineCode(value) {
   if (code === 'L1') return 'A'
   if (code === 'L2') return 'B'
   if (code === 'L3') return 'C'
+  if (['ALL', 'ALL_LINES', '\u5168\u90e8\u4ea7\u7ebf'].includes(code)) return '\u5168\u90e8\u4ea7\u7ebf'
+  if (code.endsWith('\u4ea7\u7ebf')) return code.slice(0, -2)
   return code
 }
 
@@ -278,9 +280,12 @@ export function setBackendUser(person) {
     user = { id: 'backend_' + person.id, account, password: '', createdAt: Date.now() }
     userState.users.push(user)
   }
-  const employeeLine = person.line_code != null
-    ? normalizeLineCode(person.line_code)
+  const employeeLine = person.line_name != null
+    ? normalizeLineCode(person.line_name)
+    : (person.line_code != null
+      ? normalizeLineCode(person.line_code)
     : (Number(user.lineId) === Number(person.line_id) ? (user.line || '') : '')
+    )
   const employeeWorkstationName = person.workstation_name != null
     ? person.workstation_name
     : (Number(user.workstationId) === Number(person.default_workstation_id) ? (user.workstationName || '') : '')
@@ -293,8 +298,8 @@ export function setBackendUser(person) {
     role,
     status,
     phone: person.phone || '',
-    line: role === 'employee' ? employeeLine : '',
-    lineId: role === 'employee' ? (person.line_id || null) : null,
+    line: ['employee', 'manager', 'planner', 'admin'].includes(role) ? employeeLine : '',
+    lineId: ['employee', 'manager', 'planner', 'admin'].includes(role) ? (person.line_id || null) : null,
     workstationId: role === 'employee' ? (person.default_workstation_id || null) : null,
     workstationCode: role === 'employee' ? employeeWorkstationCode : '',
     workstationName: role === 'employee' ? employeeWorkstationName : '',
@@ -327,7 +332,7 @@ export function syncCurrentWorkAssignment(workstation, startedAt = null) {
 export function syncCurrentWorkLine(line) {
   const user = getCurrentUser()
   if (!user) return { ok: false, msg: '请先登录' }
-  if (user.role !== 'employee') return { ok: false, msg: '只有员工账号可以选择签到产线' }
+  if (!['employee', 'manager', 'planner', 'admin'].includes(user.role)) return { ok: false, msg: '当前账号不能选择签到产线' }
   const source = typeof line === 'string' ? line : (line && (line.code || line.line_code || line.name))
   const code = normalizeLineCode(source)
   if (!code) return { ok: false, msg: '产线信息不完整' }

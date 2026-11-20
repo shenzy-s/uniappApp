@@ -25,15 +25,15 @@
 
     <view class="summary">
       <view class="summary-item">
-        <view class="summary-value">{{ report.total_people_count || 0 }}</view>
+        <ExpandableText class="summary-value" :value="report.total_people_count || 0" />
         <view class="summary-label">计薪人员</view>
       </view>
       <view class="summary-item">
-        <view class="summary-value">{{ report.total_output_quantity || 0 }}</view>
+        <ExpandableText class="summary-value" :value="report.total_output_quantity || 0" />
         <view class="summary-label">总产量</view>
       </view>
       <view class="summary-item amount">
-        <view class="summary-value">{{ money(report.total_calculated_amount) }}</view>
+        <ExpandableText class="summary-value" :value="money(report.total_calculated_amount)" />
         <view class="summary-label">工资合计（元）</view>
       </view>
     </view>
@@ -42,7 +42,7 @@
       <view class="section-title">产线工资汇总</view>
       <view v-for="line in report.line_summaries || []" :key="line.line_id" class="shift-row">
         <view>
-          <view class="row-title">{{ line.line_name || line.line_code }}</view>
+          <ExpandableText class="row-title" :value="line.line_name || line.line_code" />
           <view class="row-meta">件数 {{ line.output_quantity || 0 }} · {{ line.allocation_count || 0 }} 人</view>
         </view>
         <view class="money">{{ money(line.total_piece_amount) }}</view>
@@ -54,7 +54,7 @@
       <view v-if="!(report.shifts || []).length" class="empty">暂无班次结算数据</view>
       <view v-for="shift in report.shifts || []" :key="shift.shift_id" class="shift-row">
         <view>
-          <view class="row-title">{{ shift.shift_name }}</view>
+          <ExpandableText class="row-title" :value="shift.shift_name" />
           <view class="row-meta">产量 {{ shift.output_quantity || 0 }} · {{ shift.allocation_count || 0 }} 人</view>
         </view>
         <view class="money">{{ money(shift.total_piece_amount) }}</view>
@@ -67,7 +67,7 @@
       <view v-else-if="!(report.rows || []).length" class="empty">暂无工资明细</view>
       <view v-for="row in report.rows || []" :key="row.shift_id + '-' + row.person_id + '-' + (row.line_id || '')" class="person-row">
         <view class="person-main">
-          <view class="row-title">{{ row.person_name }}</view>
+          <ExpandableText class="row-title" :value="row.person_name" />
           <view class="row-meta">{{ row.line_name || row.line_code || '未分配产线' }} · {{ row.shift_name }}</view>
           <view class="row-meta">产量 {{ row.output_quantity || 0 }} · 系数 {{ decimal(row.coefficient) }}</view>
         </view>
@@ -80,6 +80,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import ExpandableText from '../../components/ExpandableText.vue'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { downloadBackendReport, getBackendBootstrap, getBackendPayrollReport } from '../../api/agentback'
 

@@ -6,7 +6,7 @@ const pageSource = readFileSync(new URL("../components/dashboard-workbench/dashb
 
 test("dashboard workbench query failures do not show repeated error toasts on home", () => {
   assert.doesNotMatch(pageSource, /const\s+failed\s*=\s*\[workflowRes,\s*purchaseRes,\s*workOrderRes,\s*messageRes,\s*designOrderRes,\s*designRepairRes\]/, "partial workbench source failures should not trigger a toast branch");
-  assert.match(pageSource, /\}\s*catch\s*\(error\)\s*\{\s*updateDisplayRows\(\)\s*return\s*\}\s*finally/, "workbench request exceptions should update visible rows and skip error toasts");
+  assert.match(pageSource, /\}\s*catch\s*\(error\)\s*\{\s*(?:if \(workOrder(?:Bom)?Status\.value === 'loading'\) workOrder(?:Bom)?Status\.value = 'error'\s*)*updateDisplayRows\(\)\s*return\s*\}\s*finally/, "workbench request exceptions should mark cards unavailable, update visible rows and skip error toasts");
   assert.doesNotMatch(pageSource, /toast\.showErrorToast\(error\?\.message\s*\|\|\s*'工作台接口请求失败'\)/, "workbench request exceptions should not toast on timeout");
 });
 

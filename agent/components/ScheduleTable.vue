@@ -1,12 +1,12 @@
 <template>
   <scroll-view class="table-scroll" scroll-x scroll-y>
-    <view class="schedule-table" :class="{ 'planner-table': planner, 'manager-table': managerLayout, 'issued-plan-table': managerLayout && issuedPlanLayout, 'manager-pending-table': managerLayout && !showActions && selectable, 'receipt-table': showActualReceipt, 'with-order-numbers': showOrderNumbers }">
+    <view class="schedule-table" :class="{ 'planner-table': planner, 'manager-table': managerLayout, 'issued-plan-table': managerLayout && issuedPlanLayout, 'manager-pending-table': managerLayout && !showActions && selectable, 'receipt-table': showActualReceipt, 'with-order-numbers': showOrderNumbers, 'with-completion-status': showCompletionStatus }">
       <view class="schedule-tr head" :class="{ 'has-check': selectable, 'no-actions': !showActions }">
         <template v-if="planner">
           <text>编号</text><text>计划编号</text><text>产品编号</text><text>数量</text><text>领料数量</text><text>计划时间</text><text>订单完成时间</text><text>产线</text><text v-if="showActions">操作</text>
         </template>
         <template v-else-if="managerLayout && issuedPlanLayout">
-          <text>编号</text><text>计划编号</text><text>产品编号</text><text>计划数量</text><text>实际完成</text><text>计划完成时间</text><text>计划预估时间</text><text>产线</text><text v-if="showActions">操作</text><text v-if="showActualReceipt">计划已入库数量</text><text v-if="showOrderNumbers">订单编号</text><text v-if="showOrderNumbers">下达人员</text><text v-if="showOrderNumbers">下达时间</text>
+          <text>编号</text><text>计划编号</text><text>产品编号</text><text>计划数量</text><text>实际完成</text><text v-if="showCompletionStatus">状态</text><text>计划完成时间</text><text>计划预估时间</text><text>产线</text><text v-if="showActions">操作</text><text v-if="showActualReceipt">计划已入库数量</text><text v-if="showOrderNumbers">订单编号</text><text v-if="showOrderNumbers">下达人员</text><text v-if="showOrderNumbers">下达时间</text>
         </template>
         <template v-else-if="managerLayout">
           <text v-if="selectable" class="check-col"></text><text>编号</text><text>订单编号</text><text>产品编号</text><text>计划数量</text><text>已下达数量</text><text>下达数量</text><text>领料数量</text><text>实际完成</text><text>计划完成时间</text><text>产线</text><text v-if="showActions">操作</text><text v-if="showActualReceipt">计划已入库数量</text>
@@ -18,12 +18,12 @@
       <view v-for="(row, index) in rows" :key="row.id" class="schedule-tr" :class="{ 'has-check': selectable, 'no-actions': !showActions }">
         <template v-if="planner">
           <text>{{ index + 1 }}</text>
-          <text>{{ displayPlanNumber(row) }}</text>
-          <text>{{ row.product_code || '--' }}</text>
+          <ExpandableText :value="displayPlanNumber(row)" />
+          <ExpandableText :value="row.product_code" />
           <text>{{ row.planned_quantity || 0 }}</text>
           <text>{{ row.pick_quantity || 0 }}</text>
-          <text>{{ formatShortTime(row.planned_time) }}</text>
-          <text>{{ formatShortTime(row.planned_time) }}</text>
+          <ExpandableText :value="formatShortTime(row.planned_time)" />
+          <ExpandableText :value="formatShortTime(row.planned_time)" />
           <text>{{ row.line_code || 'A' }}</text>
           <view v-if="showActions" class="schedule-actions">
             <view v-if="row.status === 'issued'" class="action danger" @tap="$emit('cancel', row)">取消下达</view>
@@ -32,27 +32,32 @@
         </template>
         <template v-else-if="managerLayout && issuedPlanLayout">
           <text>{{ index + 1 }}</text>
-          <text>{{ displayPlanNumber(row) }}</text>
-          <text>{{ row.product_code || '--' }}</text>
+          <view class="plan-number-cell"><ExpandableText class="plan-number-value" :class="{ 'current-plan-number': row.is_current_plan }" :value="displayPlanNumber(row)" /></view>
+          <ExpandableText :value="row.product_code" />
           <text>{{ row.planned_quantity || 0 }}</text>
           <text>{{ row.actual_quantity || 0 }}</text>
-          <text>{{ formatDateOnly(row.planned_time) }}</text>
-          <text>{{ row.estimated_duration_text || '--' }}</text>
+          <view v-if="showCompletionStatus" class="completion-status-cell">
+            <text v-if="row.is_stopped" class="completion-status-stopped">已停止</text>
+            <picker v-else :range="completionStatusOptions" :value="completionStatusIndex(row)" @change="$emit('completion-status-change', row, $event)">
+              <view class="completion-status-value" :class="{ 'manual-completed': row.completion_status_highlight === 'yellow', 'manual-uncompleted': row.completion_status_highlight === 'green' }">{{ completionStatusOptions[completionStatusIndex(row)] }}</view>
+            </picker>
+          </view>
+          <ExpandableText :value="formatDateOnly(row.planned_time)" />
+          <ExpandableText :value="row.estimated_duration_text" />
           <text>{{ row.line_code || 'A' }}</text>
           <view v-if="showActions" class="schedule-actions">
             <view v-if="['issued', 'in_progress'].includes(row.status)" class="action" :class="{ disabled: !canCancel(row) }" @tap="requestCancel(row)">取消下达</view>
-            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action danger" :class="{ disabled: !canStop(row) }" @tap="requestStop(row)">计划停止</view>
           </view>
           <text v-if="showActualReceipt">{{ planReceivedQuantity(row) }}</text>
-          <text v-if="showOrderNumbers" class="order-numbers">{{ orderNumbersText(row) }}</text>
-          <text v-if="showOrderNumbers" class="order-numbers">{{ listText(row.issued_by_names) }}</text>
-          <text v-if="showOrderNumbers" class="order-numbers">{{ listText(row.issued_at_times) }}</text>
+          <ExpandableText v-if="showOrderNumbers" class="order-numbers" :value="orderNumbersText(row)" />
+          <ExpandableText v-if="showOrderNumbers" class="order-numbers" :value="listText(row.issued_by_names)" />
+          <ExpandableText v-if="showOrderNumbers" class="order-numbers" :value="listText(row.issued_at_times)" />
         </template>
         <template v-else-if="managerLayout">
           <view v-if="selectable" class="check-col checkbox" :class="{ checked: selectedIds.includes(row.id) }" @tap="$emit('toggle-select', row)">{{ selectedIds.includes(row.id) ? '✓' : '' }}</view>
           <text>{{ index + 1 }}</text>
-          <text>{{ displayManagerOrderNo(row) }}</text>
-          <text>{{ row.product_code || '--' }}</text>
+          <ExpandableText :value="displayManagerOrderNo(row)" />
+          <ExpandableText :value="row.product_code" />
           <text>{{ row.planned_quantity || 0 }}</text>
           <text>{{ row.issued_quantity || 0 }}</text>
           <input v-if="dispatchable" class="dispatch-input" type="number" :max="row.remaining_quantity || 0" :value="row._dispatchQuantity || ''" placeholder="填写" @input="$emit('change-quantity', row, $event)" />
@@ -60,35 +65,33 @@
           <text>{{ row.pick_quantity || 0 }}</text>
           <text>{{ row.actual_quantity || 0 }}</text>
           <view v-if="editableTime && ['issued', 'in_progress'].includes(row.status)" class="schedule-time-picker"><picker mode="date" :value="planDate(row)" @change="$emit('time-change', row, 'date', $event)"><text class="schedule-date">{{ planDate(row) }}</text></picker><picker mode="time" :value="planTime(row)" @change="$emit('time-change', row, 'time', $event)"><text class="schedule-clock">{{ planTime(row) }}</text></picker></view>
-          <text v-else>{{ formatShortTime(row.planned_time) }}</text>
+          <ExpandableText v-else :value="formatShortTime(row.planned_time)" />
           <view v-if="editableLine && lineActionSheet" class="line-select" @tap="chooseLine(row)"><text class="line-choice-text">{{ row.line_code || 'A' }}</text><text class="line-chevron">⌄</text></view>
           <picker v-else-if="editableLine" :range="lineOptions" :value="lineOptions.indexOf(row.line_code || 'A') < 0 ? 0 : lineOptions.indexOf(row.line_code || 'A')" @change="$emit('line-change', row, $event)"><view class="line-edit">{{ row.line_code || 'A' }}产线⌄</view></picker>
           <text v-else>{{ row.line_code || 'A' }}</text>
           <view v-if="showActions" class="schedule-actions">
             <view v-if="dispatchable && (row.remaining_quantity || 0) > 0" class="action" @tap="$emit('issue', row)">下达计划</view>
             <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action" @tap="$emit('cancel', row)">取消下达</view>
-            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action danger" @tap="$emit('stop', row)">计划停止</view>
           </view>
           <text v-if="showActualReceipt">{{ planReceivedQuantity(row) }}</text>
         </template>
         <template v-else>
           <view v-if="selectable" class="check-col checkbox" :class="{ checked: selectedIds.includes(row.id) }" @tap="$emit('toggle-select', row)">{{ selectedIds.includes(row.id) ? '✓' : '' }}</view>
           <text>{{ index + 1 }}</text>
-          <text>{{ row.plan_no || '--' }}</text>
-          <text>{{ row.product_code || '--' }}</text>
+          <ExpandableText :value="row.plan_no" />
+          <ExpandableText :value="row.product_code" />
           <text>{{ row.pick_quantity || 0 }}</text>
           <text>{{ row.planned_quantity || 0 }}</text>
           <text>{{ row.issued_quantity || 0 }}</text>
           <input v-if="dispatchable" class="dispatch-input" type="number" :max="row.remaining_quantity || 0" :value="row._dispatchQuantity || ''" placeholder="填写" @input="$emit('change-quantity', row, $event)" />
           <text v-else>{{ dispatchQuantity(row) }}</text>
           <text>{{ row.actual_quantity || 0 }}</text>
-          <text>{{ formatTime(row.planned_time) }}</text>
+          <ExpandableText :value="formatTime(row.planned_time)" />
           <picker v-if="editableLine" :range="lineOptions" :value="lineOptions.indexOf(row.line_code || 'A') < 0 ? 0 : lineOptions.indexOf(row.line_code || 'A')" @change="$emit('line-change', row, $event)"><view class="line-edit">{{ row.line_code || 'A' }}产线⌄</view></picker>
           <text v-else>{{ row.line_code || 'A' }}</text>
           <view v-if="showActions" class="schedule-actions">
             <view v-if="dispatchable && (row.remaining_quantity || 0) > 0" class="action" @tap="$emit('issue', row)">下达计划</view>
             <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action" @tap="$emit('cancel', row)">取消</view>
-            <view v-if="manager && ['issued', 'in_progress'].includes(row.status)" class="action danger" @tap="$emit('stop', row)">停止</view>
           </view>
           <text v-if="showActualReceipt">{{ planReceivedQuantity(row) }}</text>
         </template>
@@ -99,7 +102,10 @@
 </template>
 
 <script>
+import ExpandableText from './ExpandableText.vue'
+
 export default {
+  components: { ExpandableText },
   props: {
     rows: { type: Array, default: () => [] },
     planner: Boolean,
@@ -115,13 +121,17 @@ export default {
     selectable: Boolean,
     selectedIds: { type: Array, default: () => [] },
     showActualReceipt: Boolean,
-    showOrderNumbers: Boolean
+    showOrderNumbers: Boolean,
+    showCompletionStatus: Boolean
   },
-  emits: ['issue', 'confirm', 'change-quantity', 'cancel', 'stop', 'toggle-select', 'line-change', 'time-change'],
+  emits: ['issue', 'confirm', 'change-quantity', 'cancel', 'toggle-select', 'line-change', 'time-change', 'completion-status-change'],
   data() {
-    return { lineOptions: ['A', 'B'] }
+    return { lineOptions: ['A', 'B'], completionStatusOptions: ['未完成', '完成'] }
   },
   methods: {
+    completionStatusIndex(row) {
+      return String(row && row.completion_status || '') === 'completed' ? 1 : 0
+    },
     formatTime(value) {
       // Search and history tables display date and minute only.
       return value ? String(value).replace('T', ' ').slice(0, 16) : '--'
@@ -152,22 +162,12 @@ export default {
     planReceivedQuantity(row) {
       return Number(row && (row.plan_received_quantity ?? row.actual_receipt_quantity) || 0)
     },
-    canStop(row) {
-      return this.planReceivedQuantity(row) > 0
-    },
     requestCancel(row) {
       if (!this.canCancel(row)) {
         uni.showToast({ title: '实际完成数量不为0，无法取消计划', icon: 'none' })
         return
       }
       this.$emit('cancel', row)
-    },
-    requestStop(row) {
-      if (!this.canStop(row)) {
-        uni.showToast({ title: '计划已入库数量为0，无法停止计划', icon: 'none' })
-        return
-      }
-      this.$emit('stop', row)
     },
     displayManagerOrderNo(row) {
       const value = String(row && row.plan_no || '').trim()
@@ -460,5 +460,23 @@ export default {
 .schedule-table.issued-plan-table.with-order-numbers .schedule-tr.no-actions {
   grid-template-columns: 64rpx 250rpx 220rpx 150rpx 150rpx 180rpx 180rpx 110rpx 130rpx 280rpx 180rpx 320rpx;
 }
+.schedule-table.issued-plan-table.with-order-numbers.with-completion-status { min-width: 2694rpx; }
+.schedule-table.issued-plan-table.with-order-numbers.with-completion-status .schedule-tr {
+  grid-template-columns: 64rpx 250rpx 220rpx 150rpx 150rpx 150rpx 180rpx 180rpx 110rpx 250rpx 130rpx 280rpx 180rpx 320rpx;
+}
+.schedule-table.issued-plan-table.with-order-numbers.with-completion-status .schedule-tr.no-actions {
+  grid-template-columns: 64rpx 250rpx 220rpx 150rpx 150rpx 150rpx 180rpx 180rpx 110rpx 130rpx 280rpx 180rpx 320rpx;
+}
+.completion-status-cell { display: flex !important; align-items: center; justify-content: center; min-width: 0; }
+.completion-status-cell picker { width: 100%; }
+.completion-status-value,
+.completion-status-stopped { display: inline-flex !important; align-items: center; justify-content: center; min-width: 104rpx; min-height: 48rpx !important; padding: 0 10rpx !important; border-radius: 8rpx; font-size: 22rpx !important; white-space: nowrap !important; }
+.completion-status-value { border: 1rpx solid #d9e2f0; background: #f7f9fc; color: #475467 !important; }
+.completion-status-value.manual-completed { border-color: #ffd666; background: #fff1b8; color: #8c5b00 !important; }
+.completion-status-value.manual-uncompleted { border-color: #95de64; background: #d9f7be; color: #237804 !important; }
+.completion-status-stopped { color: #cf1322 !important; background: #fff1f0; }
+.plan-number-cell { display: flex !important; align-items: center; justify-content: center; min-width: 0; }
+.plan-number-value { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 40rpx; padding: 3rpx 8rpx; box-sizing: border-box; border-radius: 8rpx; line-height: 32rpx; word-break: break-all; }
+.plan-number-value.current-plan-number { background: #fed7aa; color: #9a3412 !important; font-weight: 700; }
 .order-numbers{white-space:pre-line!important;line-height:1.6;text-align:center}
 </style>

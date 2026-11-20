@@ -1,3 +1,4 @@
+import { normalizeHandoffConfirmation, confirmFinishedInboundBatch } from '../../utils/handoffConfirmation'
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 
@@ -571,22 +572,16 @@ export const warehouseAiConversationApi = {
         method: 'POST',
         data: { stage: 'warehouse', taskIds, materialSelections }
       })
-      return success(data)
+      return normalizeHandoffConfirmation(data, taskIds)
     } catch (error) {
       return failure(error, '仓储二次确认失败')
     }
   },
 
   async confirmFinishedInboundTasks(inventoryIds = []) {
-    try {
-      const data = await caigouRequest({
-        url: '/api/finished-inbound/confirm',
-        method: 'POST',
-        data: { stage: 'warehouse', inventoryIds }
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '成品入库二次确认失败')
-    }
+    return confirmFinishedInboundBatch(id => caigouRequest({
+      url: '/api/finished-inbound/confirm', method: 'POST',
+      data: { stage: 'warehouse', inventoryIds: [id] }
+    }), inventoryIds)
   }
 }

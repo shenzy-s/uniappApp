@@ -7,8 +7,10 @@ const pageApi = readFileSync(new URL('../pages/production/api/scheduling/capacit
 const schedulingPageApi = readFileSync(new URL('../pages/scheduling/api/scheduling/capacityReserve.js', import.meta.url), 'utf8')
 const rootApi = readFileSync(new URL('../api/scheduling/capacityReserve.js', import.meta.url), 'utf8')
 
-test('WeChat mini program scheduling API uses localhost development backend', () => {
-  assert.match(constants, /\/\/ #ifdef MP-WEIXIN[\s\S]*resolvedBaseUrl = 'http:\/\/localhost:9099'[\s\S]*resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL \|\| resolvedBaseUrl[\s\S]*\/\/ #endif/)
+test('WeChat mini program scheduling API uses the explicitly selected production backend', () => {
+  assert.match(constants, /export const ACTIVE_ENV = 'production'/)
+  assert.match(constants, /export const SCHEDULING_API_URL = BASE_URL/)
+  assert.doesNotMatch(constants, /localhost:9099/)
 })
 
 test('capacity reserve policy sends empty category instead of undefined string', () => {

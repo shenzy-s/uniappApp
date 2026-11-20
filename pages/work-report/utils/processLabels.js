@@ -214,6 +214,32 @@ export function resolveSchedulingProcessLabel(processCode, operationName = '') {
     || rawProcessCode
 }
 
+// 二维码工艺代号串 → 临时工序行。
+// 后端尚无核算清单/正式工单路线时由报工工作台兜底显示；一旦返回正式路线即整体覆盖。
+// 行结构与 quick.vue::preScheduleOperationRow 对齐，但不携带 reference/processId，
+// 仅用于展示，不代表可提交的正式工序。
+export function buildQrRouteFallbackRows(raw) {
+  return parseRouteCodes(raw)
+    .filter((code) => code && code !== 'QC')
+    .map((code, index) => {
+      const label = formatSchedulingProcessLabel(code)
+      return {
+        reference: `qr:${code}:${index + 1}`,
+        processName: label,
+        processLabel: label,
+        processCode: code,
+        sequence: index + 1,
+        status: 'proposed',
+        reportedProgress: 0,
+        actualStart: null,
+        isOutsourced: false,
+        source: 'qr_route',
+        preSchedule: true,
+        qrFallback: true
+      }
+    })
+}
+
 // 把二维码/URL 里的工艺路线串解析成标准工序码数组。
 // 支持「S-Z-PTR-M-W/E-QC」「S,Z;M|WE」「1.Z 2.慢丝」等写法。
 export function parseRouteCodes(raw) {

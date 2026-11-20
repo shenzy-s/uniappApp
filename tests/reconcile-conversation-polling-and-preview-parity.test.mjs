@@ -10,7 +10,7 @@ const warehouse = read('pages/warehouse/aiConversation/index.vue')
 const finance = read('pages/finance/aiConversation/index.vue')
 const generalManager = read('pages/generalManager/aiConversation/index.vue')
 const supplier = read('pages/supplier/residentAiConversation/index.vue')
-const processorPanel = read('components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
+const processorPanel = read('pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 const polling = read('pages/purchase/utils/reconcileConversationPolling.js')
 const pollingModule = await import(`data:text/javascript;base64,${Buffer.from(polling).toString('base64')}`)
 

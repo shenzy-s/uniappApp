@@ -105,6 +105,14 @@ export const dashboardWorkbenchApi = {
     )
   },
 
+  workOrderBomOverview() {
+    return execute(
+      () => http.get('/production/workOrder/bom-overview'),
+      '加载工单缺料概览失败',
+      { data: {} }
+    )
+  },
+
   systemMessages(query = {}) {
     return execute(
       () => http.get('/system/message/list', cleanQuery(query)),

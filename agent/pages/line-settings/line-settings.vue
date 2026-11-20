@@ -144,7 +144,16 @@ function newStation(lineId) {
   return stationForms[lineId]
 }
 
-function stationsForLine(lineId) { return workstations.value.filter((station) => station.line_id === lineId) }
+function compareWorkstationCode(left, right) {
+  return String(left.code || '').localeCompare(String(right.code || ''), undefined, { numeric: true, sensitivity: 'base' })
+    || Number(left.id || 0) - Number(right.id || 0)
+}
+
+function stationsForLine(lineId) {
+  return workstations.value
+    .filter((station) => Number(station.line_id) === Number(lineId))
+    .sort(compareWorkstationCode)
+}
 
 async function createLine() {
   const form = lineForm.value

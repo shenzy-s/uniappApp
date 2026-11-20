@@ -20,7 +20,7 @@ test('采购人员待办提供无人接单重采继续填写入口', () => {
 })
 
 test('移动端重采工作表同步网页端完整处理流程', () => {
-  const component = read('components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue')
+  const component = read('pages/purchase/components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue')
   const api = read('api/purchase/manualDispatch.js')
 
   assert.match(api, /\/purchase\/manual-dispatch\/by-order\//)

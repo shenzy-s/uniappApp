@@ -53,8 +53,8 @@
       <view class="login-btn" @tap="doLogin">登 录</view>
 
       <view class="reg-row">
-        <text class="reg-text">还没有账号？</text>
         <text class="reg-link" @tap="goRegister">立即注册</text>
+        <text class="temp-login-link" @tap="openTemporaryAttendanceQr">临时登录</text>
       </view>
     </view>
   </view>
@@ -129,6 +129,10 @@ async function doLogin() {
 
 function goRegister() {
   uni.navigateTo({ url: '/agent/pages/register/register' })
+}
+
+function openTemporaryAttendanceQr() {
+  uni.navigateTo({ url: '/agent/pages/temporary-attendance/manager' })
 }
 
 function goMainLogin() {
@@ -309,17 +313,18 @@ function goMainLogin() {
 .reg-row {
   display: flex;
   justify-content: center;
+  gap: 36rpx;
   margin-top: 32rpx;
-}
-
-.reg-text {
-  font-size: 28rpx;
-  color: #8c8c8c;
 }
 
 .reg-link {
   font-size: 28rpx;
   color: #4d6bfe;
   font-weight: 600;
+}
+
+.temp-login-link {
+  font-size: 28rpx;
+  color: #667085;
 }
 </style>

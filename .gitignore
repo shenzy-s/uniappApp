@@ -11,3 +11,6 @@ scripts/dev-cors-proxy.log
 tmp/
 output/
 .test-output-current.txt
+.local/
+.workbuddy/
+uniappApp/

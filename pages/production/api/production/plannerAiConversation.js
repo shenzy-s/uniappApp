@@ -797,6 +797,20 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async getCostSheetDrawingReceipt(sessionId, uploadId, confirm = false) {
+    if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/drawings`,
+        method: confirm ? 'POST' : 'GET',
+        timeout: 15000,
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, confirm ? '提交拆图失败，请刷新状态后重试' : '读取拆图状态失败')
+    }
+  },
+
   async saveCostSheetDueTimes(sessionId, uploadId, options = {}) {
     if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
     try {

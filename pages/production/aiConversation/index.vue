@@ -321,11 +321,16 @@
                   <text class="cost-sheet-preview-foot">{{ costSheetPreviewFootText(message.costSheetPreview) }}</text>
                   <view class="cost-sheet-card-actions">
                     <button @click="openCostSheetPreview(message.costSheetPreview)">提前零件委外</button>
+                    <text v-if="costSheetPendingDrawingMolds(message.costSheetPreview).length">请先在下方确认拆图</text>
                     <button class="primary" :disabled="costSheetLaunching || !costSheetCanLaunchPreplan(message.costSheetPreview)" @click="launchCostSheetAutoPreplan(message.costSheetPreview)">
                       {{ costSheetLaunching ? '启动中' : '自动预排产' }}
                     </button>
                   </view>
                 </view>
+                <CostSheetDrawingReceipt v-if="message.costSheetPreview && message.costSheetPreview.uploadId"
+                  :key="`${sessionId}:${message.costSheetPreview.uploadId}`"
+                  :session-id="sessionId" :upload-id="message.costSheetPreview.uploadId" :active="drawingPageActive"
+                  @receipt="drawingReceipts[message.costSheetPreview.uploadId] = $event" />
                 <view v-if="message.costSheetPreplanProgress" class="cost-sheet-progress-card">
                   <view class="cost-sheet-preplan-head">
                     <view class="cost-sheet-preplan-icon">
@@ -3132,6 +3137,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { productionPlannerAiConversationApi } from '../api/production/plannerAiConversation'
+import CostSheetDrawingReceipt from '../components/CostSheetDrawingReceipt.vue'
 import { orderSchedulingApi } from '../api/scheduling/orderScheduling'
 import { ganttApi } from '../api/scheduling/gantt'
 import { machineScheduleApi } from '../api/scheduling/machineSchedule'
@@ -3146,6 +3152,8 @@ import { equipmentApi } from '../api/system/equipment'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
+const drawingPageActive = ref(true)
+const drawingReceipts = ref({})
 const toast = useToast()
 // Keep production planner notices text-only; native error/success icons obscure
 // long scheduling feedback in the compact mobile conversation view.
@@ -12996,7 +13004,12 @@ function costSheetCardColumns(preview = {}) {
 function costSheetCardRows(preview = {}) {
   return normalizeList(costSheetCardSheet(preview).rows).slice(0, 5)
 }
+function costSheetPendingDrawingMolds(preview = {}) {
+  const receipt = drawingReceipts.value[firstText(preview.uploadId, preview.upload_id)]
+  return (receipt?.items || []).filter(item => item.ready && item.status === 'ready').map(item => item.moldNo)
+}
 function costSheetCanLaunchPreplan(preview = {}) {
+  if (costSheetPendingDrawingMolds(preview).length) return false
   if (!firstText(preview.uploadId, preview.upload_id)) return false
   // 全部零件都已提交提前零件委外时，本批清单没有可预排产的数据：
   // 按钮必须禁用，避免对已委外零件重复生成预排产工单（对齐 PC 端）。
@@ -13063,6 +13076,11 @@ async function launchCostSheetAutoPreplan(preview = {}) {
   }
   if (!sessionId.value) {
     toast.error('当前会话不存在，请重新进入会话')
+    return
+  }
+  const pendingDrawings = costSheetPendingDrawingMolds(preview)
+  if (pendingDrawings.length) {
+    toast.showErrorToast(`请先确认拆图：${pendingDrawings.slice(0, 5).join('、')}`)
     return
   }
   const missingMoldDueNos = costSheetPreviewMissingMoldDueNos(preview)
@@ -16107,6 +16125,7 @@ async function initPage() {
 }
 onLoad(initPage)
 onShow(() => {
+  drawingPageActive.value = true
   setPageNavigationTitle()
   if (preplanDueTask.value) startPreplanDueTaskClock()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
@@ -16117,6 +16136,7 @@ onShow(() => {
   }
 })
 onHide(() => {
+  drawingPageActive.value = false
   stopChatMessagePolling()
   stopPreplanDueTaskClock()
   if (costSheetDirectoryRefreshTimer.value) {
@@ -16125,6 +16145,7 @@ onHide(() => {
   }
 })
 onUnload(() => {
+  drawingPageActive.value = false
   preplanDuePollToken += 1
   costSheetPreplanPollToken += 1
   stopChatMessagePolling()

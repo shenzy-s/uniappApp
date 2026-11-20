@@ -96,7 +96,7 @@
       </view>
 
       <view class="form-item">
-        <view class="between"><text class="label">工艺路线</text><text class="mini-link">{{ preScheduleOperations.length }} 道工序</text></view>
+        <view class="between"><text class="label">工艺路线</text><text class="mini-link">{{ preScheduleOperations.length }} 道工序{{ usingQrRouteFallback ? ' · 二维码临时路线' : '' }}</text></view>
         <button v-if="canAdjustRoute && adjustmentOrderNo" class="ghost-btn" @click="openRouteAdjustment">工艺调整</button>
         <scroll-view v-if="preScheduleOperations.length" scroll-x class="route-scroll">
           <view class="route-list">
@@ -303,6 +303,7 @@ import {
   trimText
 } from './shared'
 import {
+  buildQrRouteFallbackRows,
   normalizeSchedulingProcessCode
 } from './utils/processLabels'
 
@@ -626,12 +627,30 @@ function selectUrgentOrder(value) {
 }
 const isPreScheduleStage = computed(() => !isUrgentReport.value && ['cost_sheet', 'drawing'].includes(scanContext.stage))
 
+// 二维码工艺代号：只在扫码当时的「模具号 + 零件号」下有效，手改参数后自动失效，
+// 避免把旧图纸的临时路线显示到别的零件上。
+const qrRouteSource = ref(null)
+const qrRouteRows = computed(() => {
+  const source = qrRouteSource.value
+  if (!source) return []
+  if (source.moldNo !== trimText(form.moldCode) || source.partNo !== trimText(form.partCode)) return []
+  return source.rows
+})
+
 // 正式工序使用进度报表的顺序和 reference。未转正时只使用当前清单的路线。
-const preScheduleOperations = computed(() => {
+const officialRouteRows = computed(() => {
   const rows = scanContext.processes.filter(row => normalizeSchedulingProcessCode(row.processCode || row.processName) !== 'QC')
   if (scanContext.stage === 'cost_sheet') return rows.map(preScheduleOperationRow)
   return scanContext.stage === 'work_order' ? rows.filter(row => row.reference) : []
 })
+
+// 后端暂无核算清单/正式工单路线时，先用二维码工艺代号兜底显示；
+// 上传核算清单或生成正式工单后，onShow / 重新读取会重拉 scan-context，正式路线自动覆盖。
+const preScheduleOperations = computed(() => {
+  const official = officialRouteRows.value
+  return official.length ? official : qrRouteRows.value
+})
+const usingQrRouteFallback = computed(() => !officialRouteRows.value.length && qrRouteRows.value.length > 0)
 
 const availableReportTypes = computed(() => REPORT_TYPES)
 
@@ -647,6 +666,8 @@ function outsourcedOperation(row) {
 const minimumProgress = computed(() => Number(form.reportedProgress || 0) + 1)
 const reportBlockingReason = computed(() => {
   if (form.reportType === 'progress' && minimumProgress.value > 100) return '工序已达 100%'
+  // 二维码临时路线只用于展示，不允许据此提交报工，避免产生无来源的报工记录。
+  if (usingQrRouteFallback.value) return '当前为二维码工艺代号临时路线，请上传核算清单或等待正式工单后点「重新读取」再报工'
   if (scanContext.stage === 'drawing' && scanContext.partNo) return '没有匹配的加工路线，请从当前模具的零件候选中重新选择'
   const operation = selectedRouteOperation()
   if (!operation) return '请选择当前模具、零件与报工工序'
@@ -710,6 +731,7 @@ function openAdjustmentHistory() {
 
 function resetForm() {
   clearSelectedOrder()
+  qrRouteSource.value = null
   clearTimeout(moldSearchTimer)
   clearTimeout(partSearchTimer)
   cancelPanelClose()
@@ -1282,6 +1304,11 @@ onLoad(async (options) => {
     if (fromScan) {
       if (scanMold) form.moldCode = scanMold
       if (scanPart) form.partCode = scanPart
+      // 二维码工艺代号先做初步带入，不等后端；返回正式路线后由 officialRouteRows 覆盖。
+      const scanRoute = trimText(options?.route)
+      qrRouteSource.value = scanRoute && scanMold && scanPart
+        ? { moldNo: scanMold, partNo: scanPart, rows: buildQrRouteFallbackRows(scanRoute) }
+        : null
       // 每次扫码都重新检测：同模号已上传改模核算清单则自动判为「修模改模」，
       // 只上传过新模清单则为「新模」；判定结果由后端返回，现场仍可手动切换。
       form.businessType = ''

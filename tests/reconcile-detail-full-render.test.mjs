@@ -11,7 +11,7 @@ const finance = source('pages/finance/aiConversation/index.vue')
 const generalManager = source('pages/generalManager/aiConversation/index.vue')
 const purchaseManager = source('pages/purchase/managerAiConversation/index.vue')
 const supplier = source('pages/supplier/residentAiConversation/index.vue')
-const processorPanel = source('components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
+const processorPanel = source('pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 
 test('warehouse preview and review render every role-scoped detail returned by ERP', () => {
   assert.match(

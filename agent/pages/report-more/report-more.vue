@@ -1,7 +1,6 @@
 <template>
   <view class="page" v-if="canAccess">
     <view class="section">
-      <view class="section-title">对话框页签</view>
       <view v-for="(tab, index) in tabs" :key="tab.id" class="tab-row">
         <view class="tab-main">
           <view class="tab-label">{{ tab.label }}</view>
@@ -79,6 +78,14 @@ function applyConfig(config) {
     : { id: profitLossId, label: '班次盈亏', prompt: '查看今天的班次盈亏。', enabled: true }
   const adjustmentPosition = tabs.value.findIndex((item) => item.id === adjustmentId)
   tabs.value.splice(adjustmentPosition >= 0 ? adjustmentPosition + 1 : tabs.value.length, 0, profitLossTab)
+
+  const exceptionId = 'exception_reports'
+  const exceptionIndex = tabs.value.findIndex((item) => item.id === exceptionId)
+  const exceptionTab = exceptionIndex >= 0
+    ? tabs.value.splice(exceptionIndex, 1)[0]
+    : { id: exceptionId, label: '异常上报', prompt: '打开异常上报。', enabled: true }
+  const profitLossPosition = tabs.value.findIndex((item) => item.id === profitLossId)
+  tabs.value.splice(profitLossPosition >= 0 ? profitLossPosition + 1 : tabs.value.length, 0, exceptionTab)
 }
 
 function toggle(index, event) {

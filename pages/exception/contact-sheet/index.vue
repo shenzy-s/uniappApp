@@ -8,6 +8,12 @@
         <text v-if="!submitted" class="recognition-action" @click="resetDraft">清空重填</text>
       </view>
 
+      <!-- 字典接口失败时不再静默渲染空表格：常驻提示 + 重试入口，内容仍可填写。 -->
+      <view v-if="optionsError" class="options-error">
+        <text class="options-error-text">字段字典未加载：{{ optionsError }}。已用本地模板继续填写，提交前建议点「重新加载」。</text>
+        <text class="options-error-action" @click="loadOptions">重新加载</text>
+      </view>
+
       <view class="paper">
         <view class="paper-top">
           <text class="company">青岛瑞利杰金属有限公司</text>
@@ -209,7 +215,27 @@ import { contactSheetApi } from '../../../api/common/contactSheet'
 const DRAFT_PREFIX = 'contact_sheet_draft:'
 const FILE_UNIT_KEYS = { design: '设计部', machining: '机加部', assembly: '组立部', quality: '品质部', planning: '生 管', project: '项目部', business: '业务部', technology: '生技部', stamping: '冲压部' }
 
+/**
+ * 仅作离线降级：字典的正式来源始终是 MoldPilot `/contact/sheet/options`
+ * （见 mobile_contact_sheet.py 的 UNIT_LABELS / CATEGORY_LABELS / URGENCY_LABELS）。
+ * ERP 代理未配置 MOLDPILOT_MOBILE_* 时该接口返回 503，旧实现会把整张表的
+ * 相关单位、变更种类、紧急程度渲染成空白；这里用与后端同值的模板兜底，
+ * 并由 tests/contact-sheet-mobile.test.mjs 锁死两侧一致，避免枚举漂移。
+ * 签名人员名单不在此兜底：拿不到时就走「手动输入姓名」。
+ */
+const FALLBACK_OPTIONS = {
+  units: ['设计部', '机加部', '组立部', '品质部', '生 管', '项目部', '业务部', '生技部', '冲压部'],
+  categories: {
+    CUSTOMER_CHANGE: '客户设变', DESIGN_ISSUE: '设计异常', ASSEMBLY_ISSUE: '组立异常',
+    MACHINING_ISSUE: '加工异常', OUTSOURCE_DEFECT: '外协不良', COST_REDUCTION: '降低成本',
+    PROCESS_IMPROVEMENT: '制程改善', OTHER: '其它',
+  },
+  urgencies: { NORMAL: '一般', URGENT: '急件', CRITICAL: '特急件' },
+}
+
 const options = reactive({ units: [], categories: {}, urgencies: {}, today: todayText(), unitPersonnel: {} })
+const optionsError = ref('')
+const optionsLoading = ref(false)
 const form = reactive(blankForm())
 const errors = reactive({})
 const submitting = ref(false)
@@ -272,18 +298,30 @@ function blankUnits(labels) {
 }
 
 async function loadOptions() {
+  if (optionsLoading.value) return
+  optionsLoading.value = true
   try {
     const data = await contactSheetApi.options()
-    options.units = data?.units || []
-    options.categories = data?.categories || {}
-    options.urgencies = data?.urgencies || {}
+    options.units = data?.units?.length ? data.units : [...FALLBACK_OPTIONS.units]
+    options.categories = Object.keys(data?.categories || {}).length ? data.categories : { ...FALLBACK_OPTIONS.categories }
+    options.urgencies = Object.keys(data?.urgencies || {}).length ? data.urgencies : { ...FALLBACK_OPTIONS.urgencies }
     options.today = data?.today || todayText()
     options.unitPersonnel = data?.unit_personnel || {}
+    optionsError.value = ''
   } catch (error) {
-    uni.showToast({ title: error?.message || '读取字段失败', icon: 'none' })
+    // 503「工程联络单识别服务尚未配置」与拍照失败同源：共用 ERP 代理。
+    options.units = [...FALLBACK_OPTIONS.units]
+    options.categories = { ...FALLBACK_OPTIONS.categories }
+    options.urgencies = { ...FALLBACK_OPTIONS.urgencies }
+    options.today = options.today || todayText()
+    options.unitPersonnel = {}
+    optionsError.value = error?.message || '读取字段失败'
+    uni.showToast({ title: optionsError.value, icon: 'none' })
+  } finally {
+    if (!form.units.length) form.units = blankUnits(options.units)
+    if (!form.applicationDate) form.applicationDate = options.today
+    optionsLoading.value = false
   }
-  if (!form.units.length) form.units = blankUnits(options.units)
-  if (!form.applicationDate) form.applicationDate = options.today
 }
 
 /**
@@ -547,7 +585,7 @@ function resetDraft() {
       if (!res.confirm) return
       clearDraft()
       Object.assign(form, blankForm())
-      form.units = blankUnits(options.units.length ? options.units : Object.values(FILE_UNIT_KEYS))
+      form.units = blankUnits(options.units.length ? options.units : FALLBACK_OPTIONS.units)
       for (const key of Object.keys(errors)) delete errors[key]
       submitError.value = ''
       uni.showToast({ title: '已清空', icon: 'none' })
@@ -658,6 +696,9 @@ function goApproval() {
 .recognition-text { color: #1d4ed8; font-size: 23rpx; }
 .recognition-warn { color: #92400e; font-size: 23rpx; }
 .recognition-action { margin-left: auto; color: #1d4ed8; font-size: 23rpx; font-weight: 700; }
+.options-error { display: flex; align-items: flex-start; gap: 16rpx; margin-bottom: 16rpx; padding: 16rpx 18rpx; border-radius: 12rpx; background: #fee2e2; }
+.options-error-text { flex: 1; min-width: 0; color: #b91c1c; font-size: 23rpx; line-height: 1.5; }
+.options-error-action { flex: none; color: #b91c1c; font-size: 23rpx; font-weight: 800; }
 
 .paper { padding: 24rpx 18rpx 20rpx; border: 2rpx solid #222; background: #ffffff; color: #111; font-family: "SimSun", "Songti SC", serif; }
 .paper-top { text-align: center; padding-bottom: 6rpx; }

@@ -1274,7 +1274,10 @@
         { "path": "pages/wage-settings/wage-settings", "style": { "navigationBarTitleText": "工资系数管理" } },
         { "path": "pages/production-plan/production-plan", "style": { "navigationBarTitleText": "排产计划" } },
         { "path": "pages/defects/defects", "style": { "navigationBarTitleText": "不良品管理" } },
+        { "path": "pages/shift-profit-loss/shift-profit-loss", "style": { "navigationBarTitleText": "班次盈亏" } },
+        { "path": "pages/exception-reports/exception-reports", "style": { "navigationBarTitleText": "异常上报" } },
         { "path": "pages/shift-settlement/shift-settlement", "style": { "navigationBarTitleText": "班次结算" } },
+        { "path": "pages/shift-settings/shift-settings", "style": { "navigationBarTitleText": "班次设置" } },
         { "path": "pages/line-settings/line-settings", "style": { "navigationBarTitleText": "工位管理" } },
         { "path": "pages/product-management/product-management", "style": { "navigationBarTitleText": "产品管理" } },
         { "path": "pages/product-import/product-import", "style": { "navigationBarTitleText": "产品信息导入" } },
@@ -1296,6 +1299,8 @@
         { "path": "pages/audit-logs/audit-logs", "style": { "navigationBarTitleText": "基础数据变更记录" } },
         { "path": "pages/api-settings/api-settings", "style": { "navigationBarTitleText": "接口地址设置" } },
         { "path": "pages/register/register", "style": { "navigationBarTitleText": "人员注册" } },
+        { "path": "pages/temporary-attendance/manager", "style": { "navigationBarTitleText": "临时出勤二维码" } },
+        { "path": "pages/temporary-attendance/attendance", "style": { "navigationBarTitleText": "临时出勤" } },
         { "path": "pages/users/users", "style": { "navigationBarTitleText": "人员管理" } }
       ]
     }

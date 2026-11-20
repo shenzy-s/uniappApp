@@ -14,9 +14,12 @@
     </view>
 
     <view class="section">
-      <view class="section-title">产品列表</view>
-      <view v-if="!products.length" class="empty">暂无产品</view>
-      <view v-for="product in products" :key="product.id" class="product-row">
+      <view class="section-head product-list-head">
+        <view class="section-title">产品列表</view>
+        <input class="product-search" v-model="productKeyword" placeholder="产品编号/产品名称" confirm-type="search" />
+      </view>
+      <view v-if="!filteredProducts.length" class="empty">{{ productKeyword.trim() ? '未找到匹配产品' : '暂无产品' }}</view>
+      <view v-for="product in pagedProducts" :key="product.id" class="product-row">
         <view class="product-main">
           <view class="product-name">{{ product.name }}</view>
           <view class="meta">{{ product.code }} · 单价 {{ formatMoney(product.labor_piece_rate || product.piece_price) }} · 产能 {{ formatCapacity(product.capacity_per_hour) }}</view>
@@ -28,6 +31,18 @@
           </view>
         </view>
       </view>
+      <scroll-view v-if="filteredProducts.length" class="pagination-scroll" scroll-x>
+        <view class="pagination">
+          <picker :range="productPageSizeLabels" :value="productPageSizeIndex" @change="onProductPageSizeChange">
+            <view class="page-size-picker">{{ productPageSize }}条/页 <text>⌄</text></view>
+          </picker>
+          <button class="page-nav" :disabled="productPage <= 1" @tap="goProductPage(productPage - 1)">‹</button>
+          <text class="page-summary">第 {{ productPage }} 页 / 共 {{ productTotalPages }} 页</text>
+          <input class="page-input" type="number" v-model="productPageInput" confirm-type="done" @confirm="jumpProductPage" />
+          <button class="page-jump" @tap="jumpProductPage">跳转</button>
+          <button class="page-nav" :disabled="productPage >= productTotalPages" @tap="goProductPage(productPage + 1)">›</button>
+        </view>
+      </scroll-view>
     </view>
   </view>
 
@@ -47,7 +62,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { getBackendProducts, createBackendProduct, deleteBackendProduct, updateBackendProduct, downloadBackendProductBarcodes } from '../../api/agentback'
@@ -64,6 +79,31 @@ const editingProductId = ref(null)
 const editingHasLaborPieceRate = ref(false)
 const barcodeVisible = ref(false)
 const selectedProduct = ref(null)
+const productKeyword = ref('')
+const productPageSizeOptions = [10, 20, 30]
+const productPageSizeLabels = productPageSizeOptions.map((value) => `${value}条/页`)
+const productPageSize = ref(10)
+const productPage = ref(1)
+const productPageInput = ref('1')
+const productPageSizeIndex = computed(() => Math.max(0, productPageSizeOptions.indexOf(productPageSize.value)))
+const filteredProducts = computed(() => {
+  const keyword = productKeyword.value.trim().toLocaleLowerCase()
+  if (!keyword) return products.value
+  return products.value.filter((product) => (
+    String(product.code || '').toLocaleLowerCase().includes(keyword)
+    || String(product.name || '').toLocaleLowerCase().includes(keyword)
+  ))
+})
+const productTotalPages = computed(() => Math.max(1, Math.ceil(filteredProducts.value.length / productPageSize.value)))
+const pagedProducts = computed(() => {
+  const start = (productPage.value - 1) * productPageSize.value
+  return filteredProducts.value.slice(start, start + productPageSize.value)
+})
+
+watch(productKeyword, () => goProductPage(1))
+watch(productTotalPages, (totalPages) => {
+  if (productPage.value > totalPages) goProductPage(totalPages)
+})
 
 onShow(async () => {
   if (!canAccess.value) return uni.navigateBack()
@@ -76,6 +116,21 @@ async function loadProducts() {
   } catch (error) {
     uni.showToast({ title: error.message || '产品加载失败', icon: 'none' })
   }
+}
+
+function onProductPageSizeChange(event) {
+  const index = Number(event && event.detail ? event.detail.value : 0)
+  productPageSize.value = productPageSizeOptions[index] || 10
+  goProductPage(1)
+}
+
+function goProductPage(page) {
+  productPage.value = Math.min(Math.max(1, Number(page) || 1), productTotalPages.value)
+  productPageInput.value = String(productPage.value)
+}
+
+function jumpProductPage() {
+  goProductPage(productPageInput.value)
 }
 
 function openExportFile(tempFilePath) {
@@ -232,6 +287,8 @@ function saveBarcode(product) {
 .primary[disabled] { opacity: .45; }
 .cancel-edit { margin: 2rpx 0 12rpx; color: #697586; font-size: 24rpx; text-align: right; }
 .empty { color: #9aa0a6; font-size: 24rpx; text-align: center; padding: 22rpx 0; }
+.product-list-head { margin-bottom: 10rpx; }
+.product-list-head .product-search { flex: 1; width: auto; min-width: 0; height: 68rpx; line-height: 68rpx; margin: 0 0 0 18rpx; padding: 0 18rpx; box-sizing: border-box; border: 1rpx solid #d9e2ec; border-radius: 8rpx; background: #fff; color: #1f2329; font-size: 24rpx; }
 .product-row { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f0f1f3; }
 .product-row:last-child { border-bottom: 0; }
 .product-main { flex: 1; min-width: 0; }
@@ -241,6 +298,16 @@ function saveBarcode(product) {
 .product-actions { display: flex; gap: 12rpx; margin-top: 12rpx; }
 .action { padding: 12rpx 18rpx; border-radius: 8rpx; background: #edf1ff; color: #4d6bfe; font-size: 22rpx; }
 .action.danger { background: #fff0f0; color: #d64545; }
+.pagination-scroll { width: 100%; height: 88rpx; margin-top: 12rpx; border-top: 1rpx solid #edf0f3; white-space: nowrap; }
+.pagination { display: inline-flex; min-width: 100%; height: 88rpx; padding: 14rpx 0 0; box-sizing: border-box; align-items: flex-start; justify-content: flex-end; gap: 8rpx; white-space: nowrap; }
+.page-size-picker, .page-nav, .page-input, .page-jump { height: 58rpx; box-sizing: border-box; border: 1rpx solid #d9e2ec; border-radius: 8rpx; background: #fff; color: #4b5563; font-size: 21rpx; text-align: center; }
+.page-size-picker { min-width: 120rpx; padding: 0 12rpx; line-height: 56rpx; }
+.page-nav { width: 58rpx; min-width: 58rpx; margin: 0; padding: 0; line-height: 54rpx; color: #4d6bfe; font-size: 30rpx; }
+.page-nav::after, .page-jump::after { border: 0; }
+.page-nav[disabled] { color: #b7c0cc; background: #f7f8fa; }
+.page-summary { height: 58rpx; line-height: 58rpx; padding: 0 4rpx; color: #667085; font-size: 21rpx; }
+.page-input { width: 66rpx; min-width: 66rpx; padding: 0 8rpx; line-height: 58rpx; }
+.page-jump { min-width: 76rpx; margin: 0; padding: 0 12rpx; line-height: 54rpx; color: #4d6bfe; }
 .barcode-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 36rpx; box-sizing: border-box; background: rgba(0, 0, 0, .48); }
 .barcode-dialog { width: 100%; max-width: 620rpx; padding: 32rpx 28rpx 24rpx; border-radius: 16rpx; background: #fff; box-sizing: border-box; }
 .dialog-title { color: #1f2329; font-size: 31rpx; font-weight: 700; text-align: center; }

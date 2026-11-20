@@ -300,6 +300,7 @@ import { authGuard, hasAnyPermission } from '../router/guard'
 import { entrustInquiryApi } from '@/api/entrust/inquiry'
 import OutsourceFinalPriceSheet from '@/components/entrust/OutsourceFinalPriceSheet.vue'
 import { buyerQuoteRangeLabel, normalizeBuyerQuoteView } from '@/utils/entrustBuyerQuote'
+import { exportCsvFile } from '@/utils/csvExport'
 import { displayText, formatNumberText, trimText } from '../utils/processorShared'
 
 const PAGE_SIZE = 10
@@ -660,20 +661,82 @@ async function confirmAward() {
 }
 function goChat(supplier = {}) {
   if (!supplier.supplierId) { toast.showToast('缺少加工方信息'); return }
-  uni.navigateTo({ url: `/pages/purchase/aiConversation/index?supplier_id=${encodeURIComponent(supplier.supplierId)}&supplierName=${encodeURIComponent(supplier.supplierName || '')}` })
+  uni.navigateTo({ url: `/pages/entrust/chat/index?supplierId=${encodeURIComponent(supplier.supplierId)}` })
 }
 function openDrawing(row = {}) {
   const projectNo = row.projectNo || row.project_no || ''
   uni.navigateTo({ url: `/pages/processor/drawing/index?projectNo=${encodeURIComponent(projectNo)}&moldCode=${encodeURIComponent(row.moldNos || '')}` })
 }
-function exportInquiry() { toast.showToast('移动端暂不支持导出 Excel，请在电脑端导出询价单') }
-function exportQuotation() { toast.showToast('移动端暂不支持导出 Excel，请在电脑端导出报价单') }
+async function exportInquiry(row = {}) {
+  const sourceRows = Array.isArray(row.inquiries) && row.inquiries.length ? row.inquiries : [row]
+  const exportRows = sourceRows.map((item, index) => ({
+    sequence: index + 1,
+    projectNo: row.projectNo,
+    projectName: row.projectName,
+    moldNos: row.moldNos,
+    title: item.title || item.order_no || item.orderNo || `第 ${index + 1} 次询价`,
+    inquiryDate: item.inquiry_date || item.inquiryDate || row.latestInquiryAt,
+    deadline: item.deadline,
+    supplierCount: row.totalSupplierCount,
+    quotedCount: row.quotedSupplierCount,
+  }))
+  try {
+    await exportCsvFile({
+      fileName: `委外询价单_${row.projectNo || Date.now()}`,
+      headers: [
+        { key: 'sequence', label: '序号' }, { key: 'projectNo', label: '项目编号' },
+        { key: 'projectName', label: '项目名称' }, { key: 'moldNos', label: '模具号' },
+        { key: 'title', label: '询价标题' }, { key: 'inquiryDate', label: '询价时间' },
+        { key: 'deadline', label: '截止时间' }, { key: 'supplierCount', label: '加工方数量' },
+        { key: 'quotedCount', label: '已报价数量' },
+      ],
+      rows: exportRows,
+    })
+    toast.showSuccessToast('询价单已生成')
+  } catch (error) {
+    toast.showErrorToast(error?.message || error?.errMsg || '导出询价单失败')
+  }
+}
+
+async function exportQuotation(supplier = {}) {
+  const lineRows = supplier.linesJson?.length ? supplier.linesJson : [{}]
+  const exportRows = lineRows.map((line, index) => ({
+    sequence: index + 1,
+    supplierName: supplier.supplierName,
+    partNo: line.part_no || line.partNo,
+    partName: line.part_name || line.partName,
+    quantity: line.quantity || line.qty,
+    unitPrice: line.unit_price || line.unitPrice || supplier.unitPrice,
+    totalPrice: line.total_price || line.totalPrice,
+    deliveryDate: supplier.quoteDeliveryDate,
+    quotedAt: supplier.quotedAt,
+    note: supplier.note,
+  }))
+  try {
+    await exportCsvFile({
+      fileName: `委外报价单_${supplier.supplierName || Date.now()}`,
+      headers: [
+        { key: 'sequence', label: '序号' }, { key: 'supplierName', label: '加工方' },
+        { key: 'partNo', label: '零件号' }, { key: 'partName', label: '零件名称' },
+        { key: 'quantity', label: '数量' }, { key: 'unitPrice', label: '单价' },
+        { key: 'totalPrice', label: '总价' }, { key: 'deliveryDate', label: '报价交期' },
+        { key: 'quotedAt', label: '报价时间' }, { key: 'note', label: '备注' },
+      ],
+      rows: exportRows,
+    })
+    toast.showSuccessToast('报价单已生成')
+  } catch (error) {
+    toast.showErrorToast(error?.message || error?.errMsg || '导出报价单失败')
+  }
+}
 
 onLoad(async (options = {}) => {
   initialized.value = await authGuard(['entrust:inquiry:list'])
   if (options.keyword) keyword.value = String(options.keyword)
   if (options.projectNo || options.project_no) queryForm.projectNo = String(options.projectNo || options.project_no)
   if (options.moldCode || options.mold_code) queryForm.moldNo = String(options.moldCode || options.mold_code)
+  if (options.outsourceType || options.outsource_type) queryForm.outsourceType = String(options.outsourceType || options.outsource_type)
+  if (options.orderState || options.order_state) queryForm.orderState = String(options.orderState || options.order_state)
   if (initialized.value) refreshList()
 })
 onShow(() => { if (initialized.value && loaded.value) refreshList() })

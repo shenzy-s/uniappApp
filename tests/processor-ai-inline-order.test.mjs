@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/processor/aiConversation/index.vue", import.meta.url), "utf8");
-const dialogSource = readFileSync(new URL("../components/processor-order-dialog/processor-order-dialog.vue", import.meta.url), "utf8");
+const dialogSource = readFileSync(new URL("../pages/processor/components/processor-order-dialog/processor-order-dialog.vue", import.meta.url), "utf8");
 
 test("processor order-accept todo opens an inline dialog instead of the ERP order page", () => {
   assert.match(pageSource, /<processor-order-dialog[\s\S]*v-if="orderDialogVisible"[\s\S]*:todo="activeOrderTodo"/);

@@ -217,7 +217,7 @@
                 <text>暂无消息</text>
               </view>
               <view v-else class="mini-list">
-                <view v-for="item in recentSessions.slice(0, 3)" :key="item.id" class="mini-card" @click="openChatCenter">
+                <view v-for="item in recentSessions.slice(0, 3)" :key="item.id" class="mini-card" @click="openChatCenter(item)">
                   <text class="mini-title">{{ displayText(item.ourUserName || item.our_user_name, '我方联系人') }}</text>
                   <text class="mini-subtitle">{{ displayText(item.lastMessage || item.last_message, '暂无消息') }}</text>
                 </view>
@@ -239,7 +239,7 @@
                 <text>暂无异常</text>
               </view>
               <view v-else class="mini-list">
-                <view v-for="item in recentExceptions.slice(0, 3)" :key="item.id" class="mini-card" @click="openExceptionCenter">
+                <view v-for="item in recentExceptions.slice(0, 3)" :key="item.id" class="mini-card" @click="openExceptionCenter(item)">
                   <text class="mini-title">{{ displayText(item.title) }}</text>
                   <text class="mini-subtitle">{{ exceptionStatusLabel(item.status) }} / {{ formatDateText(item.created_at, true) }}</text>
                 </view>
@@ -304,6 +304,7 @@ const pendingOrders = computed(() =>
 const acceptedOrders = computed(() =>
   orders.value.filter((item) => item.status === 'open' && item.stage !== 'pending_accept')
 )
+const firstShowHandled = ref(false)
 const activeOrderCount = computed(() =>
   orders.value.filter((item) => item.status === 'open' && !['pending_accept', 'delivered'].includes(item.stage)).length
 )
@@ -337,16 +338,20 @@ function goDrawingByScope(scope) {
 }
 
 function goChat(item) {
-  const contact = displayText(item.customer_name || item.created_by_name || item.created_by, '询价方')
-  uni.showToast({ title: `请在电脑端联系${contact}`, icon: 'none' })
+  const sessionId = item?.session_id || item?.chat_session_id
+  openChatCenter(sessionId ? { id: sessionId } : null)
 }
 
-function openChatCenter() {
-  uni.showToast({ title: '移动端会话中心待接入', icon: 'none' })
+function openChatCenter(item = null) {
+  const sessionId = item?.id || item?.session_id
+  const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ''
+  go(`/pages/entrust/chat/index${query}`)
 }
 
-function openExceptionCenter() {
-  uni.showToast({ title: '移动端委外异常中心待接入', icon: 'none' })
+function openExceptionCenter(item = null) {
+  const exceptionId = item?.id || item?.exception_id
+  const query = exceptionId ? `?exceptionId=${encodeURIComponent(exceptionId)}` : ''
+  go(`/pages/entrust/exception/index${query}`)
 }
 
 function exceptionStatusLabel(status) {
@@ -457,7 +462,12 @@ async function initPage() {
 
 onLoad(initPage)
 onShow(() => {
-  if (initialized.value) refreshData()
+  if (!initialized.value) return
+  if (!firstShowHandled.value) {
+    firstShowHandled.value = true
+    return
+  }
+  refreshData()
 })
 </script>
 

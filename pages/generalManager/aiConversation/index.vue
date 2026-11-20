@@ -862,7 +862,7 @@
                   <text>{{ erpApprovalWorkflowRows.length }} 个节点</text>
                 </view>
                 <view class="chairman-approval-timeline">
-                  <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" :class="['chairman-approval-node', approvalWorkflowTone(node)]">
+                  <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" :class="['chairman-approval-node', approvalWorkflowTone(node), { last: index === erpApprovalWorkflowRows.length - 1 }]">
                     <view class="chairman-approval-node-rail"><view /></view>
                     <view class="chairman-approval-node-card">
                       <view class="chairman-approval-node-head">
@@ -5769,7 +5769,7 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   gap: 14rpx;
   padding-bottom: 18rpx;
 }
-.chairman-approval-node:not(:last-child)::before {
+.chairman-approval-node::before {
   content: '';
   position: absolute;
   left: 12rpx;
@@ -5778,6 +5778,7 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
   width: 2rpx;
   background: #dbe4ef;
 }
+.chairman-approval-node.last::before { display: none; }
 .chairman-approval-node-rail {
   position: relative;
   z-index: 1;

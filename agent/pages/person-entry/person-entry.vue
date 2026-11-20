@@ -14,7 +14,9 @@
       <picker v-if="isEmployeeRole" :range="lineLabels" @change="onLineChange">
         <view class="picker">产线：{{ lineLabels[lineIndex] || '请选择产线' }}<text>›</text></view>
       </picker>
-      <input v-if="isEmployeeRole" class="input" v-model="form.teamName" placeholder="班组（自由填写）" />
+      <picker v-if="isEmployeeRole" :range="shiftLabels" :disabled="!shiftLabels.length" @change="onShiftChange">
+        <view class="picker">班组：{{ shiftLabels[shiftIndex] || (shiftLabels.length ? '请选择班组' : '请先设置班次') }}<text>›</text></view>
+      </picker>
       <picker v-if="isEmployeeRole" :range="workstationLabels" @change="onWorkstationChange">
         <view class="picker">工位：{{ workstationLabels[workstationIndex] || '请选择工位' }}<text>›</text></view>
       </picker>
@@ -29,7 +31,7 @@
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
-import { createBackendTestPerson, getManagementOverview, updateBackendPerson } from '../../api/agentback'
+import { createBackendTestPerson, getManagementOverview, getBackendShifts, updateBackendPerson } from '../../api/agentback'
 
 initUserStore()
 const user = getCurrentUser()
@@ -38,18 +40,26 @@ const personId = ref(null)
 const lines = ref([])
 const workstations = ref([])
 const departments = ref([])
+const shifts = ref([])
 const roleValues = ['employee', 'manager', 'system_admin']
 const roleLabels = ['员工', '管理员', '系统管理员']
 const roleIndex = ref(0)
 const lineIndex = ref(-1)
+const shiftIndex = ref(-1)
 const saving = ref(false)
 const savingName = ref(false)
 const savedName = ref('')
-const form = ref({ name: '', teamName: '', workstationName: '', workHourPrice: '' })
+const form = ref({ name: '', teamName: '', shiftId: null, workstationName: '', workHourPrice: '' })
 
 const isEditing = computed(() => personId.value != null)
 const canManageRoles = computed(() => !!(user && user.role === 'admin'))
 const isEmployeeRole = computed(() => roleValues[roleIndex.value] === 'employee')
+
+function formatWorkHourPrice(value) {
+  if (value == null || value === '') return ''
+  const number = Number(value)
+  return Number.isFinite(number) ? number.toFixed(1) : ''
+}
 function normalizedLineCode(item) {
   const code = String(item && item.code || '').trim().toUpperCase().replace(/^LINE-/, '')
   return ({ L1: 'A', L2: 'B', L3: 'C' })[code] || code
@@ -58,9 +68,19 @@ const availableLines = computed(() => lines.value.filter((item) => ['A', 'B', 'C
 const availableDepartments = computed(() => departments.value.filter((item) => item.name === '组装车间'))
 const departmentDisplay = computed(() => availableDepartments.value[0]?.name || '组装车间')
 const lineLabels = computed(() => availableLines.value.map((item) => `${normalizedLineCode(item)}产线`))
+const shiftLabels = computed(() => shifts.value.map((item) => item.name).filter(Boolean))
 const selectedLine = computed(() => availableLines.value[lineIndex.value] || null)
-const availableWorkstations = computed(() => workstations.value.filter((item) => selectedLine.value && Number(item.line_id) === Number(selectedLine.value.id)))
-const workstationLabels = computed(() => availableWorkstations.value.map((item) => `${item.name || item.code}${item.code ? `（${item.code}）` : ''}`))
+function compareWorkstationCode(left, right) {
+  return String(left.code || '').localeCompare(String(right.code || ''), undefined, { numeric: true, sensitivity: 'base' })
+    || Number(left.id || 0) - Number(right.id || 0)
+}
+function workstationLabel(item) {
+  return `${item.code || '未填写编码'} · ${item.name || '未填写名称'} · ${item.process_name || '未填写工序'}`
+}
+const availableWorkstations = computed(() => workstations.value
+  .filter((item) => selectedLine.value && Number(item.line_id) === Number(selectedLine.value.id))
+  .sort(compareWorkstationCode))
+const workstationLabels = computed(() => availableWorkstations.value.map(workstationLabel))
 const workstationIndex = ref(-1)
 
 onLoad(async (options) => {
@@ -71,10 +91,11 @@ onLoad(async (options) => {
 
 async function loadData() {
   try {
-    const overview = await getManagementOverview()
+    const [overview, shiftRows] = await Promise.all([getManagementOverview(), getBackendShifts()])
     departments.value = overview.departments || []
     lines.value = overview.lines || []
     workstations.value = overview.workstations || []
+    shifts.value = (shiftRows || overview.shifts || []).filter((item) => item && item.name)
     if (isEditing.value) fillPerson((overview.people || []).find((item) => Number(item.id) === personId.value))
   } catch (error) {
     uni.showToast({ title: error.message || '人员资料加载失败', icon: 'none' })
@@ -88,12 +109,19 @@ function fillPerson(person) {
   }
   form.value = {
     name: person.name || '',
-    teamName: person.team_name || '',
-    workstationName: person.workstation_name || ''
-    ,workHourPrice: person.work_hour_price == null ? '' : String(person.work_hour_price)
+    teamName: '',
+    shiftId: person.default_shift_id || null,
+    workstationName: person.workstation_name || '',
+    workHourPrice: formatWorkHourPrice(person.work_hour_price)
   }
   savedName.value = form.value.name
   roleIndex.value = Math.max(roleValues.indexOf(person.role), 0)
+  shiftIndex.value = shifts.value.findIndex((item) => Number(item.id) === Number(person.default_shift_id))
+  if (shiftIndex.value < 0 && person.team_name) {
+    shiftIndex.value = shifts.value.findIndex((item) => String(item.name) === String(person.team_name))
+  }
+  form.value.teamName = shiftLabels.value[shiftIndex.value] || ''
+  form.value.shiftId = shifts.value[shiftIndex.value]?.id || null
   lineIndex.value = availableLines.value.findIndex((item) => Number(item.id) === Number(person.line_id))
   workstationIndex.value = availableWorkstations.value.findIndex((item) => String(item.name) === String(person.workstation_name) || String(item.code) === String(person.workstation_name))
 }
@@ -104,6 +132,8 @@ function onRoleChange(event) {
     if (!isEmployeeRole.value) {
       lineIndex.value = -1
       form.value.teamName = ''
+      form.value.shiftId = null
+      shiftIndex.value = -1
       form.value.workstationName = ''
       workstationIndex.value = -1
     }
@@ -112,6 +142,12 @@ function onRoleChange(event) {
 function onLineChange(event) {
   lineIndex.value = Number(event.detail.value)
   workstationIndex.value = -1
+}
+function onShiftChange(event) {
+  shiftIndex.value = Number(event.detail.value)
+  const shift = shifts.value[shiftIndex.value]
+  form.value.teamName = shift?.name || ''
+  form.value.shiftId = shift?.id || null
 }
 function onWorkstationChange(event) {
   workstationIndex.value = Number(event.detail.value)
@@ -148,6 +184,7 @@ function assignmentPayload() {
     department_id: department ? department.id : null,
     line_id: line ? line.id : null,
     team_name: isEmployeeRole.value ? (form.value.teamName.trim() || null) : null,
+    default_shift_id: isEmployeeRole.value ? (form.value.shiftId || null) : null,
     workstation_name: isEmployeeRole.value ? (form.value.workstationName.trim() || null) : null,
     default_workstation_id: isEmployeeRole.value ? (availableWorkstations.value[workstationIndex.value]?.id || null) : null,
     work_hour_price: form.value.workHourPrice === '' ? null : Number(form.value.workHourPrice)
@@ -160,9 +197,12 @@ async function save() {
   if (!availableDepartments.value.length) {
     return uni.showToast({ title: '未找到组装车间部门配置', icon: 'none' })
   }
+  if (isEmployeeRole.value && !form.value.shiftId) {
+    return uni.showToast({ title: shifts.value.length ? '请选择班组' : '请先在班次结算设置中配置班次', icon: 'none' })
+  }
   const payload = assignmentPayload()
   if (!payload || !payload.name) {
-    return uni.showToast({ title: isEmployeeRole.value ? '请填写姓名并选择产线' : '请填写姓名', icon: 'none' })
+    return uni.showToast({ title: isEmployeeRole.value ? '请填写姓名并选择产线、班组' : '请填写姓名', icon: 'none' })
   }
   saving.value = true
   try {

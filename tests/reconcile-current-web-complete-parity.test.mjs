@@ -5,7 +5,7 @@ import fs from 'node:fs'
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const erp = read('pages/reconcile/statement/index.vue')
 const agentContinuation = read('api/reconcile/agentContinuation.js')
-const externalPanel = read('components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
+const externalPanel = read('pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 const supplier = read('pages/supplier/residentAiConversation/index.vue')
 const navigation = read('api/reconcile/conversationNavigation.js')
 

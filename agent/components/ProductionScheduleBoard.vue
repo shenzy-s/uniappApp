@@ -12,8 +12,8 @@
         <view class="search-modal-head"><text>{{ searchScope === 'history' ? '计划查询' : '订单查询' }}</text><text class="search-close" @tap="closePlannerSearch">×</text></view>
         <view class="search-filter-line"><text class="search-filter-label">时间</text><picker mode="multiSelector" :range="timePickerRanges" :value="timePickerValue(searchStart, 'start')" @change="(event) => setSearchDateTime('start', event)"><view class="search-time-picker">{{ searchStart || '开始时间' }}</view></picker><text class="search-separator">至</text><picker mode="multiSelector" :range="timePickerRanges" :value="timePickerValue(searchEnd, 'end')" @change="(event) => setSearchDateTime('end', event)"><view class="search-time-picker">{{ searchEnd || '结束时间' }}</view></picker></view>
         <view class="search-filter-line"><text class="search-filter-label">状态</text><picker :range="searchStatusOptions" @change="onSearchStatusChange"><view class="search-status">{{ searchStatusLabel }}</view></picker></view>
-        <view class="search-result-title">搜索结果：{{ searchRows.length }} 条</view>
-        <view class="search-results-wrap"><schedule-table :rows="searchPagedRows" :planner="false" :manager="true" :manager-layout="true" :issued-plan-layout="true" :execution-layout="true" :show-actions="false" :show-actual-receipt="true" :show-order-numbers="true" /></view><view class="result-pagination"><picker class="page-size-picker" :range="pendingPageSizeLabels" @change="onSearchPageSizeChange"><view>{{ searchPageSize }}条/页 <text class="page-size-chevron">⌄</text></view></picker><button class="page-nav page-icon" :disabled="searchPage <= 1" @tap="goSearchPage(searchPage - 1)">‹</button><text class="page-indicator">第 {{ searchPage }} 页 / 共 {{ searchTotalPages }} 页</text><input class="page-number-input" type="number" v-model="searchPageInput" confirm-type="done" @confirm="jumpSearchPage" /><button class="page-jump" @tap="jumpSearchPage">跳转</button><button class="page-nav page-icon" :disabled="searchPage >= searchTotalPages" @tap="goSearchPage(searchPage + 1)">›</button></view>
+        <view class="search-result-title">{{ searchResultLabel }}</view>
+        <scroll-view class="search-results-wrap order-search-scroll" scroll-x scroll-y><view class="order-search-table"><view class="order-search-row order-search-head"><text>订单编号</text><text>产品编号</text><text>计划数量</text><text>已下达数量</text><text>领料数量</text><text>状态</text><text>计划时间</text><text>计划已入库数量</text></view><view v-for="(row, index) in searchPagedRows" :key="row.id || index" class="order-search-row"><text>{{ row.plan_no || '--' }}</text><text>{{ row.product_code || '--' }}</text><text>{{ sourcePlanQuantity(row) }}</text><text>{{ row.issued_quantity || 0 }}</text><text>{{ row.pick_quantity || 0 }}</text><text>{{ orderSearchStatusLabel(row.status) }}</text><text>{{ formatDateTime(row.planned_time) }}</text><text>{{ planReceivedQuantity(row) }}</text></view><view v-if="!searchPagedRows.length" class="empty-row">{{ orderSearchLoading ? '正在查询订单…' : orderSearchError || '暂无数据' }}</view></view></scroll-view><view class="result-pagination"><picker class="page-size-picker" :range="pendingPageSizeLabels" @change="onSearchPageSizeChange"><view>{{ searchPageSize }}条/页 <text class="page-size-chevron">⌄</text></view></picker><button class="page-nav page-icon" :disabled="searchPage <= 1" @tap="goSearchPage(searchPage - 1)">‹</button><text class="page-indicator">第 {{ searchPage }} 页 / 共 {{ searchTotalPages }} 页</text><input class="page-number-input" type="number" v-model="searchPageInput" confirm-type="done" @confirm="jumpSearchPage" /><button class="page-jump" @tap="jumpSearchPage">跳转</button><button class="page-nav page-icon" :disabled="searchPage >= searchTotalPages" @tap="goSearchPage(searchPage + 1)">›</button></view>
         <view class="search-modal-foot"><button class="search-clear" @tap="clearPlannerSearch">清空筛选</button><button class="search-confirm" @tap="applyPlannerSearch">确认筛选</button><button class="primary" @tap="closePlannerSearch">关闭</button></view>
       </view>
     </view>
@@ -22,8 +22,8 @@
         <view class="search-modal-head"><text>订单查询</text><text class="search-close" @tap="closeManagerSearch">×</text></view>
         <view class="search-filter-line"><text class="search-filter-label">时间</text><picker mode="multiSelector" :range="timePickerRanges" :value="timePickerValue(managerSearchStart, 'start')" @change="(event) => setManagerSearchDateTime('start', event)"><view class="search-time-picker">{{ managerSearchStart || '开始时间' }}</view></picker><text class="search-separator">至</text><picker mode="multiSelector" :range="timePickerRanges" :value="timePickerValue(managerSearchEnd, 'end')" @change="(event) => setManagerSearchDateTime('end', event)"><view class="search-time-picker">{{ managerSearchEnd || '结束时间' }}</view></picker></view>
         <view class="search-filter-line"><text class="search-filter-label">状态</text><picker :range="managerSearchStatusOptions" @change="onManagerSearchStatusChange"><view class="search-status">{{ managerSearchStatusLabel }}</view></picker></view>
-        <view class="search-result-title">搜索结果：{{ managerSearchRows.length }} 条</view>
-        <view class="search-results-wrap"><schedule-table :rows="managerSearchPagedRows" :planner="false" :manager="true" :manager-layout="true" :issued-plan-layout="true" :execution-layout="true" :show-actions="false" :show-actual-receipt="true" :show-order-numbers="true" /></view><view class="result-pagination"><picker class="page-size-picker" :range="pendingPageSizeLabels" @change="onManagerSearchPageSizeChange"><view>{{ managerSearchPageSize }}条/页 <text class="page-size-chevron">⌄</text></view></picker><button class="page-nav page-icon" :disabled="managerSearchPage <= 1" @tap="goManagerSearchPage(managerSearchPage - 1)">‹</button><text class="page-indicator">第 {{ managerSearchPage }} 页 / 共 {{ managerSearchTotalPages }} 页</text><input class="page-number-input" type="number" v-model="managerSearchPageInput" confirm-type="done" @confirm="jumpManagerSearchPage" /><button class="page-jump" @tap="jumpManagerSearchPage">跳转</button><button class="page-nav page-icon" :disabled="managerSearchPage >= managerSearchTotalPages" @tap="goManagerSearchPage(managerSearchPage + 1)">›</button></view>
+        <view class="search-result-title">{{ managerSearchResultLabel }}</view>
+        <scroll-view class="search-results-wrap order-search-scroll" scroll-x scroll-y><view class="order-search-table"><view class="order-search-row order-search-head"><text>订单编号</text><text>产品编号</text><text>计划数量</text><text>已下达数量</text><text>领料数量</text><text>状态</text><text>计划时间</text><text>计划已入库数量</text></view><view v-for="(row, index) in managerSearchPagedRows" :key="row.id || index" class="order-search-row"><text>{{ row.plan_no || '--' }}</text><text>{{ row.product_code || '--' }}</text><text>{{ sourcePlanQuantity(row) }}</text><text>{{ row.issued_quantity || 0 }}</text><text>{{ row.pick_quantity || 0 }}</text><text>{{ orderSearchStatusLabel(row.status) }}</text><text>{{ formatDateTime(row.planned_time) }}</text><text>{{ planReceivedQuantity(row) }}</text></view><view v-if="!managerSearchPagedRows.length" class="empty-row">{{ orderSearchLoading ? '正在查询订单…' : orderSearchError || '暂无数据' }}</view></view></scroll-view><view class="result-pagination"><picker class="page-size-picker" :range="pendingPageSizeLabels" @change="onManagerSearchPageSizeChange"><view>{{ managerSearchPageSize }}条/页 <text class="page-size-chevron">⌄</text></view></picker><button class="page-nav page-icon" :disabled="managerSearchPage <= 1" @tap="goManagerSearchPage(managerSearchPage - 1)">‹</button><text class="page-indicator">第 {{ managerSearchPage }} 页 / 共 {{ managerSearchTotalPages }} 页</text><input class="page-number-input" type="number" v-model="managerSearchPageInput" confirm-type="done" @confirm="jumpManagerSearchPage" /><button class="page-jump" @tap="jumpManagerSearchPage">跳转</button><button class="page-nav page-icon" :disabled="managerSearchPage >= managerSearchTotalPages" @tap="goManagerSearchPage(managerSearchPage + 1)">›</button></view>
         <view class="search-modal-foot"><button class="search-clear" @tap="clearManagerSearch">清空筛选</button><button class="search-confirm" @tap="applyManagerSearch">确认筛选</button><button class="primary" @tap="closeManagerSearch">关闭</button></view>
       </view>
     </view>
@@ -35,13 +35,26 @@
         <view class="search-modal-foot"><button class="primary" @tap="closeHistory">关闭</button></view>
       </view>
     </view>
+    <view v-if="operationLogVisible" class="search-mask" @tap.self="closeOperationLogs">
+      <view class="search-modal operation-log-modal" @tap.stop>
+        <view class="search-modal-head"><text>计划操作记录</text><text class="search-close" @tap="closeOperationLogs">×</text></view>
+        <view class="operation-log-filters"><picker mode="date" :value="operationLogStart" @change="(event) => onOperationLogDateChange('start', event)"><view class="search-time-picker">{{ operationLogStart }}</view></picker><text>至</text><picker mode="date" :value="operationLogEnd" @change="(event) => onOperationLogDateChange('end', event)"><view class="search-time-picker">{{ operationLogEnd }}</view></picker><view class="toolbar-button" @tap="loadOperationLogs">查询</view></view>
+        <scroll-view class="operation-log-scroll" scroll-x scroll-y>
+          <view class="operation-log-table">
+            <view class="operation-log-row operation-log-head"><text>计划编号</text><text>产品编号</text><text>计划数量</text><text>实际完成</text><text>计划完成时间</text><text>计划预估时间</text><text>产线</text><text>计划已入库</text><text>订单编号</text><text>操作</text><text>操作人员</text><text>操作时间</text></view>
+            <view v-for="(row, index) in operationLogRows" :key="`${row.plan_number}-${row.operated_at}-${index}`" class="operation-log-row"><text>{{ row.plan_number || '—' }}</text><text>{{ row.product_code || '—' }}</text><text>{{ row.planned_quantity ?? 0 }}</text><text>{{ row.actual_quantity ?? 0 }}</text><text>{{ formatDateTime(row.planned_time) }}</text><text>{{ row.estimated_duration_text || '—' }}</text><text>{{ row.line_code || '—' }}</text><text>{{ row.plan_received_quantity ?? 0 }}</text><text>{{ operationOrderNumbers(row) }}</text><text>{{ row.operation === 'cancelled' ? '取消' : '下达' }}</text><text>{{ row.operator_name || '—' }}</text><text>{{ formatDateTimeSeconds(row.operated_at) }}</text></view>
+          </view>
+          <view v-if="operationLogLoading || !operationLogRows.length" class="empty-row">{{ operationLogLoading ? '正在读取操作记录…' : '该日期范围暂无操作记录' }}</view>
+        </scroll-view>
+      </view>
+    </view>
     <view v-if="isOrderRelease || isUnifiedRelease" class="panel">
       <view class="panel-head order-pending-head"><view class="pending-title-wrap"><view class="pending-created-sort" :class="{ descending: pendingCreatedOrder === 'desc' }" @tap="togglePendingCreatedOrder"><text>{{ pendingCreatedOrder === 'desc' ? '↓' : '↑' }}</text></view><view class="panel-title">未下达订单</view></view><input v-model="pendingKeyword" class="pending-inline-search" placeholder="订单编号/产品编号" @tap.stop /><view class="panel-tools"><view class="select-all" @tap="toggleAllPending">{{ allPendingSelected ? '取消全选' : '全选' }}</view><view class="toolbar-button" @tap="manualRefresh">刷新</view><view class="search-button" @tap="openPlannerSearch">⌕</view></view></view>
       <view class="date-filter-strip">
         <view class="date-filter-field"><text>开始日期</text><picker mode="date" :value="pendingCreatedStart" @change="(event) => onPendingCreatedDateChange('start', event)"><view>{{ pendingCreatedStart }}</view></picker></view>
         <view class="date-filter-field"><text>结束日期</text><picker mode="date" :value="pendingCreatedEnd" @change="(event) => onPendingCreatedDateChange('end', event)"><view>{{ pendingCreatedEnd }}</view></picker></view>
       </view>
-      <scroll-view class="table-scroll" scroll-x><view class="pending-table"><view class="tr th"><text class="check-col"></text><text>编号</text><text>订单编号</text><text>产品编号</text><text>订单创建时间</text><text>订单预估时间</text><text>产能</text><text>计划完成时间</text><text>订单数量</text><text>领料数量</text><text>入库数量</text><text>已下达数量</text><text>下达数量</text><text>产线</text></view><view v-for="(plan, index) in filteredPending" :key="plan.id" class="tr" :class="{ returned: plan.cancelled_at && plan.status === 'pending' }"><view class="check-col checkbox" :class="{ checked: isPendingSelected(plan.id) }" @tap="togglePending(plan)">{{ isPendingSelected(plan.id) ? '✓' : '' }}</view><text>{{ (pendingPage - 1) * pendingPageSize + index + 1 }}</text><text>{{ plan.plan_no || '--' }}</text><text>{{ plan.product_code || '--' }}</text><text>{{ formatDateTime(plan.source_created_at) }}</text><view class="estimated-duration">{{ estimatedDurationText(plan) }}</view><text>{{ capacityText(plan) }}</text><view class="completion-picker"><picker mode="date" :value="completionDate(plan)" @change="(event) => setCompletionDate(plan, event)"><view class="completion-date">{{ completionDate(plan) }}</view></picker><picker mode="time" :value="completionTime(plan)" @change="(event) => setCompletionTime(plan, event)"><view class="completion-time">{{ completionTime(plan) }}</view></picker></view><text>{{ sourcePlanQuantity(plan) }}</text><text>{{ plan.pick_quantity || 0 }}</text><text>{{ orderReceivedQuantity(plan) }}</text><text>{{ plan.issued_quantity || 0 }}</text><input class="order-quantity-input" type="number" :value="plan._orderQuantity" @input="(event) => setOrderQuantity(plan, event)" /><view class="line-select" @tap="choosePlanLine(plan)"><text class="line-choice-text">{{ plan.line_code || 'A' }}</text><text class="line-chevron">⌄</text></view></view><view v-if="!filteredPending.length" class="empty-row">暂无未下达订单</view></view></scroll-view>
+      <scroll-view class="table-scroll" scroll-x><view class="pending-table"><view class="tr th"><text class="check-col"></text><text>编号</text><text>订单编号</text><text>产品编号</text><text>订单创建时间</text><text>订单预估时间</text><text>产能</text><text>计划完成时间</text><text>订单数量</text><text>领料数量</text><text>入库数量</text><text>已下达数量</text><text>下达数量</text><text>产线</text></view><view v-for="(plan, index) in filteredPending" :key="plan.id" class="tr" :class="{ returned: plan.cancelled_at && plan.status === 'pending' }"><view class="check-col checkbox" :class="{ checked: isPendingSelected(plan.id) }" @tap="togglePending(plan)">{{ isPendingSelected(plan.id) ? '✓' : '' }}</view><text>{{ (pendingPage - 1) * pendingPageSize + index + 1 }}</text><ExpandableText :value="plan.plan_no" /><ExpandableText :value="plan.product_code" /><ExpandableText :value="formatDateTime(plan.source_created_at)" /><ExpandableText class="estimated-duration" :value="estimatedDurationText(plan)" /><ExpandableText :value="capacityText(plan)" /><view class="completion-picker"><picker mode="date" :value="completionDate(plan)" @change="(event) => setCompletionDate(plan, event)"><view class="completion-date">{{ completionDate(plan) }}</view></picker><picker mode="time" :value="completionTime(plan)" @change="(event) => setCompletionTime(plan, event)"><view class="completion-time">{{ completionTime(plan) }}</view></picker></view><text>{{ sourcePlanQuantity(plan) }}</text><text>{{ plan.pick_quantity || 0 }}</text><text>{{ orderReceivedQuantity(plan) }}</text><text>{{ plan.issued_quantity || 0 }}</text><input class="order-quantity-input" type="number" :value="plan._orderQuantity" @input="(event) => setOrderQuantity(plan, event)" /><view class="line-select" @tap="choosePlanLine(plan)"><text class="line-choice-text">{{ plan.line_code || 'A' }}</text><text class="line-chevron">⌄</text></view></view><view v-if="!filteredPending.length" class="empty-row">暂无未下达订单</view></view></scroll-view>
       <scroll-view class="pending-pagination-scroll" scroll-x><view class="pending-pagination"><text class="selected-summary">已选择 {{ selectedPendingIds.length }} 条</text><picker class="page-size-picker" :range="pendingPageSizeLabels" @change="onPendingPageSizeChange"><view>{{ pendingPageSizeLabel }} <text class="page-size-chevron">⌄</text></view></picker><button class="page-nav page-icon" :disabled="pendingPage <= 1" @tap="goPendingPage(pendingPage - 1)">‹</button><text class="page-indicator">第 {{ pendingPage }} 页 / 共 {{ pendingTotalPages }} 页</text><input class="page-number-input" type="number" v-model="pendingPageInput" confirm-type="done" @confirm="jumpPendingPage" /><button class="page-jump" @tap="jumpPendingPage">跳转</button><button class="page-nav page-icon" :disabled="pendingPage >= pendingTotalPages" @tap="goPendingPage(pendingPage + 1)">›</button><button class="primary inline-issue-button" :disabled="issuing || !selectedPendingIds.length" @tap="assignSelected">{{ issuing ? '正在处理…' : '计划下达' }}</button></view></scroll-view>
     </view>
     <view v-if="isOrderRelease" class="panel"><view class="panel-head"><view class="panel-title">生产计划</view></view><schedule-table :rows="filteredIssued" :planner="true" :dispatchable="true" @issue="issueOne" @cancel="cancelOne" @change-quantity="setDispatchQuantity" /></view>
@@ -50,17 +63,19 @@
       <view class="panel-foot manager-foot"><text>已选择 {{ selectedManagerIds.length }} 条</text><button class="primary" :disabled="!selectedManagerIds.length" @tap="confirmManagerSelected">下达计划</button></view>
       <view class="panel production-plan-panel">
         <view class="panel-head"><view class="panel-title">生产计划</view><view class="panel-tools"><view class="toolbar-button" @tap="manualRefresh">刷新</view><view class="history-button" @tap="toggleHistory">计划查询</view></view></view>
-        <view class="date-filter-strip"><view class="date-filter-field"><text>开始日期</text><picker mode="date" :value="planCompletionStart" @change="(event) => onPlanCompletionDateChange('start', event)"><view>{{ planCompletionStart }}</view></picker></view><view class="date-filter-field"><text>结束日期</text><picker mode="date" :value="planCompletionEnd" @change="(event) => onPlanCompletionDateChange('end', event)"><view>{{ planCompletionEnd }}</view></picker></view></view>
-        <schedule-table :rows="managerExecutionRows" :planner="false" :manager="true" :manager-layout="true" :issued-plan-layout="true" :show-actual-receipt="true" :show-order-numbers="true" @cancel="cancelOne" @stop="stopOne" />
-        <scroll-view class="plan-summary-strip" scroll-x><view class="plan-summary-content"><view v-for="row in planSummaryRows" :key="row.line_code" class="plan-summary-line"><text class="plan-summary-line-name">{{ row.line_code }}产线</text><text>计划总数 {{ row.planned_quantity }}</text><text>完工总数 {{ row.actual_quantity }}</text><text>预计时间 {{ summaryDurationText(row) }}</text></view></view></scroll-view>
+        <view class="plan-control-row"><input v-model="planKeyword" class="plan-inline-search" placeholder="计划编号/订单编号" /><view class="operation-log-button" @tap="openOperationLogs">计划操作记录</view></view>
+        <view class="date-filter-strip plan-date-filter-strip"><view class="date-filter-field"><text>开始日期</text><picker mode="date" :value="planCompletionStart" @change="(event) => onPlanCompletionDateChange('start', event)"><view>{{ planCompletionStart }}</view></picker></view><view class="date-filter-field"><text>结束日期</text><picker mode="date" :value="planCompletionEnd" @change="(event) => onPlanCompletionDateChange('end', event)"><view>{{ planCompletionEnd }}</view></picker></view><view class="date-filter-field"><text>状态</text><picker :range="planCompletionStatusLabels" :value="planCompletionStatusIndex" @change="onPlanCompletionStatusChange"><view>{{ planCompletionStatusLabels[planCompletionStatusIndex] }}</view></picker></view></view>
+        <schedule-table :rows="managerExecutionRows" :planner="false" :manager="true" :manager-layout="true" :issued-plan-layout="true" :show-completion-status="true" :show-actual-receipt="true" :show-order-numbers="true" @completion-status-change="updatePlanCompletionStatus" @cancel="cancelOne" />
+        <scroll-view class="plan-summary-strip" scroll-x><view class="plan-summary-content"><view v-for="row in planSummaryRows" :key="row.line_code" class="plan-summary-line"><ExpandableText class="plan-summary-line-name" :value="`${row.line_code}产线`" /><ExpandableText :value="`计划总数 ${row.planned_quantity}`" /><ExpandableText :value="`完工总数 ${row.actual_quantity}`" /><ExpandableText :value="`预计时间 ${summaryDurationText(row)}`" /></view></view></scroll-view>
       </view>
     </template>
     <template v-if="isUnifiedRelease">
       <view class="panel production-plan-panel">
         <view class="panel-head"><view class="panel-title">生产计划</view><view class="panel-tools"><view class="toolbar-button" @tap="manualRefresh">刷新</view><view class="history-button" @tap="toggleHistory">计划查询</view></view></view>
-        <view class="date-filter-strip"><view class="date-filter-field"><text>开始日期</text><picker mode="date" :value="planCompletionStart" @change="(event) => onPlanCompletionDateChange('start', event)"><view>{{ planCompletionStart }}</view></picker></view><view class="date-filter-field"><text>结束日期</text><picker mode="date" :value="planCompletionEnd" @change="(event) => onPlanCompletionDateChange('end', event)"><view>{{ planCompletionEnd }}</view></picker></view></view>
-        <schedule-table :rows="unifiedPlanRows" :planner="false" :manager="true" :manager-layout="true" :issued-plan-layout="true" :show-actual-receipt="true" :show-order-numbers="true" :editable-line="false" :editable-time="false" @cancel="cancelOne" @stop="stopOne" />
-        <scroll-view class="plan-summary-strip" scroll-x><view class="plan-summary-content"><view v-for="row in planSummaryRows" :key="row.line_code" class="plan-summary-line"><text class="plan-summary-line-name">{{ row.line_code }}产线</text><text>计划总数 {{ row.planned_quantity }}</text><text>完工总数 {{ row.actual_quantity }}</text><text>预计时间 {{ summaryDurationText(row) }}</text></view></view></scroll-view>
+        <view class="plan-control-row"><input v-model="planKeyword" class="plan-inline-search" placeholder="计划编号/订单编号" /><view class="operation-log-button" @tap="openOperationLogs">计划操作记录</view></view>
+        <view class="date-filter-strip plan-date-filter-strip"><view class="date-filter-field"><text>开始日期</text><picker mode="date" :value="planCompletionStart" @change="(event) => onPlanCompletionDateChange('start', event)"><view>{{ planCompletionStart }}</view></picker></view><view class="date-filter-field"><text>结束日期</text><picker mode="date" :value="planCompletionEnd" @change="(event) => onPlanCompletionDateChange('end', event)"><view>{{ planCompletionEnd }}</view></picker></view><view class="date-filter-field"><text>状态</text><picker :range="planCompletionStatusLabels" :value="planCompletionStatusIndex" @change="onPlanCompletionStatusChange"><view>{{ planCompletionStatusLabels[planCompletionStatusIndex] }}</view></picker></view></view>
+        <schedule-table :rows="unifiedPlanRows" :planner="false" :manager="true" :manager-layout="true" :issued-plan-layout="true" :show-completion-status="true" :show-actual-receipt="true" :show-order-numbers="true" :editable-line="false" :editable-time="false" @completion-status-change="updatePlanCompletionStatus" @cancel="cancelOne" />
+        <scroll-view class="plan-summary-strip" scroll-x><view class="plan-summary-content"><view v-for="row in planSummaryRows" :key="row.line_code" class="plan-summary-line"><ExpandableText class="plan-summary-line-name" :value="`${row.line_code}产线`" /><ExpandableText :value="`计划总数 ${row.planned_quantity}`" /><ExpandableText :value="`完工总数 ${row.actual_quantity}`" /><ExpandableText :value="`预计时间 ${summaryDurationText(row)}`" /></view></view></scroll-view>
       </view>
     </template>
   </view>
@@ -71,7 +86,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../store/userStore'
-import { getBackendSchedulePlans, getBackendSchedulePlansPage, syncBackendU9ScheduleSource, assignBackendSchedulePlan, confirmBackendSchedulePlan, issueBackendSchedulePlan, issueBackendSchedulePlansBatch, cancelBackendSchedulePlan, stopBackendSchedulePlan } from '../api/agentback'
+import { getBackendSchedulePlans, getBackendSchedulePlansPage, getBackendScheduleOperationLogs, syncBackendU9ScheduleSource, assignBackendSchedulePlan, confirmBackendSchedulePlan, issueBackendSchedulePlan, issueBackendSchedulePlansBatch, cancelBackendSchedulePlan, updateBackendScheduleDispatchCompletionStatus } from '../api/agentback'
+import ExpandableText from './ExpandableText.vue'
 import ScheduleTable from './ScheduleTable.vue'
 
 const props = defineProps({
@@ -113,8 +129,21 @@ const pendingCreatedStart = ref(localDateOffset(-3))
 const pendingCreatedEnd = ref(localDateOffset(0))
 const planCompletionStart = ref(localDateOffset(0))
 const planCompletionEnd = ref(localDateOffset(0))
+const planCompletionStatusValues = ['all', 'uncompleted', 'completed']
+const planCompletionStatusLabels = ['全部', '未完成', '完成']
+const planCompletionStatus = ref('all')
+const planKeyword = ref('')
+const operationLogVisible = ref(false)
+const operationLogLoading = ref(false)
+const operationLogRows = ref([])
+const operationLogStart = ref(localDateOffset(0))
+const operationLogEnd = ref(localDateOffset(0))
+const planCompletionStatusIndex = computed(() => Math.max(0, planCompletionStatusValues.indexOf(planCompletionStatus.value)))
 const managerStatusLabel = computed(() => managerStatusOptions[['all', 'assigned', 'issued', 'completed', 'stopped'].indexOf(managerStatus.value)] || '全部')
 const plannerSearchVisible = ref(false)
+const orderSearchRows = ref([])
+const orderSearchLoading = ref(false)
+const orderSearchError = ref('')
 function formatSearchDate(value) {
   const date = value instanceof Date ? value : new Date(value)
   const pad = (number) => String(number).padStart(2, '0')
@@ -124,9 +153,9 @@ const searchStart = ref('')
 const searchEnd = ref('')
 const searchStatus = ref('all')
 const searchScope = ref('all')
-const searchStatusOptions = ['全部', '未下达', '已下达', '已完成', '停止']
-const searchStatusLabel = computed(() => searchStatusOptions[['all', 'pending', 'issued', 'completed', 'stopped'].indexOf(searchStatus.value)] || '全部')
-const managerSearchStart = ref(''); const managerSearchEnd = ref(''); const managerSearchStatus = ref('all'); const managerSearchStatusOptions = ['全部', '未下达', '已下达', '已完成', '停止']; const managerSearchStatusValues = ['all', 'issued', 'executed', 'completed', 'stopped']; const managerSearchStatusLabel = computed(() => managerSearchStatusOptions[managerSearchStatusValues.indexOf(managerSearchStatus.value)] || '全部')
+const searchStatusOptions = ['全部', '未下达', '已下达', '已执行', '已完成', '停止']
+const searchStatusLabel = computed(() => searchStatusOptions[['all', 'pending', 'issued', 'in_progress', 'completed', 'stopped'].indexOf(searchStatus.value)] || '全部')
+const managerSearchStart = ref(''); const managerSearchEnd = ref(''); const managerSearchStatus = ref('all'); const managerSearchStatusOptions = ['全部', '未下达', '已下达', '已执行', '已完成', '停止']; const managerSearchStatusValues = ['all', 'pending', 'issued', 'in_progress', 'completed', 'stopped']; const managerSearchStatusLabel = computed(() => managerSearchStatusOptions[managerSearchStatusValues.indexOf(managerSearchStatus.value)] || '全部')
 const timePickerRanges = [Array.from({ length: 16 }, (_, index) => String(2020 + index)), Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0')), Array.from({ length: 31 }, (_, index) => String(index + 1).padStart(2, '0')), Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0')), Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0')), Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'))]
 const releasableRows = computed(() => pending.value)
 const filteredPendingRows = computed(() => pending.value)
@@ -137,17 +166,36 @@ const filteredIssued = computed(() => issued.value.filter((row) => String(row.st
 const filteredManagerRows = computed(() => filterRows(issued.value, managerKeyword.value, managerStatus.value, true).filter((row) => ['issued', 'in_progress'].includes(String(row.status)) && Number(row.remaining_quantity || 0) > 0))
 const mergedManagerRows = computed(() => mergeForDisplay(filteredManagerRows.value))
 const executionRows = computed(() => buildExecutionRows(issued.value))
-const managerExecutionRows = computed(() => executionRows.value.filter((row) => isWithinDateRange(row.planned_time, planCompletionStart.value, planCompletionEnd.value)))
+const dateFilteredExecutionRows = computed(() => executionRows.value.filter((row) => isWithinDateRange(row.planned_time, planCompletionStart.value, planCompletionEnd.value)))
+const keywordFilteredExecutionRows = computed(() => {
+  const keyword = String(planKeyword.value || '').trim().toLowerCase()
+  if (!keyword) return dateFilteredExecutionRows.value
+  return dateFilteredExecutionRows.value.filter((row) => {
+    const planNumber = String(row.plan_number || row.plan_no || '').toLowerCase()
+    const orderNumbers = Array.isArray(row.order_numbers) ? row.order_numbers.join(' ') : String(row.order_numbers || '')
+    return planNumber.includes(keyword) || orderNumbers.toLowerCase().includes(keyword)
+  })
+})
+const managerExecutionRows = computed(() => keywordFilteredExecutionRows.value.filter((row) => planCompletionStatus.value === 'all' || row.completion_status === planCompletionStatus.value))
 const allPendingSelected = computed(() => filteredPending.value.length > 0 && filteredPending.value.every((row) => selectedPendingIds.value.includes(row.id)))
 const allManagerSelected = computed(() => mergedManagerRows.value.length > 0 && mergedManagerRows.value.every((row) => selectedManagerIds.value.includes(row.id)))
 const unifiedPlanRows = computed(() => managerExecutionRows.value)
 const planSummaryRows = computed(() => productionPlanSummary(managerExecutionRows.value))
+const PENDING_SEARCH_DEBOUNCE_MS = 3000
 let pendingReloadTimer = null
+function clearPendingReloadTimer() {
+  if (!pendingReloadTimer) return
+  clearTimeout(pendingReloadTimer)
+  pendingReloadTimer = null
+}
 watch(pendingKeyword, () => {
   pendingPage.value = 1
   pendingPageInput.value = '1'
-  if (pendingReloadTimer) clearTimeout(pendingReloadTimer)
-  pendingReloadTimer = setTimeout(() => { void loadPendingPage() }, 250)
+  clearPendingReloadTimer()
+  pendingReloadTimer = setTimeout(() => {
+    pendingReloadTimer = null
+    void loadPendingPage()
+  }, PENDING_SEARCH_DEBOUNCE_MS)
 })
 watch(pendingPageSize, () => {
   pendingPage.value = 1
@@ -160,8 +208,9 @@ watch([pendingPage, pendingTotalPages], () => {
   pendingPageInput.value = String(pendingPage.value)
 })
 function filterByTimeStatus(rows, startText, endText, status) { const start = startText ? Date.parse(String(startText).replace(' ', 'T')) : null; const end = endText ? Date.parse(String(endText).replace(' ', 'T')) : null; return rows.filter((row) => { const value = Date.parse(String(row.planned_time || row.source_created_at || '').replace(' ', 'T')); if (start !== null && (!Number.isFinite(value) || value < start)) return false; if (end !== null && (!Number.isFinite(value) || value > end)) return false; return !status || status === 'all' || String(row.status) === status }) }
-const allPlannerRows = computed(() => { const rows = [...pending.value, ...issued.value, ...historyRows.value]; const seen = new Set(); return rows.filter((row) => { if (seen.has(row.id)) return false; seen.add(row.id); return true }) })
-const searchRows = computed(() => filterByTimeStatus(searchScope.value === 'history' ? historyRows.value : allPlannerRows.value, searchStart.value, searchEnd.value, searchStatus.value)); const managerSearchRows = computed(() => { const rows = Array.from(new Map([...issued.value, ...historyRows.value].map((row) => [row.id, row])).values()); const status = managerSearchStatus.value === 'executed' ? 'in_progress' : managerSearchStatus.value; return filterByTimeStatus(rows, managerSearchStart.value, managerSearchEnd.value, status) })
+const searchRows = computed(() => filterByTimeStatus(searchScope.value === 'history' ? historyRows.value : orderSearchRows.value, searchStart.value, searchEnd.value, searchStatus.value)); const managerSearchRows = computed(() => filterByTimeStatus(orderSearchRows.value, managerSearchStart.value, managerSearchEnd.value, managerSearchStatus.value))
+const searchResultLabel = computed(() => searchScope.value === 'all' && orderSearchLoading.value ? '正在查询全部订单…' : searchScope.value === 'all' && orderSearchError.value ? `查询失败：${orderSearchError.value}` : `搜索结果：${searchRows.value.length} 条`)
+const managerSearchResultLabel = computed(() => orderSearchLoading.value ? '正在查询全部订单…' : orderSearchError.value ? `查询失败：${orderSearchError.value}` : `搜索结果：${managerSearchRows.value.length} 条`)
 const searchPageSize = ref(10); const searchPage = ref(1); const searchPageInput = ref('1')
 const managerSearchPageSize = ref(10); const managerSearchPage = ref(1); const managerSearchPageInput = ref('1')
 const historyPageSize = ref(10); const historyPage = ref(1); const historyPageInput = ref('1')
@@ -178,11 +227,22 @@ function filterRows(rows, keyword, status = 'all', manager = false) { const quer
 function latestDispatchQuantity(row) { const dispatches = Array.isArray(row && row.dispatches) ? row.dispatches.filter((item) => item && item.status !== 'cancelled') : []; return dispatches.length ? Number(dispatches[dispatches.length - 1].dispatch_quantity || 0) : 0 }
 function mergeForDisplay(rows) { const groups = new Map(); rows.forEach((row) => { // 领料数量、产线都属于合并条件；任一不同都必须分开显示和下达。
   const pickQuantity = Number(row.pick_quantity || 0); const lineCode = String(row.line_code || 'A').trim().toUpperCase(); const key = `${row.merge_key || row.id}|line:${lineCode}|pick:${pickQuantity}`; if (!groups.has(key)) groups.set(key, { ...row, _members: [] }); groups.get(key)._members.push(row) }); return Array.from(groups.values()).map((group) => { const members = group._members; return { ...group, plan_no: members.map((row) => row.plan_no).filter(Boolean).filter((value, index, list) => list.indexOf(value) === index).join('|'), product_code: members.map((row) => row.product_code).filter(Boolean).filter((value, index, list) => list.indexOf(value) === index).join('|'), planned_quantity: members.reduce((sum, row) => sum + Number(row.planned_quantity || 0), 0), issued_quantity: members.reduce((sum, row) => sum + Number(row.issued_quantity || 0), 0), dispatch_quantity: members.reduce((sum, row) => sum + latestDispatchQuantity(row), 0), actual_quantity: members.reduce((sum, row) => sum + Number(row.actual_quantity || 0), 0), pick_quantity: members.length > 1 ? members.map((row) => Number(row.pick_quantity || 0)).join('|') : (members[0] ? Number(members[0].pick_quantity || 0) : 0), remaining_quantity: members.reduce((sum, row) => sum + Number(row.remaining_quantity || 0), 0), status: members.some((row) => row.status === 'in_progress') ? 'in_progress' : members[0].status, _members: members } }) }
+function planCompletionState(dispatches, plannedQuantity, actualQuantity) {
+  const rows = Array.isArray(dispatches) ? dispatches : []
+  const isStopped = rows.length > 0 && rows.every((row) => String(row && row.completion_status || '') === 'stopped')
+  if (isStopped) return { status: 'stopped', highlight: '', isStopped: true }
+  const defaultStatus = Number(actualQuantity || 0) >= Number(plannedQuantity || 0) ? 'completed' : 'uncompleted'
+  const overrides = [...new Set(rows.map((row) => String(row && row.completion_status_override || '')).filter((value) => ['completed', 'uncompleted'].includes(value)))]
+  const hasGroupOverride = overrides.length === 1 && rows.length > 0 && rows.every((row) => String(row && row.completion_status_override || '') === overrides[0])
+  const status = hasGroupOverride ? overrides[0] : defaultStatus
+  const highlight = hasGroupOverride && status !== defaultStatus ? (status === 'completed' ? 'yellow' : 'green') : ''
+  return { status, highlight, isStopped: false }
+}
 function buildExecutionRows(rows) {
   const groups = new Map()
   rows.forEach((row) => {
     const dispatches = Array.isArray(row && row.dispatches)
-      ? row.dispatches.filter((dispatch) => dispatch && !['cancelled', 'stopped'].includes(String(dispatch.status)) && Number(dispatch.dispatch_quantity || 0) > 0)
+      ? row.dispatches.filter((dispatch) => dispatch && String(dispatch.status) !== 'cancelled' && Number(dispatch.dispatch_quantity || 0) > 0)
       : []
     dispatches.forEach((dispatch) => {
       const planNumber = String(dispatch.dispatch_plan_no || `dispatch-${dispatch.id}`)
@@ -200,6 +260,8 @@ function buildExecutionRows(rows) {
     })
     const estimatedDurationMinutes = estimateParts.reduce((sum, minutes) => sum + (minutes === null ? 0 : minutes), 0)
     const unconfiguredCapacityCount = estimateParts.filter((minutes) => minutes === null).length
+    const plannedQuantity = members.reduce((sum, { dispatch }) => sum + Number(dispatch.dispatch_quantity || 0), 0)
+    const actualQuantity = members.reduce((sum, { dispatch }) => sum + Number(dispatch.actual_quantity || 0), 0)
     const receivedByOrder = new Map()
     members.forEach(({ row, dispatch }) => {
       // Production-plan receipt quantity belongs to this exact JH. A missing
@@ -208,17 +270,22 @@ function buildExecutionRows(rows) {
       receivedByOrder.set(Number(row.id), Math.max(receivedByOrder.get(Number(row.id)) || 0, quantity))
     })
     const receivedQuantity = Array.from(receivedByOrder.values()).reduce((sum, quantity) => sum + quantity, 0)
+    const completionState = planCompletionState(members.map(({ dispatch }) => dispatch), plannedQuantity, actualQuantity)
     return {
       id: `plan-${planNumber}`,
       plan_number: first.dispatch.dispatch_plan_no || '--',
       plan_no: first.dispatch.dispatch_plan_no || '--',
       order_numbers: Array.from(new Set(members.map(({ row }) => String(row.plan_no || '')).filter(Boolean))),
       product_code: Array.from(new Set(members.map(({ row }) => String(row.product_code || '')).filter(Boolean))).join(' / ') || '--',
-      planned_quantity: members.reduce((sum, { dispatch }) => sum + Number(dispatch.dispatch_quantity || 0), 0),
-      issued_quantity: members.reduce((sum, { dispatch }) => sum + Number(dispatch.dispatch_quantity || 0), 0),
-      dispatch_quantity: members.reduce((sum, { dispatch }) => sum + Number(dispatch.dispatch_quantity || 0), 0),
+      planned_quantity: plannedQuantity,
+      issued_quantity: plannedQuantity,
+      dispatch_quantity: plannedQuantity,
       pick_quantity: sourcePlans.reduce((sum, row) => sum + Number(row.pick_quantity || 0), 0),
-      actual_quantity: members.reduce((sum, { dispatch }) => sum + Number(dispatch.actual_quantity || 0), 0),
+      actual_quantity: actualQuantity,
+      completion_status: completionState.status,
+      completion_status_highlight: completionState.highlight,
+      is_stopped: completionState.isStopped,
+      is_current_plan: members.some(({ dispatch }) => Boolean(dispatch.is_current_plan)),
       plan_received_quantity: receivedQuantity,
       actual_receipt_quantity: receivedQuantity,
       planned_time: first.dispatch.planned_time || first.row.planned_time,
@@ -229,7 +296,8 @@ function buildExecutionRows(rows) {
       issued_by_names: Array.from(new Set(members.map(({ dispatch }) => String(dispatch.issued_by_name || '').trim()).filter(Boolean))),
       issued_at_times: Array.from(new Set(members.map(({ dispatch }) => formatDateTimeSeconds(dispatch.issued_at)).filter((value) => value !== '--'))),
       status: sourcePlans.some((row) => String(row.status) === 'in_progress') ? 'in_progress' : String(sourcePlans[0] && sourcePlans[0].status || 'issued'),
-      _members: sourcePlans
+      _members: sourcePlans,
+      _dispatches: members.map(({ dispatch }) => dispatch)
     }
   }).sort((left, right) => String(right.plan_number || '').localeCompare(String(left.plan_number || ''), 'zh-CN', { numeric: true, sensitivity: 'base' }))
 }
@@ -310,6 +378,35 @@ function onPlanCompletionDateChange(kind, event) {
     else planCompletionStart.value = value
   }
 }
+function onPlanCompletionStatusChange(event) {
+  planCompletionStatus.value = planCompletionStatusValues[Number(event && event.detail ? event.detail.value : 0)] || 'all'
+}
+function openOperationLogs() { operationLogVisible.value = true; loadOperationLogs() }
+function closeOperationLogs() { operationLogVisible.value = false }
+function onOperationLogDateChange(kind, event) {
+  const value = String(event && event.detail ? event.detail.value || '' : '')
+  if (!value) return
+  if (kind === 'start') operationLogStart.value = value
+  else operationLogEnd.value = value
+  if (operationLogStart.value > operationLogEnd.value) {
+    if (kind === 'start') operationLogEnd.value = value
+    else operationLogStart.value = value
+  }
+}
+function operationOrderNumbers(row) { return Array.isArray(row && row.order_numbers) ? row.order_numbers.join('、') || '—' : String(row && row.order_numbers || '—') }
+async function loadOperationLogs() {
+  if (operationLogLoading.value) return
+  operationLogLoading.value = true
+  try {
+    const result = await getBackendScheduleOperationLogs(operationLogStart.value, operationLogEnd.value)
+    operationLogRows.value = Array.isArray(result) ? result : []
+  } catch (error) {
+    operationLogRows.value = []
+    uni.showToast({ title: error.message || '计划操作记录读取失败', icon: 'none' })
+  } finally {
+    operationLogLoading.value = false
+  }
+}
 function pageTarget(value, total) { return Math.min(Math.max(1, Number(value) || 1), total.value) }
 function goSearchPage(page) { searchPage.value = pageTarget(page, searchTotalPages); searchPageInput.value = String(searchPage.value) }
 function jumpSearchPage() { goSearchPage(searchPageInput.value) }
@@ -345,7 +442,23 @@ function completionTime(plan) { const value = inputPlanTime(plan); return /^\d{4
 function setCompletionDate(plan, event) { const date = event && event.detail ? event.detail.value : ''; if (date) plan.planned_time = `${date} ${completionTime(plan)}` }
 function setCompletionTime(plan, event) { const time = event && event.detail ? event.detail.value : ''; if (time) plan.planned_time = `${completionDate(plan)} ${time}` }
 function setDispatchQuantity(plan, event) { const raw = event && event.detail ? event.detail.value : event; plan._dispatchQuantity = Math.max(0, Math.floor(Number(raw || 0))) }
-function openPlannerSearch(scope = 'all') { searchScope.value = scope; if (scope === 'history') historyVisible.value = false; plannerSearchVisible.value = true; void loadHistoryRows() }
+function orderSearchStatusLabel(status) { return ({ pending: '未下达', issued: '已下达', in_progress: '已执行', completed: '已完成', stopped: '停止' })[String(status || '')] || '--' }
+async function loadOrderSearchRows() {
+  orderSearchLoading.value = true
+  orderSearchError.value = ''
+  orderSearchRows.value = []
+  try {
+    // The active view is unpaginated and read-only; keep fully received pending orders out like Web.
+    const rows = await getBackendSchedulePlans('active')
+    orderSearchRows.value = (rows || []).filter((row) => String(row.status) !== 'pending' || planReceivedQuantity(row) < sourcePlanQuantity(row))
+  } catch (error) {
+    orderSearchRows.value = []
+    orderSearchError.value = error.message || '订单查询失败'
+  } finally {
+    orderSearchLoading.value = false
+  }
+}
+function openPlannerSearch(scope = 'all') { searchScope.value = scope; if (scope === 'history') { historyVisible.value = false; void loadHistoryRows() } else { void loadOrderSearchRows() }; plannerSearchVisible.value = true }
 function closePlannerSearch() { plannerSearchVisible.value = false }
 function setSearchTime(kind, event) { if (kind === 'start') searchStart.value = event.detail.value; else searchEnd.value = event.detail.value }
 function timePickerValue(value, kind) { const fallback = new Date(Date.now() + (kind === 'start' ? -24 * 60 * 60 * 1000 : 0)); const text = String(value || ''); const match = text.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/); const date = match ? match.slice(1).map(Number) : [fallback.getFullYear(), fallback.getMonth() + 1, fallback.getDate(), fallback.getHours(), fallback.getMinutes(), fallback.getSeconds()]; return [date[0] - 2020, date[1] - 1, date[2] - 1, date[3], date[4], date[5]].map((index, position) => Math.max(0, Math.min(index, timePickerRanges[position].length - 1))) }
@@ -357,9 +470,9 @@ function applyPlannerSearch() {
   if (!valid(searchStart.value) || !valid(searchEnd.value)) return uni.showToast({ title: '时间格式应为 YYYY-MM-DD HH:mm:ss', icon: 'none' })
   if (searchStart.value && searchEnd.value && Date.parse(searchStart.value.replace(' ', 'T')) > Date.parse(searchEnd.value.replace(' ', 'T'))) return uni.showToast({ title: '开始时间不能晚于结束时间', icon: 'none' })
 }
-function onSearchStatusChange(event) { searchStatus.value = ['all', 'pending', 'issued', 'completed', 'stopped'][Number(event.detail.value)] || 'all' }
+function onSearchStatusChange(event) { searchStatus.value = ['all', 'pending', 'issued', 'in_progress', 'completed', 'stopped'][Number(event.detail.value)] || 'all' }
 function clearPlannerSearch() { searchStart.value = ''; searchEnd.value = ''; searchStatus.value = 'all' }
-function togglePendingSearch() { openPlannerSearch() }; function toggleManagerSearch() { managerSearchVisible.value = true; void loadHistoryRows() }; function closeManagerSearch() { managerSearchVisible.value = false }; function clearManagerSearch() { managerSearchStart.value = ''; managerSearchEnd.value = ''; managerSearchStatus.value = 'all' }; function applyManagerSearch() { const valid = (value) => !value || /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(String(value).trim()); if (!valid(managerSearchStart.value) || !valid(managerSearchEnd.value)) return uni.showToast({ title: '请选择完整时间', icon: 'none' }); if (managerSearchStart.value && managerSearchEnd.value && Date.parse(managerSearchStart.value.replace(' ', 'T')) > Date.parse(managerSearchEnd.value.replace(' ', 'T'))) return uni.showToast({ title: '开始时间不能晚于结束时间', icon: 'none' }) }
+function togglePendingSearch() { openPlannerSearch() }; function toggleManagerSearch() { managerSearchVisible.value = true; void loadOrderSearchRows() }; function closeManagerSearch() { managerSearchVisible.value = false }; function clearManagerSearch() { managerSearchStart.value = ''; managerSearchEnd.value = ''; managerSearchStatus.value = 'all' }; function applyManagerSearch() { const valid = (value) => !value || /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(String(value).trim()); if (!valid(managerSearchStart.value) || !valid(managerSearchEnd.value)) return uni.showToast({ title: '请选择完整时间', icon: 'none' }); if (managerSearchStart.value && managerSearchEnd.value && Date.parse(managerSearchStart.value.replace(' ', 'T')) > Date.parse(managerSearchEnd.value.replace(' ', 'T'))) return uni.showToast({ title: '开始时间不能晚于结束时间', icon: 'none' }) }
 function onManagerSearchStatusChange(event) { managerSearchStatus.value = managerSearchStatusValues[Number(event.detail.value)] || 'all' }; function toggleHistory() { historyVisible.value = true; void loadHistoryRows() }; function closeHistory() { historyVisible.value = false }; function onManagerStatusChange(event) { managerStatus.value = ['all', 'assigned', 'issued', 'completed', 'stopped'][Number(event.detail.value)] || 'all' }
 function toggleManagerSelect(plan) { selectedManagerIds.value = selectedManagerIds.value.includes(plan.id) ? selectedManagerIds.value.filter((id) => id !== plan.id) : selectedManagerIds.value.concat(plan.id) }
 async function changeManagerLine(plan, event) { const lineCode = ['A', 'B'][Number(event.detail.value)] || 'A'; const members = Array.isArray(plan._members) && plan._members.length ? plan._members : [plan]; try { for (const member of members) await assignBackendSchedulePlan(member.id, { lineCode, plannedTime: normalizePlanTime(inputPlanTime(member)) }); uni.showToast({ title: '产线已修改', icon: 'success' }); await loadAll(true) } catch (error) { uni.showToast({ title: error.message || '产线修改失败', icon: 'none' }) } }
@@ -515,6 +628,7 @@ async function loadAll(force = false) {
   }
 }
 async function loadPendingPage(force = false) {
+  clearPendingReloadTimer()
   if (!canAccess.value) return
   if (!force) {
     const cached = readScheduleCache()
@@ -576,8 +690,26 @@ async function assignSelected() {
 }
 async function issueOne(plan) { if (Array.isArray(plan && plan._members) && plan._members.length) { selectedManagerIds.value = [plan.id]; await confirmManagerSelected(); return } const remaining = Math.max(0, Number(plan.planned_quantity || 0) - Number(plan.issued_quantity || 0)); const quantity = Number(plan._dispatchQuantity || 0); if (!remaining) return uni.showToast({ title: '该订单已全部下达', icon: 'none' }); if (!Number.isInteger(quantity) || quantity <= 0 || quantity > remaining) return uni.showToast({ title: '请输入不超过剩余数量的订单下达数量', icon: 'none' }); try { await issueBackendSchedulePlan(plan.id, { quantity, lineCode: plan.line_code || 'A', plannedTime: normalizePlanTime(inputPlanTime(plan)) }); uni.showToast({ title: '订单已下达 ' + quantity + ' 件', icon: 'success' }); await loadAll(true) } catch (error) { uni.showToast({ title: error.message || '订单下达失败', icon: 'none' }) } }
 async function confirmIssuedPlan(plan) { const members = Array.isArray(plan && plan._members) && plan._members.length ? plan._members : [plan]; try { for (const member of members) { if (String(member.status) === 'issued') await confirmBackendSchedulePlan(member.id) } uni.showToast({ title: '计划已下达', icon: 'success' }); await loadAll(true) } catch (error) { uni.showToast({ title: error.message || '计划下达失败', icon: 'none' }) } }
+async function updatePlanCompletionStatus(plan, event) {
+  if (!plan || plan.is_stopped) return
+  const completionStatus = ['uncompleted', 'completed'][Number(event && event.detail ? event.detail.value : -1)]
+  if (!completionStatus) return
+  const dispatchIds = [...new Set((Array.isArray(plan._dispatches) ? plan._dispatches : [])
+    .filter((dispatch) => String(dispatch && dispatch.completion_status || '') !== 'stopped')
+    .map((dispatch) => Number(dispatch && dispatch.id))
+    .filter((id) => Number.isInteger(id) && id > 0))]
+  if (!dispatchIds.length) return uni.showToast({ title: '没有可修改状态的计划', icon: 'none' })
+  try {
+    await updateBackendScheduleDispatchCompletionStatus(dispatchIds, completionStatus)
+    uni.showToast({ title: '计划状态已更新', icon: 'success' })
+    await loadAll(true)
+  } catch (error) {
+    uni.showToast({ title: error.message || '计划状态更新失败', icon: 'none' })
+    await loadAll(true)
+  }
+}
 function actionScheduleIds(plan) { const members = Array.isArray(plan && plan._members) && plan._members.length ? plan._members : [plan]; return [...new Set(members.map((member) => Number(member && (member._schedulePlanId || member.id))).filter((id) => Number.isInteger(id) && id > 0))] }
-function cancelOne(plan) { if (Number(plan && plan.actual_quantity || 0) !== 0) return uni.showToast({ title: '实际完成数量不为0，无法取消计划', icon: 'none' }); const confirmed = String(plan.status) === 'in_progress'; uni.showModal({ title: confirmed ? '取消排产计划' : '取消下达订单', content: confirmed ? '取消后返回未下达订单，已下达数量保留，确定吗？' : '取消下达后将返回未下达订单，确定吗？', success: async (result) => { if (!result.confirm) return; try { for (const id of actionScheduleIds(plan)) await cancelBackendSchedulePlan(id); uni.showToast({ title: '已返回未下达订单', icon: 'success' }); await loadAll(true) } catch (error) { uni.showToast({ title: error.message || '取消失败', icon: 'none' }) } } }) }; function stopOne(plan) { if (planReceivedQuantity(plan) <= 0) return uni.showToast({ title: '计划已入库数量为0，无法停止计划', icon: 'none' }); uni.showModal({ title: '计划停止', content: '停止后扫码计数不会再进入此计划，且不能自动恢复。确定吗？', success: async (result) => { if (!result.confirm) return; try { for (const id of actionScheduleIds(plan)) await stopBackendSchedulePlan(id); uni.showToast({ title: '计划已停止', icon: 'success' }); await loadAll(true) } catch (error) { uni.showToast({ title: error.message || '停止失败', icon: 'none' }) } } }) }
+function cancelOne(plan) { if (Number(plan && plan.actual_quantity || 0) !== 0) return uni.showToast({ title: '实际完成数量不为0，无法取消计划', icon: 'none' }); const confirmed = String(plan.status) === 'in_progress'; uni.showModal({ title: confirmed ? '取消排产计划' : '取消下达订单', content: confirmed ? '取消后返回未下达订单，已下达数量保留，确定吗？' : '取消下达后将返回未下达订单，确定吗？', success: async (result) => { if (!result.confirm) return; try { for (const id of actionScheduleIds(plan)) await cancelBackendSchedulePlan(id); uni.showToast({ title: '已返回未下达订单', icon: 'success' }); await loadAll(true) } catch (error) { uni.showToast({ title: error.message || '取消失败', icon: 'none' }) } } }) }
 let scheduleBoardActive = false
 let scheduleLoadPromise = null
 let scheduleSourceSyncedForOpen = false
@@ -600,6 +732,7 @@ function refreshScheduleBoard(force = false) {
   return scheduleLoadPromise
 }
 function manualRefresh() {
+  clearPendingReloadTimer()
   scheduleSourceSyncedForOpen = true
   syncU9OnNextScheduleRefresh = true
   void refreshScheduleBoard(true)
@@ -616,6 +749,7 @@ function activateScheduleBoard() {
   void refreshScheduleBoard(true)
 }
 function deactivateScheduleBoard() {
+  clearPendingReloadTimer()
   scheduleBoardActive = false
   scheduleSourceSyncedForOpen = false
 }
@@ -657,6 +791,10 @@ defineExpose({ refresh: refreshScheduleBoard })
 
 <style>
 .page{min-height:100vh;padding:24rpx 20rpx 100rpx;box-sizing:border-box;overflow-x:hidden;background:#f5f6f8;color:#1f2329}.error-box{margin-bottom:16rpx;padding:20rpx;border-radius:12rpx;background:#fff1f0;color:#cf1322;font-size:24rpx}.loading-box{margin-bottom:16rpx;padding:16rpx;color:#697586;text-align:center;font-size:24rpx}.schedule-tabs{display:flex;gap:10rpx;margin-bottom:20rpx;padding:8rpx;border-radius:14rpx;background:#e9edf3}.schedule-tab{flex:1;padding:18rpx 10rpx;border-radius:10rpx;color:#697586;text-align:center;font-size:26rpx}.schedule-tab.active{background:#1677ff;color:#fff;font-weight:700}.panel{margin-bottom:20rpx;border-radius:16rpx;background:#fff;box-shadow:0 4rpx 18rpx rgba(31,35,41,.05);overflow:hidden}.panel-head{display:flex;justify-content:space-between;align-items:center;padding:22rpx 20rpx;border-bottom:1rpx solid #edf0f2}.panel-title{font-size:30rpx;font-weight:700}.panel-tools{display:flex;align-items:center;gap:8rpx}.select-all,.history-button{color:#1677ff;font-size:24rpx;padding:12rpx 16rpx}.search-button{width:52rpx;height:52rpx;line-height:52rpx;border-radius:10rpx;background:#f0f5ff;color:#1677ff;text-align:center;font-size:36rpx}.search-row{display:flex;gap:12rpx;padding:16rpx 20rpx;background:#fafbfc}.search-input{flex:1;height:64rpx;padding:0 18rpx;box-sizing:border-box;border:1rpx solid #dfe3e8;border-radius:10rpx;font-size:24rpx}.status-picker,.line-select{min-width:150rpx;height:64rpx;line-height:64rpx;padding:0 16rpx;border-radius:10rpx;background:#f0f5ff;color:#2f54eb;font-size:23rpx;text-align:center}.table-scroll{width:100%}.pending-table{min-width:1500rpx}.tr{display:grid;grid-template-columns:70rpx 70rpx 250rpx 220rpx 230rpx 220rpx 150rpx 110rpx 150rpx;min-height:84rpx;align-items:center;border-bottom:1rpx solid #f0f1f3}.tr text,.tr>view{padding:0 12rpx;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:23rpx}.tr.th{min-height:72rpx;background:#fafbfc;color:#697586;font-weight:600}.check-col{text-align:center}.checkbox{width:38rpx;height:38rpx;line-height:36rpx;margin:auto;border:2rpx solid #b8c0cc;border-radius:6rpx;color:#fff;text-align:center}.checkbox.checked{border-color:#1677ff;background:#1677ff}.cell-input{color:#1677ff}.status{font-size:22rpx!important}.status-pending{color:#8c8c8c}.status-issued{color:#1677ff}.status-in_progress{color:#d48806}.status-completed{color:#389e0d}.status-stopped{color:#cf1322}.empty-row,.schedule-empty{padding:48rpx;color:#9aa3ad;text-align:center;font-size:24rpx}.panel-foot{display:flex;align-items:center;justify-content:space-between;padding:18rpx 20rpx;color:#697586;font-size:23rpx}button.primary{margin:0;padding:0 34rpx;height:68rpx;line-height:68rpx;border-radius:12rpx;background:#1677ff;color:#fff;font-size:25rpx}button.primary[disabled]{background:#bfc9d8}.schedule-table{min-width:2050rpx}.schedule-tr{display:grid;grid-template-columns:70rpx 250rpx 220rpx 140rpx 150rpx 150rpx 150rpx 150rpx 190rpx 100rpx 150rpx 220rpx;min-height:84rpx;align-items:center;border-bottom:1rpx solid #f0f1f3}.schedule-tr text,.schedule-tr>view,.schedule-tr input{padding:0 12rpx;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:23rpx}.schedule-tr.head{min-height:72rpx;background:#fafbfc;color:#697586;font-weight:600}.dispatch-input{width:130rpx;height:56rpx;border:1rpx solid #d9e2f0;border-radius:8rpx;color:#1677ff}.schedule-actions{display:flex;gap:10rpx;white-space:normal!important}.action{padding:10rpx 14rpx;border-radius:8rpx;background:#e6f4ff;color:#1677ff;font-size:22rpx!important}.action.danger{background:#fff1f0;color:#cf1322}.forbidden{padding:100rpx 30rpx;text-align:center;color:#8a949e;font-size:28rpx}.search-mask{position:fixed;z-index:1000;left:0;right:0;top:0;bottom:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:24rpx;box-sizing:border-box}.search-modal{width:100%;max-height:90vh;background:#fff;border-radius:18rpx;overflow:hidden}.search-modal-head{display:flex;align-items:center;justify-content:space-between;padding:24rpx 28rpx;font-size:30rpx;font-weight:700;border-bottom:1rpx solid #edf0f2}.search-close{font-size:42rpx;font-weight:400;color:#8a949e;padding:0 12rpx}.search-filter-line{display:flex;align-items:center;gap:12rpx;padding:18rpx 24rpx;border-bottom:1rpx solid #f2f3f5}.search-filter-label{width:90rpx;color:#697586;font-size:25rpx}.search-time,.search-status{min-width:220rpx;height:62rpx;line-height:62rpx;padding:0 16rpx;border:1rpx solid #dfe3e8;border-radius:10rpx;color:#1677ff;font-size:23rpx}.search-separator{color:#8a949e}.search-modal .schedule-table{max-height:58vh;overflow:auto}.search-modal-foot{display:flex;justify-content:flex-end;gap:16rpx;padding:18rpx 24rpx;border-top:1rpx solid #edf0f2}.search-clear{margin:0;height:68rpx;line-height:68rpx;padding:0 28rpx;border-radius:12rpx;background:#f0f5ff;color:#1677ff;font-size:25rpx}
+</style>
+
+<style>
+.plan-control-row{display:flex;align-items:center;justify-content:space-between;gap:14rpx;padding:14rpx 20rpx;border-bottom:1rpx solid #edf0f2;background:#fafbfc}.plan-inline-search{min-width:0;flex:1;height:60rpx;box-sizing:border-box;padding:0 18rpx;border:1rpx solid #dfe3e8;border-radius:9rpx;background:#fff;font-size:23rpx}.operation-log-button{flex-shrink:0;height:60rpx;line-height:60rpx;padding:0 18rpx;border-radius:9rpx;background:#eef3ff;color:#1677ff;font-size:22rpx;white-space:nowrap}.operation-log-modal{max-width:96vw}.operation-log-filters{display:flex;align-items:center;gap:12rpx;padding:16rpx 24rpx;border-bottom:1rpx solid #edf0f2;color:#8a949e;font-size:22rpx}.operation-log-scroll{width:100%;height:58vh}.operation-log-table{min-width:2220rpx}.operation-log-row{display:grid;grid-template-columns:210rpx 150rpx 120rpx 120rpx 190rpx 160rpx 90rpx 130rpx 230rpx 100rpx 150rpx 200rpx;min-height:72rpx;border-bottom:1rpx solid #f0f1f3;align-items:center}.operation-log-row text{min-width:0;box-sizing:border-box;padding:12rpx 10rpx;color:#4e5969;font-size:21rpx;line-height:1.35;overflow-wrap:anywhere;word-break:break-word}.operation-log-head text{background:#f7f8fa;color:#1f2329;font-weight:600}
 </style>
 
 <style>
@@ -1088,6 +1226,7 @@ defineExpose({ refresh: refreshScheduleBoard })
   border-bottom: 1rpx solid #edf0f2;
   background: #fafbfc;
 }
+.plan-date-filter-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .date-filter-field {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -1117,29 +1256,42 @@ defineExpose({ refresh: refreshScheduleBoard })
   white-space: nowrap;
 }
 .plan-summary-content {
-  display: flex;
-  min-width: 1120rpx;
+  display: inline-flex;
+  width: 1520rpx;
+  min-width: 1520rpx;
+  flex-wrap: nowrap;
   align-items: stretch;
 }
 .plan-summary-line {
   display: grid;
-  flex: 1 0 560rpx;
-  grid-template-columns: 100rpx 140rpx 140rpx minmax(180rpx, 1fr);
+  width: 760rpx;
+  min-width: 760rpx;
+  flex: 0 0 760rpx;
+  grid-template-columns: 110rpx 200rpx 200rpx 250rpx;
   align-items: center;
 }
 .plan-summary-line + .plan-summary-line { border-left: 1rpx solid #dfe5ec; }
-.plan-summary-line text {
+.plan-summary-line text,
+.plan-summary-line .expandable-text-host {
   min-width: 0;
+  max-width: 100%;
   padding: 16rpx 10rpx;
   box-sizing: border-box;
   color: #526071;
   text-align: center;
-  font-size: 22rpx;
+  overflow: hidden;
+  font-size: 18rpx;
   line-height: 1.35;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .plan-summary-line .plan-summary-line-name {
   color: #1f2329;
   font-weight: 700;
 }
+.order-search-scroll { width: 100%; height: 48vh; min-height: 420rpx; }
+.order-search-table { width: 1540rpx; min-width: 1540rpx; }
+.order-search-row { display: grid; grid-template-columns: 260rpx 210rpx 140rpx 155rpx 135rpx 140rpx 280rpx 220rpx; min-height: 76rpx; align-items: center; border-bottom: 1rpx solid #edf0f2; }
+.order-search-row text { min-width: 0; padding: 10rpx 12rpx; box-sizing: border-box; color: #4e5969; font-size: 21rpx; line-height: 1.35; overflow-wrap: anywhere; word-break: break-word; }
+.order-search-head text { background: #f7f8fa; color: #1f2329; font-weight: 600; }
 </style>

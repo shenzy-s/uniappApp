@@ -18,7 +18,7 @@ const supplierApi = source('api/supplier/residentAiConversation.js')
 const supplierPage = source('pages/supplier/residentAiConversation/index.vue')
 const processorApi = source('api/processor/aiConversation.js')
 const processorPage = source('pages/processor/aiConversation/index.vue')
-const externalPanel = source('components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
+const externalPanel = source('pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 const disputeUtility = source('utils/reconcileDispute.js')
 const chainUtility = source('utils/reconcileDocumentChain.js')
 

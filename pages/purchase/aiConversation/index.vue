@@ -125,7 +125,7 @@
                       <text>{{ supplierExceptionLineLabel(line, index) }}</text>
                       <template v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm' && supplierExceptionDraftSettlementMode !== 'none'">
                         <view class="supplier-exception-line-quantity">
-                          <text><text class="supplier-exception-required">*</text>{{ supplierExceptionDraft.decision === 'refund_return' ? '退货数量' : '处理数量' }}</text>
+                          <text><text class="supplier-exception-required">＊</text>{{ supplierExceptionDraft.decision === 'refund_return' ? '退货数量' : '处理数量' }}</text>
                           <view class="supplier-exception-line-quantity-control">
                             <input
                               class="supplier-exception-line-input"
@@ -183,7 +183,7 @@
                   <view v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm'" class="supplier-exception-form">
                     <text class="supplier-exception-form-title">确认方案</text>
                     <view class="supplier-exception-form-row">
-                      <text><text class="supplier-exception-required">*</text>处理方式</text>
+                      <text><text class="supplier-exception-required">＊</text>处理方式</text>
                       <picker
                         :range="supplierExceptionDecisionOptions(supplierExceptionDetail)"
                         range-key="label"
@@ -197,13 +197,13 @@
                       </picker>
                     </view>
                     <view v-if="supplierExceptionRequiresDeliveryDate(supplierExceptionDraft.decision)" class="supplier-exception-form-row">
-                      <text><text class="supplier-exception-required">*</text>{{ supplierExceptionDeliveryDateLabel(supplierExceptionDetail) }}</text>
+                      <text><text class="supplier-exception-required">＊</text>{{ supplierExceptionDeliveryDateLabel(supplierExceptionDetail) }}</text>
                       <picker mode="date" :value="supplierExceptionDraft.deliveryDate" @change="supplierExceptionDraft.deliveryDate = $event.detail.value">
                         <view class="supplier-exception-picker-value">{{ supplierExceptionDraft.deliveryDate || '请选择日期' }}</view>
                       </picker>
                     </view>
                     <view v-if="supplierExceptionDraft.decision === 'refund_return'" class="supplier-exception-form-row">
-                      <text><text class="supplier-exception-required">*</text>是否金额协商</text>
+                      <text><text class="supplier-exception-required">＊</text>是否金额协商</text>
                       <view class="supplier-exception-tax-toggle">
                         <button :class="{ active: !supplierExceptionDraft.amountNegotiationEnabled }" @click="setSupplierExceptionAmountNegotiation(false)">否</button>
                         <button :class="{ active: supplierExceptionDraft.amountNegotiationEnabled }" @click="setSupplierExceptionAmountNegotiation(true)">是</button>
@@ -217,7 +217,7 @@
                       <text class="supplier-exception-settlement-note">无赔偿/补差金额</text>
                     </view>
                     <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
-                      <text><text class="supplier-exception-required">*</text>报价口径</text>
+                      <text><text class="supplier-exception-required">＊</text>报价口径</text>
                       <view class="supplier-exception-tax-toggle">
                         <button :class="{ active: supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = true">含税</button>
                         <button :class="{ active: !supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = false">未税</button>
@@ -225,11 +225,11 @@
                       </view>
                     </view>
                     <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
-                      <text><text class="supplier-exception-required">*</text>币种</text>
+                      <text><text class="supplier-exception-required">＊</text>币种</text>
                       <input v-model="supplierExceptionDraft.currency" class="supplier-exception-inline-input" maxlength="12" placeholder="CNY" />
                     </view>
                     <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
-                      <text><text class="supplier-exception-required">*</text>{{ supplierExceptionDraft.decision === 'refund_return' ? '赔偿/补差金额' : supplierExceptionDraftSettlementMode === 'total_amount' ? '协商总额' : '总计金额' }}</text>
+                      <text><text class="supplier-exception-required">＊</text>{{ supplierExceptionDraft.decision === 'refund_return' ? '赔偿/补差金额' : supplierExceptionDraftSettlementMode === 'total_amount' ? '协商总额' : '总计金额' }}</text>
                       <input
                         v-if="supplierExceptionDraftSettlementMode === 'total_amount'"
                         v-model="supplierExceptionDraft.overallAmount"
@@ -256,7 +256,7 @@
                       <text>执行处理结果并归档</text>
                       <text>确认退款、扣款或其他处理结果已执行，归档后将回到品质进行最终确认。</text>
                     </view>
-                    <text><text class="supplier-exception-required">*</text>归档说明</text>
+                    <text><text class="supplier-exception-required">＊</text>归档说明</text>
                     <textarea
                       v-model="supplierExceptionArchiveReason"
                       maxlength="500"

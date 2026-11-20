@@ -38,7 +38,7 @@
             @longpress="$emit('remove', c.id)"
           >
             <view class="conv-info">
-              <text class="conv-title">{{ c.title }}</text>
+              <ExpandableText class="conv-title" :value="c.title" />
               <text class="conv-time">{{ formatRelative(c.updatedAt) }}</text>
             </view>
             <view class="conv-del" @tap.stop="$emit('remove', c.id)">
@@ -62,8 +62,8 @@
                 <text v-else>{{ (me.name || me.account || '?').slice(0, 1) }}</text>
               </view>
               <view class="my-profile-copy">
-                <text class="my-profile-name">{{ me.name || me.account }}</text>
-                <text class="my-profile-meta">{{ profileMeta }}</text>
+                <ExpandableText class="my-profile-name" :value="me.name || me.account" />
+                <ExpandableText class="my-profile-meta" :value="profileMeta" />
               </view>
               <text class="my-arrow">›</text>
             </view>
@@ -77,6 +77,7 @@
 
 <script setup>
 import { computed, ref, onMounted } from 'vue'
+import ExpandableText from './ExpandableText.vue'
 import { formatRelative } from '../utils/time'
 import { initUserStore, getCurrentUser, roleLabel, lineLabel, logout } from '../store/userStore'
 import { clearAll } from '../store/chatStore'

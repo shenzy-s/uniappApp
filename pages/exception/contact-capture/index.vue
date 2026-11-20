@@ -100,6 +100,17 @@ function toast(message) {
   uni.showToast({ title: String(message || '').slice(0, 40), icon: 'none', duration: 2200 })
 }
 
+/**
+ * 「工程联络单识别服务尚未配置」来自 ERP 代理（MOLDPILOT_MOBILE_* 未注入），
+ * 属于服务端配置问题，不是相机权限或照片质量问题，重拍/重试都不会好。
+ * 这里把原因与可操作的降级路径讲清楚，避免用户反复拍照。
+ */
+function friendlyRecognitionError(error, fallback) {
+  const raw = error?.message || fallback
+  if (/尚未配置/.test(raw)) return '识别服务未配置：请联系管理员启用。可先回工作台点「工程联络单」手动填写并保存草稿，提交审批需等服务恢复'
+  return raw
+}
+
 function clearPoll() {
   if (pollTimer) {
     clearTimeout(pollTimer)
@@ -152,7 +163,7 @@ async function startRecognition(src) {
     schedulePoll()
   } catch (error) {
     stage.value = 'failed'
-    errorMessage.value = error?.message || '照片上传失败'
+    errorMessage.value = friendlyRecognitionError(error, '照片上传失败')
   } finally {
     if (stage.value !== 'done') busy.value = false
   }
@@ -187,7 +198,7 @@ async function pollOnce() {
   } catch (error) {
     clearPoll()
     stage.value = 'failed'
-    errorMessage.value = error?.message || '读取识别结果失败'
+    errorMessage.value = friendlyRecognitionError(error, '读取识别结果失败')
   }
 }
 
@@ -238,7 +249,7 @@ async function retry() {
     schedulePoll()
   } catch (error) {
     stage.value = 'failed'
-    errorMessage.value = error?.message || '重试识别失败'
+    errorMessage.value = friendlyRecognitionError(error, '重试识别失败')
   } finally {
     if (stage.value !== 'done') busy.value = false
   }

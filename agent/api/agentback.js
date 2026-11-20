@@ -656,10 +656,7 @@ export async function ensureBackendPerson(existingPeople = null) {
 }
 
 export async function getCurrentBackendAttendance() {
-  const personId = await ensureBackendPerson()
-  return agentbackRequest('/people/self/attendance/current', {
-    header: identityHeaders(personId)
-  })
+  return agentbackRequest('/people/self/attendance/current')
 }
 
 export async function updateMyBackendProfile(data = {}) {
@@ -679,8 +676,9 @@ export async function checkInToBackend(location, lineCode = '') {
   if (person.status === 'cancelled') throw new Error('账号已注销，无法签到')
   if (person.status === 'pending_review') throw new Error('账号审核中，无法签到')
   const isEmployee = person.role === 'employee'
+  const canBindLine = ['employee', 'manager', 'planner', 'system_admin'].includes(String(person.role || ''))
   let selectedLine = null
-  if (isEmployee && String(lineCode || '').trim()) {
+  if (canBindLine && String(lineCode || '').trim()) {
     const lines = await getBackendLines()
     const target = String(lineCode).trim().toUpperCase().replace(/^LINE[-_ ]?/, '')
     selectedLine = (lines || []).find((item) => {
@@ -699,10 +697,10 @@ export async function checkInToBackend(location, lineCode = '') {
     header: identityHeaders(personId),
     data: {
       person_id: personId,
-      line_id: isEmployee ? assignedLineId : null,
+      line_id: canBindLine ? assignedLineId : null,
       // Selecting only A/B deliberately clears the previous station binding;
       // the backend keeps the selected line on the employee profile.
-      workstation_id: isEmployee && !selectedLine ? (person.default_workstation_id || null) : null,
+      workstation_id: canBindLine && !selectedLine ? (person.default_workstation_id || null) : null,
       // The backend resolves the actual active shift at the sign-in time;
       // this is only a fallback when no shift time range matches.
       shift_id: person.default_shift_id || null,
@@ -712,7 +710,6 @@ export async function checkInToBackend(location, lineCode = '') {
 }
 
 export async function checkOutFromBackend(location, attendanceId = null) {
-  const personId = await ensureBackendPerson()
   let attendance = attendanceId ? { id: attendanceId } : null
   if (!attendance) {
     const current = await getCurrentBackendAttendance()
@@ -721,7 +718,6 @@ export async function checkOutFromBackend(location, attendanceId = null) {
   if (!attendance || attendance.check_out_at) throw new Error('当前没有可签退的签到记录')
   return agentbackRequest('/people/self/attendance/check-out', {
     method: 'POST',
-    header: identityHeaders(personId),
     data: { attendance_id: attendance.id, location: location || null }
   })
 }
@@ -900,7 +896,7 @@ export async function downloadBackendReport(type, params = {}) {
   })
 }
 
-export async function downloadBackendTableExcel(table = {}) {
+export async function downloadBackendTableExcel(table = {}, preferredFileName = '') {
   const personId = await ensureBackendPerson()
   return new Promise((resolve, reject) => {
     uni.request({
@@ -923,7 +919,7 @@ export async function downloadBackendTableExcel(table = {}) {
           reject(new Error(localizedRequestError(res.data, res.statusCode, '/reports/table/export')))
           return
         }
-        const fileName = 'assembly-report-' + Date.now() + '.xlsx'
+        const fileName = preferredFileName || 'assembly-report-' + Date.now() + '.xlsx'
         const userDataPath = typeof wx !== 'undefined' && wx.env ? wx.env.USER_DATA_PATH : ''
         if (!userDataPath || !uni.getFileSystemManager) {
           reject(new Error('当前环境不支持保存Excel文件'))
@@ -1308,7 +1304,7 @@ export function getBackendPlans(status = '') {
 }
 
 export function getBackendSchedulePlans(view = 'active', lineCode = '') {
-  const query = []
+  const query = ['refresh_sources=false']
   if (view) query.push('view=' + encodeURIComponent(view))
   if (lineCode) query.push('line_code=' + encodeURIComponent(lineCode))
   query.push('_t=' + Date.now())
@@ -1324,11 +1320,37 @@ export function syncBackendU9ScheduleSource() {
   return managementRequest('/schedule/sync-u9', { method: 'POST', timeout: 190000 })
 }
 
+export function getBackendScheduleOperationLogs(startDate = '', endDate = '') {
+  const query = []
+  if (startDate) query.push('start_date=' + encodeURIComponent(startDate))
+  if (endDate) query.push('end_date=' + encodeURIComponent(endDate))
+  return managementRequest('/schedule/operation-logs' + (query.length ? '?' + query.join('&') : ''))
+}
+
+export function getBackendExceptionReports(workDate, status = '') {
+  const query = ['work_date=' + encodeURIComponent(workDate)]
+  if (status) query.push('status=' + encodeURIComponent(status))
+  return managementRequest('/exception-reports?' + query.join('&'))
+}
+
+export function getBackendExceptionReportDateState(workDate) {
+  return managementRequest('/exception-reports/date-state?work_date=' + encodeURIComponent(workDate))
+}
+
+export function createBackendExceptionReport(data = {}) {
+  return managementRequest('/exception-reports', { method: 'POST', data })
+}
+
+export function deleteBackendExceptionReport(entryId) {
+  return managementRequest('/exception-reports/' + encodeURIComponent(entryId), { method: 'DELETE' })
+}
+
 export function getBackendSchedulePlansPage(view = 'releasable', page = 1, pageSize = 10, keyword = '', createdOrder = '', createdStart = '', createdEnd = '') {
   const query = [
     'view=' + encodeURIComponent(view || 'releasable'),
     'page=' + encodeURIComponent(String(Math.max(1, Number(page) || 1))),
     'page_size=' + encodeURIComponent(String(Math.max(1, Number(pageSize) || 10))),
+    'refresh_sources=false',
     '_t=' + Date.now()
   ]
   const normalizedKeyword = String(keyword || '').trim()
@@ -1427,6 +1449,16 @@ export function cancelBackendSchedulePlan(planId) {
 export function stopBackendSchedulePlan(planId) {
   return managementRequest('/schedule/plans/' + encodeURIComponent(planId) + '/stop', {
     method: 'POST'
+  })
+}
+
+export function updateBackendScheduleDispatchCompletionStatus(dispatchIds = [], completionStatus = 'uncompleted') {
+  return managementRequest('/schedule/dispatches/completion-status', {
+    method: 'POST',
+    data: {
+      dispatch_ids: (Array.isArray(dispatchIds) ? dispatchIds : []).map(Number),
+      completion_status: completionStatus === 'completed' ? 'completed' : 'uncompleted'
+    }
   })
 }
 

@@ -1057,7 +1057,7 @@ test('采购人员移动端同步网页待办事项', () => {
 test('采购拆单分组同步网页端名称、价格状态和单行摘要', async () => {
   const source = read('api/purchase/splitGroupDisplayAdapter.js')
   const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
-  const component = read('components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
+  const component = read('pages/purchase/components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
   const adjustment = read('components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue')
   const api = read('api/purchase/aiWorkbench.js')
   const page = read('pages/purchase/aiConversation/index.vue')
@@ -1208,7 +1208,7 @@ test('采购拆单分组同步网页端名称、价格状态和单行摘要', as
 })
 
 test('采购人员移动端先领取 ERP 采购申请再开放拆单处理', () => {
-  const component = read('components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
+  const component = read('pages/purchase/components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
   const api = read('api/purchase/aiWorkbench.js')
   const page = read('pages/purchase/aiConversation/index.vue')
 

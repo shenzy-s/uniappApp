@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const page = readFileSync(new URL("../pages/processor/aiConversation/index.vue", import.meta.url), "utf8");
 const api = readFileSync(new URL("../api/processor/aiConversation.js", import.meta.url), "utf8");
-const panel = readFileSync(new URL("../components/external-reconcile-task-panel/external-reconcile-task-panel.vue", import.meta.url), "utf8");
+const panel = readFileSync(new URL("../pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue", import.meta.url), "utf8");
 const chainUtility = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 const disputeUtility = readFileSync(new URL("../utils/reconcileDispute.js", import.meta.url), "utf8");
 

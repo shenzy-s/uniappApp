@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 test('采购人员移动端同步网页端钢料拆单和不拆单处理方式', () => {
   const page = read('pages/purchase/aiConversation/index.vue')
-  const component = read('components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
+  const component = read('pages/purchase/components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
   const api = read('api/purchase/aiWorkbench.js')
   const subApi = read('pages/purchase/api/purchase/aiWorkbench.js')
 

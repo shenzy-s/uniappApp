@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const orderDetail = readFileSync(new URL('../pages/supplier/order/detail.vue', import.meta.url), 'utf8')
-const acceptanceSheet = readFileSync(new URL('../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue', import.meta.url), 'utf8')
+const acceptanceSheet = readFileSync(new URL('../pages/supplier/components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue', import.meta.url), 'utf8')
 const supplierAi = readFileSync(new URL('../pages/supplier/residentAiConversation/index.vue', import.meta.url), 'utf8')
 
 test('供应商移动端订单详情同步网页端报价和接单价字段', () => {

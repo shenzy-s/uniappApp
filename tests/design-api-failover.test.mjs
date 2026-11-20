@@ -19,10 +19,11 @@ const standardHardwareApi = read('api/design/standardHardware.js')
 const rootAgentNotification = read('api/common/agentNotification.js')
 const subpackageAgentNotification = read('pages/design/api/common/agentNotification.js')
 
-test('ERP and Agent expose independent primary and LAN fallback endpoints', () => {
+test('ERP and Agent keep separate endpoints, and production ERP stays on the Docker site', () => {
   assert.match(constants, /export const SERVICE_ENDPOINTS = Object\.freeze\(createServiceEndpoints\(activeConfig\)\)/)
-  assert.match(constants, /fallback:[\s\S]*?host: '192\.168\.10\.110'[\s\S]*?erpApi: 9099[\s\S]*?caigouApi: 19080/)
-  assert.match(constants, /erp: configs\.map\(\(item\) => createServiceUrl\(item\.ports\.erpApi, item\)\)/)
+  assert.match(constants, /erpApi: 8815[\s\S]*?caigouApi: 8818[\s\S]*?erpApiBasePath: '\/prod-api'/)
+  assert.doesNotMatch(constants, /fallback:[\s\S]*?host: '192\.168\.10\.110'/)
+  assert.match(constants, /erp: configs\.map\(\(item\) => createServiceUrl\(item\.ports\.erpApi, item, item\.erpApiBasePath\)\)/)
   assert.match(constants, /agent: configs\.map\(\(item\) => createServiceUrl\(item\.ports\.caigouApi, item\)/)
   assert.match(endpointHelper, /SERVICE_ENDPOINT_FAILOVER_TTL = 5 \* 60 \* 1000/)
   assert.match(endpointHelper, /export function inferServiceForUrl\(/)

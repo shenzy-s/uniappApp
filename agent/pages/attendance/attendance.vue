@@ -13,7 +13,7 @@
       <view class="person-info">
         <view class="person-name">{{ me ? me.account : '未登录' }}</view>
         <view class="person-meta">{{ me ? roleLabel(me.role) : '' }}</view>
-        <view v-if="me && me.role === 'employee'" class="person-line">{{ me.line ? me.line + '产线' : '未分配产线' }}</view>
+        <view v-if="me && me.line" class="person-line">{{ me.line === '全部产线' ? '全部产线' : me.line + '产线' }}</view>
       </view>
     </view>
 
@@ -175,6 +175,15 @@ async function load() {
 
 function openLineCheckin() {
   if (loading.value || checkInTime.value) return
+  const optionalLineRole = me.value && ['admin', 'manager', 'planner', 'system_admin'].includes(me.value.role)
+  if (optionalLineRole && !me.value.line) {
+    void confirmLineCheckin('')
+    return
+  }
+  if (me.value && me.value.line === '\u5168\u90e8\u4ea7\u7ebf') {
+    void confirmLineCheckin('')
+    return
+  }
   lineCheckinSelected.value = ''
   lineCheckinCompleted.value = false
   lineCheckinVisible.value = true
@@ -189,10 +198,12 @@ function closeLineCheckin() {
 async function confirmLineCheckin(lineCode) {
   if (loading.value || checkInTime.value) return
   lineCheckinSelected.value = String(lineCode || '').toUpperCase()
-  if (!lineCheckinSelected.value) return
+  const optionalLineRole = me.value && ['admin', 'manager', 'planner', 'system_admin'].includes(me.value.role)
+  const allLinesProfile = me.value && me.value.line === '\u5168\u90e8\u4ea7\u7ebf'
+  if (!lineCheckinSelected.value && !allLinesProfile && !(optionalLineRole && !me.value?.line)) return
   loading.value = true
   try {
-    await checkInToBackend(await requestLocation(), lineCheckinSelected.value)
+    await checkInToBackend(await requestLocation(), allLinesProfile ? '' : lineCheckinSelected.value)
     if (me.value && me.value.role === 'employee') {
       syncCurrentWorkLine(lineCheckinSelected.value)
       me.value = getCurrentUser()

@@ -28,7 +28,7 @@
         </view>
 
         <view class="metric-grid">
-          <view class="metric-card blue" @click="openInquiryList('sent')">
+          <view class="metric-card blue" @click="openInquiryList('pending_order')">
             <text class="metric-value">{{ newQuotes }}</text>
             <text class="metric-label">收到新报价</text>
           </view>
@@ -65,7 +65,7 @@
               <text class="section-title">最新报价</text>
               <text class="section-count">{{ newQuotes }} 条报价动态</text>
             </view>
-            <view class="section-more" @click="openInquiryList('sent')">
+            <view class="section-more" @click="openInquiryList('pending_order')">
               <text>全部</text>
               <uni-icons type="right" size="14" color="#2f7df6" />
             </view>
@@ -76,7 +76,7 @@
             <text class="empty-text">暂无新报价</text>
           </view>
           <view v-else class="card-list">
-            <view v-for="item in quotedInquiries.slice(0, 5)" :key="rowKey(item)" class="task-card" @click="openInquiryList('sent')">
+            <view v-for="item in quotedInquiries.slice(0, 5)" :key="rowKey(item)" class="task-card" @click="openInquiryList('pending_order')">
               <view class="task-head">
                 <view class="task-main">
                   <text class="task-title">{{ displayText(item.title || item.inquiry_title || item.project_name) }}</text>
@@ -142,7 +142,7 @@
               <text>暂无会话</text>
             </view>
             <view v-else class="mini-list">
-              <view v-for="item in recentSessions.slice(0, 4)" :key="rowKey(item)" class="mini-card" @click="openChatCenter">
+              <view v-for="item in recentSessions.slice(0, 4)" :key="rowKey(item)" class="mini-card" @click="openChatCenter(item)">
                 <text class="mini-title">{{ displayText(item.supplierName || item.supplier_name || item.ourUserName || item.our_user_name, '委外会话') }}</text>
                 <text class="mini-subtitle">{{ displayText(item.lastMessage || item.last_message, '暂无最新消息') }}</text>
               </view>
@@ -318,24 +318,21 @@ function openProjectList() {
   go('/pages/entrust/project/index')
 }
 
-function openInquiryList(status = '') {
-  uni.showToast({
-    title: status ? '移动端委外报价列表待接入' : '移动端委外询价列表待接入',
-    icon: 'none'
-  })
+function openInquiryList(orderState = '') {
+  const query = orderState ? `?orderState=${encodeURIComponent(orderState)}` : ''
+  go(`/pages/entrust/inquiry/index${query}`)
 }
 
-function openChatCenter() {
-  uni.showToast({ title: '移动端委外会话待接入', icon: 'none' })
+function openChatCenter(item = null) {
+  const sessionId = item?.id || item?.session_id
+  const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ''
+  go(`/pages/entrust/chat/index${query}`)
 }
 
 function openExceptionCenter(item = null) {
   const id = item?.id || item?.exception_id
-  if (id) {
-    uni.navigateTo({ url: `/pages/exception/detail?id=${encodeURIComponent(id)}` })
-    return
-  }
-  uni.navigateTo({ url: '/pages/exception/center/index' })
+  const query = id ? `?exceptionId=${encodeURIComponent(id)}` : ''
+  uni.navigateTo({ url: `/pages/entrust/exception/index${query}` })
 }
 
 function displayText(value, fallback = '-') {

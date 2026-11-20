@@ -160,7 +160,30 @@ async function sendMessage() {
   socketTask.send({ data: JSON.stringify({ type: 'send_message', data: { session_id: activeSession.value.id, content, message_type: 'text' } }) })
   inputText.value = ''
 }
-async function initialize() { if (initialized.value) return; initialized.value = await authGuard(['entrust:chat:list']); if (!initialized.value) return; await loadSessions(); connectSocket(); if (sessions.value[0]) await openSession(sessions.value[0]) }
+async function initialize(options = {}) {
+  if (initialized.value) return
+  initialized.value = await authGuard(['entrust:chat:list'])
+  if (!initialized.value) return
+  const requestedSessionId = options.sessionId || options.session_id || ''
+  const requestedSupplierId = options.supplierId || options.supplier_id || ''
+  await loadSessions(requestedSessionId)
+  connectSocket()
+  let targetSession = sessions.value.find((item) => String(item.id) === String(requestedSessionId))
+    || sessions.value.find((item) => String(item.supplierId || item.supplier_id) === String(requestedSupplierId))
+    || activeSession.value
+  if (!targetSession && requestedSupplierId && !isProcessor.value) {
+    const response = await entrustChatApi.createSession(requestedSupplierId)
+    if (response.code === 200) {
+      const createdId = response.data?.id || response.data?.sessionId || response.data?.session_id || response.data
+      await loadSessions(createdId)
+      targetSession = sessions.value.find((item) => String(item.id) === String(createdId)) || activeSession.value
+    } else {
+      showError(response, '创建会话失败')
+    }
+  }
+  if (!targetSession) targetSession = sessions.value[0]
+  if (targetSession) await openSession(targetSession)
+}
 onLoad(initialize)
 onShow(() => { if (!initialized.value) initialize(); else if (socketStatus.value === 'disconnected') connectSocket() })
 onUnload(disconnectSocket)

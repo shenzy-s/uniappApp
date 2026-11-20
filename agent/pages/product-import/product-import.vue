@@ -20,9 +20,9 @@
 
     <view class="section">
       <view class="section-title">导入文件</view>
-      <view class="file-box" @tap="chooseFile">
-        <view class="file-name">{{ fileName || '选择 CSV、XLSX 或 XLS 文件' }}</view>
-        <view class="file-action">选择文件</view>
+      <view class="file-box">
+        <ExpandableText class="file-name" :value="fileName || '选择 CSV、XLSX 或 XLS 文件'" />
+        <view class="file-action" @tap="chooseFile">选择文件</view>
       </view>
       <button class="primary" @tap="previewImport" :disabled="uploading">{{ uploading ? '正在读取' : '读取并预览' }}</button>
       <view v-if="statusText" class="status-text">{{ statusText }}</view>
@@ -47,6 +47,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import ExpandableText from '../../components/ExpandableText.vue'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import { createBackendProduct, previewBackendProductImport, confirmBackendProductImport } from '../../api/agentback'
 
@@ -61,6 +62,7 @@ const confirming = ref(false)
 const statusText = ref('')
 const creatingProduct = ref(false)
 const manualForm = ref({ code: '', name: '', piecePrice: '', laborPieceRate: '' })
+const PRODUCT_IMPORT_EXTENSIONS = ['csv', 'xlsx', 'xls']
 
 onShow(() => {
   if (!canAccess.value) uni.navigateBack()
@@ -70,9 +72,15 @@ function chooseFile() {
   uni.chooseMessageFile({
     count: 1,
     type: 'file',
+    extension: PRODUCT_IMPORT_EXTENSIONS,
     success: (result) => {
       const file = result.tempFiles && result.tempFiles[0]
       if (!file) return
+      const match = String(file.name || '').toLowerCase().match(/\.([^.]+)$/)
+      if (!match || !PRODUCT_IMPORT_EXTENSIONS.includes(match[1])) {
+        uni.showToast({ title: '仅支持 CSV、XLSX 或 XLS 文件', icon: 'none' })
+        return
+      }
       filePath.value = file.path
       fileName.value = file.name || '已选择文件'
       preview.value = null

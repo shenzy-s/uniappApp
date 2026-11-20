@@ -16,9 +16,9 @@ test('purchase manager reconciliation render helpers accept a null active task',
 test('similar task payload helpers normalize null records before reading payload', () => {
   const sources = [
     read('pages/purchase/managerAiConversation/index.vue'),
-    read('components/processor-order-dialog/processor-order-dialog.vue'),
+    read('pages/processor/components/processor-order-dialog/processor-order-dialog.vue'),
     read('components/processor-material-receipt-dialog/processor-material-receipt-dialog.vue'),
-    read('components/external-reconcile-task-panel/external-reconcile-task-panel.vue'),
+    read('pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue'),
     read('pages/design/managerAiConversation/index.vue'),
     read('pages/design/aiConversation/index.vue')
   ]
@@ -29,7 +29,7 @@ test('similar task payload helpers normalize null records before reading payload
 })
 
 test('supplier and processor reconciliation panel accepts an empty active task', () => {
-  const panel = read('components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
+  const panel = read('pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 
   assert.match(panel, /function taskKey\(task = \{\}\) \{\s*const row = record\(task\)/)
   assert.match(panel, /function statementOf\(task = \{\}\) \{\s*const row = record\(task\)/)

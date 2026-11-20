@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 test('采购移动端 DXF 图纸预览使用内嵌 canvas 而不是浏览器下载', () => {
   const page = read('pages/purchase/aiConversation/index.vue')
-  const sheet = read('components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue')
+  const sheet = read('pages/purchase/components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue')
   const dialog = read('components/drawing-preview-dialog/drawing-preview-dialog.vue')
   const resource = read('utils/drawingPreviewResource.js')
   const dxfCanvas = read('utils/dxfCanvas.js')

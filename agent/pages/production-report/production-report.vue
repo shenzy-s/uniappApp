@@ -25,15 +25,15 @@
 
     <view class="summary">
       <view class="summary-item">
-        <view class="summary-value">{{ report.total_quantity || 0 }}</view>
+        <ExpandableText class="summary-value" :value="report.total_quantity || 0" />
         <view class="summary-label">总产量</view>
       </view>
       <view class="summary-item">
-        <view class="summary-value defect">{{ report.total_open_defect_quantity || 0 }}</view>
+        <ExpandableText class="summary-value defect" :value="report.total_open_defect_quantity || 0" />
         <view class="summary-label">待处理不良</view>
       </view>
       <view class="summary-item">
-        <view class="summary-value money">{{ money(report.total_estimated_piece_amount) }}</view>
+        <ExpandableText class="summary-value money" :value="money(report.total_estimated_piece_amount)" />
         <view class="summary-label">预估计件额</view>
       </view>
     </view>
@@ -44,7 +44,7 @@
       <view v-else-if="!(report.rows || []).length" class="empty">暂无产量数据</view>
       <view v-for="row in report.rows || []" :key="row.line_id" class="row">
         <view class="row-main">
-          <view class="row-title">{{ row.line_code }} {{ row.line_name }}</view>
+          <ExpandableText class="row-title" :value="`${row.line_code} ${row.line_name}`" />
           <view class="row-meta">待处理不良 {{ row.open_defect_quantity || 0 }} · 当前 {{ row.active_product_code || '未开工' }}</view>
         </view>
         <view class="row-value">{{ row.quantity || 0 }} 件</view>
@@ -56,7 +56,7 @@
       <view v-if="!(report.product_rows || []).length" class="empty">暂无产品产量明细</view>
       <view v-for="(row, index) in report.product_rows || []" :key="row.line_id + '-' + row.product_id + '-' + index" class="row">
         <view class="row-main">
-          <view class="row-title">{{ row.product_name }}</view>
+          <ExpandableText class="row-title" :value="row.product_name" />
           <view class="row-meta">{{ row.line_code }} {{ row.line_name }} · {{ row.product_code || '未关联产品编码' }}</view>
         </view>
         <view class="row-value">{{ row.quantity || 0 }}</view>
@@ -68,6 +68,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import ExpandableText from '../../components/ExpandableText.vue'
 import { initUserStore, getCurrentUser } from '../../store/userStore'
 import {
   downloadBackendReport,

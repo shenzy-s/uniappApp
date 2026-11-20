@@ -6,7 +6,7 @@
         <view class="sub">U9CEDB 只读查询，默认显示当天数据</view>
       </view>
       <view class="head-actions">
-        <view class="action" @tap="exportCsv">瀵煎嚭CSV</view>
+        <view class="action" @tap="exportExcel">导出Excel</view>
         <view class="action" @tap="loadReport">鍒锋柊</view>
       </view>
     </view>
@@ -74,7 +74,7 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { initUserStore, getCurrentUser } from '../store/userStore'
-import { getBackendMaterialIssueReport, getBackendWarehouseReceiptReport } from '../api/agentback'
+import { downloadBackendTableExcel, getBackendMaterialIssueReport, getBackendWarehouseReceiptReport } from '../api/agentback'
 
 const props = defineProps({
   kind: { type: String, required: true }
@@ -153,13 +153,8 @@ function rowKey(row, index) {
   return `${row.doc_no || 'doc'}-${row.item_code || 'item'}-${row.created_on || 'time'}-${index}`
 }
 
-function csvCell(value) {
-  const text = String(value == null ? '' : value)
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-function exportCsv() {
-  if (!rows.value.length) return uni.showToast({ title: '鏆傛棤鍙鍑虹殑鎶ヨ〃鏁版嵁', icon: 'none' })
+async function exportExcel() {
+  if (!rows.value.length) return uni.showToast({ title: '暂无可导出的报表数据', icon: 'none' })
   const headers = props.kind === 'issue'
     ? ['单据编号', '创建时间', '创建人', '审核人', '生产订单', '料号', '料品名称', '规格', '实发数量', '累计退料数量', '储存地点', '单据状态']
     : ['单号', '创建时间', '创建人', '确认人', '确认时间', '生产订单', '生产线', '料号', '品名', '料品描述', '规格', '实际入库数量', '储存地点', '单据状态', '备注']
@@ -167,19 +162,18 @@ function exportCsv() {
     ? [row.doc_no, formatTime(row.created_on), row.created_by, row.approve_by, row.mo_no, row.item_code, row.item_name, row.specs, row.issued_qty, row.recede_issued_qty, row.warehouse_name || row.warehouse_code, row.doc_state_label || row.doc_state]
     : [row.doc_no, formatTime(row.created_on), row.created_by, row.approve_by, formatTime(row.approve_on), row.mo_no, row.production_line_name || row.production_line, row.item_code, row.item_name, row.item_description, row.specs, row.received_qty, row.warehouse_name || row.warehouse_code, row.doc_state_label || row.doc_state, row.remark]
   )
-  const userDataPath = typeof wx !== 'undefined' && wx.env && wx.env.USER_DATA_PATH
-  if (!userDataPath || typeof uni.getFileSystemManager !== 'function') return uni.showToast({ title: '褰撳墠鐜涓嶆敮鎸丆SV瀵煎嚭', icon: 'none' })
-  const name = `${filters.value.workDate}${props.kind === 'issue' ? '棰嗘枡璁板綍' : '鍏ュ簱璁板綍'}`
-  const filePath = `${userDataPath}/${name}.csv`
-  uni.showLoading({ title: '姝ｅ湪鐢熸垚CSV' })
-  uni.getFileSystemManager().writeFile({
-    filePath,
-    data: '\ufeff' + [headers, ...values].map((row) => row.map(csvCell).join(',')).join('\r\n'),
-    encoding: 'utf8',
-    success: () => uni.openDocument({ filePath, showMenu: true, success: () => {}, fail: () => uni.showToast({ title: 'CSV已生成，可在微信文件中查看', icon: 'none' }) }),
-    fail: () => uni.showToast({ title: 'CSV瀵煎嚭澶辫触', icon: 'none' }),
-    complete: () => uni.hideLoading()
-  })
+  const name = `${filters.value.workDate}${props.kind === 'issue' ? '领料记录' : '入库记录'}`
+  uni.showLoading({ title: '正在生成Excel' })
+  try {
+    const filePath = await downloadBackendTableExcel({ title: name, headers, rows: values })
+    await new Promise((resolve, reject) => {
+      uni.openDocument({ filePath, fileType: 'xlsx', showMenu: true, success: resolve, fail: reject })
+    })
+  } catch (error) {
+    uni.showToast({ title: error.message || 'Excel导出失败', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+  }
 }
 </script>
 

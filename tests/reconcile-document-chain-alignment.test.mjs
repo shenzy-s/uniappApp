@@ -13,7 +13,7 @@ const utility = await import(
 const roleConsumers = [
   "../pages/purchase/managerAiConversation/index.vue",
   "../pages/supplier/residentAiConversation/index.vue",
-  "../components/external-reconcile-task-panel/external-reconcile-task-panel.vue",
+  "../pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue",
   "../pages/warehouse/aiConversation/index.vue",
   "../pages/finance/aiConversation/index.vue",
   "../pages/generalManager/aiConversation/index.vue",

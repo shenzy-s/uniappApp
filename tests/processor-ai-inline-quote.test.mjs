@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/processor/aiConversation/index.vue", import.meta.url), "utf8");
-const dialogSource = readFileSync(new URL("../components/processor-quote-dialog/processor-quote-dialog.vue", import.meta.url), "utf8");
+const dialogSource = readFileSync(new URL("../pages/processor/components/processor-quote-dialog/processor-quote-dialog.vue", import.meta.url), "utf8");
 const processorApiSource = readFileSync(new URL("../api/processor/processor.js", import.meta.url), "utf8");
 
 test("processor inquiry todo opens the quote dialog without navigating to ERP", () => {

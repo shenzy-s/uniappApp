@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const homeSource = readFileSync(new URL("../pages/index/index.vue", import.meta.url), "utf8");
 const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversation/index.vue", import.meta.url), "utf8");
-const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
+const acceptanceSheetSource = readFileSync(new URL("../pages/supplier/components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
 const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConversation.js", import.meta.url), "utf8");
 const supplierPortalApiSource = readFileSync(new URL("../pages/supplier/api/supplier/supplier.js", import.meta.url), "utf8");
 const supplierQuoteApiSource = readFileSync(new URL("../pages/supplier/api/supplier/quote.js", import.meta.url), "utf8");

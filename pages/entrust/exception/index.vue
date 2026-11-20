@@ -311,6 +311,7 @@ const actionPopup = ref(null)
 const detailPopup = ref(null)
 const allRows = ref([])
 const displayRows = ref([])
+const pendingExceptionId = ref('')
 const initialized = ref(false)
 const firstShowHandled = ref(false)
 const loaded = ref(false)
@@ -504,6 +505,11 @@ async function queryRows() {
     allRows.value = list
     loaded.value = true
     completePaging(filteredRows.value)
+    if (pendingExceptionId.value) {
+      const selected = list.find((item) => String(item.id) === String(pendingExceptionId.value))
+      pendingExceptionId.value = ''
+      if (selected) nextTick(() => openDetail(selected))
+    }
   } catch (error) {
     loaded.value = true
     toast.showErrorToast(error?.message || '加载委外异常失败')
@@ -662,6 +668,7 @@ onLoad(async (options = {}) => {
   if (!passed) return
   if (options.keyword) keyword.value = String(options.keyword)
   if (options.projectNo || options.project_no) keyword.value = String(options.projectNo || options.project_no)
+  pendingExceptionId.value = String(options.exceptionId || options.exception_id || '')
   initialized.value = true
   nextTick(reload)
 })

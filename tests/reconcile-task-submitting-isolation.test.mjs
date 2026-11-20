@@ -33,7 +33,7 @@ test('internal reconciliation roles do not disable sibling task cards while one 
 
 test('supplier and processor external reconciliation actions isolate busy state by task', () => {
   const supplier = read('pages/supplier/residentAiConversation/index.vue')
-  const processor = read('components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
+  const processor = read('pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 
   assert.match(supplier, /const reconcileSubmittingState = ref\(\{\}\)/)
   assert.match(supplier, /supplierReconcileTaskBusy\(task\)/)

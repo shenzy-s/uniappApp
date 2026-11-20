@@ -1,6 +1,7 @@
 <template>
   <view class="page">
     <z-paging
+      v-if="!reportOnly"
       ref="paging"
       v-model="exceptionRows"
       class="page-paging"
@@ -84,6 +85,19 @@
 
       <view class="page-bottom-space"></view>
     </z-paging>
+
+    <view v-if="reportOnly" class="top-panel">
+      <view class="summary-card">
+        <view class="summary-main">
+          <text class="page-title">报工异常上报</text>
+          <text class="page-subtitle">工单 {{ reportContext.work_id || '-' }} / 零件 {{ reportContext.part_id || '-' }}</text>
+          <text class="page-subtitle">工序 {{ reportContext.operation_reference }}</text>
+          <text v-if="reportSubmitted" class="page-subtitle">异常已上报，可返回继续报工</text>
+        </view>
+      </view>
+      <button v-if="!reportSubmitted" class="primary-btn" @click="openReportPopup">填写异常</button>
+      <button class="secondary-btn" @click="returnToReport">返回报工</button>
+    </view>
 
     <uni-popup ref="scheduleAdjustmentPopup" type="bottom" background-color="#ffffff" :is-mask-click="!scheduleAdjustmentSubmitting">
       <view class="popup-panel schedule-adjustment-panel">
@@ -170,7 +184,11 @@
             <text class="worker-text">人员：{{ selectedWorkerName || '-' }}</text>
           </template>
 
-          <template v-if="requiresWorkOrder">
+          <template v-if="requiresWorkOrder && reportOnly">
+            <text class="field-label">工单：{{ form.work_id || '-' }}</text>
+            <text class="field-label">零件：{{ form.part_id || '-' }}</text>
+          </template>
+          <template v-else-if="requiresWorkOrder">
             <text class="field-label required">工单</text>
             <view class="select-row">
               <uni-data-select v-model="form.work_id" :disabled="Boolean(reportContext)" :localdata="workOrderOptions" placeholder="选择工单" @change="onWorkOrderChange" />
@@ -183,8 +201,9 @@
             <uni-data-select v-model="form.part_id" :disabled="Boolean(reportContext)" :localdata="partOptions" placeholder="选择零件" />
           </template>
 
-          <text class="field-label">处理方式</text>
-          <view class="handle-tabs">
+          <text v-if="reportOnly" class="worker-text">上报后由异常负责人跟进处理</text>
+          <text v-if="!reportOnly" class="field-label">处理方式</text>
+          <view v-if="!reportOnly" class="handle-tabs">
             <button
               v-for="item in handleOptions"
               :key="item.value"
@@ -292,6 +311,12 @@ const pendingAdjustmentCaseId = ref('')
 
 const form = ref(defaultForm())
 const reportContext = ref(null)
+const reportOnly = computed(() => Boolean(reportContext.value?.operation_reference))
+const reportSubmitted = ref(false)
+// 快捷报工页只要求登录，后端异常上报接口也只校验登录态。报工入口沿用同一边界，
+// 避免生产账号因没有排产管理权限而被 authGuard 重定向到首页。
+const REPORT_PERMISSIONS = []
+const MANAGEMENT_PERMISSIONS = ['scheduling:exception:list', 'scheduling:smart:list', 'scheduling:preplan:query']
 
 const typeOptions = [
   { text: '机台故障', value: 'machine_fault' },
@@ -334,10 +359,15 @@ const urgentCount = computed(() => summarySourceRows.value.filter((item) => ['ur
 const requiresWorkOrder = computed(() => ['scrap', 'rework'].includes(String(form.value.type || '').trim()))
 const requiresDevice = computed(() => !requiresWorkOrder.value)
 const showDeviceContext = computed(() => !reportContext.value && form.value.type === 'machine_fault' && Boolean(form.value.affected_resource))
-const resourceOptions = computed(() => resourceRows.value.map((row) => ({
+const resourceOptions = computed(() => {
+  const rows = resourceRows.value.map((row) => ({
   text: resourceLabel(row),
   value: row.resource_id,
-})).filter((row) => row.value))
+  })).filter((row) => row.value)
+  const resource = reportContext.value?.affected_resource
+  if (resource && !rows.some((row) => row.value === resource)) rows.unshift({ text: resource, value: resource })
+  return rows
+})
 const selectedResourceMeta = computed(() => resourceRows.value.find((row) => row.resource_id === form.value.affected_resource) || null)
 const selectedWorkerName = computed(() => String(selectedResourceMeta.value?.current_worker_name || '').trim())
 const workOrderOptions = computed(() => {
@@ -470,6 +500,7 @@ async function queryExceptions(pageNo = 1, pageSize = 20) {
   completePaging(rows, Number(response.data?.total || rows.length))
 }
 function reloadList() {
+  if (reportOnly.value) return
   loadSummary()
   nextTick(() => paging.value?.reload?.())
 }
@@ -523,11 +554,15 @@ function onWorkOrderChange() {
   if (!valid) form.value.part_id = ''
 }
 async function openReportPopup() {
+  if (!initialized.value || reportSubmitted.value) return
   form.value = { ...defaultForm(), ...(reportContext.value || {}) }
   deviceContext.value = null
   partLinks.value = []
-  if (!resourceRows.value.length) loadResources()
+  if (!resourceRows.value.length) await loadResources()
   reportPopup.value?.open?.('bottom')
+}
+function returnToReport() {
+  uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/work-report/quick' }) })
 }
 function closeReportPopup() {
   reportPopup.value?.close?.()
@@ -669,6 +704,10 @@ async function submitException() {
   }
   toast.showSuccessToast(createSuccessMessage(response.data))
   closeReportPopup()
+  if (reportOnly.value) {
+    reportSubmitted.value = true
+    return
+  }
   reloadList()
 }
 async function processException(row) {
@@ -732,11 +771,14 @@ function backfillMachineStatus() {
 }
 
 onMounted(async () => {
-  initialized.value = await authGuard(['scheduling:exception:list', 'scheduling:smart:list', 'scheduling:preplan:query'])
+  initialized.value = await authGuard(reportOnly.value ? REPORT_PERMISSIONS : MANAGEMENT_PERMISSIONS)
   if (initialized.value) {
-    loadResources()
-    reloadList()
-    if (reportContext.value) await openReportPopup()
+    if (reportOnly.value) {
+      await openReportPopup()
+    } else {
+      loadResources()
+      reloadList()
+    }
     if (pendingAdjustmentCaseId.value) loadScheduleAdjustmentCase(String(pendingAdjustmentCaseId.value))
   }
 })

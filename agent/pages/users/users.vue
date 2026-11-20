@@ -14,7 +14,7 @@
     <!-- 人员列表 -->
     <view class="card">
       <view class="card-title-row">
-        <view class="card-title">人员管理（共{{ visibleUsers.length }}人）</view>
+        <view class="card-title">人员管理（共{{ roleFilteredUsers.length }}人）</view>
         <view
           v-if="canConfigureInactivity"
           class="settings-entry"
@@ -22,6 +22,15 @@
           aria-label="系统设置"
           @tap="goInactivitySettings"
         >⚙</view>
+        <picker
+          v-if="canConfigureInactivity"
+          class="role-filter-picker"
+          :range="roleFilterLabels"
+          :value="roleFilterIndex"
+          @change="onRoleFilterChange"
+        >
+          <view class="role-filter">{{ roleFilterLabels[roleFilterIndex] }} <text>⌄</text></view>
+        </picker>
         <view v-if="canConfigureInactivity" class="show-all-toggle">
           <text>查看全部人员</text>
           <switch :checked="showAllUsers" color="#1f2329" @change="onShowAllChange" />
@@ -30,9 +39,9 @@
 
       <view v-if="loading" class="empty">正在加载人员数据...</view>
       <view v-else-if="loadError" class="empty error-text">{{ loadError }}</view>
-      <view v-else-if="!visibleUsers.length" class="empty">暂无人员数据</view>
+      <view v-else-if="!roleFilteredUsers.length" class="empty">暂无人员数据</view>
 
-      <view class="user-row" v-for="u in visibleUsers" :key="u.id">
+      <view class="user-row" v-for="u in pagedUsers" :key="u.id">
         <image v-if="u.avatar" class="user-avatar user-avatar-image" :src="u.avatar" mode="aspectFill"></image>
         <view v-else class="user-avatar">{{ u.account.slice(0, 1) }}</view>
         <view class="user-info">
@@ -60,12 +69,24 @@
         </view>
 
       </view>
+      <scroll-view v-if="roleFilteredUsers.length" class="pagination-scroll" scroll-x>
+        <view class="pagination">
+          <picker :range="personPageSizeLabels" :value="personPageSizeIndex" @change="onPersonPageSizeChange">
+            <view class="page-size-picker">{{ personPageSize }}条/页 <text>⌄</text></view>
+          </picker>
+          <button class="page-nav" :disabled="personPage <= 1" @tap="goPersonPage(personPage - 1)">‹</button>
+          <text class="page-summary">第 {{ personPage }} 页 / 共 {{ personTotalPages }} 页</text>
+          <input class="page-input" type="number" v-model="personPageInput" confirm-type="done" @confirm="jumpPersonPage" />
+          <button class="page-jump" @tap="jumpPersonPage">跳转</button>
+          <button class="page-nav" :disabled="personPage >= personTotalPages" @tap="goPersonPage(personPage + 1)">›</button>
+        </view>
+      </scroll-view>
     </view>
   </view>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import {
   getCurrentUser,
@@ -91,6 +112,20 @@ const backendMeId = ref(null)
 const lines = ref([])
 const departments = ref([])
 const showAllUsers = ref(false)
+const roleFilterOptions = [
+  { label: '全部', value: '' },
+  { label: '系统管理员', value: 'admin' },
+  { label: '管理员', value: 'manager' },
+  { label: '员工', value: 'employee' }
+]
+const roleFilterLabels = roleFilterOptions.map((item) => item.label)
+const roleFilterIndex = ref(0)
+const personPageSizeOptions = [10, 20, 30]
+const personPageSizeLabels = personPageSizeOptions.map((value) => `${value}条/页`)
+const personPageSize = ref(10)
+const personPage = ref(1)
+const personPageInput = ref('1')
+const personPageSizeIndex = computed(() => Math.max(0, personPageSizeOptions.indexOf(personPageSize.value)))
 const canConfigureInactivity = computed(() => !!(me.value && ['admin', 'manager', 'planner'].includes(me.value.role)))
 
 function backendRole(role) {
@@ -187,6 +222,7 @@ async function goInactivitySettings() {
 
 function onShowAllChange(event) {
   showAllUsers.value = !!event.detail.value
+  goPersonPage(1)
 }
 
 // 管理员和系统管理员均可跨产线、跨班次管理全部人员；员工仅可查看本人。
@@ -197,6 +233,40 @@ const visibleUsers = computed(() => {
   }
   return allUsers.value.filter((u) => u.id === backendMeId.value)
 })
+const roleFilteredUsers = computed(() => {
+  const role = roleFilterOptions[roleFilterIndex.value]?.value || ''
+  return role ? visibleUsers.value.filter((user) => user.role === role) : visibleUsers.value
+})
+const personTotalPages = computed(() => Math.max(1, Math.ceil(roleFilteredUsers.value.length / personPageSize.value)))
+const pagedUsers = computed(() => {
+  const start = (personPage.value - 1) * personPageSize.value
+  return roleFilteredUsers.value.slice(start, start + personPageSize.value)
+})
+
+watch(personTotalPages, (totalPages) => {
+  if (personPage.value > totalPages) goPersonPage(totalPages)
+})
+
+function onRoleFilterChange(event) {
+  const index = Number(event && event.detail ? event.detail.value : 0)
+  roleFilterIndex.value = roleFilterOptions[index] ? index : 0
+  goPersonPage(1)
+}
+
+function onPersonPageSizeChange(event) {
+  const index = Number(event && event.detail ? event.detail.value : 0)
+  personPageSize.value = personPageSizeOptions[index] || 10
+  goPersonPage(1)
+}
+
+function goPersonPage(page) {
+  personPage.value = Math.min(Math.max(1, Number(page) || 1), personTotalPages.value)
+  personPageInput.value = String(personPage.value)
+}
+
+function jumpPersonPage() {
+  goPersonPage(personPageInput.value)
+}
 
 function canApprove(u) {
   if (!me.value) return false
@@ -357,7 +427,8 @@ onShow(refresh)
 .card-title-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10rpx;
   margin-bottom: 20rpx;
 }
 
@@ -375,6 +446,24 @@ onShow(refresh)
   justify-content: center;
   color: #1f2329;
   font-size: 34rpx;
+}
+
+.role-filter-picker {
+  flex-shrink: 0;
+}
+
+.role-filter {
+  min-width: 142rpx;
+  height: 52rpx;
+  padding: 0 14rpx;
+  box-sizing: border-box;
+  border: 1rpx solid #d9e2ec;
+  border-radius: 8rpx;
+  background: #ffffff;
+  color: #4b5563;
+  font-size: 22rpx;
+  line-height: 50rpx;
+  text-align: center;
 }
 
 .show-all-toggle {
@@ -529,4 +618,15 @@ onShow(refresh)
 .act-btn.warn { background: #fff4e5; color: #ea8a1f; }
 .act-btn.plain { background: #f0f1f3; color: #5a5f66; }
 .act-btn.delete { background: #fff0f0; color: #d64545; }
+
+.pagination-scroll { width: 100%; height: 88rpx; margin-top: 12rpx; border-top: 1rpx solid #edf0f3; white-space: nowrap; }
+.pagination { display: inline-flex; min-width: 100%; height: 88rpx; padding: 14rpx 0 0; box-sizing: border-box; align-items: flex-start; justify-content: flex-end; gap: 8rpx; white-space: nowrap; }
+.page-size-picker, .page-nav, .page-input, .page-jump { height: 58rpx; box-sizing: border-box; border: 1rpx solid #d9e2ec; border-radius: 8rpx; background: #fff; color: #4b5563; font-size: 21rpx; text-align: center; }
+.page-size-picker { min-width: 120rpx; padding: 0 12rpx; line-height: 56rpx; }
+.page-nav { width: 58rpx; min-width: 58rpx; margin: 0; padding: 0; line-height: 54rpx; color: #4d6bfe; font-size: 30rpx; }
+.page-nav::after, .page-jump::after { border: 0; }
+.page-nav[disabled] { color: #b7c0cc; background: #f7f8fa; }
+.page-summary { height: 58rpx; line-height: 58rpx; padding: 0 4rpx; color: #667085; font-size: 21rpx; }
+.page-input { width: 66rpx; min-width: 66rpx; padding: 0 8rpx; line-height: 58rpx; }
+.page-jump { min-width: 76rpx; margin: 0; padding: 0 12rpx; line-height: 54rpx; color: #4d6bfe; }
 </style>

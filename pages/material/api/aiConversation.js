@@ -1,3 +1,4 @@
+import { normalizeHandoffConfirmation, confirmFinishedInboundBatch } from '../../../utils/handoffConfirmation'
 import { roleHistoryApi } from '../../../api/ai/roleHistory'
 import { roleConversationRequest, apiFailure, apiSuccess } from '../../../api/ai/roleConversation'
 import { AI_ROLE_PROFILES } from '../../../config/aiRoleProfiles'
@@ -62,16 +63,16 @@ export const materialAiConversationApi = {
     }, '更新物料待办选择失败', { data: {} })
   },
   async confirmHandoffTasks(stage, taskIds, materialSelections = []) {
-    return call({
+    return normalizeHandoffConfirmation(await call({
       url: '/api/material-handoff/confirm', method: 'POST',
       data: { stage, taskIds, materialSelections }
-    }, '处理物料待办失败', { data: {} })
+    }, '处理物料待办失败', { data: {} }), taskIds)
   },
   async confirmFinishedInboundTasks(inventoryIds = []) {
-    return call({
+    return confirmFinishedInboundBatch(id => roleConversationRequest({
       url: '/api/finished-inbound/confirm', method: 'POST',
-      data: { stage: 'material', inventoryIds }
-    }, '处理成品入库待办失败', { data: {} })
+      data: { stage: 'material', inventoryIds: [id] }
+    }), inventoryIds)
   },
   listSidebarSummaries() { return roleHistoryApi.list(ROLE_CONTEXT.key) },
   deleteSession(sessionId) { return roleHistoryApi.remove(sessionId) },

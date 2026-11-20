@@ -4,7 +4,7 @@
       <view class="section-title">基本信息</view>
       <view class="readonly-row">
         <text class="label">账号</text>
-        <text class="value">{{ me.account }}</text>
+        <ExpandableText class="value" :value="me.account" />
       </view>
       <input class="input" v-model="form.name" placeholder="姓名" />
       <input class="input" v-model="form.phone" type="number" maxlength="11" placeholder="手机号" />
@@ -16,8 +16,8 @@
         <view v-if="canConfigureCheckin" class="settings-icon" @tap="goCheckinSettings" aria-label="签到设置">⚙</view>
       </view>
       <view class="attendance-date">{{ attendanceDate }}</view>
-      <view class="attendance-row"><text class="label">签到时间</text><text class="value">{{ attendanceTime(attendance && attendance.check_in_at) || '尚未签到' }}</text></view>
-      <view class="attendance-row"><text class="label">签退时间</text><text class="value">{{ attendanceTime(attendance && attendance.check_out_at) || '尚未签退' }}</text></view>
+      <view class="attendance-row"><text class="label">签到时间</text><ExpandableText class="value" :value="attendanceTime(attendance && attendance.check_in_at) || '尚未签到'" /></view>
+      <view class="attendance-row"><text class="label">签退时间</text><ExpandableText class="value" :value="attendanceTime(attendance && attendance.check_out_at) || '尚未签退'" /></view>
       <view class="attendance-actions">
         <button class="attendance-button" :disabled="attendanceLoading || !!(attendance && attendance.check_in_at)" @tap="checkIn">签到</button>
         <button class="attendance-button dark" :disabled="attendanceLoading || !(attendance && attendance.check_in_at) || !!(attendance && attendance.check_out_at)" @tap="checkOut">签退</button>
@@ -28,11 +28,11 @@
       <view class="section-title">产线信息</view>
       <view class="readonly-row">
         <text class="label">所属产线</text>
-        <text class="value">{{ selectedLineName }}</text>
+        <ExpandableText class="value" :value="selectedLineName" />
       </view>
       <view class="readonly-row">
         <text class="label">默认工位</text>
-        <text class="value">{{ selectedWorkstationName }}</text>
+        <ExpandableText class="value" :value="selectedWorkstationName" />
       </view>
     </view>
 
@@ -50,6 +50,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import ExpandableText from '../../components/ExpandableText.vue'
 import { checkInToBackend, checkOutFromBackend, getCurrentBackendAttendance, updateMyBackendProfile } from '../../api/agentback'
 import { getCurrentUser, lineLabel, setBackendUser } from '../../store/userStore'
 

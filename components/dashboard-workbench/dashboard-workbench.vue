@@ -349,6 +349,7 @@ import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { useToast } from '../../hooks/useToast'
 import { useUserStore } from '../../store/user'
 import { BASE_URL } from '../../constants/app'
+import { buildWorkOrderCards, readWorkOrderSnapshot } from '../../utils/workOrderDashboard'
 import { resolveUserPermissionKeys, resolveUserRoleKeys } from '../../utils/userRole'
 import { buildScanReportUrl, parseDrawingQr } from '../../utils/drawingQr'
 import {
@@ -375,10 +376,13 @@ const activityRows = ref([])
 const dashboardOverview = ref({})
 const purchaseSummary = ref({})
 const workOrderOverview = ref({})
+const workOrderBomOverview = ref({})
+const workOrderStatus = ref('loading')
+const workOrderBomStatus = ref('loading')
 const designOrderRows = ref([])
 const designRepairRows = ref([])
 const sidebarQuickTree = ref([])
-const periodType = ref('today')
+const periodType = ref('month')
 const activeActionMode = ref('todo')
 const activeTodoTab = ref('all')
 const initialized = ref(false)
@@ -451,8 +455,7 @@ const weatherText = computed(() => dashboardOverview.value.weatherText || dashbo
 const locationText = computed(() => dashboardOverview.value.locationText || dashboardOverview.value.location || '跟随电脑端工作台配置')
 const canViewPurchaseWorkbench = computed(() => hasAnyPermission(['purchase:workbench:list']) && (isAdminRole.value || hasPurchaseResponsibility.value))
 const canViewWorkOrderOverview = computed(() => (
-  hasAnyPermission(['production:workOrder:list']) &&
-  (isAdminRole.value || hasProductionResponsibility.value || hasAbnormalResponsibility.value || hasQualityResponsibility.value)
+  permissionKeys.value.includes('*:*:*') || permissionKeys.value.includes('production:workOrder:list')
 ))
 const showDesignWorkbench = computed(() => !isAdminRole.value && hasDesignResponsibility.value)
 const canViewDesignOrder = computed(() => hasAnyPermission(['design:order:list']) && (isAdminRole.value || hasDesignResponsibility.value))
@@ -656,78 +659,13 @@ const designKpiCards = computed(() => [
 
 const kpiCards = computed(() => {
   if (showDesignWorkbench.value) return designKpiCards.value
-  const overview = dashboardOverview.value || {}
-  const purchase = purchaseSummary.value || {}
-  const workOrder = workOrderOverview.value?.data || workOrderOverview.value || {}
-  const purchaseTodo = purchaseTodoCount(purchase)
-  const totalOrders = firstNumber(overview.totalOrders, overview.orderTotal, workOrder.total, workOrder.totalCount, workOrder.orderTotal, visibleTodoRows.value.length)
-  const finishedOrders = firstNumber(workOrder.finished, workOrder.finishedCount, workOrder.completed, workOrder.completedCount, workOrder.doneCount, 0)
-  const runningOrders = firstNumber(workOrder.running, workOrder.runningCount, workOrder.processing, workOrder.processingCount, workOrder.inProgressCount, countByCategory('work_order'))
-  const openedOrders = firstNumber(workOrder.started, workOrder.opened, workOrder.openCount, workOrder.startCount, 0)
-  const closedOrders = firstNumber(workOrder.closed, workOrder.closedCount, workOrder.settledCount, 0)
-  const riskCount = firstNumber(overview.riskOrders, overview.overdueOrders, workOrder.riskOrders, workOrder.overdueOrders, countByCategory('abnormal'))
-  return [
-    {
-      key: 'schedule',
-      label: '工单总数',
-      value: numberText(totalOrders),
-      foot: `待下工单 ${numberText(firstNumber(workOrder.pending, workOrder.pendingCount, workOrder.waitingCount, 0))} 单`,
-      sideTop: '已完成',
-      sideValue: `${numberText(finishedOrders)} 单`,
-      sideBottom: `进行中 ${numberText(runningOrders)} 单`,
-      tone: 'blue',
-    },
-    {
-      key: 'workOrder',
-      label: '进行中工单',
-      value: numberText(runningOrders),
-      foot: `已下工单 ${numberText(openedOrders)} 单`,
-      sideTop: '已完成',
-      sideValue: `${numberText(finishedOrders)} 单`,
-      sideBottom: periodLabel.value,
-      tone: 'green',
-    },
-    {
-      key: 'completion',
-      label: '工单完成率',
-      value: percentText(firstNumber(workOrder.completionRate, workOrder.finishRate, workOrder.completedRate, 0)),
-      foot: `已完成 ${numberText(finishedOrders)} 单`,
-      sideTop: '已结工单',
-      sideValue: `${numberText(closedOrders)} 单`,
-      sideBottom: `工单总数 ${numberText(totalOrders)} 单`,
-      tone: 'purple',
-    },
-    {
-      key: 'cycle',
-      label: '周期完工',
-      value: numberText(firstNumber(workOrder.cycleFinished, workOrder.periodFinished, workOrder.periodDoneCount, 0)),
-      foot: `开工 ${numberText(openedOrders)} 单`,
-      sideTop: '产能达成率',
-      sideValue: percentText(firstNumber(workOrder.capacityRate, workOrder.capacityAchieveRate, 0)),
-      sideBottom: `已结工单 ${numberText(closedOrders)} 单`,
-      tone: 'warning',
-    },
-    {
-      key: 'material',
-      label: '缺料零件',
-      value: numberText(firstNumber(workOrder.shortageParts, workOrder.shortagePartCount, workOrder.materialShortageCount, purchase.shortageCount, purchaseTodo)),
-      foot: `受阻 ${numberText(firstNumber(workOrder.blockedCount, workOrder.blockedOrders, purchaseTodo, 0))} 个`,
-      sideTop: '齐套率',
-      sideValue: percentText(firstNumber(workOrder.kitRate, workOrder.readyRate, workOrder.materialReadyRate, purchase.kitRate, 0)),
-      sideBottom: `齐套零件 ${numberText(firstNumber(workOrder.readyParts, workOrder.kitPartCount, purchase.readyCount, 0))} 个`,
-      tone: 'warning',
-    },
-    {
-      key: 'exception',
-      label: '异常工单',
-      value: numberText(riskCount),
-      foot: `待重排 ${numberText(firstNumber(workOrder.rescheduleCount, workOrder.replanCount, countByCategory('work_order'), 0))} 单`,
-      sideTop: '未关闭异常',
-      sideValue: numberText(firstNumber(workOrder.unclosedExceptionCount, workOrder.openExceptionCount, riskCount, 0)),
-      sideBottom: `累计异常 ${numberText(firstNumber(workOrder.exceptionTotal, workOrder.abnormalTotal, riskCount, 0))} 单`,
-      tone: 'danger',
-    },
-  ]
+  return buildWorkOrderCards({
+    overview: workOrderOverview.value,
+    bom: workOrderBomOverview.value,
+    status: canViewWorkOrderOverview.value ? workOrderStatus.value : 'forbidden',
+    bomStatus: canViewWorkOrderOverview.value ? workOrderBomStatus.value : 'forbidden',
+    periodLabel: periodLabel.value,
+  })
 })
 const periodLabel = computed(() => periodOptions.find((item) => item.value === periodType.value)?.label || '今日')
 const todoTabs = computed(() => [
@@ -770,8 +708,8 @@ onReady(() => {
 })
 
 onShow(() => {
-  if (props.embedded) return
-  initializeWorkbench()
+  if (!initialized.value) initializeWorkbench()
+  else requestWorkbench()
 })
 
 onMounted(() => {
@@ -809,9 +747,11 @@ function requestWorkbench() {
 async function queryWorkbench(pageNo = 1, pageSize = 20) {
   if (loading.value) return
   loading.value = true
+  workOrderStatus.value = canViewWorkOrderOverview.value ? 'loading' : 'forbidden'
+  workOrderBomStatus.value = workOrderStatus.value
   console.log('[dashboard-workbench] query start', { pageNo, pageSize })
   try {
-    const [workflowRes, purchaseRes, purchaseSplitRes, workOrderRes, messageRes, designOrderRes, designRepairRes, routerRes] = await Promise.all([
+    const [workflowRes, purchaseRes, purchaseSplitRes, workOrderRes, messageRes, designOrderRes, designRepairRes, routerRes, bomRes] = await Promise.all([
       dashboardWorkbenchApi.workflowTodos({ pageNum: 1, pageSize: 50 }),
       canViewPurchaseWorkbench.value ? dashboardWorkbenchApi.purchaseSummary() : Promise.resolve(null),
       canViewPurchaseWorkbench.value ? dashboardWorkbenchApi.purchaseSplitRows() : Promise.resolve(null),
@@ -822,10 +762,16 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
         ? exceptionApi.list({ type: 'mold_repair_modify', sourceType: 'design', activeOnly: 1, limit: 80 }).catch((error) => ({ code: 500, message: error?.message, rows: [] }))
         : Promise.resolve(null),
       sidebarQuickTree.value.length ? Promise.resolve(null) : userApi.getRouters().catch(() => null),
+      canViewWorkOrderOverview.value ? dashboardWorkbenchApi.workOrderBomOverview() : Promise.resolve(null),
     ])
 
     purchaseSummary.value = purchaseRes ? unwrapData(purchaseRes) : {}
-    workOrderOverview.value = workOrderRes ? unwrapData(workOrderRes) : {}
+    const orderSnapshot = readWorkOrderSnapshot(workOrderRes)
+    const bomSnapshot = readWorkOrderSnapshot(bomRes, 'bom')
+    workOrderOverview.value = orderSnapshot.data
+    workOrderBomOverview.value = bomSnapshot.data
+    workOrderStatus.value = canViewWorkOrderOverview.value ? orderSnapshot.status : 'forbidden'
+    workOrderBomStatus.value = canViewWorkOrderOverview.value ? bomSnapshot.status : 'forbidden'
     designOrderRows.value = designOrderRes ? extractRows(designOrderRes).map(normalizeDesignOrderRow) : []
     designRepairRows.value = designRepairRes ? extractRows(designRepairRes).map(normalizeDesignRepairRow) : []
     dashboardOverview.value = buildOverviewFromWorkOrder(workOrderOverview.value)
@@ -864,6 +810,8 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
     updateDisplayRows()
 
   } catch (error) {
+    if (workOrderStatus.value === 'loading') workOrderStatus.value = 'error'
+    if (workOrderBomStatus.value === 'loading') workOrderBomStatus.value = 'error'
     updateDisplayRows()
     return
   } finally {
@@ -890,10 +838,9 @@ function buildOverviewFromWorkOrder(source = {}) {
   const data = source.data && typeof source.data === 'object' ? source.data : source
   const summary = data.summary || {}
   const abnormal = data.abnormal || {}
-  const todoItems = toArray(data.todoItems || data.todos || data.rows)
   return {
-    totalOrders: summary.total ?? data.total ?? data.totalCount ?? todoItems.length,
-    riskOrders: abnormal.total ?? abnormal.count ?? data.riskOrders ?? data.overdueOrders ?? countByCategory('abnormal'),
+    totalOrders: summary.totalWorkOrders,
+    riskOrders: abnormal.abnormalWorkOrders,
     weatherText: '天气同步中',
     locationText: '跟随电脑端工作台配置',
   }
@@ -1239,7 +1186,7 @@ function countByCategory(category) {
 }
 
 function setPeriodType(value) {
-  if (periodType.value === value) return
+  if (loading.value || periodType.value === value) return
   periodType.value = value
   reload()
 }

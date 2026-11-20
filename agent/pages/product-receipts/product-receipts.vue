@@ -76,6 +76,8 @@
             <view>计划数量：{{ item.plannedQuantity == null ? '—' : item.plannedQuantity + ' 件' }}</view>
             <view>计划完工数量：{{ item.completedQuantity }} 件</view>
             <view>计划已入库数量：{{ item.receivedQuantity }} 件</view>
+            <view>入库人：{{ item.uploadedByAccount || '—' }}</view>
+            <view>入库时间：{{ formatReceiptDateTime(item.uploadedAt) }}</view>
             <view>本次入库数量：{{ item.quantity }} 件</view>
           </view>
         </view>
@@ -170,7 +172,9 @@ function mergeReceiptRows(rows) {
       quantity: String(currentQuantity),
       quantitySaved: true,
       isTestData: Boolean(row.is_test_data),
-      status
+      status,
+      uploadedByAccount: String(row.uploaded_by_account || ''),
+      uploadedAt: row.uploaded_at || null
     }
   })
 }
@@ -300,6 +304,11 @@ function onDateChange(event) {
   void loadReceipts()
 }
 
+function formatReceiptDateTime(value) {
+  if (!value) return '—'
+  return String(value).replace('T', ' ').replace(/([+-]\d{2}:\d{2}|Z)$/, '').slice(0, 19)
+}
+
 function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
@@ -375,7 +384,7 @@ async function cancelInU9(item) {
   if (cancellingKey.value) return
   const answer = await new Promise((resolve, reject) => uni.showModal({
     title: '确认取消入库',
-    content: `系统将登录U9，核对${item.productCode || '该产品'}对应的完工申报，先弃审再删除。成品入库单不会删除。`,
+    content: `系统将登录U9，按生产订单${item.orderNo || '该订单'}找到刚才上传的完工申报并执行弃审。成品入库单和完工申报均不删除。`,
     confirmText: '确认取消',
     success: resolve,
     fail: reject
@@ -420,7 +429,7 @@ async function cancelInU9(item) {
     uni.hideLoading()
     await new Promise((resolve) => uni.showModal({
       title: '取消成功',
-      content: String(task.message || 'U9完工申报已弃审并删除，记录已返回计划入库'),
+      content: String(task.message || 'U9完工申报已弃审，记录已返回计划入库'),
       showCancel: false,
       complete: resolve
     }))

@@ -14,7 +14,7 @@ const supplierApis = [
   source('../api/supplier/residentAiConversation.js'),
   source('../pages/supplier/api/supplier/residentAiConversation.js')
 ]
-const processorPanel = source('../components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
+const processorPanel = source('../pages/processor/components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 const processorPage = source('../pages/processor/aiConversation/index.vue')
 const supplierPage = source('../pages/supplier/residentAiConversation/index.vue')
 
