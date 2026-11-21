@@ -28,7 +28,11 @@
         <view class="sheet-table">
           <view class="tr">
             <view class="th"><text>客户</text></view>
-            <view class="td"><input class="cell-input" :value="form.customerName" placeholder="必填" @input="onInput('customerName', $event)" /></view>
+            <view class="td">
+              <input class="cell-input" :value="form.customerName" placeholder="必填，填模具号自动匹配" @input="onInput('customerName', $event)" />
+              <text v-if="customerMatchHint" class="cell-tip">{{ customerMatchHint }}</text>
+              <text v-if="errors.customerName" class="cell-error">{{ errors.customerName }}</text>
+            </view>
             <view class="th"><text>责任部门</text></view>
             <view class="td"><input class="cell-input" :value="form.responsibleDepartment" @input="onInput('responsibleDepartment', $event)" /></view>
           </view>
@@ -50,7 +54,10 @@
             <view class="th"><text>品名</text></view>
             <view class="td"><input class="cell-input" :value="form.productName" @input="onInput('productName', $event)" /></view>
             <view class="th"><text>模具编号</text></view>
-            <view class="td"><input class="cell-input" :value="form.moldNumber" placeholder="必填" @input="onInput('moldNumber', $event)" /></view>
+            <view class="td">
+              <input class="cell-input" :value="form.moldNumber" placeholder="必填" @input="onInput('moldNumber', $event)" />
+              <text v-if="errors.moldNumber" class="cell-error">{{ errors.moldNumber }}</text>
+            </view>
           </view>
           <view class="tr">
             <view class="th"><text>产品料号</text></view>
@@ -208,7 +215,7 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { contactPhotoApi } from '../../../api/common/contactPhoto'
 import { contactSheetApi } from '../../../api/common/contactSheet'
 
@@ -248,6 +255,13 @@ const intakeId = ref('')
 const fileId = ref('')
 let submissionKey = ''
 let submissionFingerprint = ''
+/** 模号→客户匹配：防抖定时器、请求序号（丢弃过期响应）、上一次自动写入的客户名。 */
+const MOLD_LOOKUP_MIN_LENGTH = 4
+const MOLD_LOOKUP_DELAY = 500
+const customerMatchHint = ref('')
+let moldLookupTimer = null
+let moldLookupSeq = 0
+let autoCustomerName = ''
 
 const today = computed(() => options.today || todayText())
 const submitted = computed(() => Boolean(receipt.value))
@@ -271,6 +285,12 @@ onLoad(async (query = {}) => {
   await loadOptions()
   restoreDraft()
   if (intakeId.value) await prefillFromRecognition()
+})
+
+onUnload(() => {
+  if (moldLookupTimer) clearTimeout(moldLookupTimer)
+  moldLookupTimer = null
+  moldLookupSeq += 1
 })
 
 function todayText() {
@@ -397,6 +417,8 @@ async function prefillFromRecognition() {
     unresolvedHint.value = unresolved.length ? `${unresolved.length} 项勾选未能确定，请核对` : ''
     const conflicts = (detail?.conflicts || []).length
     reviewHint.value = conflicts ? `另有 ${conflicts} 处需对照原件核对` : ''
+    // 识别出来的模号同样要补客户：手机端没有 Web 的识别结果字段匹配，只能自己查一次。
+    if (String(form.moldNumber || '').trim()) scheduleCustomerLookup()
     saveDraft()
   } catch (error) {
     uni.showToast({ title: error?.message || '读取识别结果失败', icon: 'none' })
@@ -438,7 +460,60 @@ function normalizeDepartment(raw) {
 function onInput(key, event) {
   form[key] = event?.detail?.value ?? ''
   delete errors[key]
+  if (key === 'moldNumber') scheduleCustomerLookup()
   saveDraft()
+}
+
+/**
+ * 模号→客户：输入停下 500ms 后查询。
+ * 只填空格或覆盖上一次自动写入的值，用户手改过的客户永远不覆盖；
+ * 无匹配、多匹配、无项目读取权限一律静默，真正的拦截交给提交接口给准确原因。
+ */
+function scheduleCustomerLookup() {
+  if (moldLookupTimer) {
+    clearTimeout(moldLookupTimer)
+    moldLookupTimer = null
+  }
+  const moldNumber = String(form.moldNumber || '').trim()
+  if (moldNumber.length < MOLD_LOOKUP_MIN_LENGTH) {
+    customerMatchHint.value = ''
+    return
+  }
+  moldLookupTimer = setTimeout(() => {
+    moldLookupTimer = null
+    lookupCustomerByMold(moldNumber)
+  }, MOLD_LOOKUP_DELAY)
+}
+
+async function lookupCustomerByMold(moldNumber) {
+  const seq = ++moldLookupSeq
+  let result = null
+  try {
+    result = await contactSheetApi.customerByMold(moldNumber)
+  } catch (error) {
+    if (seq === moldLookupSeq) customerMatchHint.value = ''
+    return
+  }
+  // 期间又改了模号：丢弃这次结果，避免旧模号的客户写进表格。
+  if (seq !== moldLookupSeq || String(form.moldNumber || '').trim() !== moldNumber) return
+  const name = String(result?.customer_name || '').trim()
+  if (!name || result?.ambiguous) {
+    customerMatchHint.value = ''
+    return
+  }
+  const current = String(form.customerName || '').trim()
+  if (!current || current === autoCustomerName) {
+    if (current !== name) {
+      form.customerName = name
+      autoCustomerName = name
+      delete errors.customerName
+      saveDraft()
+    }
+    customerMatchHint.value = `已按模号匹配：${name}`
+    return
+  }
+  autoCustomerName = ''
+  customerMatchHint.value = `模号对应客户为「${name}」，与已填内容不同，请核对`
 }
 
 function onDate(key, event) {
@@ -588,6 +663,9 @@ function resetDraft() {
       form.units = blankUnits(options.units.length ? options.units : FALLBACK_OPTIONS.units)
       for (const key of Object.keys(errors)) delete errors[key]
       submitError.value = ''
+      autoCustomerName = ''
+      customerMatchHint.value = ''
+      moldLookupSeq += 1
       uni.showToast({ title: '已清空', icon: 'none' })
     }
   })
@@ -724,6 +802,7 @@ function goApproval() {
 .check-box-on { background: #1d4ed8; border-color: #1d4ed8; color: #ffffff; }
 .category-cell { gap: 10rpx 18rpx; }
 .cell-error { display: block; padding: 6rpx 10rpx; color: #b91c1c; font-size: 22rpx; }
+.cell-tip { display: block; padding: 6rpx 10rpx; color: #15803d; font-size: 21rpx; line-height: 1.4; }
 .foot-th { width: 96rpx; }
 .foot-note { font-size: 21rpx; color: #333; line-height: 1.5; }
 

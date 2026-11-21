@@ -62,9 +62,13 @@ export const contactPhotoApi = {
           reject(uploadError(res.statusCode, payload, `照片上传失败 (${res.statusCode || '-'})`))
         },
         fail: (error) => {
-          const message = /timeout|超时/i.test(String(error?.errMsg || ''))
+          const raw = String(error?.errMsg || '')
+          // 域名未配置与网络故障必须能区分：前者改代码无用，只能去小程序后台加白名单。
+          const message = /timeout|超时/i.test(raw)
             ? '照片上传超时，请检查网络后重试'
-            : (error?.errMsg || '照片上传失败')
+            : /url not in domain list/i.test(raw)
+              ? '照片上传域名未加入小程序 uploadFile 合法域名，请联系管理员配置后再试'
+              : (raw || '照片上传失败')
           reject(new Error(message))
         }
       })
