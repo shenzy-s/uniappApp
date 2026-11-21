@@ -281,13 +281,17 @@ export const workReportApi = {
     return res?.workers ?? res?.data?.workers ?? res?.rows ?? []
   },
 
-  async fetchMachineOptions(processCode = '') {
+  async fetchMachineOptions(processCode = '', selectedMachine = '') {
     try {
-      const params = normalizeText(processCode) ? { processCode: normalizeText(processCode) } : {}
+      const params = {}
+      if (normalizeText(processCode)) params.processCode = normalizeText(processCode)
+      if (normalizeText(selectedMachine)) params.selectedMachine = normalizeText(selectedMachine)
       const res = await http.get('/scheduling/api/work-reports/machine-options', params)
       const rows = res?.rows ?? res?.data?.rows
       if (res?.success === false || !Array.isArray(rows)) return failure(res?.msg || res?.message || '候选接口返回异常')
-      return success(rows)
+      const result = success(rows)
+      result.selectedMachine = res?.selectedMachine ?? res?.data?.selectedMachine ?? null
+      return result
     } catch (error) {
       return failure(messageText(error?.message, '读取可用机台失败'))
     }

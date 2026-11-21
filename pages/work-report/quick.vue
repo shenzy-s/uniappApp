@@ -161,6 +161,7 @@
           placeholder="选择现场实际机台"
           @open="retryMachineOptions"
         />
+        <text v-if="machineUnavailableReason" class="machine-status-error">{{ machineUnavailableReason }}</text>
       </view>
       <view v-if="form.autoReportPending" class="auto-report-tip">
         <text>{{ form.autoReportHint || '该工序等待数采自动报工，人工报工已锁定' }}</text>
@@ -356,15 +357,25 @@ const moldOptions = ref([])
 const workerPanelOpen = ref(false)
 const workers = ref([])
 const machineOptions = ref([])
+const selectedMachineAvailability = ref(null)
 const machineSelectOptions = computed(() => {
   const rows = machineOptions.value.map((item) => ({
     text: [item.code, item.label && item.label !== item.code ? item.label : ''].filter(Boolean).join(' / '),
     value: item.code
   }))
   if (form.resource && !rows.some((item) => item.value === form.resource)) {
-    rows.unshift({ text: form.resource, value: form.resource })
+    const status = selectedMachineAvailability.value?.machineStatus
+    rows.unshift({
+      text: [form.resource, status || '不可用'].join(' / '),
+      value: form.resource,
+      disable: true
+    })
   }
   return rows
+})
+const machineUnavailableReason = computed(() => {
+  if (!trimText(form.resource) || selectedMachineAvailability.value?.available !== false) return ''
+  return trimText(selectedMachineAvailability.value?.reason) || `机台 ${form.resource} 当前不可报工`
 })
 const visibleWorkers = computed(() => filterOptionList(workers.value, form.operator, ['worker_name', 'worker_code', 'team_name']))
 async function openWorkerPanel() {
@@ -665,6 +676,7 @@ function outsourcedOperation(row) {
 }
 const minimumProgress = computed(() => Number(form.reportedProgress || 0) + 1)
 const reportBlockingReason = computed(() => {
+  if (machineUnavailableReason.value) return machineUnavailableReason.value
   if (form.reportType === 'progress' && minimumProgress.value > 100) return '工序已达 100%'
   // 二维码临时路线只用于展示，不允许据此提交报工，避免产生无来源的报工记录。
   if (usingQrRouteFallback.value) return '当前为二维码工艺代号临时路线，请上传核算清单或等待正式工单后点「重新读取」再报工'
@@ -685,7 +697,11 @@ const reportBlockingReason = computed(() => {
 let machineOptionsRequest = 0
 async function loadMachineOptions(processCode = '') {
   const requestId = ++machineOptionsRequest
-  const res = await workReportApi.fetchMachineOptions(normalizeSchedulingProcessCode(processCode) || processCode)
+  selectedMachineAvailability.value = null
+  const res = await workReportApi.fetchMachineOptions(
+    normalizeSchedulingProcessCode(processCode) || processCode,
+    form.resource
+  )
   if (requestId !== machineOptionsRequest) return
   if (res?.code !== API_CODE_SUCCESS) {
     machineOptions.value = []
@@ -693,6 +709,7 @@ async function loadMachineOptions(processCode = '') {
     return
   }
   machineOptions.value = Array.isArray(res.data) ? res.data : []
+  selectedMachineAvailability.value = res.selectedMachine || null
 }
 
 function retryMachineOptions() {
@@ -1344,6 +1361,7 @@ onLoad(async (options) => {
 onShow(() => {
   if (!loaded.value) return
   void loadMoldOptions('')
+  void loadMachineOptions(form.processName)
   if (form.moldCode && form.partCode) void refreshScanContext({ useCurrentType: true })
 })
 </script>
@@ -1387,6 +1405,7 @@ onShow(() => {
 .info-value { display: block; margin-top: 8rpx; font-size: 24rpx; line-height: 1.6; color: var(--app-text); word-break: break-all; }
 .form-item { margin-top: 24rpx; }
 .label { display: block; margin-bottom: 12rpx; font-size: 24rpx; color: var(--app-text-secondary); }
+.machine-status-error { display: block; margin-top: 10rpx; color: #dc2626; font-size: 23rpx; line-height: 1.5; }
 .required::before { content: '* '; color: var(--app-danger); }
 .report-type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14rpx; }
 .report-type-chip { min-height: 88rpx; padding: 0 20rpx; border-radius: 20rpx; background: var(--app-surface-soft); border: 2rpx solid var(--app-border); display: flex; align-items: center; justify-content: center; }
